@@ -5,7 +5,7 @@
 // changes what they say and where they sit. A control the person is using keeps the focus, and with it the review's
 // keys keep working.
 
-import { clockTime } from "./review-changes.ts";
+import { clockTime, reviewTitle } from "./review-changes.ts";
 import type { ReviewInput } from "./review-input.ts";
 
 /** A message that stays until the user acts on it, above the buttons (notices B1–B4). */
@@ -49,7 +49,7 @@ interface ReviewPanelActions {
 }
 
 const KIND_NOTE: Partial<Record<ReviewInput["kind"], string>> = {
-  chain: "続きの提案は、まとめて反映するか差し戻すかを選びます。",
+  chain: "続きの提案は、まとめて反映するか差し戻すかを選びます。1 だけを反映したいときは、AI タブの「1 だけを確認」から開きます。",
   overlap: "反映しなかった方は「作り直しが必要」に移ります。理由は AI に伝わり、AI は今の文書の上で作り直せます。",
 };
 
@@ -250,7 +250,7 @@ export class ReviewPanel {
     const arrived = input.revisions.at(-1)?.at;
     const kicker = input.kind === "overlap" ? "同じ箇所を変える提案" : "確認中の提案";
     setText(this.#kicker, arrived === undefined ? kicker : `${kicker} · ${clockTime(arrived)} に届きました`);
-    setText(this.#name, input.kind === "overlap" ? `${input.proposals.length} 件の提案` : input.title);
+    setText(this.#name, input.kind === "overlap" ? `${input.proposals.length} 件の提案` : reviewTitle(input));
     this.#revisions.hidden = input.revisions.length < 2;
     setText(this.#revisionSummary, `改訂${input.revisions.length - 1}`);
     const items = input.revisions.map((revision) => `${clockTime(revision.at)} ${revision.label}`);
@@ -288,10 +288,11 @@ export class ReviewPanel {
     if (key === this.#stepsKey) return this.#steps;
     this.#stepsKey = key;
     this.#steps.replaceChildren(
-      ...input.proposals.map((proposal) => {
+      ...input.proposals.map((proposal, index) => {
         const item = this.#doc.createElement("li");
         item.append(this.#text("span", "pg-review-step-label", proposal.label));
-        if (proposal.request) item.append(this.#text("span", "pg-review-muted", `「${proposal.request}」`));
+        const said = [...(proposal.request ? [`「${proposal.request}」`] : []), ...(index ? [`${index} の上に作成`] : [])].join(" · ");
+        if (said) item.append(this.#text("span", "pg-review-muted", said));
         return item;
       }),
     );

@@ -14,6 +14,7 @@ import {
   findSlide,
   overlapNames,
   type ReviewRow,
+  reviewTitle,
   slideNumber,
   unitContent,
   unitLabel,
@@ -133,7 +134,7 @@ export class ReviewView {
     this.#barPill = this.#el("span", "pg-pill");
     this.#barTitle = this.#el("span", "pg-review-bar-title");
     this.#barKind = this.#el("span", "pg-pill");
-    this.#barNote = this.#el("span", "pg-review-muted");
+    this.#barNote = this.#el("span", "pg-review-muted pg-review-bar-note");
     this.#barEnd = this.#el("div", "pg-review-bar-end");
     this.#barSwitch = this.#switch();
     this.#barEnd.append(this.#barSwitch, this.#legend());
@@ -531,9 +532,10 @@ export class ReviewView {
     const overlap = input.kind === "overlap";
     this.#barPill.className = `pg-pill ${overlap ? "pg-pill-warn" : "pg-pill-accent"}`;
     setText(this.#barPill, overlap ? "比較中" : "確認中");
-    setText(this.#barTitle, overlap ? `同じ箇所を変える提案（${input.proposals.length}件）` : input.title);
+    setText(this.#barTitle, overlap ? `同じ箇所を変える提案（${input.proposals.length}件）` : reviewTitle(input));
     setText(this.#barKind, `案が${input.choices.length}つ`);
-    const note = overlap ? "同時には反映できません" : input.kind === "chain" ? "続きの提案を合わせた結果を見せています" : "";
+    const steps = input.proposals.length === 2 ? "1 と 2" : `1〜${input.proposals.length}`;
+    const note = overlap ? "同時には反映できません" : input.kind === "chain" ? `${steps} を合わせた結果を見せています` : "";
     setText(this.#barNote, note);
     reconcile(this.#bar, [
       this.#barPill,

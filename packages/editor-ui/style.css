@@ -3388,12 +3388,18 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   flex-direction: column;
   gap: 6px;
 }
+/* The 改訂で変わった mark goes under the unit's name, so a long name keeps the width of the row. */
 .pg-review-unit {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   padding: 4px 8px;
   border-radius: 7px;
+}
+.pg-review-unit > .pg-pill {
+  grid-area: 2 / 2;
+  justify-self: start;
 }
 .pg-review-unit[data-current] {
   background: var(--pg-selected);

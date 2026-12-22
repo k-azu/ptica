@@ -548,6 +548,23 @@ it("lists the steps of a chain as the index, checked and fixed, and numbers each
   expect(currentRow()).toContain("スライド2");
 });
 
+it("names a chain by its steps in the bar and the panel, as the K3 board does", () => {
+  const { proposals } = setup();
+  const base = propose(proposals, { label: "書く", request: "ノートを書いて", edits: [notes("s1", "一つ目")] });
+  const next = propose(proposals, { label: "直す", request: "文字も直して", after: base, edits: [notes("s2", "二つ目")] });
+  open(proposals, next);
+  expect(document.querySelector(".pg-review-bar-title")?.textContent).toBe("続きの提案（2件）");
+  expect(document.querySelector(".pg-review-bar-note")?.textContent).toBe("1 と 2 を合わせた結果を見せています");
+  expect(document.querySelector(".pg-review-panel .pg-review-name")?.textContent).toBe("続きの提案（2件）");
+  expect([...document.querySelectorAll(".pg-review-steps li")].map((step) => step.textContent)).toEqual([
+    "書く「ノートを書いて」",
+    "直す「文字も直して」 · 1 の上に作成",
+  ]);
+  expect(document.querySelector(".pg-review-panel .pg-review-notice")?.textContent).toBe(
+    "続きの提案は、まとめて反映するか差し戻すかを選びます。1 だけを反映したいときは、AI タブの「1 だけを確認」から開きます。",
+  );
+});
+
 it("says why at once when the host opens a proposal that is already blocked", () => {
   const { proposals } = setup();
   const id = propose(proposals, { label: "ノート", edits: [notes("s2", "二つ目")] });

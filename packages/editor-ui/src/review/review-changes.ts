@@ -4,7 +4,7 @@
 
 import type { Deck, Slide, SlideElement, TextBody } from "@ptica/core/app-api";
 import { sameJson } from "@ptica/core/engine";
-import type { ReviewUnit } from "./review-input.ts";
+import type { ReviewInput, ReviewUnit } from "./review-input.ts";
 
 /**
  * One line of the list: what changed, from what, to what. A line without `from` is an addition, a removal, or a change
@@ -103,6 +103,11 @@ export const BASE_CHANGE: Record<"revised" | "partially-accepted" | "needs-rebui
   "partially-accepted": "の一部だけを反映した",
   "needs-rebuild": "が作り直しになった",
 };
+
+/** What a review is titled: a chain by its steps (K3), any other proposal by its own title. */
+export function reviewTitle(input: Pick<ReviewInput, "kind" | "title" | "proposals">): string {
+  return input.kind === "chain" ? `続きの提案（${input.proposals.length}件）` : input.title;
+}
 
 /** The number of a slide, counted from 1, or 0 when the deck does not hold it. */
 export function slideNumber(deck: Deck, slideId: string): number {
