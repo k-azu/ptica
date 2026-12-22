@@ -690,6 +690,98 @@ it("ignores Esc while an accept runs, and says so when the accept is refused (B2
   expect(ui.reviewId).toBe(id);
 });
 
+/**
+ * A browser takes the focus from a button that becomes disabled, as the button pressed for a decision does while the
+ * decision runs, and leaves it on the body. happy-dom keeps it there, so the handler moves it as the browser would.
+ */
+const dropFocus = () => {
+  const sink = document.createElement("input");
+  document.body.append(sink);
+  sink.focus();
+  sink.remove();
+};
+
+it("keeps the keyboard in the review when an asynchronous decision fails, so Esc and H keep working", async () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  const later = vi.fn();
+  ui.openReview(reviewInput(proposals.tools, id)!, {
+    accept: async () => {
+      dropFocus();
+      await Promise.resolve();
+      return { ok: false };
+    },
+    reject: async () => {
+      dropFocus();
+      await Promise.resolve();
+      return { ok: false };
+    },
+    later,
+  });
+  for (const decide of [() => primary(), () => button("差し戻す")!]) {
+    decide().focus();
+    decide().click();
+    await vi.waitFor(() => expect(decide().disabled).toBe(false));
+    expect(document.activeElement).toBe(decide());
+  }
+  pressFocused("h");
+  expect(pane().dataset.outlines).toBe("hidden");
+  pressFocused("Escape");
+  expect(later).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the keyboard in the review when sending one proposal back narrows a comparison", async () => {
+  const { proposals } = setup();
+  const mine = propose(proposals, { label: "短く", edits: [{ type: "setPlainText", elementId: "s1-text", text: "短い" }] });
+  const other = propose(proposals, { label: "長く", edits: [{ type: "setPlainText", elementId: "s1-text", text: "長い" }] });
+  const later = vi.fn();
+  ui.openReview(reviewInput(proposals.tools, mine)!, {
+    accept: () => ({ ok: true }),
+    reject: async ({ ids }) => {
+      dropFocus();
+      await Promise.resolve();
+      for (const id of ids) proposals.reject(id);
+      ui.updateReview(reviewInput(proposals.tools, mine)!);
+      return { ok: true };
+    },
+    later,
+  });
+  const drop = document.querySelector<HTMLButtonElement>('.pg-review-drop[aria-label="「長く」だけを差し戻す"]')!;
+  drop.focus();
+  drop.click();
+  await vi.waitFor(() => expect(proposals.tools.proposalStatus(other).status).toBe("rejected"));
+  await vi.waitFor(() => expect(primary().disabled).toBe(false));
+  expect(document.activeElement).not.toBe(document.body);
+  pressFocused("Escape");
+  expect(later).toHaveBeenCalledTimes(1);
+});
+
+it("gives the keyboard back to the canvas when the review closes with the focus in it", async () => {
+  const { root, proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  ui.openReview(reviewInput(proposals.tools, id)!, {
+    accept: async () => {
+      dropFocus();
+      await Promise.resolve();
+      ui.closeReview();
+      return { ok: true };
+    },
+    reject: () => ({ ok: true }),
+    later: () => ui.closeReview(),
+  });
+  primary().focus();
+  primary().click();
+  await vi.waitFor(() => expect(ui.reviewId).toBeUndefined());
+  expect(document.activeElement).toBe(root.querySelector(".pg-canvas"));
+  // A review closed while the person types elsewhere leaves the focus there.
+  const prompt = document.createElement("textarea");
+  document.body.append(prompt);
+  open(proposals, id);
+  prompt.focus();
+  ui.closeReview();
+  expect(document.activeElement).toBe(prompt);
+});
+
 it("checks a unit that a revision adds, and keeps cleared only what the person cleared (R12)", () => {
   const { proposals } = setup();
   const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });

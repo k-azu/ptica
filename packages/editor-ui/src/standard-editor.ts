@@ -1148,6 +1148,7 @@ export class StandardEditor {
         ...(this._reviewAssetUrl ? { resolveAssetUrl: this._reviewAssetUrl } : {}),
       }),
       changed: () => this._reviewChanged(),
+      leave: () => this.canvas.focus(),
       moved: () => this._list?.update(this.canvas.shownDeck(), false),
     });
     return this._review;

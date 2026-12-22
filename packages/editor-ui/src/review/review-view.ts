@@ -54,6 +54,8 @@ interface ReviewViewOptions {
   renderOptions: () => RenderOptions;
   /** The review opened, closed or changed what the editor must lock or show. */
   changed: () => void;
+  /** The review closed with the keyboard in it, which goes back to the editor so that its keys keep working. */
+  leave: () => void;
   /** The review shows another slide, which the slide list selects (review screen, item 10). */
   moved: () => void;
 }
@@ -305,6 +307,8 @@ export class ReviewView {
 
   close(): void {
     if (!this.#state) return;
+    // A browser leaves the focus on the body when the control that had it goes, as the pane does now.
+    const held = this.#holds(this.#doc.activeElement) || this.#lost();
     this.#closeFocus();
     this.#state = undefined;
     this.#pane.hidden = true;
@@ -318,6 +322,7 @@ export class ReviewView {
     this.#list.replaceChildren();
     this.#panel.element.remove();
     this.#options.changed();
+    if (held) this.#options.leave();
   }
 
   dispose(): void {
@@ -474,6 +479,9 @@ export class ReviewView {
    */
   async #decide(state: ReviewState, decide: () => ReviewResult | Promise<ReviewResult>): Promise<ReviewResult | undefined> {
     if (state.notice?.kind !== "blocked") state.notice = undefined;
+    // The control pressed is disabled while the decision runs, and a browser takes the focus from it.
+    const active = this.#doc.activeElement;
+    const control = this.#holds(active) ? (active as HTMLElement) : undefined;
     state.busy = true;
     this.#renderPanel();
     let result: ReviewResult;
@@ -487,7 +495,25 @@ export class ReviewView {
     if (this.#state !== state) return undefined;
     state.busy = false;
     this.#renderPanel();
+    if (control) this.#keepFocus(control);
     return result.ok ? undefined : result;
+  }
+
+  /** Whether the focus is nowhere, which is where a browser leaves it when the focused control is disabled or goes. */
+  #lost(): boolean {
+    const active = this.#doc.activeElement;
+    return !active || active === this.#doc.body;
+  }
+
+  /**
+   * Gives the focus back to the review once a decision that took it from `control` ended and left the review open,
+   * failed or narrowed, so that Esc, H and the arrows keep working. Focus the person moved elsewhere stays there.
+   */
+  #keepFocus(control: HTMLElement): void {
+    if (!this.#lost()) return;
+    if (control.isConnected && this.#holds(control) && !(control as HTMLButtonElement).disabled) control.focus({ preventScroll: true });
+    else if (this.#focus) this.#focus.focus();
+    else this.#barSwitch.focus({ preventScroll: true });
   }
 
   #later(): void {
