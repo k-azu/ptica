@@ -9,7 +9,7 @@ import { serverURL, test } from "../../playwright/fixtures.ts";
 test.use({ viewport: { width: 1800, height: 1200 } });
 
 test("llm-check", async ({ context }) => {
-  // Without a real model API, this checks the path from a tool call to the preview, the accept, saving and PPTX.
+  // Without a real model API, this checks the path from a tool call to the canvas, undo, saving and PPTX.
 
   const png = new PNG({ width: 80, height: 40 });
   png.data.fill(255);
@@ -24,13 +24,13 @@ test("llm-check", async ({ context }) => {
   await (await chooser).setFiles({ name: "photo.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
   await page.waitForFunction(() => window.playground.canvas.editor.deck.assets.some((a) => a.uri.startsWith("asset:")));
   const tableRect = { x: 28, y: 28, width: 354, height: 16 };
-  const proposed = await page.evaluate((rect) => {
+  const edited = await page.evaluate((rect) => {
     const pg = window.playground;
     const before = pg.canvas.editor.deck;
-    const read = JSON.parse(pg.proposals.tools.execute("read_deck", {}).content);
-    const result = pg.proposals.tools.execute("propose_edits", {
+    const read = JSON.parse(pg.tools.execute("read_deck", {}).content);
+    const result = pg.tools.execute("edit_deck", {
       baseVersion: read.version,
-      label: "表・画像・書式",
+      title: "表・画像・書式",
       edits: [
         { type: "addSlide", id: "llm-slide" },
         { type: "addTable", slideId: "llm-slide", id: "llm-table", rect, rows: 2, columns: 2 },
@@ -48,23 +48,12 @@ test("llm-check", async ({ context }) => {
         },
       ],
     });
-    const pending = pg.proposals.tools.pending()[0];
-    return {
-      error: result.isError,
-      content: result.content,
-      unchanged: before === pg.canvas.editor.deck,
-      proposalId: pending?.id,
-      preview: pending?.proposal.preview,
-      before,
-    };
+    return { error: result.isError, content: result.content, before, after: pg.canvas.editor.deck };
   }, tableRect);
-  assert.equal(proposed.error, false, proposed.content);
-  assert.ok(proposed.unchanged);
-  const table = proposed.preview!.slides.at(-1)!.elements.find((e) => e.type === "table")!;
-  assert.ok(table.frame.cy > tableRect.height * 12700, "プレビューにも行高の自動拡張を適用する");
-  await page.evaluate((id) => window.playground.proposals.accept(id!), proposed.proposalId);
+  assert.equal(edited.error, false, edited.content);
+  const table = edited.after.slides.at(-1)!.elements.find((e) => e.type === "table")!;
+  assert.ok(table.frame.cy > tableRect.height * 12700, "The rows grow to fit their text");
   const current = () => page.evaluate(() => window.playground.canvas.editor.deck);
-  assert.deepEqual(await current(), proposed.preview);
   await page.evaluate(() => {
     const pg = window.playground;
     pg.canvas.selectSlide(pg.canvas.editor.deck.slides.length - 1);
@@ -72,21 +61,21 @@ test("llm-check", async ({ context }) => {
   assert.equal(await page.locator('.pg-canvas [data-element-id="llm-table"] .cx-cell').count(), 3);
   assert.equal(await page.locator('.pg-canvas [data-element-id="llm-image"] img').count(), 1);
   await page.evaluate(() => window.playground.canvas.undo());
-  assert.deepEqual(await current(), proposed.before);
+  assert.deepEqual(await current(), edited.before);
   await page.evaluate(() => window.playground.canvas.redo());
-  assert.deepEqual(await current(), proposed.preview);
+  assert.deepEqual(await current(), edited.after);
   await page.evaluate(async () => {
     const pg = window.playground;
     await pg.open(pg.save());
   });
-  assert.deepEqual(await current(), proposed.preview);
+  assert.deepEqual(await current(), edited.after);
   const layoutCheck = await page.evaluate(async () => {
     const pg = window.playground;
     await document.fonts.ready;
     const before = pg.canvas.editor.deck;
     const input = {
       baseVersion: pg.canvas.editor.version,
-      label: "実測レイアウト",
+      title: "実測レイアウト",
       edits: [
         {
           type: "composeSlide",
@@ -116,18 +105,16 @@ test("llm-check", async ({ context }) => {
         },
       ],
     };
-    const proposed = pg.proposals.tools.execute("propose_edits", input);
-    if (proposed.isError) throw new Error(proposed.content);
-    const proposalId = JSON.parse(proposed.content).proposalId;
-    const pending = pg.proposals.tools.pending().find((p) => p.id === proposalId)!;
-    const elements = pending.proposal.preview!.slides.at(-1)!.elements;
+    const composed = pg.tools.execute("edit_deck", input);
+    if (composed.isError) throw new Error(composed.content);
+    const { changeId } = JSON.parse(composed.content);
+    const elements = pg.canvas.editor.deck.slides.at(-1)!.elements;
     const description = elements.find((e) => e.id === "description")!,
       footer = elements.find((e) => e.id === "footer")!;
-    const unchanged = before === pg.canvas.editor.deck;
-    const revise = pg.proposals.tools.execute("propose_edits", {
+    const revise = pg.tools.execute("edit_deck", {
       baseVersion: pg.canvas.editor.version,
-      proposalId,
-      label: "部分修正",
+      changeId,
+      title: "部分修正",
       edits: [
         { type: "updateContent", elementId: "heading", text: "実測済み", fontSize: 32 },
         {
@@ -142,41 +129,37 @@ test("llm-check", async ({ context }) => {
       ],
     });
     if (revise.isError) throw new Error(revise.content);
-    const nextId = JSON.parse(revise.content).proposalId;
-    const pendingRead = pg.proposals.tools.execute("read_deck", { includeModel: true, proposalId: nextId, slideId: "composed" });
-    if (pendingRead.isError) throw new Error(pendingRead.content);
-    const readSlide = JSON.parse(pendingRead.content).slide;
+    const readBack = pg.tools.execute("read_deck", { includeModel: true, slideId: "composed" });
+    if (readBack.isError) throw new Error(readBack.content);
+    const readSlide = JSON.parse(readBack.content).slide;
     const changedBody = readSlide.elements.find((e: { id: string }) => e.id === "description"),
       changedFooter = readSlide.elements.find((e: { id: string }) => e.id === "footer");
     if (changedFooter.frame.y <= footer.frame.y || changedFooter.frame.y < changedBody.frame.y + changedBody.frame.cy + 20 * 12700)
       throw new Error("本文の追記に後続要素が追従していません");
-    pg.proposals.accept(nextId);
-    const accepted = JSON.stringify(pg.canvas.editor.deck);
+    const after = JSON.stringify(pg.canvas.editor.deck);
+    pg.tools.changes.revert(changeId);
+    if (JSON.stringify(pg.canvas.editor.deck) !== JSON.stringify(before))
+      throw new Error("Taking the change back leaves a trace of the layout");
     pg.canvas.undo();
-    if (JSON.stringify(pg.canvas.editor.deck) !== JSON.stringify(before)) throw new Error("再配置を含む提案が一度のUndoで戻りません");
-    pg.canvas.redo();
-    if (JSON.stringify(pg.canvas.editor.deck) !== accepted) throw new Error("Redoで計測済み配置を復元できません");
+    if (JSON.stringify(pg.canvas.editor.deck) !== after) throw new Error("Undo does not bring the measured layout back");
     const report = await pg.canvas.output.inspectSlide("composed");
-    return { unchanged, description: description.frame, footer: footer.frame, report };
+    return { description: description.frame, footer: footer.frame, report };
   });
-  assert.equal(layoutCheck.unchanged, true);
   assert.ok(layoutCheck.description.cy > 40 * 12700, "日本語の折り返しを実測する");
   assert.ok(layoutCheck.footer.y >= layoutCheck.description.y + layoutCheck.description.cy, "本文と後続の行が重ならない");
   assert.deepEqual(layoutCheck.report.issues, [], JSON.stringify(layoutCheck.report));
   await page.evaluate(async () => {
     const pg = window.playground;
     const before = JSON.stringify(pg.canvas.editor.deck);
-    const propose = (edits: unknown[], proposalId?: string) => {
-      const result = pg.proposals.tools.execute("propose_edits", {
+    const edit = (edits: unknown[]) => {
+      const result = pg.tools.execute("edit_deck", {
         baseVersion: pg.canvas.editor.version,
-        label: "自由配置の追従",
+        title: "自由配置の追従",
         edits,
-        ...(proposalId ? { proposalId } : {}),
       });
       if (result.isError) throw new Error(result.content);
-      return JSON.parse(result.content).proposalId as string;
     };
-    const first = propose([
+    edit([
       { type: "addSlide", id: "free-autofit" },
       {
         type: "addContent",
@@ -184,25 +167,19 @@ test("llm-check", async ({ context }) => {
         content: { type: "text", id: "page-number", text: "1", x: 40, y: 40, width: 100, fontSize: 14 },
       },
     ]);
-    const old = JSON.parse(
-      pg.proposals.tools.execute("read_deck", { includeModel: true, proposalId: first, slideId: "free-autofit" }).content,
-    ).slide.elements[0].frame;
-    const next = propose(
-      [
-        {
-          type: "updateContent",
-          elementId: "page-number",
-          fontSize: 16,
-          fill: "EEEEEE",
-          line: { color: "334455", width: 0.75 },
-          spaceAfter: 4,
-        },
-      ],
-      first,
-    );
-    const result = pg.proposals.tools.execute("read_deck", {
+    const old = JSON.parse(pg.tools.execute("read_deck", { includeModel: true, slideId: "free-autofit" }).content).slide.elements[0].frame;
+    edit([
+      {
+        type: "updateContent",
+        elementId: "page-number",
+        fontSize: 16,
+        fill: "EEEEEE",
+        line: { color: "334455", width: 0.75 },
+        spaceAfter: 4,
+      },
+    ]);
+    const result = pg.tools.execute("read_deck", {
       includeModel: true,
-      proposalId: next,
       slideId: "free-autofit",
       includePt: true,
     });
@@ -211,21 +188,22 @@ test("llm-check", async ({ context }) => {
     if (read.slide.elements[0].frame.cy <= old.cy || read.slide.elements[0].frame.cx !== old.cx)
       throw new Error("14pt→16ptで自由配置テキストの高さが追従しません");
     if (read.pt.slides[0].elements[0].fontSize !== 16) throw new Error("ptの読み取りが編集後の書式と一致しません");
-    pg.proposals.accept(next);
     const report = await pg.canvas.output.inspectSlide("free-autofit");
     if (report.issues.length) throw new Error(JSON.stringify(report));
-    const accepted = JSON.stringify(pg.canvas.editor.deck);
+    const after = JSON.stringify(pg.canvas.editor.deck);
+    pg.canvas.undo();
     pg.canvas.undo();
     if (JSON.stringify(pg.canvas.editor.deck) !== before) throw new Error("自由配置の自動調整をUndoできません");
     pg.canvas.redo();
-    if (JSON.stringify(pg.canvas.editor.deck) !== accepted) throw new Error("自由配置の自動調整をRedoできません");
+    pg.canvas.redo();
+    if (JSON.stringify(pg.canvas.editor.deck) !== after) throw new Error("自由配置の自動調整をRedoできません");
   });
   const headingId = await page.evaluate(async () => {
     const pg = window.playground;
     const background = { kind: "solid", color: { kind: "theme", value: "lt1" } };
-    const result = pg.proposals.tools.execute("propose_edits", {
+    const result = pg.tools.execute("edit_deck", {
       baseVersion: pg.canvas.editor.version,
-      label: "マスターの見出しと標準表",
+      title: "マスターの見出しと標準表",
       edits: [
         { type: "upsertSlideMaster", master: { id: "aligned-master", name: "見出しの確認", background, elements: [] } },
         {
@@ -274,17 +252,16 @@ test("llm-check", async ({ context }) => {
       ],
     });
     if (result.isError) throw new Error(result.content);
-    const proposalId = JSON.parse(result.content).proposalId;
-    const first = JSON.parse(pg.proposals.tools.execute("read_deck", { includeModel: true, slideId: "aligned-slide", proposalId }).content);
+    const { changeId } = JSON.parse(result.content);
+    const first = JSON.parse(pg.tools.execute("read_deck", { includeModel: true, slideId: "aligned-slide" }).content);
     const titleId = first.slide.elements.find((el: { placeholder?: { kind: string } }) => el.placeholder?.kind === "title").id as string;
-    const revised = pg.proposals.tools.execute("propose_edits", {
+    const revised = pg.tools.execute("edit_deck", {
       baseVersion: pg.canvas.editor.version,
-      proposalId,
-      label: "入力枠の本文",
+      changeId,
+      title: "入力枠の本文",
       edits: [{ type: "updateContent", elementId: titleId, text: "業務改善の結果" }],
     });
     if (revised.isError) throw new Error(revised.content);
-    pg.proposals.accept(JSON.parse(revised.content).proposalId);
     pg.canvas.selectSlide(pg.canvas.editor.deck.slides.findIndex((slide) => slide.id === "aligned-slide"));
     await document.fonts.ready;
     const report = await pg.canvas.output.inspectSlide("aligned-slide");
@@ -343,14 +320,14 @@ test("llm-check", async ({ context }) => {
     "一括作成した標準表と上下揃えをPPTXに保持する",
   );
   assert.ok(xml.includes("実測済み"), "自動配置の文字も編集可能なPPTXテキストにする");
-  // One proposal and one accept make a slide with text next to a Vega-Lite chart. The chart is drawn at its placed width.
+  // One edit makes a slide with text next to a Vega-Lite chart. The chart is drawn at its placed width.
   const chartSlide = await page.evaluate((spec) => {
     const pg = window.playground;
-    const creatable = JSON.parse(pg.proposals.tools.execute("get_extensions", {}).content).creatable as { extension: string }[];
+    const creatable = JSON.parse(pg.tools.execute("get_extensions", {}).content).creatable as { extension: string }[];
     const versions = pg.canvas.editor.version;
-    const result = pg.proposals.tools.execute("propose_edits", {
+    const result = pg.tools.execute("edit_deck", {
       baseVersion: pg.canvas.editor.version,
-      label: "グラフ入りのスライド",
+      title: "グラフ入りのスライド",
       edits: [
         {
           type: "composeSlide",
@@ -368,7 +345,6 @@ test("llm-check", async ({ context }) => {
       ],
     });
     if (result.isError) throw new Error(result.content);
-    pg.proposals.accept(JSON.parse(result.content).proposalId);
     pg.canvas.selectSlide(pg.canvas.editor.deck.slides.findIndex((s) => s.id === "llm-chart-slide"));
     const slide = pg.canvas.editor.deck.slides.find((s) => s.id === "llm-chart-slide")!;
     return {
@@ -379,106 +355,47 @@ test("llm-check", async ({ context }) => {
     };
   }, sampleVegaLiteSpec);
   assert.ok(chartSlide.creatable.includes("ptica:vega-lite"));
-  assert.equal(chartSlide.versions, 1, "1回の承認で確定する");
+  assert.equal(chartSlide.versions, 1, "One write, of one version");
   assert.deepEqual(chartSlide.types, ["shape", "custom"]);
   assert.ok(chartSlide.layout.includes('"elementId":"llm-chart"'), "グラフも配置構造に含める");
   await page.locator('.pg-canvas [data-element-id="llm-chart"] [data-vega-ready="true"]').waitFor();
   assert.deepEqual(errors, []);
-  console.log("LLM: 表・画像・実測レイアウト・部分修正・承認・Undo/Redo・保存再読込・PNG・PPTXが合格（out/llm.pptx、out/ai-layout.png）");
+  console.log(
+    "LLM: 表・画像・実測レイアウト・部分修正・元に戻す・Undo/Redo・保存再読込・PNG・PPTXが合格（out/llm.pptx、out/ai-layout.png）",
+  );
 });
 
-test("a proposal from the agent waits while a modal dialog is open", async ({ page }) => {
-  // The master editor is a modal dialog. A proposal shown behind it could not be closed, and the canvas would refuse to
-  // save the masters while it shows the proposal.
+test("an edit of the agent lands while the person edits masters in a dialog, and both stay", async ({ page }) => {
   await page.goto(serverURL("playground"));
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await clickEditorButton(page, "マスター編集");
   const editor = page.getByRole("dialog", { name: "マスター編集", exact: true });
   await editor.waitFor();
-  // Without the dialog, the canvas counts as idle while the focus is on a button.
-  await editor.getByRole("button", { name: "変更を保存して終了", exact: true }).focus();
-  const proposed = await page.evaluate(() => {
-    const pg = window.playground;
-    const result = pg.proposals.tools.execute("propose_edits", {
-      baseVersion: pg.canvas.editor.version,
-      label: "ダイアログの間に届く提案",
-      edits: [
-        {
-          type: "addTextBox",
-          slideId: pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.id,
-          id: "dialog-proposal",
-          rect: { x: 28, y: 28, width: 200, height: 40 },
-          text: "AIの提案",
-        },
-      ],
-    });
-    if (result.isError) throw new Error(result.content);
-    return {
-      id: JSON.parse(result.content).proposalId as string,
-      reviewId: pg.reviewId ?? null,
-      explicit: pg.canvas.canShowProposal({ trigger: "explicit" }),
-      masters: pg.canvas.editor.deck.masters?.length ?? 0,
-    };
-  });
-  assert.equal(proposed.explicit, false);
-  assert.equal(proposed.reviewId, null, "the review does not open behind the dialog");
-  // The list marks it new. The list is on a tab of its own, which may be hidden.
-  await page.locator(".pg-proposal-card[data-new]").filter({ hasText: "ダイアログの間に届く提案" }).waitFor({ state: "attached" });
   await editor.locator(".pg-master-manage > summary").click();
   await editor.getByRole("button", { name: "マスターを追加", exact: true }).click();
+  const state = () =>
+    page.evaluate(() => {
+      const { editor } = window.playground.canvas;
+      return {
+        masters: editor.deck.masters?.length ?? 0,
+        text: editor.deck.slides.flatMap((slide) => slide.elements).some((element) => element.id === "by-agent"),
+      };
+    });
+  const before = await state();
+  const result = await page.evaluate(() => {
+    const { canvas, callTool } = window.playground;
+    const slideId = canvas.editor.deck.slides[canvas.state.slideIndex]!.id;
+    const rect = { x: 28, y: 28, width: 200, height: 40 };
+    const edits = [{ type: "addTextBox", slideId, id: "by-agent", rect, text: "By the agent" }];
+    return callTool("edit_deck", { baseVersion: canvas.editor.version, title: "Text", edits });
+  });
+  assert.equal(result.isError, false, result.content);
+  assert.deepEqual(await state(), { ...before, text: true });
   await editor.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
   await editor.waitFor({ state: "hidden" });
-  // Once the dialog is closed, the list opens the review of the proposal that waited.
-  await page.getByRole("tab", { name: /^AI/ }).click();
-  await page
-    .locator(".pg-proposal-card")
-    .filter({ hasText: "ダイアログの間に届く提案" })
-    .getByRole("button", { name: "確認", exact: true })
-    .click();
-  const after = await page.evaluate(() => {
-    const pg = window.playground;
-    return {
-      masters: pg.canvas.editor.deck.masters?.length ?? 0,
-      pending: pg.proposals.tools.pending().map((p) => p.id),
-      shown: pg.reviewId ?? null,
-    };
-  });
-  assert.deepEqual(after, { masters: proposed.masters + 1, pending: [proposed.id], shown: proposed.id });
+  assert.deepEqual(await state(), { masters: before.masters + 1, text: true });
   assert.deepEqual(errors, []);
-});
-
-test("a revision takes the place of the proposal under review, and another proposal waits", async ({ page }) => {
-  await page.goto(serverURL("playground"));
-  const propose = (text: string, { proposalId, slide = 0 }: { proposalId?: string; slide?: number } = {}) =>
-    page.evaluate(
-      ({ text, proposalId, slide }) => {
-        const { canvas, proposals } = window.playground;
-        const result = proposals.tools.execute("propose_edits", {
-          baseVersion: canvas.editor.version,
-          label: text,
-          ...(proposalId ? { proposalId } : {}),
-          edits: [{ type: "setSlideProps", slideId: canvas.editor.deck.slides[slide]!.id, props: { notes: text } }],
-        });
-        if (result.isError) throw new Error(result.content);
-        return JSON.parse(result.content).proposalId as string;
-      },
-      { text, proposalId, slide },
-    );
-  const reviewId = () => page.evaluate(() => window.playground.reviewId ?? null);
-  // A proposal that arrives while the person is doing nothing else opens its review at once (L9).
-  const first = await propose("最初の提案");
-  assert.equal(await reviewId(), first);
-  await page.locator(".pg-review-bar-title").filter({ hasText: "最初の提案" }).waitFor();
-  const revision = await propose("改訂した提案", { proposalId: first });
-  assert.notEqual(revision, first);
-  assert.equal(await reviewId(), revision);
-  // The review keeps the title of the proposal and says that a revision arrived (R8, B1).
-  await page.locator(".pg-review-notice").filter({ hasText: "改訂" }).waitFor();
-  // Another request's proposal, on another slide, waits in the list instead of taking over the review.
-  await propose("別の提案", { slide: 1 });
-  assert.equal(await reviewId(), revision);
-  await page.locator(".pg-proposal-card[data-new]").filter({ hasText: "別の提案" }).waitFor({ state: "attached" });
 });
 
 test("a modal in a shadow root blocks automatic and explicit reviews until closed", async ({ page }) => {
@@ -499,119 +416,4 @@ test("a modal in a shadow root blocks automatic and explicit reviews until close
     [false, false],
     [true, true],
   ]);
-});
-
-/** The proposal the agent sends with the notes of a slide, on the document as it is now. */
-function proposeNotes(page: import("playwright/test").Page, text: string, slide = 0) {
-  return page.evaluate(
-    ({ text, slide }) => {
-      const { canvas, proposals } = window.playground;
-      const result = proposals.tools.execute("propose_edits", {
-        baseVersion: canvas.editor.version,
-        label: text,
-        request: text,
-        edits: [{ type: "setSlideProps", slideId: canvas.editor.deck.slides[slide]!.id, props: { notes: text } }],
-      });
-      if (result.isError) throw new Error(result.content);
-      return JSON.parse(result.content).proposalId as string;
-    },
-    { text, slide },
-  );
-}
-
-test("the notice's 元に戻す can be pressed over the next review, which redraws on the result", async ({ page }) => {
-  await page.goto(serverURL("playground"));
-  const first = await proposeNotes(page, "最初のノート");
-  const next = await proposeNotes(page, "次のノート", 1);
-  assert.equal(await page.evaluate(() => window.playground.reviewId), first);
-  await page.locator(".pg-review-accept").click();
-  assert.equal(await page.evaluate(() => window.playground.reviewId), next);
-  // A real click reaches the notice, so nothing the review draws covers it (decision 2).
-  await page.locator(".pg-notice").getByRole("button", { name: "元に戻す" }).click();
-  const after = await page.evaluate(() => ({
-    notes: window.playground.canvas.editor.deck.slides[0]!.notes ?? "",
-    reviewId: window.playground.reviewId,
-  }));
-  assert.equal(after.reviewId, next);
-  assert.notEqual(after.notes, "最初のノート");
-  await page.locator(".pg-review-accept").filter({ hasText: "すべて反映" }).waitFor();
-  assert.equal(await page.locator(".pg-review-accept").isEnabled(), true);
-});
-
-test("the group of overlapping proposals keeps its text readable in light and dark VS Code themes", async ({ page }) => {
-  await page.goto(serverURL("playground"));
-  await proposeNotes(page, "表紙のノートを短くする");
-  await proposeNotes(page, "表紙のノートを強調する");
-  await page.evaluate(() => window.playground.closeReview());
-  const group = page.locator(".pg-proposal-group-warn");
-  await group.waitFor({ state: "attached" });
-  const contrasts = () =>
-    group.evaluate((node) => {
-      const channels = (color: string) => {
-        const numbers = color.match(/[\d.]+/g)!.map(Number);
-        return color.startsWith("color(") ? numbers.slice(0, 3).map((value) => value * 255) : numbers.slice(0, 3);
-      };
-      const luminance = (color: string) => {
-        const [r, g, b] = channels(color).map((value) => {
-          const c = value / 255;
-          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-      };
-      const ground = luminance(getComputedStyle(node).backgroundColor);
-      const contrast = (selector: string) => {
-        const text = luminance(getComputedStyle(node.querySelector(selector)!).color);
-        return (Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05);
-      };
-      return { title: contrast(".pg-proposal-group-title"), warning: contrast(".pg-proposal-warn"), names: contrast("li") };
-    });
-  for (const [part, ratio] of Object.entries(await contrasts())) assert.ok(ratio >= 4.5, `light ${part}: ${ratio.toFixed(2)}`);
-  // The variables a dark VS Code theme gives the webview, on the class VS Code puts on the body.
-  await page.evaluate(() => {
-    document.body.classList.add("vscode-dark");
-    const theme: Record<string, string> = {
-      "--vscode-foreground": "#cccccc",
-      "--vscode-descriptionForeground": "#9d9d9d",
-      "--vscode-editor-background": "#1f1f1f",
-      "--vscode-sideBar-background": "#181818",
-      "--vscode-input-background": "#313131",
-      "--vscode-panel-border": "#2b2b2b",
-    };
-    for (const [name, value] of Object.entries(theme)) document.documentElement.style.setProperty(name, value);
-  });
-  for (const [part, ratio] of Object.entries(await contrasts())) assert.ok(ratio >= 4.5, `dark ${part}: ${ratio.toFixed(2)}`);
-});
-
-test("the columns of a comparison keep their gap, so the chosen one's outline clears the next caption", async ({ page }) => {
-  await page.goto(serverURL("playground"));
-  await proposeNotes(page, "表紙のノートを短くする");
-  await proposeNotes(page, "表紙のノートを強調する");
-  await page.locator(".pg-review-choice").nth(1).waitFor();
-  const rows = await page.locator(".pg-review-columns").evaluateAll((nodes) =>
-    nodes.map((row) => {
-      const box = row.getBoundingClientRect();
-      const gap = Number.parseFloat(getComputedStyle(row).columnGap);
-      const figures = [...row.querySelectorAll<HTMLElement>(".pg-review-figure")].map((figure) => {
-        const rect = figure.getBoundingClientRect();
-        const style = getComputedStyle(figure);
-        const outline = figure.hasAttribute("data-chosen")
-          ? Number.parseFloat(style.outlineOffset) + Number.parseFloat(style.outlineWidth)
-          : 0;
-        return { left: rect.left, right: rect.right, outline };
-      });
-      return { left: box.left, right: box.right, gap, figures };
-    }),
-  );
-  assert.ok(rows.length > 0);
-  for (const row of rows) {
-    assert.equal(row.figures.length, 3, "The slide before the proposals and the two proposals");
-    assert.ok(row.figures[0]!.left >= row.left - 0.5 && row.figures.at(-1)!.right <= row.right + 0.5, "The columns fit the card");
-    for (const [i, figure] of row.figures.slice(1).entries()) {
-      const before = row.figures[i]!;
-      assert.ok(figure.left - before.right >= row.gap - 0.5, `column ${i + 1} keeps the gap: ${figure.left - before.right}`);
-      // The outline of the chosen column leaves room before the caption of the column next to it (U2).
-      assert.ok(figure.left - (before.right + before.outline) >= 8, "The outline clears the next caption");
-      assert.ok(figure.left - figure.outline - before.right >= 8, "The outline clears the caption before it");
-    }
-  }
 });

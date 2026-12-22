@@ -20,7 +20,6 @@ export const phrases = {
     weeklyNote: "Updated weekly.",
     monthlyNote: "Updated monthly.",
     bothSlidesNote: "Reviewed 2026-12",
-    deskNote: "Checked by the service desk.",
     stepsNote: "Next steps",
   },
   ja: {
@@ -39,7 +38,6 @@ export const phrases = {
     weeklyNote: "毎週更新します。",
     monthlyNote: "毎月更新します。",
     bothSlidesNote: "2026-12 確認済み",
-    deskNote: "サービスデスクが確認しました。",
     stepsNote: "次のステップ",
   },
 } as const satisfies Record<Language, Record<string, string | readonly string[]>>;

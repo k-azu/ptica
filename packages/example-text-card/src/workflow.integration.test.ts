@@ -36,23 +36,21 @@ function plain(editor: Editor, name: string) {
     .paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join(""))
     .join("\n");
 }
-it("runs capability discovery, a proposal alongside a person's edit, acceptance and undo without naming the extension in the core", () => {
+it("runs capability discovery, a command alongside a person's edit, and undo without naming the extension in the core", () => {
   const { editor, tools } = setup();
   const capabilities = JSON.parse(tools.execute("get_extensions", {}).content);
   expect(capabilities.commands.some((c: { name: string }) => c.name === "example.textCard.title")).toBe(true);
   expect(JSON.parse(tools.execute("read_deck", { includeElements: true }).content).slides[0].elements[0].textSlots.title).toBe("見出し");
-  const response = tools.execute("propose_extension", {
-    baseVersion: 0,
-    command: "example.textCard.title",
-    arguments: { elementId: "card", text: "AIの見出し" },
-    label: "見出し",
-  });
-  expect(response.isError, response.content).toBe(false);
-  expect(plain(editor, "title")).toBe("見出し");
   // A person edits another target meanwhile. An edit to the same card would conflict.
   editor.transact({ operations: [{ type: "setSlideProps", slideId: editor.deck.slides[0]!.id, props: { notes: "人間のメモ" } }] });
   const before = editor.deck;
-  expect(tools.accept(JSON.parse(response.content).proposalId).ok).toBe(true);
+  const response = tools.execute("run_extension_command", {
+    baseVersion: 0,
+    command: "example.textCard.title",
+    arguments: { elementId: "card", text: "AIの見出し" },
+    title: "見出し",
+  });
+  expect(response.isError, response.content).toBe(false);
   expect(plain(editor, "title")).toBe("AIの見出し");
   expect(editor.deck.slides[0]!.notes).toBe("人間のメモ");
   editor.undo();
@@ -105,13 +103,12 @@ it("保存と未登録での再読込を保ち、PPTXへネイティブ文字を
 it("拡張Commandを知らない汎用LLMツールも本文領域を編集できる", () => {
   const editor = new Editor(sample());
   const tools = createDeckTools(editor);
-  const response = tools.execute("propose_edits", {
+  const response = tools.execute("edit_deck", {
     baseVersion: 0,
-    label: "汎用の本文編集",
+    title: "汎用の本文編集",
     edits: [{ type: "setPlainText", elementId: "card", textSlot: "body", text: "汎用ツールの本文" }],
   });
   expect(response.isError, response.content).toBe(false);
-  expect(tools.accept(JSON.parse(response.content).proposalId).ok).toBe(true);
   expect(plain(editor, "body")).toBe("汎用ツールの本文");
   expect(plain(editor, "title")).toBe("見出し");
 });
@@ -119,13 +116,12 @@ it("拡張Commandを知らない汎用LLMツールも本文領域を編集でき
 it("an LLM adds a card whose body has several lines and an empty line", () => {
   const { tools, editor } = setup();
   const input = { title: "", body: "一行目\r\n\r\n三行目" };
-  const response = tools.execute("propose_edits", {
+  const response = tools.execute("edit_deck", {
     baseVersion: 0,
-    label: "複数行",
+    title: "複数行",
     edits: [{ type: "addContent", slideId: "s", content: { type: "custom", extension: TEXT_CARD_ID, id: "multiline", width: 320, input } }],
   });
   expect(response.isError, response.content).toBe(false);
-  expect(tools.accept(JSON.parse(response.content).proposalId).ok).toBe(true);
   const paragraphs = getTextBody(editor.deck, "multiline", undefined, "body").paragraphs;
   expect(paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join(""))).toEqual(["一行目", "", "三行目"]);
   expect(paragraphs[1]!.endStyle.size).toBe(1800);

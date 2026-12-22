@@ -5,8 +5,8 @@
 import type { FontChoice } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
 import type { Deck, Diagnostic, ImageAsset, Operation } from "@ptica/extension-office/model";
-import { type HostDocument, type ProposalPreview, ToolError } from "@ptica/host-tools";
-import type { LayoutCommand, ProposalListInput, ReviewInput } from "@ptica/llm-tools";
+import { type HostDocument, type TextMeasurement, ToolError } from "@ptica/host-tools";
+import type { ChangeEntry, LayoutCommand } from "@ptica/llm-tools";
 import Type, { type Static, type TSchema } from "typebox";
 import Value from "typebox/value";
 
@@ -26,19 +26,13 @@ const None = Type.Undefined();
 const Done = Type.Literal(true);
 const method = <A extends TSchema, R extends TSchema>(args: A, result: R) => ({ args, result });
 
-/** The proposals as the AI tab's list shows them, built by `proposalListInput`. */
-const Proposals = Opaque<ProposalListInput>();
 /** A version of the document, in the stored form, with the images that the receiver does not have yet. */
 const DocumentState = { deck: Opaque<StoredDeck>(), version: Type.Number(), images: Images };
 const Snapshot = Type.Object({
   ...DocumentState,
-  /** The proposal that the extension is accepting, if any. */
-  accepting: Type.Union([Type.String(), Type.Null()]),
   extensions: Capabilities,
   title: Type.String(),
   dirty: Type.Boolean(),
-  /** The proposals, so that a view that opens again lists them and can review, accept and send them back. */
-  proposals: Proposals,
 });
 export type Snapshot = Static<typeof Snapshot>;
 const DocumentPatch = Type.Object({
@@ -48,37 +42,10 @@ const DocumentPatch = Type.Object({
   images: Images,
 });
 export type DocumentPatch = Static<typeof DocumentPatch>;
-/**
- * What the user applies: the proposal, the version they reviewed (the host refuses another one, D10), and their choice
- * of alternative, of the parts to apply and of what to tell the agent.
- */
-const Accept = Type.Object({
-  id: Type.String(),
-  reviewedVersion: Type.Optional(Type.Number()),
-  variant: Type.Optional(Type.Number()),
-  units: Type.Optional(Type.Array(Type.String())),
-  comment: Type.Optional(Type.String()),
-});
-/** The proposals the user sends back. A group of overlapping proposals goes back together. */
-const Reject = Type.Object({ ids: Type.Array(Type.String()), comment: Type.Optional(Type.String()) });
-/**
- * How a decision ended. A refusal the user can act on is not an error: the view says why in its own words, and the
- * message is for developers.
- */
-const DecisionResult = Type.Object({
-  ok: Type.Boolean(),
-  /** The accept named a proposal that a revision had already replaced (D10, notice B2). */
-  revised: Type.Optional(Type.Boolean()),
-  /** The document changed after the user looked at the proposal (D10). */
-  changed: Type.Optional(Type.Boolean()),
-  message: Type.Optional(Type.String()),
-});
-
 /** The requests that the view sends and the extension host handles. */
 export const hostMethods = {
   state: method(None, Snapshot),
   ready: method(None, Done),
-  showProposal: method(Type.Object({ id: Type.String() }), Done),
   transact: method(
     Type.Object({ baseVersion: Type.Number(), operations: Operations, images: Images, mergeKey: Type.Optional(Type.String()) }),
     /** The operations that the host committed, when its rules made something else of the edit. */
@@ -94,8 +61,13 @@ export const hostMethods = {
   importPptx: method(None, Done),
   open: method(None, Done),
   exportPptx: method(None, Done),
-  accept: method(Accept, DecisionResult),
-  reject: method(Reject, DecisionResult),
+  /** What agents changed, the change written last first, with what the document at `version` says about each part. */
+  changes: method(None, Type.Object({ version: Type.Number(), changes: Type.Array(Opaque<ChangeEntry>()) })),
+  /**
+   * Takes a change back, whole or only the parts with the given keys. The document arrives as any other change. False
+   * when none of it was in the document any more.
+   */
+  revertChange: method(Type.Object({ id: Type.String(), keys: Type.Optional(Type.Array(Type.String())) }), Type.Boolean()),
 };
 
 const ImageInfo = { mimeType: Type.Unsafe<ImageAsset["mimeType"]>(Type.String()), pixelWidth: Type.Number(), pixelHeight: Type.Number() };
@@ -125,31 +97,22 @@ export const viewMethods = {
     Type.Object({ deck: Opaque<StoredDeck>(), command: Opaque<LayoutCommand>() }),
     Type.Object({ images: Images, operations: Operations }),
   ),
-  measure: method(Opaque<ProposalPreview>(), Operations),
+  measure: method(Opaque<TextMeasurement>(), Operations),
   prepare_imported_tables: method(Opaque<StoredDeck>(), Operations),
 };
 
 /** The messages that the extension host sends to the view on its own. */
 const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("state"), state: Snapshot }),
-  Type.Object({ kind: Type.Literal("accepting"), id: Type.Union([Type.String(), Type.Null()]) }),
   Type.Object({ kind: Type.Literal("patch"), patch: DocumentPatch }),
   Type.Object({ kind: Type.Literal("file_state"), title: Type.String(), dirty: Type.Boolean() }),
   Type.Object({ kind: Type.Literal("focus_canvas") }),
   Type.Object({ kind: Type.Literal("release_image"), id: Type.String() }),
-  Type.Object({
-    kind: Type.Literal("proposal"),
-    id: Type.String(),
-    /** The proposal that this one revises, which the view replaces in its review and list. */
-    replaces: Type.Optional(Type.String()),
-    label: Type.String(),
-    version: Type.Number(),
-    /** The proposal as the review screen shows it, built by `reviewInput`, or null when the store lost it. */
-    review: Type.Union([Opaque<ReviewInput>(), Type.Null()]),
-    images: Images,
-  }),
-  /** The pending proposals changed: one arrived, one closed, or the agent took one back. */
-  Type.Object({ kind: Type.Literal("proposals"), proposals: Proposals }),
+  /**
+   * An agent made the change `arrived`, or the document changed in a way that can move what is left of the changes. The
+   * view asks for `changes` when it shows them, since the document changes with every key that the person types.
+   */
+  Type.Object({ kind: Type.Literal("changes"), arrived: Type.Optional(Type.String()) }),
 ]);
 export type HostEvent = Static<typeof HostEvent>;
 const events = new Map<unknown, TSchema>(HostEvent.anyOf.map((schema) => [schema.properties.kind.const, schema]));

@@ -1,6 +1,5 @@
 // What the review screen is given. It is plain data, so a host that keeps the proposals in another process computes it
-// there and posts it to the view. `reviewInput` of @ptica/llm-tools builds exactly this shape; the editor declares it
-// itself so that the UI does not depend on the tools.
+// there and posts it to the view.
 
 import type { Changes, Deck, ImageAsset, UnitMember } from "@ptica/core/app-api";
 

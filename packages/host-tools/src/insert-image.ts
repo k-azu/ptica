@@ -1,15 +1,17 @@
-// The input of propose_image, which is both its published definition and the check at run time, and the default
+// The input of insert_image, which is both its published definition and the check at run time, and the default
 // placement of the image. It reads no files, so every host shares it, including the headless page of the evaluation.
 import { type Deck, EMU_PER_POINT, type ImageAsset } from "@ptica/core/app-api";
 import { type Static, Type } from "typebox";
 
 const imageFields = {
-  baseVersion: Type.Integer({ minimum: 0 }),
+  baseVersion: Type.Integer({ minimum: 0, description: "Version of the deck that you read" }),
   slideId: Type.String({ minLength: 1 }),
   path: Type.String({ minLength: 1, pattern: "\\S" }),
   id: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9._:-]+$" })),
-  label: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
-  proposalId: Type.Optional(Type.String()),
+  title: Type.Optional(Type.String({ description: "As in edit_deck. The default is Insert image." })),
+  request: Type.Optional(Type.String()),
+  summary: Type.Optional(Type.String()),
+  changeId: Type.Optional(Type.String({ description: "The change that this adds to, as in edit_deck" })),
   mode: Type.Optional(
     Type.Enum(["contain", "cover"], {
       description:
@@ -47,16 +49,16 @@ const imageFields = {
     ),
   ),
 };
-export const ProposeImageInput = Type.Object({ document: Type.String(), ...imageFields }, { additionalProperties: false });
-export type ImageProposalInput = Static<typeof ProposeImageInput>;
+export const InsertImageInput = Type.Object({ document: Type.String(), ...imageFields }, { additionalProperties: false });
+export type InsertImage = Static<typeof InsertImageInput>;
 /**
  * The box in points that the image fits in: the frame that the agent gave, or a box centered on the slide that fits the
  * image in 70% of the slide's width and height.
  */
-export function imageProposalRect(
+export function imageRect(
   deck: Deck,
   image: Pick<ImageAsset, "pixelWidth" | "pixelHeight">,
-  frame?: ImageProposalInput["frame"],
+  frame?: InsertImage["frame"],
 ): { x: number; y: number; width: number; height: number } {
   if (frame) return { x: frame.x, y: frame.y, width: frame.width, height: frame.height };
   const scale = Math.min((deck.slideSize.cx * 0.7) / image.pixelWidth, (deck.slideSize.cy * 0.7) / image.pixelHeight);

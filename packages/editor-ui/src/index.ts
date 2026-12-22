@@ -24,7 +24,7 @@ export {
 // What a host tells the person at the foot of the editing area, in place of a notification of its own application.
 export type { EditorNotice, EditorNoticeAction } from "./notices.ts";
 export { detailsBlock, type FieldOptions, PropertyFields } from "./property-fields.ts";
-// What a host gives the proposal list of the AI tab. `proposalListInput` of @ptica/llm-tools builds this shape.
+// What a host gives the proposal list of the AI tab.
 export type {
   ProposalCardResult,
   ProposalDecision,
@@ -55,7 +55,7 @@ export {
   type Size,
   scaleSlide,
 } from "./review/review-focus.ts";
-// What a host gives the review screen of the StandardEditor. `reviewInput` of @ptica/llm-tools builds this shape.
+// What a host gives the review screen of the StandardEditor.
 export type {
   ReviewAccept,
   ReviewBlock,

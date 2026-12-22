@@ -175,7 +175,7 @@ export const Content = Type.Union([
       Type.String({
         minLength: 1,
         maxLength: 1024,
-        description: "Workspace image path (PNG/JPEG/GIF/SVG). Supported hosts import it as part of the proposal.",
+        description: "Workspace image path (PNG/JPEG/GIF/SVG). Supported hosts import it with the edit.",
       }),
     ),
     ...dimensions,

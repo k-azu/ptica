@@ -1,23 +1,18 @@
 // The person's edits from a view of the document, as the extension host applies them to the document session. It needs
-// nothing of VS Code, as proposal-decisions.ts.
+// nothing of VS Code.
 import { sameJson } from "@ptica/extension-office/app-api";
-import { ToolError, toolError } from "@ptica/host-tools";
-import type { OpenDocument } from "./open-documents.ts";
-import { acceptWithImages } from "./proposal-decisions.ts";
+import { toolError } from "@ptica/host-tools";
+import { FROM_VIEW, type OpenDocument } from "./open-documents.ts";
 import type { HostArgs, HostResult } from "./protocol.ts";
 
 /**
  * Applies an edit that the view wrote for `baseVersion`. An edit written for an earlier version is refused with
- * stale-write, and the view rebases it on what changed and sends it again. An accept in progress goes first, so that the
- * edit is not refused for good. `reload` takes the document of VS Code in again, after the Editor could not commit what
- * the host wrote (resync-required).
+ * stale-write, and the view rebases it on what changed and sends it again.
  */
 export async function applyViewEdit(
-  model: Pick<OpenDocument, "session" | "images" | "decisions">,
+  model: Pick<OpenDocument, "session" | "images" | "stagedImages">,
   input: HostArgs<"transact">,
-  reload: () => void,
 ): Promise<HostResult<"transact">> {
-  await model.decisions.settled();
   if (input.baseVersion !== model.session.editor.version)
     throw toolError("stale-write", "The document changed.", { version: model.session.editor.version });
   const proposal = model.session.editor.propose({ baseVersion: input.baseVersion, operations: input.operations, origin: "user" });
@@ -28,11 +23,11 @@ export async function applyViewEdit(
   }
   // Typing that the view sends in several calls makes one step of undo, as in the view's own editor.
   const mergeKey = input.mergeKey ? { mergeKey: input.mergeKey } : {};
+  Object.assign(model.stagedImages, input.images);
   try {
-    await acceptWithImages(model, input.images, () => model.session.apply(input.operations, input.baseVersion, mergeKey));
-  } catch (error) {
-    if (error instanceof ToolError && error.body.code === "resync-required") reload();
-    throw error;
+    await model.session.apply(input.operations, input.baseVersion, { ...mergeKey, origin: FROM_VIEW });
+  } finally {
+    for (const id of Object.keys(input.images)) delete model.stagedImages[id];
   }
   // The rules of the document can make something else of an edit that the view rebased, such as moving a line along.
   const same = sameJson(proposal.operations, input.operations);

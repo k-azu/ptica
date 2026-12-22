@@ -50,12 +50,12 @@ const session = new TextEditing({
 });
 
 export function start() {
-  const pending = tools.execute("propose_edits", {
+  const edited = tools.execute("edit_deck", {
     baseVersion: editor.version,
-    label: "本文",
+    title: "本文",
     edits: [{ type: "setPlainText", elementId: "title", text: "本" }],
   });
-  if (pending.isError || !tools.accept(JSON.parse(pending.content).proposalId).ok) throw new Error("編集提案を確定できません");
+  if (edited.isError) throw new Error(edited.content);
   const slide = sdk.renderSlide(editor.deck, "s").element;
   document.body.append(slide);
   const text = slide.querySelector<HTMLElement>('[data-element-id="title"] .cx-text');

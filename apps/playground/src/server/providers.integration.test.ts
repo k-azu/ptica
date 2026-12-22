@@ -87,18 +87,18 @@ describe("openaiProvider", () => {
   it("defines function tools from the shared definitions and maps function calls", async () => {
     const { provider, sent } = fake([
       { type: "reasoning", id: "r1", summary: [] },
-      { type: "function_call", id: "fc1", call_id: "c1", name: "propose_edits", arguments: '{"baseVersion":0}' },
+      { type: "function_call", id: "fc1", call_id: "c1", name: "edit_deck", arguments: '{"baseVersion":0}' },
       { type: "function_call", id: "fc2", call_id: "c2", name: "read_deck", arguments: "{壊れた" },
     ]);
     const turn = await provider.turn(request({ kind: "user", text: "変えて" }));
     const params = sent[0]!;
     expect(params.instructions).toBe("sys");
     expect(params.input).toEqual([{ role: "user", content: "変えて" }]);
-    expect(params.tools?.[1]).toMatchObject({ type: "function", name: "propose_edits", strict: false });
+    expect(params.tools?.[1]).toMatchObject({ type: "function", name: "edit_deck", strict: false });
     expect(turn.stop).toBe("tool_use");
     // 引数の JSON が壊れていたら、文字列のまま渡す（tool の検証のエラーとして LLM に返る）。
     expect(turn.toolCalls).toEqual([
-      { id: "c1", name: "propose_edits", input: { baseVersion: 0 } },
+      { id: "c1", name: "edit_deck", input: { baseVersion: 0 } },
       { id: "c2", name: "read_deck", input: "{壊れた" },
     ]);
     // 推論の項目も含めて履歴に残す。

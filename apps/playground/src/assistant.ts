@@ -1,7 +1,7 @@
 // The tool use loop that asks an LLM to edit the document. The tools run against the Editor in the browser.
-// The LLM's changes become proposals, and the document does not change until the user applies one.
+// The LLM's changes go into the document at once, and the user can take them back.
 // The development server (src/server/) hides how the APIs (Claude, OpenAI) differ, so this handles one shape, Turn.
-import type { DeckTools } from "@ptica/llm-tools";
+import type { DeckTools, ToolResult } from "@ptica/llm-tools";
 import type { Turn, TurnRequest } from "./server/types.ts";
 
 /** Sends one request. The playground relays it to the development server's /api/assistant. */
@@ -14,9 +14,10 @@ export type AssistantEvent =
 
 export const SYSTEM_PROMPT = [
   "あなたは、ユーザーといっしょにスライドを編集するアシスタントです。",
-  "文書は read_deck で読み、変更は propose_edits で提案します。提案はユーザーが内容を確認して反映したときに文書が変わるので、",
-  "提案した時点では「反映しました」ではなく「提案しました」と伝えてください。",
-  "propose_edits がエラーや競合を返したら、内容を読んで直し、必要なら read_deck で読み直してから提案し直してください。",
+  "文書は read_deck で読み、edit_deck で編集します。編集はその場で文書に入り、ユーザーはあとから元に戻せます。",
+  "同じ依頼の続きの編集には、edit_deck が返した changeId を渡してください。",
+  "ユーザーも同じ文書を編集しています。edit_deck が edit-conflict を返したら、read_deck で読み直し、ユーザーの編集を残してやり直してください。",
+  "ユーザーが元に戻した変更は、頼まれるまでやり直さないでください。",
   "返答は日本語で、短くまとめてください。",
 ].join("\n");
 
@@ -30,7 +31,7 @@ const MAX_TURNS = 12;
 export async function runAssistant(
   prompt: string,
   history: unknown[],
-  tools: Pick<DeckTools, "execute" | "definitions">,
+  tools: Pick<DeckTools, "definitions"> & { execute(name: string, input: unknown): Promise<ToolResult> },
   send: SendTurn,
   onEvent: (event: AssistantEvent) => void,
 ): Promise<unknown[]> {
@@ -52,11 +53,12 @@ export async function runAssistant(
     if (reply.stop !== "tool_use") return current;
 
     // The results of the tool calls of one reply go back together.
-    const results = reply.toolCalls.map((call) => {
-      const result = tools.execute(call.name, call.input);
-      onEvent({ kind: "tool", name: call.name, input: call.input, result: result.content, isError: result.isError });
-      return { id: call.id, content: result.content, isError: result.isError };
-    });
+    const results: Extract<TurnRequest["input"], { kind: "toolResults" }>["results"] = [];
+    for (const { id, name, input } of reply.toolCalls) {
+      const { content, isError } = await tools.execute(name, input);
+      onEvent({ kind: "tool", name, input, result: content, isError });
+      results.push({ id, content, isError });
+    }
     input = { kind: "toolResults", results };
   }
   onEvent({ kind: "error", text: `tool の呼び出しが ${MAX_TURNS} 回を超えたので打ち切りました` });

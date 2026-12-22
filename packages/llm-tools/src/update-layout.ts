@@ -81,7 +81,7 @@ export function updateLayout(
   measure?: TextMeasurer,
   model?: import("@ptica/core/validation").ModelValidation,
 ): Operation[] {
-  // 非同期ホストの提案では先行した本文編集が未計測のことがある。配置から外す前に現在の枠を確定する。
+  // A host measures text only when a write commits, so an earlier edit of the text can be unmeasured here. Settle its frame before it leaves the layout.
   const before = edit.remove?.length && measure ? reflowSlide(deck, edit.slideId, measure) : [];
   for (const op of before) deck = applyOperation(deck, op).deck;
   const slide = deck.slides.find((s) => s.id === edit.slideId);

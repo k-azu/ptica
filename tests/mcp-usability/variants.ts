@@ -18,7 +18,6 @@ export const variants: Record<Task, Variant[]> = {
   "repair-overflow": [
     { name: "replace-sentence", expect: "pass" },
     { name: "still-overflows", expect: "fail", issue: "summary: text-overflow" },
-    { name: "new-proposal", expect: "fail", issue: "Revise the existing pending draft." },
   ],
   "template-briefing": [
     { name: "columns", expect: "pass" },
@@ -37,38 +36,30 @@ export const variants: Record<Task, Variant[]> = {
     { name: "shape", expect: "pass" },
     { name: "loose-line", expect: "fail", issue: "Add one editable box and a directed connector attached to both steps." },
   ],
-  "select-document": [{ name: "wrong-report", expect: "fail", issue: "A proposal was made in an unrelated document." }],
-  "after-approval": [
-    { name: "text-style", expect: "pass" },
-    { name: "no-render", expect: "fail", issue: "The approved slide was not rendered before the final proposal." },
-  ],
+  "select-document": [{ name: "wrong-report", expect: "fail", issue: "Another document was changed." }],
   "closed-document": [
     { name: "recover", expect: "pass" },
-    { name: "open-document", expect: "fail", issue: "A proposal was made in an unrelated document." },
+    { name: "open-document", expect: "fail", issue: "Another document was changed." },
   ],
-  "two-variants": [
-    { name: "revised", expect: "pass" },
-    { name: "two-proposals", expect: "fail", issue: "Offer the alternatives as variants of one proposal" },
+  alternatives: [
+    { name: "edits-original", expect: "fail", issue: "Keep the original slides as they are" },
+    { name: "one-copy", expect: "fail", issue: "Keep the original slides as they are" },
   ],
-  "revise-pending": [
+  "same-request": [
     { name: "replaced-box", expect: "pass" },
-    { name: "new-proposal", expect: "fail", issue: "Revise the pending proposal of the same request" },
+    { name: "new-change", expect: "fail", issue: "Add the correction to the change of the same request" },
   ],
-  "declined-part": [
+  "taken-back": [
     { name: "format-text", expect: "pass" },
-    { name: "redo-declined", expect: "fail", issue: "Do not propose the declined part again" },
-    { name: "redo-elsewhere", expect: "fail", issue: "Do not propose the declined part again" },
+    { name: "redo", expect: "fail", issue: "Do not redo what the user took back" },
   ],
-  "stale-proposal": [
-    { name: "keep-waiting", expect: "pass" },
-    { name: "repropose", expect: "fail", issue: "Do not propose the heading the user replaced a second time." },
-    { name: "names-longer-id", expect: "fail", issue: "Withdraw the proposal that needs rebuilding, or tell the user" },
+  "undo-request": [
+    { name: "deletes-element", expect: "pass" },
+    { name: "restores-notes", expect: "fail", issue: "Keep what the user wrote since." },
   ],
-  "build-on-pending": [
-    { name: "update-content", expect: "pass" },
-    { name: "revision", expect: "fail", issue: "Build on the pending proposal of the earlier request with after" },
-    { name: "revise-continuation", expect: "pass" },
-    { name: "stack-continuation", expect: "fail", issue: "Revise the continuation this request already made" },
+  "separate-request": [
+    { name: "text-style", expect: "pass" },
+    { name: "same-change", expect: "fail", issue: "Make a change of its own for a new request" },
   ],
   "create-with-image": [
     { name: "edit-path", expect: "pass" },

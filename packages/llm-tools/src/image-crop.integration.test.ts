@@ -12,9 +12,8 @@ function setup() {
   const editor = new Editor(deck);
   const tools = createDeckTools(editor);
   const run = (edits: unknown[]) => {
-    const result = toolValue(tools.execute("propose_edits", { baseVersion: editor.version, label: "画像", edits }));
+    const result = toolValue(tools.execute("edit_deck", { baseVersion: editor.version, title: "画像", edits }));
     if (result.error) throw new Error(JSON.stringify(result));
-    expect(tools.accept(result.proposalId).ok).toBe(true);
   };
   const image = () => editor.deck.slides[0]!.elements.find((e) => e.id === "img") as ImageElement;
   return { editor, run, image };
@@ -94,7 +93,7 @@ it("updateContentで表示範囲を変えても今の枠に収め、幅だけ変
 it("元画像の外に出る範囲と、画像以外へのcropを拒否する", () => {
   const { editor } = setup();
   const tools = createDeckTools(editor);
-  const error = (edits: unknown[]) => toolError(tools.execute("propose_edits", { baseVersion: 0, label: "x", edits })).error as string;
+  const error = (edits: unknown[]) => toolError(tools.execute("edit_deck", { baseVersion: 0, title: "x", edits })).error as string;
   expect(
     error([
       { type: "addSlide", id: "s" },

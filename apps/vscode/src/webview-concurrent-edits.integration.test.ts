@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The person edits in the view while the document changes in the extension host, such as by an agent's write. The view
 // and the host talk by messages, so an edit can be on its way when the other change commits. The host here is the
-// extension's own document, session and edit handler, with VS Code's undo stack kept by the test.
+// extension's own open document and edit handler, with VS Code's undo stack kept by the test.
 //
 // The tests share one view, as the webview module starts once. Each opens its own document in it.
 import {
@@ -14,12 +14,13 @@ import {
   createTextRun,
   type Operation,
 } from "@ptica/extension-office/model";
-import { DocumentSession } from "@ptica/host-tools";
+import type { DocumentSession } from "@ptica/host-tools";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import type { Uri } from "vscode";
+import type { Uri, WebviewPanel } from "vscode";
 import { documentSdk } from "./extensions.ts";
-import { ProposalDecisions } from "./proposal-decisions.ts";
-import { type HostArgs, type Reply, type Request, replyError, type Snapshot } from "./protocol.ts";
+import { ImageTransfer } from "./image-transfer.ts";
+import { createModel, type OpenDocument, showVersion, snapshot } from "./open-documents.ts";
+import { type HostArgs, type Reply, type Request, replyError } from "./protocol.ts";
 import { encodeArchive, SlideDocument, type SlideEdit } from "./slide-document.ts";
 import { applyViewEdit } from "./view-edit.ts";
 
@@ -39,11 +40,8 @@ const moveTo = (elementId: string, x: number): Operation => ({
 });
 
 class Host {
-  document!: SlideDocument;
-  session!: DocumentSession;
-  readonly images = Object.create(null);
-  readonly decisions = new ProposalDecisions();
-  extensions: unknown;
+  model!: OpenDocument;
+  readonly panel = { webview: { postMessage: (message: unknown) => this.post(message) } } as unknown as WebviewPanel;
   /** The edits that VS Code was told of, and how many of them are done. */
   edits: SlideEdit[] = [];
   done = 0;
@@ -53,60 +51,49 @@ class Host {
 
   /** Opens a new document, which the view shows in place of the one before. */
   async open(): Promise<void> {
-    const version = this.session?.editor.version ?? 0;
+    const version = this.model?.session.editor.version ?? 0;
     const path = { path: "/deck.ptica", toString: () => "/deck.ptica" } as Uri;
     const bytes = encodeArchive({ deck: documentSdk().storeDocument(deck()), images: {} });
-    this.document = await SlideDocument.open(path, {
+    const document = await SlideDocument.open(path, {
       read: async () => bytes,
       exists: async () => true,
       write: async () => {},
       remove: async () => {},
     });
-    this.edits = [];
-    this.done = 0;
-    this.document.onEdit = (edit, merged) => {
+    this.model = createModel(document);
+    document.onEdit = (edit, merged) => {
       if (!merged) this.edits.splice(this.done++, Infinity, edit);
     };
-    this.document.onRestore = (data) => this.#patch(() => this.session.ingest(data.deck));
-    this.session = new DocumentSession(documentSdk(), this.document.data.deck, async (next, { mergeKey }) => {
-      this.document.edit(next, this.images, mergeKey);
-      return true;
-    });
+    document.onRestore = (data) => showVersion(this.model, data);
     // The view compares versions, so a new document goes on from the version of the one before.
     for (let i = this.session.editor.version; i <= version; i++) this.session.editor.transact({ operations: [notes(`v${i}`)] });
-    this.document.edit(this.session.editor.deck, {});
+    document.edit(this.session.editor.deck, {});
     this.edits = [];
     this.done = 0;
+    this.model.transfers.set(this.panel, new ImageTransfer());
+    this.model.panels.add(this.panel);
   }
-  snapshot(): Snapshot {
-    const { editor } = this.session;
-    return {
-      deck: editor.deck,
-      version: editor.version,
-      images: {},
-      accepting: null,
-      extensions: this.extensions as Snapshot["extensions"],
-      title: "deck",
-      dirty: false,
-      proposals: { items: [], rebuild: [], history: [] },
-    };
+  get session(): DocumentSession {
+    return this.model.session;
   }
   /** Posts in order: each message reaches the view in a task of its own, as a webview's messages do. */
   post(message: unknown): void {
     setTimeout(() => window.dispatchEvent(new MessageEvent("message", { data: message })));
   }
-  #patch(change: () => readonly Operation[]): void {
-    const baseVersion = this.session.editor.version;
-    const operations = change();
-    if (operations.length)
-      this.post({ kind: "patch", patch: { baseVersion, version: this.session.editor.version, operations, images: {} } });
-  }
-  /** A change that is not the person's, such as an agent's write. The view hears of it later. */
+  /** A change that is not the person's, such as one of the file. The view hears of it later, by itself or with the document. */
   async commit(operations: Operation[], { as = "patch" }: { as?: "patch" | "state" } = {}): Promise<void> {
-    const baseVersion = this.session.editor.version;
-    await this.session.apply(operations, baseVersion);
-    if (as === "state") this.post({ kind: "state", state: this.snapshot() });
-    else this.post({ kind: "patch", patch: { baseVersion, version: this.session.editor.version, operations, images: {} } });
+    if (as === "state") this.model.panels.clear();
+    await this.session.apply(operations, this.session.editor.version);
+    if (as === "patch") return;
+    this.model.panels.add(this.panel);
+    this.post({ kind: "state", state: snapshot(this.model, this.panel) });
+  }
+  /** An agent's write, which waits for the person as the extension lets it. */
+  async write(edits: unknown[], baseVersion = this.session.editor.version): Promise<string> {
+    const settle = async () => void (await this.ask("flush"));
+    const outcome = await this.session.run("edit_deck", { baseVersion, title: "Agent", edits }, { settle });
+    if (!outcome.ok) throw outcome.error;
+    return (outcome.value as { changeId: string }).changeId;
   }
   /** A request of the extension host to the view, with the reply or the error of the view. */
   ask(method: string): Promise<unknown> {
@@ -131,13 +118,10 @@ class Host {
       this.post({ kind: "reply", id: message.id, ...replyError(error) });
     }
   }
-  async #handle({ method, args, extensions }: Request): Promise<unknown> {
-    if (method === "state") {
-      this.extensions = extensions;
-      return this.snapshot();
-    }
+  async #handle({ method, args }: Request): Promise<unknown> {
+    if (method === "state") return snapshot(this.model, this.panel, true);
     if (method === "ready") return true;
-    if (method === "transact") return applyViewEdit(this, args as HostArgs<"transact">, () => {});
+    if (method === "transact") return applyViewEdit(this.model, args as HostArgs<"transact">);
     if (method === "undo") {
       if (this.done) this.edits[--this.done]!.undo();
       return true;
@@ -207,7 +191,7 @@ beforeEach(async () => {
   if (editable()) editable()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await settle();
   await host.open();
-  host.post({ kind: "state", state: host.snapshot() });
+  host.post({ kind: "state", state: snapshot(host.model, host.panel, true) });
   await settle();
   expect([shown("a"), shown("b")]).toEqual(["Hello", "Other"]);
   host.requests.length = 0;
@@ -337,6 +321,87 @@ it("drops an edit that the host does not take, and keeps the one after it", asyn
   await settle();
   expect([host.text("a"), host.text("b")]).toEqual(["Hello", "Other2"]);
   expect([shown("a"), shown("b")]).toEqual(["Hello", "Other2"]);
+});
+
+it("lands an agent's write while the person types elsewhere, and one undo removes it alone", async () => {
+  edit("a");
+  type("1");
+  const written = host.write([{ type: "setPlainText", elementId: "b", text: "By the agent" }]);
+  type("2");
+  await written;
+  await settle();
+  type("3");
+  await settle();
+  expect([shown("a"), shown("b")]).toEqual(["Hello123", "By the agent"]);
+  expect([host.text("a"), host.text("b")]).toEqual(["Hello123", "By the agent"]);
+  // The typing before the write, the write, and the typing after it are steps of one history.
+  host.edits[--host.done]!.undo();
+  host.edits[--host.done]!.undo();
+  await settle();
+  expect([shown("a"), shown("b")]).toEqual(["Hello12", "Other"]);
+  expect(host.session.changes.list()).toMatchObject([{ parts: [{ applied: false }] }]);
+});
+
+it("holds an agent's write until a composition ends, and then refuses it where the person wrote", async () => {
+  const read = host.session.editor.version;
+  await host.session.run("read_deck", {});
+  edit("a");
+  editable()!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  const elsewhere = host.write([{ type: "setPlainText", elementId: "b", text: "By the agent" }], read);
+  const same = expect(host.write([{ type: "setPlainText", elementId: "a", text: "By the agent" }], read)).rejects.toMatchObject({
+    body: { code: "edit-conflict", conflicts: [{ target: "element:a" }] },
+  });
+  await settle();
+  expect(host.text("b")).toBe("Other");
+  compose("変換");
+  await elsewhere;
+  await same;
+  await settle();
+  expect([host.text("a"), host.text("b")]).toEqual(["Hello変換", "By the agent"]);
+});
+
+it("takes a change back after the person edited beside it, and tells the view when the changes may have moved", async () => {
+  const heard: unknown[] = [];
+  const listen = ({ data }: MessageEvent) => data.kind === "changes" && heard.push(data);
+  window.addEventListener("message", listen);
+  const id = await host.write([{ type: "setPlainText", elementId: "b", text: "By the agent" }]);
+  edit("a");
+  type("1");
+  await settle();
+  expect(await host.session.revert(id)).toBe(true);
+  await settle();
+  window.removeEventListener("message", listen);
+  expect([shown("a"), shown("b")]).toEqual(["Hello1", "Other"]);
+  expect(heard).toEqual([{ kind: "changes", arrived: id }, { kind: "changes" }, { kind: "changes" }]);
+});
+
+it("keeps an image whose slide was deleted, for the version that brings the slide back", async () => {
+  const bytes = new Uint8Array([1, 2, 3]);
+  const asset = { id: "photo", kind: "image", mimeType: "image/png", uri: "asset:photo", pixelWidth: 8, pixelHeight: 4 } as const;
+  host.model.stagedImages.photo = bytes;
+  const place = { type: "addImage", slideId: "s2", id: "picture", assetId: "photo", rect: { x: 0, y: 0, width: 80, height: 40 } };
+  const placed = await host.session.run(
+    "edit_deck",
+    { baseVersion: host.session.editor.version, title: "Photo", edits: [place] },
+    { assets: [asset] },
+  );
+  expect(placed.ok).toBe(true);
+  delete host.model.stagedImages.photo;
+  const deleted = await host.write([
+    { type: "deleteSlide", slideId: "s2" },
+    { type: "deleteAsset", assetId: "photo" },
+  ]);
+  const step = host.done;
+  // Undo and redo show versions of their own images, and the last one has none.
+  host.edits[step - 1]!.undo();
+  host.edits[step - 1]!.redo();
+  expect(host.model.document.data.images).toEqual({});
+  await host.session.revert(deleted);
+  expect(host.model.document.data.images.photo).toBe(bytes);
+  host.edits[host.done - 1]!.undo();
+  host.edits[host.done - 1]!.redo();
+  expect(host.session.editor.deck.assets).toEqual([asset]);
+  expect(host.model.document.data.images.photo).toBe(bytes);
 });
 
 it("lets a write that is not the person's wait for a drag, and gives up on a composition that lasts", async () => {

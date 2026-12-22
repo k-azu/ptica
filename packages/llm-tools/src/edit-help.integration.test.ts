@@ -56,7 +56,7 @@ function setup(withChart = true) {
     call,
     editor,
     tools,
-    propose: (...edits: unknown[]) => call("propose_edits", { baseVersion: editor.version, label: "例を実行", edits }),
+    editDeck: (...edits: unknown[]) => call("edit_deck", { baseVersion: editor.version, title: "例を実行", edits }),
   };
 }
 
@@ -86,41 +86,42 @@ it("利用可能な操作の用途と、作成拡張・拡張コマンドの詳�
   const help = call("get_edit_schema", command.arguments);
   expect(help.value).toMatchObject({
     command: "example.noop",
-    tool: "propose_extension",
+    tool: "run_extension_command",
     schema: { required: ["label"] },
   });
   expect(editor.deck).toBe(before);
   expect(editor.version).toBe(version);
 });
 
-it("一覧から個別ヘルプを引き、標準グラフ・列追加・画像注釈の例をそのまま提案できる", { timeout: HEAVY_TEST_TIMEOUT }, () => {
-  const { call, propose } = setup();
+it("applies the examples of a native chart, a new column and an image annotation as the help gives them", {
+  timeout: HEAVY_TEST_TIMEOUT,
+}, () => {
+  const { call, editDeck } = setup();
   const list = call("get_edit_schema", {}).value;
   const ajv = new Ajv2020({ strict: false });
   for (const args of [list.creatable[0].arguments, { type: "insertTableColumn" }, { type: "annotateImage" }]) {
     const help = call("get_edit_schema", args);
     expect(help.isError).toBe(false);
     expect(ajv.validate(help.value.schema, help.value.example), ajv.errorsText()).toBe(true);
-    expect(propose(help.value.example)).toMatchObject({ isError: false, value: { proposalId: expect.any(String) } });
+    expect(editDeck(help.value.example)).toMatchObject({ isError: false, value: { changeId: expect.any(String) } });
   }
   const chart = call("get_edit_schema", list.creatable[0].arguments).value;
   expect(chart).toEqual(call("get_edit_schema", { type: "addContent", extension: "ptica.chart" }).value);
   expect(chart.example).toEqual(nativeChartExample);
   expect(chart.schema.properties.content.required).toEqual(expect.arrayContaining(["width", "input"]));
   const { height: _, ...content } = chart.example.content;
-  expect(propose({ ...chart.example, content }).isError).toBe(false);
+  expect(setup().editDeck({ ...chart.example, content }).isError).toBe(false);
   expect(call("get_edit_schema", { type: "addContent" }).value.creatable).toEqual(list.creatable);
 });
 
 it("列追加の詳細に載った例で値を入れ、表全体の幅と書式を保つ", () => {
-  const { call, editor, tools, propose } = setup();
+  const { call, editor, editDeck } = setup();
   const before = locateElement(editor.deck, "table")!.element;
   if (before.type !== "table") throw new Error("Table not found.");
   const { example } = call("get_edit_schema", { type: "insertTableColumn" }).value;
   expect(example).toMatchObject({ preserveWidth: true });
-  const result = propose(example);
+  const result = editDeck(example);
   expect(result.isError, JSON.stringify(result.value)).toBe(false);
-  expect(tools.accept(result.value.proposalId).ok).toBe(true);
   const after = locateElement(editor.deck, "table")!.element;
   if (after.type !== "table") throw new Error("Table not found.");
   expect(after.frame).toEqual(before.frame);
@@ -156,9 +157,9 @@ it("操作名で詳細を取得でき、用途検索と詳細指定の併用を�
   }
 });
 
-it("列追加の引数と、画像注釈・登録済みグラフの実行できる例をpropose_editsの定義で案内する", () => {
-  const { tools, propose } = setup();
-  const definition = tools.definitions.find(({ name }) => name === "propose_edits")!;
+it("列追加の引数と、画像注釈・登録済みグラフの実行できる例をedit_deckの定義で案内する", () => {
+  const { tools, editDeck } = setup();
+  const definition = tools.definitions.find(({ name }) => name === "edit_deck")!;
   const { properties } = definition.input_schema as { properties: { edits: { items: { anyOf: unknown[] } } } };
   expect(properties.edits.items.anyOf).toContainEqual(
     expect.objectContaining({
@@ -174,16 +175,16 @@ it("列追加の引数と、画像注釈・登録済みグラフの実行でき�
   );
   for (const example of [annotationExample, nativeChartExample]) {
     expect(definition.description).toContain(JSON.stringify(example));
-    expect(propose(example).isError).toBe(false);
+    expect(editDeck(example).isError).toBe(false);
   }
   const bare = setup(false);
-  expect(bare.tools.definitions.find(({ name }) => name === "propose_edits")?.description).not.toContain("ptica.chart");
+  expect(bare.tools.definitions.find(({ name }) => name === "edit_deck")?.description).not.toContain("ptica.chart");
 });
 
-it("未知のaddChartに使える代替例を返し、未登録のホストでは案内しない", () => {
-  const { call, propose } = setup();
+it("answers the unknown addChart with an example that works, and with none on a host without charts", () => {
+  const { call, editDeck } = setup();
   const wrongType = call("get_edit_schema", { type: "addChart" });
-  const wrongEdit = propose({ type: "addChart" });
+  const wrongEdit = editDeck({ type: "addChart" });
   for (const wrong of [wrongType, wrongEdit]) {
     expect(wrong).toMatchObject({
       isError: true,
@@ -192,7 +193,7 @@ it("未知のaddChartに使える代替例を返し、未登録のホストで�
         alternatives: [{ type: "addContent", extension: "ptica.chart" }],
       },
     });
-    expect(propose(wrong.value.alternatives[0].example).isError).toBe(false);
+    expect(setup().editDeck(wrong.value.alternatives[0].example).isError).toBe(false);
   }
   const bare = setup(false);
   expect(bare.call("get_edit_schema", {}).value.creatable).toEqual([]);
@@ -201,11 +202,11 @@ it("未知のaddChartに使える代替例を返し、未登録のホストで�
     value: { lookup: { tool: "get_edit_schema", arguments: {} } },
   });
   expect(bare.call("get_edit_schema", { type: "addChart" }).value).not.toHaveProperty("alternatives");
-  expect(bare.propose({ type: "addChart" }).value).not.toHaveProperty("alternatives");
+  expect(bare.editDeck({ type: "addChart" }).value).not.toHaveProperty("alternatives");
 });
 
 it("distinguishes table creation, cell formatting, and changes to the table structure", () => {
-  const { call, propose } = setup();
+  const { call, editDeck } = setup();
   const first = (query: string) => call("get_edit_schema", { query }).value.matches[0];
   for (const query of [
     "件数列を右揃えにした明細表を新規作成したい",
@@ -224,7 +225,7 @@ it("distinguishes table creation, cell formatting, and changes to the table stru
   ]) {
     const match = first(query!);
     expect(match, query).toMatchObject({ type: "setParagraphStyle", example: { target: { cellRange: { rowSpan: 2 } }, props: { align } } });
-    expect(propose(match.example).isError).toBe(false);
+    expect(editDeck(match.example).isError).toBe(false);
   }
   for (const [query, type] of [
     ["表に列を追加して右揃えにする", "insertTableColumn"],

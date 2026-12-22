@@ -17,7 +17,6 @@ import {
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createPlayground, type Playground } from "./playground.ts";
 
 /** The slide is drawn 960px wide, so 1px is 12700 EMU. */
@@ -373,16 +372,15 @@ it("leaves no guide when a resize lands with Alt, is dropped with Escape or retu
   expect(pg.canvas.editor.deck).toBe(before);
 });
 
-it("shows a proposed star once applied, undone, redone and reloaded", async () => {
+it("shows a star that an agent made, also after an undo, a redo and a reload", async () => {
   const editor = pg.canvas.editor;
-  const response = pg.proposals.tools.execute("propose_extension", {
+  const response = await pg.callTool("run_extension_command", {
     baseVersion: editor.version,
     command: "office.setGeometry",
     arguments: { elementId: "a", shape: { geometry: "star5" } },
-    label: "星形に変更",
+    title: "星形に変更",
   });
   expect(response.isError, response.content).toBe(false);
-  expect(pg.proposals.accept(toolValue(response).proposalId).ok).toBe(true);
   const shown = () => locateElement(pg.canvas.shownDeck(), "a")!.element;
   expect(shown()).toMatchObject({ geometry: "star5" });
   pg.canvas.undo();

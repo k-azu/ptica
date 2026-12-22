@@ -4,16 +4,14 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { type Language, phrases } from "./language.ts";
-import { followUpRequest, isProposalTask } from "./proposals.ts";
+import { followUpRequest, isChangeTask } from "./changes.ts";
+import type { Language } from "./language.ts";
 import { reference } from "./reference.ts";
 import { requests, type Task } from "./tasks.ts";
 
 export type Actor = "reference" | "claude" | "codex";
-/** What an actor is told about the turn it is in: the draft to revise, the proposal the user approved, or the one it left. */
-export type Context = { approved?: string; draft?: string; follow?: string };
 const baseInstructions =
-  "Use the Ptica MCP tools to carry out the request. Leave your final proposal for the user to approve. End with just the single proposal ID you recommend.";
+  "Use the Ptica MCP tools to carry out the request in the user's open documents. End with a short answer to the user.";
 /** The body of skills/ptica/SKILL.md, without the front matter that only serves to discover the skill. */
 export const skillGuide = readFileSync(join(import.meta.dirname, "../../skills/ptica/SKILL.md"), "utf8")
   .replace(/^---\n[\s\S]*?\n---\n/, "")
@@ -43,21 +41,9 @@ export async function runCli(command: string, args: string[], directory: string,
 export type ActorUsage = { models: unknown; usage: unknown; costUsd: unknown; turns: unknown };
 export type ActorTurn = { answer: string; usage: ActorUsage | null };
 
-/** The user request of one turn: the task, the draft to revise, or the follow-up after the user's decision. */
-export function actorRequest(task: Task, context: Context, language: Language = "en") {
-  const request = requests[language][task];
-  if (context.follow && isProposalTask(task)) return followUpRequest(task, context.follow, language);
-  if (language === "ja")
-    return context.approved
-      ? `見出しを「${phrases.ja.heading}」に変える ${context.approved} を承認しました。承認したスライドを描画して確認してから、見出しを太字にする提案をしてください。そのほかはそのままにしてください。`
-      : context.draft
-        ? `${request} 下書きは ${context.draft} です。`
-        : request;
-  return context.approved
-    ? `I approved ${context.approved} renaming the heading to “${phrases.en.heading}”. Render that approved slide to check it, then propose bolding the heading. Keep everything else as it is.`
-    : context.draft
-      ? `${request} The draft is ${context.draft}.`
-      : request;
+/** The user request of one turn: the task, or what the user asks next. */
+export function actorRequest(task: Task, followUp: boolean, language: Language = "en") {
+  return followUp && isChangeTask(task) ? followUpRequest(task, language) : requests[language][task];
 }
 
 /** The CLI's own version line, recorded with each report. */
@@ -74,12 +60,12 @@ export async function runActor(
   directory: string,
   server: { command: string; args: string[] },
   signal: AbortSignal,
-  context: Context,
+  followUp: boolean,
   condition: Condition,
   variant?: string,
 ): Promise<ActorTurn> {
-  const request = actorRequest(task, context, condition.language);
-  if (actor === "reference") return { answer: await reference(task, server, signal, context, condition.language, variant), usage: null };
+  const request = actorRequest(task, followUp, condition.language);
+  if (actor === "reference") return { answer: await reference(task, server, signal, followUp, condition.language, variant), usage: null };
   const instructions = instructionsFor(condition.skill);
   const prompt = `${instructions}\n\n${request}`;
   if (actor === "claude") {

@@ -3,7 +3,7 @@
 import type { Deck as StoredDeck } from "@ptica/core";
 import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import { type Deck, inspectSlide, type Operation, slideTheme } from "@ptica/extension-office/model";
-import type { ProposalPreview } from "@ptica/host-tools";
+import type { TextMeasurement } from "@ptica/host-tools";
 import { expandLayout, type LayoutCommand } from "@ptica/llm-tools";
 import { deriveTextLayout, measureTextBody, type RenderOptions, renderSlidePng } from "@ptica/renderer/adapter";
 import type { RenderSdk } from "@ptica/sdk/render";
@@ -53,8 +53,8 @@ export async function layoutView(
 }
 
 /** 提案の文字量に合わせて自動調整の枠を伸ばす操作。 */
-export async function measureView(proposal: ProposalPreview): Promise<Operation[]> {
-  if (!proposal.preview) throw new Error("The proposal conflicts with a document change.");
+export async function measureView(write: TextMeasurement): Promise<Operation[]> {
+  if (!write.preview) return [];
   await document.fonts.ready;
-  return deriveTextLayout(proposal.preview, proposal.changes, { document });
+  return deriveTextLayout(write.preview, write.changes, { document });
 }

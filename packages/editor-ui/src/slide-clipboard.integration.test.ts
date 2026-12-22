@@ -15,7 +15,6 @@ import {
   type Fill,
   setPlainText,
 } from "@ptica/extension-office/model";
-import { createProposalSession } from "@ptica/llm-tools";
 import { afterEach, expect, it } from "vitest";
 import { loadDocument } from "../../../tests/fixtures/office-sdk.ts";
 import { decodeSlides, encodeSlides, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } from "../../canvas/src/slide-clipboard.ts";
@@ -33,16 +32,14 @@ function setup(
 ) {
   const root = document.createElement("div");
   document.body.append(root);
-  const proposals = createProposalSession();
-  const ui = new StandardEditor(root, { deck, images, createEditor: proposals.createEditor });
-  proposals.attach(ui.canvas);
+  const ui = new StandardEditor(root, { deck, images });
   editors.push(ui);
   const thumb = (id: string) => root.querySelector<HTMLButtonElement>(`.pg-thumb[data-slide-id="${id}"]`)!;
   const click = (id: string, metaKey = false) => {
     thumb(id).dispatchEvent(new MouseEvent("click", { bubbles: true, metaKey }));
     thumb(id).focus();
   };
-  return { ui, root, thumb, click, proposals };
+  return { ui, root, thumb, click };
 }
 function clipboard(target: Element, type: string, data = new DataTransfer()) {
   const event = new ClipboardEvent(type, { bubbles: true, cancelable: true, clipboardData: data });
@@ -148,24 +145,26 @@ it("別の編集画面へ画像・ノートをコピーし、使わない画像�
   expect(loadDocument(b.ui.save()).images[secondAsset]).toEqual(new Uint8Array([1]));
 });
 
-it("サムネイル以外・提案プレビューでは貼り付けず、壊れたデータや寸法違いも文書を変えない", () => {
-  const { ui, root, thumb, click, proposals } = setup();
+it("pastes only on a thumbnail while no proposal is shown, and changes nothing for broken data or another slide size", () => {
+  const { ui, root, thumb, click } = setup();
   click("s0");
   const { data } = clipboard(thumb("s0"), "copy");
   const before = ui.canvas.editor.deck;
   ui.canvas.focus();
   clipboard(root.querySelector(".pg-canvas")!, "paste", data);
   expect(ui.canvas.editor.deck).toBe(before);
-  proposals.tools.execute("read_deck", {});
-  proposals.tools.execute("propose_edits", {
-    baseVersion: ui.canvas.editor.version,
-    label: "提案",
-    edits: [{ type: "addSlide", id: "preview" }],
+  ui.canvas.showProposal({
+    id: "preview",
+    label: "Preview",
+    proposal: ui.canvas.editor.propose({
+      baseVersion: ui.canvas.editor.version,
+      operations: [{ type: "insertSlide", index: 0, slide: createSlide("preview") }],
+    }),
   });
   expect(ui.canvas.previewId).not.toBeNull();
   clipboard(thumb("s0"), "paste", data);
   expect(ui.canvas.editor.deck).toBe(before);
-  proposals.preview(null);
+  ui.canvas.showProposal(null);
   data.setData(SLIDE_CLIPBOARD, `${SLIDE_CLIPBOARD_PREFIX}invalid`);
   clipboard(thumb("s0"), "paste", data);
   expect(ui.canvas.editor.deck).toBe(before);

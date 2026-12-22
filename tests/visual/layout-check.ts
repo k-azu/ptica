@@ -75,8 +75,8 @@ test("layout-check: 固定行送りで重なる本文を検査し、MCPから標
     assert.ok(result.ok, JSON.stringify(result));
     return result.value as Record<string, unknown>;
   };
-  const inspect = async (proposalId?: string) => {
-    const result = value(await call("inspect_slide", { slideId: "s", ...(proposalId ? { proposalId } : {}) }));
+  const inspect = async () => {
+    const result = value(await call("inspect_slide", { slideId: "s" }));
     return (result.issues as { code: string; elementId: string; suggestions: { edit: unknown }[] }[]).filter(
       (issue) => issue.code === "text-line-overlap",
     );
@@ -86,9 +86,9 @@ test("layout-check: 固定行送りで重なる本文を検査し、MCPから標
     issues.map(({ elementId }: { elementId: string }) => elementId),
     ["overlap"],
   );
-  const bad = await call("propose_edits", {
+  const bad = await call("edit_deck", {
     baseVersion: 0,
-    label: "行送りの単位誤り",
+    title: "行送りの単位誤り",
     edits: [
       {
         type: "composeSlide",
@@ -112,11 +112,8 @@ test("layout-check: 固定行送りで重なる本文を検査し、MCPから標
   });
   assert.ok(!bad.ok);
   assert.match(bad.error.error, /lineSpacing is fixed in points/u);
-  const fixedProposal = value(
-    await call("propose_edits", { baseVersion: 0, label: "標準の行送り", edits: [issues[0]!.suggestions[0]!.edit] }),
-  );
-  assert.deepEqual(await inspect(fixedProposal.proposalId as string), []);
-  assert.equal((await inspect()).length, 1);
+  value(await call("edit_deck", { baseVersion: 0, title: "標準の行送り", edits: [issues[0]!.suggestions[0]!.edit] }));
+  assert.deepEqual(await inspect(), []);
 });
 
 test("layout-check", async ({ page }) => {

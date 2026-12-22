@@ -14,14 +14,16 @@ import { createTextCardExtensions, TEXT_CARD_ID, textCardExtension } from "./ind
 // It takes over four seconds in a full run, so give it room under concurrent load.
 const HEAVY_TEST_TIMEOUT = 30_000;
 
-it("DOMなしで拡張の発見・提案・承認・PPTX生成を行い、Open XML SDKで検証する", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
+it("adds a custom element for an agent without a DOM, and exports a PPTX that passes the Open XML SDK", {
+  timeout: HEAVY_TEST_TIMEOUT,
+}, async () => {
   expect("document" in globalThis).toBe(false);
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   const extensions = createTextCardExtensions(),
     editor = new Editor(deck, { extensions }),
     tools = createDeckTools(editor);
-  const response = tools.execute("propose_edits", {
+  const response = tools.execute("edit_deck", {
     baseVersion: 0,
     edits: [
       {
@@ -30,10 +32,9 @@ it("DOMなしで拡張の発見・提案・承認・PPTX生成を行い、Open X
         content: { type: "custom", extension: TEXT_CARD_ID, id: "c", width: 320, input: { title: "見出し", body: "本文" } },
       },
     ],
-    label: "追加",
+    title: "追加",
   });
   expect(response.isError, response.content).toBe(false);
-  expect(tools.accept(JSON.parse(response.content).proposalId).ok).toBe(true);
   const directory = mkdtempSync(join(tmpdir(), "ptica-text-card-"));
   try {
     const path = join(directory, "text-card.pptx");

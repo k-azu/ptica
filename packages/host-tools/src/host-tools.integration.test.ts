@@ -7,7 +7,7 @@ import { createEmptyDeck, createSlide, points, type Section } from "@ptica/exten
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { TOOL_ERRORS } from "./error-codes.ts";
 import { callHostTool, type HostDocument, type HostWorkspace, hostToolDefinitions } from "./host-tools.ts";
@@ -20,29 +20,18 @@ const DOCUMENT = "file:///workspace/deck.ptica";
 // 文書を指定しない操作の説明に使う道具。状態を持たないので全テストで共有する。
 const reference = createDeckTools(new Editor(createEmptyDeck(), { extensions: sdk.extensions as unknown as ExtensionRegistry }));
 
-function setup(
-  options: {
-    proposed?: (proposalId: string, replaced?: string) => Promise<void>;
-    proposalId?: () => string;
-    uri?: string;
-    sections?: Section[];
-  } = {},
-) {
+function setup(options: { changeId?: () => string; uri?: string; sections?: Section[] } = {}) {
   const uri = options.uri ?? DOCUMENT;
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s1"), createSlide("s2"));
   if (options.sections) deck.sections = options.sections;
   const staged = new Set<string>();
-  const session = new DocumentSession(sdk, deck, async () => true, {
-    acceptAsset: (asset) => staged.has(asset.id),
-    ...(options.proposalId ? { proposalId: options.proposalId } : {}),
-  });
+  const session = new DocumentSession(sdk, deck, async () => true, options.changeId ? { changeId: options.changeId } : {});
   const rendered: string[] = [];
   const host: HostDocument = {
-    editor: session.editor,
-    tools: session.tools,
-    proposal: (id) => session.proposal(id),
-    prepareProposal: (id) => session.prepareProposal(id),
+    session,
+    settle: async () => {},
+    measure: async () => [],
     inspect: async () => ({ issues: [] }),
     render: async (_deck, slideId, version) => {
       rendered.push(`${slideId}@${version}`);
@@ -57,7 +46,6 @@ function setup(
       return { raster: { id, kind: "image", uri: `asset:${id}`, mimeType: "image/png", pixelWidth: 200, pixelHeight: 100 } };
     },
     releaseImage: (id) => staged.delete(id),
-    proposed: options.proposed ?? (async () => {}),
   };
   const workspace: HostWorkspace = {
     reference,
@@ -68,7 +56,6 @@ function setup(
       if (requested !== uri) throw new ToolError({ error: "対象文書を開いてください", code: "document-not-open" });
       return host;
     },
-    proposalDocument: (id) => (session.tools.proposalStatus(id).status === "unknown" ? undefined : uri),
   };
   const call = (name: string, args: Record<string, unknown> = {}) =>
     callHostTool(workspace, name, name === "get_edit_schema" ? args : { document: uri, ...args });
@@ -87,7 +74,7 @@ async function failure(promise: Promise<unknown>) {
   return body;
 }
 
-it("文書の説明以外のツールは対象の文書を必須にし、ホストのツールとllm-toolsの操作を1つの一覧で公開する", () => {
+it("offers the tools of the host and of llm-tools in one list, and requires the document of every tool that uses one", () => {
   const { tools } = hostToolDefinitions(reference);
   expect(tools.map((t) => t.name).sort()).toEqual(
     [
@@ -98,12 +85,12 @@ it("文書の説明以外のツールは対象の文書を必須にし、ホス�
       "list_documents",
       "list_fonts",
       "open_document",
-      "propose_edits",
-      "propose_extension",
-      "propose_image",
+      "edit_deck",
+      "insert_image",
       "read_deck",
       "render_slide",
-      "withdraw_proposal",
+      "revert_change",
+      "run_extension_command",
     ].sort(),
   );
   for (const tool of tools) {
@@ -136,26 +123,45 @@ it("誤りはllm-toolsの構造を保ち、ホストの誤りにもcodeを付け
   expect(await failure(call("get_edit_schema", { type: "addChart" }))).toMatchObject({
     alternatives: [expect.objectContaining({ type: "addContent" })],
   });
-  expect(await failure(call("render_slide", { slideId: "s1", proposalId: "p9" }))).toMatchObject({ code: expect.any(String) });
-  expect(await failure(call("propose_image", { baseVersion: read.version + 1, slideId: "s1", path: "images/photo.png" }))).toMatchObject({
-    code: "stale-base",
+  expect(await failure(call("insert_image", { baseVersion: read.version + 1, slideId: "s1", path: "images/photo.png" }))).toMatchObject({
+    code: "base-unavailable",
   });
 });
 
-it("提案の承認後も提案IDで承認直後の文書を同じ版で描画し、複数枚は同じ版から描画する", async () => {
-  const { call, session, rendered } = setup();
-  const { proposalId } = (await call("propose_edits", {
-    baseVersion: 0,
-    label: "見出し",
-    edits: [{ type: "addTextBox", slideId: "s1", id: "t", rect: { x: 10, y: 10, width: 200, height: 40 }, text: "見出し" }],
-  })) as { proposalId: string };
-  await session.accept(proposalId);
-  const accepted = (await call("render_slide", { slideId: "s1", proposalId })) as Record<string, unknown>;
-  expect(accepted).toMatchObject({ status: "accepted", version: 1, nextBaseVersion: 1, proposalId, slideId: "s1", data: "AA==" });
+it("shows an edit at once, and draws several slides from one version", async () => {
+  const { call, session, host, rendered } = setup();
+  await call("edit_deck", { baseVersion: 0, title: "Notes", edits: [{ type: "setSpeakerNotes", slideId: "s1", text: "a" }] });
+  const { inspect } = host;
+  // The person edits while the first slide is drawn.
+  host.inspect = async (...args) => {
+    if (!rendered.length) await session.apply([{ type: "setSlideProps", slideId: "s2", props: { notes: "person" } }], 1);
+    return inspect(...args);
+  };
   const all = (await call("render_slide", {})) as { version: number; slides: { slideId: string }[] };
-  expect(all.version).toBe(1);
+  expect(all).toMatchObject({ version: 1, latestVersion: 2 });
   expect(all.slides.map((s) => s.slideId)).toEqual(["s1", "s2"]);
-  expect(rendered).toEqual(["s1@1", "s1@1", "s2@1"]);
+  expect(rendered).toEqual(["s1@1", "s2@1"]);
+});
+
+it("waits for the person before a call, and again before it writes", async () => {
+  const { call, session, host } = setup();
+  const order: string[] = [];
+  host.settle = async () => {
+    // The person finishes a word while the first wait lasts, which the call then reads.
+    if (!order.length) await session.apply([{ type: "setSlideProps", slideId: "s2", props: { notes: "person" } }], 0);
+    order.push("settle");
+  };
+  host.measure = async () => {
+    order.push("measure");
+    return [];
+  };
+  const table = { type: "addTable", slideId: "s1", id: "t", rect: { x: 0, y: 0, width: 100, height: 40 }, rows: 1, columns: 1 };
+  await call("edit_deck", { baseVersion: 1, title: "Table", edits: [table] });
+  expect(order).toEqual(["settle", "measure", "settle"]);
+  host.settle = async () => {
+    throw new ToolError({ error: "The user is composing text.", code: "editor-busy" });
+  };
+  expect(await failure(call("read_deck"))).toMatchObject({ code: "editor-busy" });
 });
 
 it("render_slide draws one slide of a document with sections", async () => {
@@ -178,7 +184,7 @@ it("render_slide draws one slide of a document with sections", async () => {
   ]);
 });
 
-it("propose_edits sends the layout host a valid document when the deck has sections", async () => {
+it("edit_deck sends the layout host a valid document when the deck has sections", async () => {
   const { call, host } = setup({
     sections: [
       { id: "first", name: "First", slideIds: ["s1"] },
@@ -192,40 +198,37 @@ it("propose_edits sends the layout host a valid document when the deck has secti
     sent.push(deck.slides.map((slide) => slide.id));
     return { operations: [], staged: [] };
   };
-  await call("propose_edits", { baseVersion: 0, label: "Reflow", edits: [{ type: "reflowSlide", slideId: "s2" }] });
-  await call("propose_edits", {
+  await call("edit_deck", { baseVersion: 0, title: "Reflow", edits: [{ type: "reflowSlide", slideId: "s2" }] });
+  await call("edit_deck", {
     baseVersion: 0,
-    label: "Text",
+    title: "Text",
     edits: [{ type: "addContent", slideId: "s1", content: { type: "text", id: "t", text: "Title", width: 100 } }],
   });
   expect(sent).toEqual([["s2"], []]);
 });
 
-it("画像の提案に失敗したら取り込んだ画像を破棄し、提案後の画面通知の失敗では破棄しない", async () => {
-  const failing = setup();
-  expect(
-    await failure(failing.call("propose_image", { baseVersion: 0, slideId: "s1", path: "images/photo.png", proposalId: "p404" })),
-  ).toMatchObject({ code: expect.any(String) });
-  expect(
-    await failure(
-      failing.call("propose_edits", {
-        baseVersion: 0,
-        label: "画像",
-        edits: [
-          {
-            type: "addContent",
-            slideId: "s1",
-            content: { type: "image", id: "pic", path: "images/photo.png", x: 0, y: 0, width: 100, height: 50 },
-          },
-          { type: "deleteElement", elementId: "missing" },
-        ],
-      }),
-    ),
-  ).toMatchObject({ error: expect.stringContaining("missing") });
-  expect(failing.staged.size).toBe(0);
+it("lets go of the images that a call read, whether it applied them or not", async () => {
+  const { call, staged, session } = setup();
+  const image = {
+    type: "addContent",
+    slideId: "s1",
+    content: { type: "image", id: "pic", path: "images/photo.png", x: 0, y: 0, width: 100, height: 50 },
+  };
+  expect(await failure(call("insert_image", { baseVersion: 0, slideId: "s1", path: "images/photo.png", changeId: "c404" }))).toMatchObject({
+    code: "change-unknown",
+  });
+  const edits = [image, { type: "deleteElement", elementId: "missing" }];
+  expect(await failure(call("edit_deck", { baseVersion: 0, title: "画像", edits }))).toMatchObject({
+    error: expect.stringContaining("missing"),
+  });
+  const unread = { ...image, content: { ...image.content, path: "images/missing.png" } };
+  await expect(call("edit_deck", { baseVersion: 0, title: "画像", edits: [image, unread] })).rejects.toThrow("not found");
+  expect([staged.size, session.editor.deck.assets.length]).toEqual([0, 0]);
+  await call("edit_deck", { baseVersion: 0, title: "画像", edits: [image] });
+  expect([staged.size, session.editor.deck.assets.length]).toEqual([0, 1]);
 });
 
-it("画像のpathを取り込んでも、誤りの位置はAIが送った編集の番号で返す", async () => {
+it("names the edit that the agent sent in an error of a call that also reads an image", async () => {
   const { call } = setup();
   const image = {
     type: "addContent",
@@ -234,94 +237,33 @@ it("画像のpathを取り込んでも、誤りの位置はAIが送った編集�
   };
   // 適用時の誤り（indexと文言）。
   const applied = await failure(
-    call("propose_edits", { baseVersion: 0, label: "画像", edits: [image, { type: "deleteElement", elementId: "missing" }] }),
+    call("edit_deck", { baseVersion: 0, title: "画像", edits: [image, { type: "deleteElement", elementId: "missing" }] }),
   );
   expect(applied).toMatchObject({ index: 1, error: expect.stringMatching(/^Cannot apply edits\[1\]/u) });
   // 入力の形の誤り（diagnosticsのpath）。
   const invalid = await failure(
-    call("propose_edits", { baseVersion: 0, label: "画像", edits: [image, { type: "moveBy", elementIds: ["pic"], dx: "右へ", dy: 0 }] }),
+    call("edit_deck", { baseVersion: 0, title: "画像", edits: [image, { type: "moveBy", elementIds: ["pic"], dx: "右へ", dy: 0 }] }),
   );
   const paths = (invalid.diagnostics as { path: unknown[] }[]).map((d) => d.path.slice(0, 2));
   expect(paths.length).toBeGreaterThan(0);
   expect(paths).toEqual(paths.map(() => ["edits", 1]));
 });
 
-it("registers the image of an alternative in that alternative alone", async () => {
-  const { call, session, host } = setup();
-  const placed: unknown[] = [];
-  host.layout = async (_deck, command) => {
-    placed.push(command);
-    return { operations: [], staged: [] };
-  };
-  const image = (path: string) => ({
-    type: "addContent",
-    slideId: "s1",
-    content: { type: "image", id: "pic", path, x: 0, y: 0, width: 100, height: 50 },
-  });
-  const { proposalId } = (await call("propose_edits", {
-    baseVersion: 0,
-    label: "A picture for the title",
-    variants: [
-      { label: "Photo", edits: [image("images/photo.png")] },
-      { label: "Logo", edits: [image("images/logo.png")] },
-    ],
-  })) as { proposalId: string };
-  // Each alternative places the image it imported, by its assetId.
-  expect(placed).toMatchObject([{ content: { assetId: "image-1" } }, { content: { assetId: "image-2" } }]);
-  expect(JSON.stringify(placed)).not.toContain("path");
-  // It registers that image on its own, so the image of the alternative the user declines never reaches the document.
-  const variants = session.tools.pending()[0]!.variants;
-  expect(variants.map((variant) => variant.proposal.preview!.assets.map((asset) => asset.id))).toEqual([["image-1"], ["image-2"]]);
-  await session.accept(proposalId, undefined, { variant: 1 });
-  expect(session.editor.deck.assets.map((asset) => asset.id)).toEqual(["image-2"]);
-  expect(session.tools.proposalStatus(proposalId)).toMatchObject({ status: "accepted", variant: "Logo" });
-});
-
-it("maps an error in an alternative back to the edit the AI sent in it", async () => {
+it("speaks of the image in an error of insert_image, which takes no edits", async () => {
   const { call } = setup();
-  const image = {
-    type: "addContent",
-    slideId: "s1",
-    content: { type: "image", id: "pic", path: "images/photo.png", x: 0, y: 0, width: 100, height: 50 },
-  };
-  const applied = await failure(
-    call("propose_edits", {
-      baseVersion: 0,
-      label: "A picture for the title",
-      variants: [{ label: "Photo", edits: [image, { type: "deleteElement", elementId: "missing" }] }],
-    }),
-  );
-  expect(applied).toMatchObject({ index: 1, error: expect.stringMatching(/^Cannot apply variants\[0\]\.edits\[1\]/u) });
-  const invalid = await failure(
-    call("propose_edits", {
-      baseVersion: 0,
-      label: "A picture for the title",
-      edits: [image],
-      variants: [{ label: "Photo", edits: [{ type: "moveBy", elementIds: ["pic"], dx: "右へ", dy: 0 }] }],
-    }),
-  );
-  expect((invalid.diagnostics as { path: unknown[] }[]).map((d) => d.path.slice(0, 4))).toEqual(
-    (invalid.diagnostics as unknown[]).map(() => ["variants", 0, "edits", 0]),
-  );
-});
-
-it("propose_imageの誤りは、AIが送っていない編集の番号ではなく画像の登録・配置の誤りとして返す", async () => {
-  const { call } = setup();
-  const { proposalId } = (await call("propose_edits", {
+  await call("edit_deck", {
     baseVersion: 0,
-    label: "見出し",
+    title: "見出し",
     edits: [{ type: "addTextBox", slideId: "s1", id: "taken", rect: { x: 10, y: 10, width: 200, height: 40 }, text: "見出し" }],
-  })) as { proposalId: string };
-  // 既存の提案にある要素と同じIDで配置すると、ホストが組んだ配置の編集が失敗する。
-  const body = await failure(call("propose_image", { baseVersion: 0, slideId: "s1", path: "images/photo.png", id: "taken", proposalId }));
+  });
+  const body = await failure(call("insert_image", { baseVersion: 1, slideId: "s1", path: "images/photo.png", id: "taken" }));
   expect(body.index).toBeUndefined();
-  expect(body.error).not.toMatch(/edits\[\d+\]/u);
-  expect(body.error).toMatch(/^Cannot apply Place image/u);
+  expect(body.error).toMatch(/^Cannot apply the image: /u);
 });
 
-it("fits an image into the frame that propose_image receives, as its definition describes", async () => {
+it("fits an image into the frame that insert_image receives, as its definition describes", async () => {
   const { tools } = hostToolDefinitions(reference);
-  const definition = tools.find((t) => t.name === "propose_image")!;
+  const definition = tools.find((t) => t.name === "insert_image")!;
   const properties = definition.inputSchema.properties as Record<string, { description?: string }>;
   expect(definition.description).toMatch(/frame is a box in points that the image fits in proportionally/u);
   expect(definition.description).toMatch(/both width and height to updateContent/u);
@@ -331,8 +273,8 @@ it("fits an image into the frame that propose_image receives, as its definition 
   const frame = { x: 0, y: 0, width: 300, height: 300 };
   const placed = async (args: Record<string, unknown>) => {
     const { session, call } = setup();
-    await call("propose_image", { baseVersion: 0, slideId: "s1", path: "images/photo.png", id: "pic", frame, ...args });
-    const image = session.tools.pending()[0]!.proposal.preview!.slides[0]!.elements.find((el) => el.id === "pic");
+    await call("insert_image", { baseVersion: 0, slideId: "s1", path: "images/photo.png", id: "pic", frame, ...args });
+    const image = session.editor.deck.slides[0]!.elements.find((el) => el.id === "pic");
     if (image?.type !== "image") throw new Error("Expected the placed image.");
     return { image, session, call };
   };
@@ -343,76 +285,19 @@ it("fits an image into the frame that propose_image receives, as its definition 
   expect(cover.image.frame).toMatchObject({ x: 0, y: 0, cx: points(300), cy: points(300) });
   expect(cover.image.crop).toEqual({ left: 25000, top: 0, right: 25000, bottom: 0 });
   // updateContent keeps the proportions when given one dimension, and sets both when given both.
-  const proposalId = contain.session.tools.pending()[0]!.id;
-  await contain.call("propose_edits", {
-    baseVersion: 0,
-    proposalId,
-    label: "Square image",
+  await contain.call("edit_deck", {
+    baseVersion: 1,
+    title: "Square image",
     edits: [{ type: "updateContent", elementId: "pic", y: 0, height: 300 }],
   });
-  const resized = () => contain.session.tools.pending()[0]!.proposal.preview!.slides[0]!.elements.find((el) => el.id === "pic")!.frame;
+  const resized = () => contain.session.editor.deck.slides[0]!.elements.find((el) => el.id === "pic")!.frame;
   expect(resized()).toMatchObject({ y: 0, cx: points(600), cy: points(300) });
-  await contain.call("propose_edits", {
-    baseVersion: 0,
-    proposalId: contain.session.tools.pending()[0]!.id,
-    label: "Square image",
+  await contain.call("edit_deck", {
+    baseVersion: 2,
+    title: "Square image",
     edits: [{ type: "updateContent", elementId: "pic", width: 300, height: 300 }],
   });
   expect(resized()).toMatchObject({ y: 0, cx: points(300), cy: points(300) });
-});
-
-it("画像の取り込み後に画面への通知が失敗しても、提案の画像は破棄しない", async () => {
-  const notified = setup({
-    proposed: async () => {
-      throw new Error("画面へ送れません");
-    },
-  });
-  await expect(notified.call("propose_image", { baseVersion: 0, slideId: "s1", path: "images/photo.png" })).rejects.toThrow(
-    "画面へ送れません",
-  );
-  expect(notified.staged.size).toBe(1);
-  expect(notified.session.tools.pending()).toHaveLength(1);
-});
-
-it("tells the view which proposal a revision replaces", async () => {
-  const told: [string, string | undefined][] = [];
-  const { call } = setup({
-    proposed: async (proposalId, replaced) => {
-      told.push([proposalId, replaced]);
-    },
-  });
-  const notes = (text: string) => [{ type: "setSlideProps", slideId: "s1", props: { notes: text } }];
-  const first = (await call("propose_edits", { baseVersion: 0, label: "First", edits: notes("a") })) as { proposalId: string };
-  const second = (await call("propose_edits", { baseVersion: 0, proposalId: first.proposalId, label: "Second", edits: notes("b") })) as {
-    proposalId: string;
-  };
-  expect(told).toEqual([
-    [first.proposalId, undefined],
-    [second.proposalId, first.proposalId],
-  ]);
-});
-
-it("checks the input that reading images depends on before it reads them", async () => {
-  const { call, host } = setup();
-  const stageImage = vi.spyOn(host, "stageImage");
-  const image = (content: Record<string, unknown> = {}) => ({
-    type: "addContent",
-    slideId: "s1",
-    content: { type: "image", id: "pic", path: "images/photo.png", x: 0, y: 0, width: 100, height: 50, ...content },
-  });
-  const request = { baseVersion: 0, label: "Photo", edits: [image()] };
-  for (const input of [
-    // The host compares baseVersion with the document while reading, which would report a changed document instead.
-    { ...request, baseVersion: -1 },
-    { ...request, baseVersion: "0" },
-    { baseVersion: 0, edits: [image()] },
-    { ...request, proposalId: 1 },
-    { ...request, edits: [image({ assetId: "image-1" })] },
-  ])
-    expect(await failure(call("propose_edits", input)), JSON.stringify(input)).toMatchObject({ code: "invalid-input" });
-  expect(stageImage).not.toHaveBeenCalled();
-  await expect(call("propose_edits", request)).resolves.toHaveProperty("proposalId");
-  expect(stageImage).toHaveBeenCalledTimes(1);
 });
 
 it("ホストのツールは、公開した定義どおりの入力だけを受け付ける", async () => {
@@ -439,12 +324,12 @@ it("ホストのツールは、公開した定義どおりの入力だけを受�
     ["render_slide", { document: DOCUMENT, version: -1 }],
     ["inspect_slide", { document: DOCUMENT, slideId: "s1" }],
     ["inspect_slide", { document: DOCUMENT, slideId: "s1", width: 640 }],
-    ["propose_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png" }],
-    ["propose_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: " " }],
-    ["propose_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", mode: "stretch" }],
-    ["propose_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", frame: { x: 0, y: 0, width: 10 } }],
+    ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png" }],
+    ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: " " }],
+    ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", mode: "stretch" }],
+    ["insert_image", { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", frame: { x: 0, y: 0, width: 10 } }],
     [
-      "propose_image",
+      "insert_image",
       { document: DOCUMENT, baseVersion: 0, slideId: "s1", path: "images/photo.png", crop: { x: -1, y: 0, width: 1, height: 1 } },
     ],
   ];
@@ -459,39 +344,14 @@ it("ホストのツールは、公開した定義どおりの入力だけを受�
   expect(await failure(call("render_slide", { slideId: "s1", slideIds: ["s2"] }))).toMatchObject({ code: "invalid-input" });
 });
 
-it("文書をまたいで一意な提案IDを使い、別の文書の提案IDには対象の文書を示す", async () => {
+it("gives changes IDs that are unique across documents, and does not find a change of another one", async () => {
   let sequence = 0;
-  const proposalId = () => `p${++sequence}`;
-  const OTHER = "file:///workspace/other.ptica";
-  const a = setup({ proposalId });
-  const b = setup({ proposalId, uri: OTHER });
-  const workspace: HostWorkspace = {
-    ...a.workspace,
-    document: async (uri) => (uri === DOCUMENT ? a.host : uri === OTHER ? b.host : a.workspace.document(uri)),
-    proposalDocument: (id) => a.workspace.proposalDocument(id) ?? b.workspace.proposalDocument(id),
-  };
-  const edit = (id: string) => [{ type: "addTextBox", slideId: "s1", id, rect: { x: 10, y: 10, width: 200, height: 40 }, text: "見出し" }];
-  const first = (await callHostTool(workspace, "propose_edits", { document: DOCUMENT, baseVersion: 0, label: "A", edits: edit("a") })) as {
-    proposalId: string;
-  };
-  const second = (await callHostTool(workspace, "propose_edits", { document: OTHER, baseVersion: 0, label: "B", edits: edit("b") })) as {
-    proposalId: string;
-  };
-  expect([first.proposalId, second.proposalId]).toEqual(["p1", "p2"]);
-  // 文書を取り違えて別の文書の提案IDを渡すと、その提案のある文書を示す。
-  for (const [name, args] of [
-    ["render_slide", { slideId: "s1", proposalId: second.proposalId }],
-    ["read_deck", { proposalId: second.proposalId }],
-    ["propose_edits", { baseVersion: 0, label: "続き", proposalId: second.proposalId, edits: edit("c") }],
-  ] as const)
-    expect(await failure(callHostTool(workspace, name, { document: DOCUMENT, ...args }))).toMatchObject({
-      code: "proposal-other-document",
-      document: OTHER,
-    });
-  // どの文書にもないIDは、従来どおり提案がないことを返す。
-  expect(await failure(callHostTool(workspace, "read_deck", { document: DOCUMENT, proposalId: "p99" }))).toMatchObject({
-    code: "proposal-unknown",
-  });
+  const changeId = () => `c${++sequence}`;
+  const [a, b] = [setup({ changeId }), setup({ changeId })];
+  const notes = (text: string) => ({ baseVersion: 0, title: text, edits: [{ type: "setSpeakerNotes", slideId: "s1", text }] });
+  expect(await a.call("edit_deck", notes("a"))).toMatchObject({ changeId: "c1" });
+  expect(await b.call("edit_deck", notes("b"))).toMatchObject({ changeId: "c2" });
+  expect(await failure(a.call("revert_change", { changeId: "c2" }))).toMatchObject({ code: "change-unknown" });
 });
 
 function nonEnglishDescriptions(value: unknown): string[] {
@@ -525,14 +385,10 @@ describe("public MCP documentation", () => {
   });
 });
 
-it("preserves user text in a proposed slide edit", async () => {
+it("preserves user text in an edit", async () => {
   const { call } = setup();
   const text = "明日の発表";
-  const proposal = (await call("propose_edits", {
-    baseVersion: 0,
-    label: text,
-    edits: [{ type: "setSpeakerNotes", slideId: "s1", text }],
-  })) as { proposalId: string };
-  const result = await call("read_deck", { proposalId: proposal.proposalId, slideId: "s1" });
-  expect(JSON.stringify(result)).toContain(text);
+  await call("edit_deck", { baseVersion: 0, title: text, edits: [{ type: "setSpeakerNotes", slideId: "s1", text }] });
+  expect(JSON.stringify(await call("read_deck", { slideId: "s1" }))).toContain(text);
+  expect(await call("read_deck")).toMatchObject({ changes: [{ title: text }] });
 });

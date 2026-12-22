@@ -569,11 +569,6 @@ export const ReadDeckInput = Type.Object(
         description: "Read multiple elements in one call across slides, including full table cells and custom element values.",
       }),
     ),
-    proposalId: Type.Optional({
-      ...Id,
-      description:
-        "Read a proposal. Pending proposals are rebased on the current version. An accepted proposal returns the deck immediately after acceptance with status accepted. Superseded IDs follow the latest replacement and report followedFrom.",
-    }),
     slideId: Type.Optional(
       Type.String({
         description: "Return the slide elements, text, table cells, and custom element data in the same point units used when editing.",
@@ -590,11 +585,11 @@ export const ReadDeckInput = Type.Object(
 );
 
 /**
- * Operations that hosts add on an agent's behalf and do not advertise. Images are registered by propose_image or addContent
- * with a path, and propose_edits accepts insertAsset only for an image that the host has already imported.
+ * Operations that hosts add on an agent's behalf and do not advertise. Images are registered by insert_image or addContent
+ * with a path, or by the host with DeckToolsHost.assets.
  */
 export const HOST_ONLY_EDITS: readonly string[] = ["insertAsset"];
-/** The edit types that propose_edits advertises: every command, then every operation except those only hosts add. */
+/** The edit types that edit_deck advertises: every command, then every operation except those only hosts add. */
 export const ADVERTISED_EDITS: readonly string[] = [
   ...Object.keys(COMMANDS),
   ...Operation.anyOf.map((op) => op.properties.type.const as string),
@@ -602,63 +597,46 @@ export const ADVERTISED_EDITS: readonly string[] = [
 
 // The definition lists the edits, and get_edit_schema returns the arguments and examples of each. Each edit is checked
 // against its own schema when it runs, which explains a wrong edit better than a check of the whole list.
-export const ProposeEditsInput = Type.Object(
+/** What an agent says about a write, and the change that the write belongs to. */
+const aboutChange = {
+  title: Type.String({ description: "What the change does, in a few words, for the user" }),
+  request: Type.Optional(Type.String({ description: "The user's request in their own words" })),
+  summary: Type.Optional(Type.String({ description: "What you did and why, for the user" })),
+  changeId: Type.Optional({
+    ...Id,
+    description:
+      "The change that this adds to, while you work on the same request. title, request, and summary then describe the whole change.",
+  }),
+};
+const baseVersion = Type.Integer({ minimum: 0, description: "Version of the deck that you read" });
+
+export const EditDeckInput = Type.Object(
   {
-    baseVersion: Type.Integer({ minimum: 0, description: "Version returned by read_deck" }),
-    proposalId: Type.Optional(Id),
-    label: Type.String({ description: "Short description of the proposal for the reviewer" }),
-    request: Type.Optional(Type.String({ description: "The user's request in their own words, shown with the proposal." })),
-    summary: Type.Optional(Type.String({ description: "Why these edits answer the request, for the reviewer." })),
-    after: Type.Optional({
-      ...Id,
+    baseVersion,
+    ...aboutChange,
+    edits: Type.Array(Type.Unknown(), {
+      minItems: 1,
       description:
-        "The last pending proposal of an earlier request's chain, which this one builds on. Its edits come first, so the review shows both and accepting this one accepts both. Within one request, revise with proposalId instead.",
+        "Edits to apply in order. Put type and its arguments in the same object. Call get_edit_schema({}) to list operations, then pass type for arguments and examples.",
     }),
-    edits: Type.Optional(
-      Type.Array(Type.Unknown(), {
-        minItems: 1,
-        description:
-          "Edits to apply in order. Put type and its arguments in the same object. Call get_edit_schema({}) to list operations, then pass type for arguments and examples. With variants, these apply before each variant's own.",
-      }),
-    ),
-    variants: Type.Optional(
-      Type.Array(
-        Type.Object(
-          { label: Type.String({ minLength: 1 }), edits: Type.Array(Type.Unknown(), { minItems: 1 }) },
-          { additionalProperties: false },
-        ),
-        {
-          minItems: 1,
-          description:
-            "Alternatives for the same request; the user accepts exactly one. A revision sends one for each alternative that still applies, in order.",
-        },
-      ),
-    ),
   },
   { additionalProperties: false },
 );
 
-export const WithdrawProposalInput = Type.Object(
+export const RevertChangeInput = Type.Object(
   {
-    proposalId: Id,
-    reason: Type.Optional(Type.String({ description: "Why you withdrew it, shown to the user." })),
+    changeId: Id,
+    slideIds: Type.Optional(
+      Type.Array(Type.String(), { minItems: 1, uniqueItems: true, description: "Take back only what the change did to these slides." }),
+    ),
   },
   { additionalProperties: false },
 );
 
 export const GetExtensionsInput = Type.Object({}, { additionalProperties: false });
 
-export const ProposeExtensionInput = Type.Object(
-  {
-    baseVersion: Type.Integer({ minimum: 0 }),
-    proposalId: Type.Optional({
-      ...Id,
-      description: "Supply proposalId to add the command's changes to a pending proposal as a revision. Use the latest baseVersion.",
-    }),
-    command: Type.String(),
-    arguments: Type.Unknown(),
-    label: Type.String(),
-  },
+export const RunExtensionCommandInput = Type.Object(
+  { baseVersion, ...aboutChange, command: Type.String(), arguments: Type.Unknown() },
   { additionalProperties: false },
 );
 
@@ -711,9 +689,9 @@ const editSchema = (type: string) => {
   return rest;
 };
 let advertised: Record<string, unknown> | undefined;
-function proposeEditsAdvertised() {
+function editDeckAdvertised() {
   if (advertised) return advertised;
-  const base = jsonSchemaOf(ProposeEditsInput) as { properties: Record<string, Record<string, unknown>> } & Record<string, unknown>;
+  const base = jsonSchemaOf(EditDeckInput) as { properties: Record<string, Record<string, unknown>> } & Record<string, unknown>;
   advertised = compactSchema({
     ...base,
     properties: {
@@ -729,21 +707,6 @@ function proposeEditsAdvertised() {
               properties: { type: { type: "string", enum: ADVERTISED_EDITS.filter((t) => !INLINE_TYPES.includes(t)) } },
             },
           ],
-        },
-      },
-      // Each alternative takes the same edits. Listing them again would double the largest part of the advertisement,
-      // so the item names the list above, and each edit is checked against its own schema when it runs.
-      variants: {
-        ...base.properties.variants,
-        items: {
-          ...(base.properties.variants!.items as { properties: Record<string, Record<string, unknown>> }),
-          properties: {
-            ...(base.properties.variants!.items as { properties: Record<string, Record<string, unknown>> }).properties,
-            edits: {
-              ...(base.properties.variants!.items as { properties: Record<string, Record<string, unknown>> }).properties.edits,
-              items: { type: "object", required: ["type"], properties: { type: { type: "string", description: "As in edits" } } },
-            },
-          },
         },
       },
     },
@@ -764,24 +727,24 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
     {
       name: "read_deck",
       description:
-        "Read the deck. The default overview includes slide IDs, opening text, element counts, registered image assets, and the current version. Use slideId for one slide or elementIds for selected elements. Pass the version as baseVersion to propose_edits. " +
-        "Proposal, render, inspection, and list_documents responses also include the version. " +
+        "Read the deck. The default overview includes slide IDs, opening text, element counts, registered image assets, and the current version. Use slideId for one slide or elementIds for selected elements. Pass the version as baseVersion to edit_deck. " +
+        "Edit, render, inspection, and list_documents responses also include the version. " +
         "The point-based summary omits default values: bold=false, align=left, verticalAlign=top, zero insets, wrap=true, autofit=none, spaceBefore=0, spaceAfter=0, no fill or line, and the body font theme. " +
         "Table cellStyle contains formatting shared by all cells. " +
-        "Specify proposalId to read a pending proposal. Position, dimensions, and font sizes use points. Rotation uses degrees. themes lists deck and master palettes and fonts, and slides[].theme identifies the active theme. includePalette:true includes tint, shade, and RGB values. Use a theme color such as accent1 or a palette color to follow the master. Combine includePt and includeDesigns for master and layout elements in pt.designs. " +
+        "Position, dimensions, and font sizes use points. Rotation uses degrees. themes lists deck and master palettes and fonts, and slides[].theme identifies the active theme. includePalette:true includes tint, shade, and RGB values. Use a theme color such as accent1 or a palette color to follow the master. Combine includePt and includeDesigns for master and layout elements in pt.designs. " +
         "includeFonts adds selectable latin and eastAsian font families in fontCatalog. fontIssues lists fonts that may be substituted when opening the deck because they are outside the catalog or a standard PowerPoint installation. " +
-        "proposals lists each pending proposal with its status, variants (alternative labels), after, overlapsWith and, when it needs rebuilding, its cause and the conflicts to rebuild. outcomes reports the user's decisions on closed proposals, newest first. Act on them: follow the comment, never propose declinedUnits again, and do not redo a proposal that needs rebuilding because the user accepted another one.",
+        "changes lists what agents changed recently, newest first: applied is still in the deck, and takenBack is what the user took back or removed. Do not redo what was taken back unless the user asks.",
       input_schema: jsonSchemaOf(ReadDeckInput),
     },
     {
-      name: "propose_edits",
+      name: "edit_deck",
       description:
-        "Propose edits for human review. Edits take effect when the user accepts the diff. " +
-        "If another edit changed the same content, read the latest version and submit a new proposal. " +
+        "Edit the deck. The edits apply at once, all or none, and the user can undo them or take the change back later. " +
+        "What the user changed meanwhile stays. If they changed the same content after baseVersion, nothing is applied and conflicts names it: read it again, keep what they changed, and retry. " +
         "Use setPlainText to replace an entire text body or replaceAllText for targeted words and numbers, optionally scoped by slideId, elementId, or cellId. Use moveBy, align, and distribute for positioning. " +
         "Use insertTableRow or insertTableColumn to add cells and their values together. insertTableColumn preserves the table width by default (preserveWidth:true). Use addTable, mergeTableCells, and changeTableAxis to create tables, merge cells, and remove rows or columns. " +
         "To rename only the duplicate, pass the original title element ID and new text in duplicateSlide.title. " +
-        "Place an image with addContent of type image. Supply assetId or, on supported hosts, a workspace path to import it in the proposal. crop uses original image pixels and preserves aspect ratio. Direct image registration with insertAsset is unavailable. " +
+        "Place an image with addContent of type image. Supply assetId or, on supported hosts, a workspace path to import it. crop uses original image pixels and preserves aspect ratio. Direct image registration with insertAsset is unavailable. " +
         `Annotate an image with annotateImage: ${JSON.stringify(annotationExample)}. Use the slide image element ID from read_deck and a region in original pixels. The outline and connector track the image. Optional label.x, y, width, and fontSize use points. ` +
         "Use setTextStyle and setParagraphStyle for formatting. " +
         "Choose a unique ID for each new element. " +
@@ -791,16 +754,15 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Use updateContent with the same point units, fontSize, and color as creation. For custom elements it updates frame and supported rotation. Read custom.data with read_deck and pass the edited full value to setCustomData to change chart data or style. composeSlide retains its layout structure. Use updateLayout with a container path to edit gap, padding, widths, columns, or child references. Use reflowSlide to remeasure. " +
         "Use addDesignContent, updateDesignContent, and removeDesignElement for master or layout elements in points. Set placeholder for placeholders. " +
         "Use point-based operations for creation, movement, dimensions, and font sizes. Percentages use %. Use the exact field names from the schema, e.g. x, y, width, height, fontSize. Low-level operations such as setElementProps and formatText use EMU and hundredths of a point. " +
-        "Keep one proposal per request: revise it with proposalId, which appends the edits you send to it, so send only the additional changes on the latest baseVersion and follow the returned ID. " +
-        "Start a new proposal for a new request, offer alternatives with variants, and build on another request's pending proposal with after. " +
-        "revisionChanges identifies objects touched by these edits; changes covers the entire proposal.",
-      input_schema: proposeEditsAdvertised(),
+        "Pass the returned changeId with further edits for the same request, and leave it out for a new request. " +
+        "When asked for alternatives, duplicate the slide with duplicateSlide, which places each copy right after the original, edit the copies, and tell the user which slides they are.",
+      input_schema: editDeckAdvertised(),
     },
     {
-      name: "withdraw_proposal",
+      name: "revert_change",
       description:
-        "Withdraw a pending proposal you created, with the reason the user sees, when it no longer fits the request or no longer applies. Proposals built on it close with it.",
-      input_schema: jsonSchemaOf(WithdrawProposalInput),
+        "Take back a change that you made, when the user asks for it: all of it, or only slideIds. Other edits stay, except those of the same content, which editedSince names. The user can undo it.",
+      input_schema: jsonSchemaOf(RevertChangeInput),
     },
     {
       name: "get_edit_schema",
@@ -816,7 +778,7 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
     ? `Native editable chart example, with position and size in points: ${JSON.stringify(nativeChartExample)}.`
     : "";
   const definitions: ToolDefinition[] = [
-    ...cached.map((tool) => (tool.name === "propose_edits" && chartHint ? { ...tool, description: tool.description + chartHint } : tool)),
+    ...cached.map((tool) => (tool.name === "edit_deck" && chartHint ? { ...tool, description: tool.description + chartHint } : tool)),
     {
       name: "get_extensions",
       description:
@@ -825,11 +787,11 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
     },
   ];
   if (commands.length) {
-    const schema = plainSchema(ProposeExtensionInput) as { properties: Record<string, unknown> };
+    const schema = plainSchema(RunExtensionCommandInput) as { properties: Record<string, unknown> };
     definitions.push({
-      name: "propose_extension",
+      name: "run_extension_command",
       description:
-        "Propose a change through a registered command. The deck changes on acceptance. Get the argument schema with get_extensions. Add new custom elements with addContent or composeSlide in propose_edits.",
+        "Change the deck through a registered command, as edit_deck does with edits. Get the argument schema with get_extensions. Add new custom elements with addContent or composeSlide in edit_deck.",
       input_schema: { ...schema, properties: { ...schema.properties, command: { type: "string", enum: commands.map((c) => c.name) } } },
     });
   }

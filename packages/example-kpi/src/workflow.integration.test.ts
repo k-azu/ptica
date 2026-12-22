@@ -31,10 +31,10 @@ it("KPIを保存・未登録で移動・再保存しても独自データを保�
   const restored = new Editor(loaded.deck, { extensions: createKpiExtensions() });
   expect((restored.deck.slides[0]!.elements[0] as CustomElement).data).toEqual(data);
 });
-it("同じCommandがLLM提案・承認・Undoを通り、不正値と同時更新を拒否する", () => {
+it("runs a command of the extension for an agent, with one undo, and refuses values that are not valid", () => {
   const editor = new Editor(sample(), { extensions: createKpiExtensions() }),
     tools = createDeckTools(editor);
-  expect(tools.definitions.some((t) => t.name === "propose_extension")).toBe(true);
+  expect(tools.definitions.some((t) => t.name === "run_extension_command")).toBe(true);
   expect(JSON.parse(tools.execute("get_extensions", {}).content).commands.map((c: { name: string }) => c.name)).toEqual([
     "example.kpi.update",
   ]);
@@ -42,17 +42,15 @@ it("同じCommandがLLM提案・承認・Undoを通り、不正値と同時更�
     baseVersion: 0,
     command: "example.kpi.update",
     arguments: { elementId: "kpi", data: { ...data, value: 240 } },
-    label: "売上更新",
+    title: "売上更新",
   };
-  const response = tools.execute("propose_extension", input);
+  const response = tools.execute("run_extension_command", input);
   expect(response.isError, response.content).toBe(false);
-  expect((editor.deck.slides[0]!.elements[0] as CustomElement).data).toEqual(data);
-  const id = JSON.parse(response.content).proposalId;
-  expect(tools.accept(id).ok).toBe(true);
+  expect((editor.deck.slides[0]!.elements[0] as CustomElement).data).toEqual({ ...data, value: 240 });
   editor.undo();
   expect((editor.deck.slides[0]!.elements[0] as CustomElement).data).toEqual(data);
   expect(
-    tools.execute("propose_extension", {
+    tools.execute("run_extension_command", {
       ...input,
       baseVersion: editor.version,
       arguments: { elementId: "kpi", data: { ...data, value: "不正" } },

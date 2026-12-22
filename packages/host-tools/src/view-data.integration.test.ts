@@ -52,7 +52,7 @@ it("描画するページと参照画像に限定し、元の文書を変えな�
   expect(deck).toEqual(original);
 });
 
-it("表のない提案は計測せず、表のある変更ページだけを計測する", () => {
+it("表のない変更は計測せず、表のある変更ページだけを計測する", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("a"), createSlide("b", [createGroup("group", [createTable("t", createFrame(0, 0, 1000000, 1000000))])]));
   const editor = new Editor(deck);
@@ -66,7 +66,7 @@ it("表のない提案は計測せず、表のある変更ページだけを計�
   expect(measured?.preview?.slides.map((s) => s.id)).toEqual(["b"]);
 });
 
-it("追加・削除の提案は既存の表を再計測せず、追加ページの表だけを対象にする", () => {
+it("追加・削除では既存の表を再計測せず、追加ページの表だけを対象にする", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("old", [createTable("old-table", createFrame(0, 0, 1000000, 1000000))]));
   const editor = new Editor(deck);

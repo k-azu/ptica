@@ -36,9 +36,8 @@ function setup() {
 
 it("fitTextは収まらない枠だけを必要な高さまで広げ、縦揃えの基準点と自動調整の設定を保つ", () => {
   const { editor, tools } = setup();
-  const result = tools.execute("propose_edits", { baseVersion: 0, label: "収める", edits: [{ type: "fitText", slideId: "s" }] });
+  const result = tools.execute("edit_deck", { baseVersion: 0, title: "収める", edits: [{ type: "fitText", slideId: "s" }] });
   expect(result.isError, result.content).toBe(false);
-  expect(tools.accept(toolValue(result).proposalId).ok).toBe(true);
   const [over, centered, roomy] = editor.deck.slides[0]!.elements as Extract<
     (typeof editor.deck.slides)[0]["elements"][number],
     { type: "shape" }
@@ -58,7 +57,7 @@ it("検査結果のresize-textにfitTextの編集を付け、そのまま提案�
   const issues = withEditSuggestions(editor.deck, "s", report.issues);
   const edit = issues[0]!.suggestions.find((s) => s.edit)?.edit;
   expect(edit).toEqual({ type: "fitText", slideId: "s", elementIds: ["over"] });
-  const result = tools.execute("propose_edits", { baseVersion: 0, label: "収める", edits: [edit] });
+  const result = tools.execute("edit_deck", { baseVersion: 0, title: "収める", edits: [edit] });
   expect(result.isError, result.content).toBe(false);
   expect(toolValue(result).changes.elements).toEqual(["over"]);
 });
@@ -68,12 +67,11 @@ it("計測できないホストと、直下でない要素の指定はエラー�
   const tools = createDeckTools(editor);
   editor.transact({ operations: [{ type: "insertSlide", index: 0, slide: createSlide("s") }] });
   tools.execute("read_deck", {});
-  const result = tools.execute("propose_edits", { baseVersion: 1, label: "収める", edits: [{ type: "fitText", slideId: "s" }] });
+  const result = tools.execute("edit_deck", { baseVersion: 1, title: "収める", edits: [{ type: "fitText", slideId: "s" }] });
   expect(result.isError).toBe(true);
   expect(result.content).toContain("measurement");
   const { tools: measured } = setup();
   expect(
-    measured.execute("propose_edits", { baseVersion: 0, label: "x", edits: [{ type: "fitText", slideId: "s", elementIds: ["none"] }] })
-      .isError,
+    measured.execute("edit_deck", { baseVersion: 0, title: "x", edits: [{ type: "fitText", slideId: "s", elementIds: ["none"] }] }).isError,
   ).toBe(true);
 });

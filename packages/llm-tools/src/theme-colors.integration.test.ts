@@ -79,9 +79,9 @@ it("updateContent・addContentはテーマ色の名前・濃淡付きの参照�
   const editor = new Editor(deck);
   const tools = createDeckTools(editor, { measureText: measure });
   const shade = { kind: "theme", value: "accent2", transforms: [{ kind: "lumMod", value: 50000 }] };
-  const result = tools.execute("propose_edits", {
+  const result = tools.execute("edit_deck", {
     baseVersion: 0,
-    label: "テーマで配色",
+    title: "テーマで配色",
     edits: [
       { type: "updateContent", elementId: "t", color: "accent1", fill: shade, fontFamily: { kind: "theme", value: "major" } },
       {
@@ -102,7 +102,6 @@ it("updateContent・addContentはテーマ色の名前・濃淡付きの参照�
     ],
   });
   expect(result.isError, result.content).toBe(false);
-  expect(tools.accept(toolValue(result).proposalId).ok).toBe(true);
   const text = editor.deck.slides[0]!.elements[0] as ShapeElement;
   expect(text.text!.paragraphs[0]!.inlines[0]!.style.color).toEqual({ kind: "theme", value: "accent1" });
   expect(text.text!.paragraphs[0]!.inlines[0]!.style.fonts).toEqual({
@@ -113,14 +112,6 @@ it("updateContent・addContentはテーマ色の名前・濃淡付きの参照�
   const box = editor.deck.slides[0]!.elements[1] as ShapeElement;
   expect(box.fill).toEqual({ kind: "solid", color: { kind: "theme", value: "accent3" } });
   expect(box.line.kind === "solid" && box.line.color).toEqual({ kind: "theme", value: "dk2" });
-  // RGBの6桁は従来どおり固定色。
-  const fixed = tools.execute("propose_edits", {
-    baseVersion: editor.version,
-    label: "固定色",
-    edits: [{ type: "updateContent", elementId: "t", color: "aa00cc" }],
-  });
-  tools.execute("read_deck", {});
-  expect(fixed.isError, fixed.content).toBe(false);
 
   const pt = toolValue(tools.execute("read_deck", { includeModel: true, slideId: "s", includePt: true })).pt.slides[0].elements;
   expect(pt[0]).toMatchObject({
@@ -134,10 +125,21 @@ it("updateContent・addContentはテーマ色の名前・濃淡付きの参照�
     fill: { kind: "theme", value: "accent3" },
     line: { color: { kind: "theme", value: "dk2" }, rgb: deck.theme.colors.dk2 },
   });
-  // pt表示の色とフォントは、そのままupdateContentに渡せる。
-  const again = tools.execute("propose_edits", {
+  // RGBの6桁は従来どおり固定色。
+  const fixed = tools.execute("edit_deck", {
     baseVersion: editor.version,
-    label: "コピー",
+    title: "固定色",
+    edits: [{ type: "updateContent", elementId: "t", color: "aa00cc" }],
+  });
+  expect(fixed.isError, fixed.content).toBe(false);
+  expect((editor.deck.slides[0]!.elements[0] as ShapeElement).text!.paragraphs[0]!.inlines[0]!.style.color).toEqual({
+    kind: "rgb",
+    value: "AA00CC",
+  });
+  // pt表示の色とフォントは、そのままupdateContentに渡せる。
+  const again = tools.execute("edit_deck", {
+    baseVersion: editor.version,
+    title: "コピー",
     edits: [
       {
         type: "updateContent",
@@ -151,9 +153,9 @@ it("updateContent・addContentはテーマ色の名前・濃淡付きの参照�
   });
   expect(again.isError, again.content).toBe(false);
   // 不明なテーマ色の名前は拒否する。
-  const bad = tools.execute("propose_edits", {
+  const bad = tools.execute("edit_deck", {
     baseVersion: editor.version,
-    label: "誤り",
+    title: "誤り",
     edits: [{ type: "updateContent", elementId: "t", color: "accent9" }],
   });
   expect(bad.isError).toBe(true);

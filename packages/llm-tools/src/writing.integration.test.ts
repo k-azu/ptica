@@ -1,0 +1,274 @@
+// An agent's writes: they go into the document at once, merge with what the person changed meanwhile, and stay in the
+// change log, from which the person and the agent take them back.
+import {
+  createDeck,
+  createFrame,
+  createImage,
+  createParagraph,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  type Deck,
+  Editor,
+  type Operation,
+} from "@ptica/extension-office/model";
+import { describe, expect, it, vi } from "vitest";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
+import { createDeckTools, type DeckToolsHost } from "./index.ts";
+
+const plainTextBody = (text: string) => createTextBody([createParagraph([createTextRun(text)])]);
+/** Slides s1, s2 and s3, each with a text box of the same number. */
+function setup() {
+  const deck = createDeck();
+  deck.slides = [1, 2, 3].map((n) =>
+    createSlide(`s${n}`, [createTextBox(`t${n}`, createFrame(0, 0, 3000000, 600000), plainTextBody(`text ${n}`))]),
+  );
+  const editor = new Editor(deck);
+  const tools = createDeckTools(editor);
+  tools.execute("read_deck", {});
+  return { editor, tools };
+}
+const write = (elementId: string, text: string) => ({ type: "setPlainText", elementId, text });
+const typed = (elementId: string, text: string): Operation => ({
+  type: "setElementProps",
+  elementId,
+  props: { text: plainTextBody(text) },
+});
+const texts = (deck: Deck) =>
+  deck.slides.map(({ elements: [element] }) =>
+    element?.type === "shape"
+      ? element.text!.paragraphs.flatMap((p) => p.inlines.map((i) => (i.type === "text" ? i.text : ""))).join("")
+      : undefined,
+  );
+type Tools = ReturnType<typeof createDeckTools>;
+const edit = (tools: Tools, baseVersion: number, edits: unknown[], extra: object = {}) =>
+  tools.execute("edit_deck", { baseVersion, title: "Rewrite", edits, ...extra });
+
+it("applies an edit written for an earlier version on top of what the person changed elsewhere", () => {
+  const { editor, tools } = setup();
+  editor.transact({ operations: [typed("t2", "person")] });
+  const result = toolValue(edit(tools, 0, [write("t1", "agent")]));
+  expect(result).toMatchObject({ version: 2, changes: { slides: ["s1"], elements: ["t1"] } });
+  expect(texts(editor.deck)).toEqual(["agent", "person", "text 3"]);
+  // The version that the write returns is a base for the next one, without another read.
+  expect(edit(tools, result.version, [write("t3", "agent")]).isError).toBe(false);
+});
+
+it("applies nothing when the person changed the same content, and names what changed and what to do", () => {
+  const { editor, tools } = setup();
+  editor.transact({ operations: [typed("t2", "person")] });
+  const refused = toolError(edit(tools, 0, [write("t1", "agent"), write("t2", "agent")]));
+  expect(refused).toMatchObject({
+    code: "edit-conflict",
+    version: 1,
+    conflicts: [{ target: "element:t2", operation: { elementId: "t2" } }],
+  });
+  expect(refused.error).toContain("keep what the user changed, and retry with baseVersion 1");
+  expect(texts(editor.deck)).toEqual(["text 1", "person", "text 3"]);
+  expect(tools.changes.list()).toEqual([]);
+});
+
+it("changes nothing and records nothing for an edit that writes what the deck already has", () => {
+  const { editor, tools } = setup();
+  const result = toolValue(edit(tools, 0, [write("t1", "text 1")]));
+  expect(result).toMatchObject({ version: 0, note: expect.stringContaining("nothing changed") });
+  expect(result).not.toHaveProperty("changeId");
+  expect(editor.canUndo).toBe(false);
+  expect(tools.changes.list()).toEqual([]);
+});
+
+it("asks to read again once the Editor no longer keeps what changed since the version", () => {
+  const editor = new Editor(setup().editor.deck, { logLimit: 1 });
+  const tools = createDeckTools(editor);
+  tools.execute("read_deck", {});
+  for (const text of ["a", "b"]) editor.transact({ operations: [typed("t2", text)] });
+  expect(toolError(edit(tools, 0, [write("t1", "agent")])).code).toBe("base-unavailable");
+});
+
+describe("changes", () => {
+  it("adds the writes of one request to one change, and lists the changes by their last write", () => {
+    const { tools } = setup();
+    const first = toolValue(edit(tools, 0, [write("t1", "one")], { request: "Shorten it", summary: "Shortened the title." }));
+    const other = toolValue(edit(tools, first.version, [write("t3", "three")], { title: "Another" }));
+    expect(tools.changes.list().map((change) => change.id)).toEqual([other.changeId, first.changeId]);
+    const added = toolValue(edit(tools, other.version, [write("t2", "two")], { title: "Rewrite both", changeId: first.changeId }));
+    expect(added.changeId).toBe(first.changeId);
+    // What the later write says replaces what the earlier one said, where it says something.
+    expect(tools.changes.list()).toEqual([
+      {
+        id: first.changeId,
+        title: "Rewrite both",
+        request: "Shorten it",
+        summary: "Shortened the title.",
+        parts: ["s1", "s2"].map((id) => ({ key: `slide:${id}`, members: [`slide:${id}`], applied: true, editedSince: false })),
+      },
+      expect.objectContaining({ id: other.changeId, title: "Another" }),
+    ]);
+  });
+
+  it("tells the agent what is still in the deck and what the person took back, by whichever way", () => {
+    const { editor, tools } = setup();
+    const { changeId } = toolValue(edit(tools, 0, [write("t1", "one"), write("t2", "two")]));
+    const listed = () => toolValue(tools.execute("read_deck", {})).changes;
+    expect(listed()).toEqual([{ id: changeId, title: "Rewrite", applied: { slides: ["s1", "s2"] } }]);
+    expect(tools.changes.revert(changeId, ["slide:s1"])).toBe(true);
+    expect(listed()).toEqual([{ id: changeId, title: "Rewrite", applied: { slides: ["s2"] }, takenBack: { slides: ["s1"] } }]);
+    editor.undo();
+    editor.undo();
+    expect(listed()).toEqual([{ id: changeId, title: "Rewrite", takenBack: { slides: ["s1", "s2"] } }]);
+    editor.redo();
+    expect(listed()).toEqual([{ id: changeId, title: "Rewrite", applied: { slides: ["s1", "s2"] } }]);
+    expect(toolValue(tools.execute("read_deck", { slideId: "s1" }))).not.toHaveProperty("changes");
+  });
+
+  it("takes a change back after a later edit, keeps the other edits, and is undone as one step", () => {
+    const { editor, tools } = setup();
+    const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent"), write("t2", "agent")]));
+    editor.transact({ operations: [typed("t2", "person"), typed("t3", "person")] });
+    const before = editor.deck;
+    expect(toolValue(tools.execute("revert_change", { changeId }))).toEqual({
+      version: 3,
+      changeId,
+      status: "taken-back",
+      takenBack: { slides: ["s1", "s2"] },
+      editedSince: { slides: ["s2"] },
+    });
+    expect(texts(editor.deck)).toEqual(["text 1", "text 2", "person"]);
+    editor.undo();
+    expect(editor.deck).toEqual(before);
+  });
+
+  it("takes back some slides, and says without an error that a change is already taken back", () => {
+    const { editor, tools } = setup();
+    const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent"), write("t2", "agent")]));
+    const revert = (extra: object = {}) => toolValue(tools.execute("revert_change", { changeId, ...extra }));
+    expect(revert({ slideIds: ["s2"] })).toMatchObject({ status: "taken-back", takenBack: { slides: ["s2"] } });
+    expect(texts(editor.deck)).toEqual(["agent", "text 2", "text 3"]);
+    expect(revert({ slideIds: ["s2"] })).toMatchObject({ version: 2, status: "already-taken-back" });
+    expect(revert()).toMatchObject({ status: "taken-back", takenBack: { slides: ["s1"] } });
+    expect(revert()).toMatchObject({ version: 3, status: "already-taken-back" });
+  });
+
+  it("brings back an image whose slide the change deleted", () => {
+    const deck = createDeck();
+    deck.assets.push({ id: "photo", kind: "image", mimeType: "image/png", uri: "asset:photo", pixelWidth: 8, pixelHeight: 4 });
+    deck.slides = [createSlide("s", [createImage("picture", "photo", createFrame(0, 0, 100, 50))]), createSlide("rest")];
+    const editor = new Editor(deck);
+    const tools = createDeckTools(editor);
+    const { changeId } = toolValue(
+      edit(tools, 0, [
+        { type: "deleteSlide", slideId: "s" },
+        { type: "deleteAsset", assetId: "photo" },
+      ]),
+    );
+    expect(editor.deck.assets).toEqual([]);
+    tools.changes.revert(changeId);
+    expect(editor.deck).toEqual(deck);
+  });
+
+  it("tells its followers of a change that arrives and of every later change of the document", () => {
+    const { editor, tools } = setup();
+    const events: { arrived?: string; applied: boolean[] }[] = [];
+    editor.transact({ operations: [typed("t3", "person")] });
+    const stop = tools.changes.subscribe((event) =>
+      events.push({ ...event, applied: tools.changes.list().flatMap(({ parts }) => parts.map((part) => part.applied)) }),
+    );
+    const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent")]));
+    editor.undo();
+    expect(events).toEqual([{ arrived: changeId, applied: [true] }, { applied: [false] }]);
+    stop();
+    editor.redo();
+    expect(events).toHaveLength(2);
+  });
+});
+
+describe("with a host", () => {
+  /** A host that stores each write before the Editor commits it. */
+  const host = (editor: Editor, extra: DeckToolsHost = {}) => {
+    const stored: Deck[] = [];
+    const commit = vi.fn(async (proposal: Parameters<NonNullable<DeckToolsHost["commit"]>>[0]) => {
+      if (editor.version !== proposal.version) return false;
+      stored.push(proposal.preview!);
+      return editor.accept(proposal).ok;
+    });
+    return { stored, commit, host: { commit, ...extra } };
+  };
+  const call = (tools: Tools, on: DeckToolsHost, edits: unknown[]) =>
+    tools.executeAsync("edit_deck", { baseVersion: 0, title: "Rewrite", edits }, on);
+
+  it("measures a write, waits for the person, and commits it once", async () => {
+    const { editor, tools } = setup();
+    const order: string[] = [];
+    const { stored, host: on } = host(editor, {
+      measure: async (proposal) => {
+        order.push(`measure ${texts(proposal.preview!)[0]}`);
+        return [{ type: "setSlideProps", slideId: "s1", props: { notes: "measured" } }];
+      },
+      settle: async () => {
+        order.push("settle");
+      },
+    });
+    const result = toolValue(await call(tools, on, [write("t1", "agent")]));
+    expect(order).toEqual(["measure agent", "settle"]);
+    expect(stored).toEqual([editor.deck]);
+    expect(editor.deck.slides[0]!.notes).toBe("measured");
+    expect(tools.changes.list()).toMatchObject([{ id: result.changeId, parts: [{ applied: true }] }]);
+    // What the host measured belongs to the change, so it goes back with it.
+    await tools.executeAsync("revert_change", { changeId: result.changeId }, on);
+    expect(editor.deck.slides[0]!.notes).toBe("");
+    expect(order).toEqual(["measure agent", "settle", "settle"]);
+  });
+
+  it("keeps what the person finishes while the write waits: other content merges, and the same content wins", async () => {
+    for (const [target, code] of [
+      ["t2", undefined],
+      ["t1", "edit-conflict"],
+    ] as const) {
+      const { editor, tools } = setup();
+      let waiting = true;
+      const { commit, host: on } = host(editor, {
+        settle: async () => {
+          if (waiting) editor.transact({ operations: [typed(target, "person")] });
+          waiting = false;
+        },
+      });
+      const result = await call(tools, on, [write("t1", "agent")]);
+      if (code) expect(toolError(result).code).toBe(code);
+      else expect(toolValue(result).version).toBe(2);
+      expect(texts(editor.deck)).toEqual(code ? ["person", "text 2", "text 3"] : ["agent", "person", "text 3"]);
+      expect(commit).toHaveBeenCalledTimes(code ? 0 : 1);
+    }
+  });
+
+  it("measures again on the document that changed meanwhile, and gives up when it never rests", async () => {
+    const { editor, tools } = setup();
+    let edits = 0;
+    const { commit, host: on } = host(editor, {
+      measure: async () => {
+        editor.transact({ operations: [typed("t2", `person ${++edits}`)] });
+        return [];
+      },
+    });
+    expect(toolError(await call(tools, on, [write("t1", "agent")])).code).toBe("editor-busy");
+    expect(commit).not.toHaveBeenCalled();
+    expect(texts(editor.deck)[0]).toBe("text 1");
+  });
+
+  it("registers the images that the host read with the edits that place them, and refuses those the agent registers", async () => {
+    const { editor, tools } = setup();
+    const asset = { id: "photo", kind: "image", mimeType: "image/png", uri: "asset:photo", pixelWidth: 8, pixelHeight: 4 } as const;
+    const place = { type: "addImage", slideId: "s1", id: "picture", assetId: "photo", rect: { x: 0, y: 0, width: 80, height: 40 } };
+    expect(toolError(edit(tools, 0, [{ type: "insertAsset", index: 0, asset }, place])).code).toBe("asset-not-imported");
+    const wrong = await tools.executeAsync(
+      "edit_deck",
+      { baseVersion: 0, title: "Photo", edits: [{ ...place, slideId: "none" }] },
+      { assets: [asset] },
+    );
+    expect(toolError(wrong)).toMatchObject({ index: 0, error: expect.stringContaining("edits[0]") });
+    expect(editor.deck.assets).toEqual([]);
+    const placed = await tools.executeAsync("edit_deck", { baseVersion: 0, title: "Photo", edits: [place] }, { assets: [asset] });
+    expect(placed.isError, placed.content).toBe(false);
+    expect(editor.deck.assets).toEqual([asset]);
+  });
+});

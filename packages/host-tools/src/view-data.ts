@@ -1,7 +1,8 @@
 import { type Deck, elementAssetIds, type Proposal, type Slide, type SlideElement, slideTheme } from "@ptica/core/app-api";
 import type { LayoutCommand } from "@ptica/llm-tools";
 
-export type ProposalPreview = Pick<Proposal, "preview" | "changes">;
+/** The slides that a write changes, for the view to measure their text before the write commits. */
+export type TextMeasurement = Pick<Proposal, "preview" | "changes">;
 
 /**
  * Keeps the fonts and colors of the target slide even when the view receives the deck without its existing content.
@@ -25,7 +26,8 @@ export function viewDeck({ sections: _, ...deck }: Deck, slides: Slide[]): Deck 
   return { ...deck, slides, assets: deck.assets.filter((asset) => assets.has(asset.id)) };
 }
 
-export function textMeasurement(proposal: ProposalPreview): ProposalPreview | undefined {
+/** What has to be measured of a write: the changed text that fits itself to its box or its box to it. Undefined for nothing. */
+export function textMeasurement(proposal: TextMeasurement): TextMeasurement | undefined {
   if (proposal.changes.scope === "order") return;
   const deck = proposal.preview;
   if (!deck) return;

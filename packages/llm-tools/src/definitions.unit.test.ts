@@ -10,9 +10,9 @@ const ALLOWED: Record<string, string> = {
   // Older than the decision: reading many elements at once returns their full values, which can fill a turn.
   "read_deck.properties.elementIds maxItems": "50",
   // Older than the decision: one string for each slot of the same kind on one slide.
-  "propose_edits.properties.edits.items.anyOf[addSlide].properties.placeholders.patternProperties.^[a-zA-Z]+$.anyOf[1] maxItems": "1000",
+  "edit_deck.properties.edits.items.anyOf[addSlide].properties.placeholders.patternProperties.^[a-zA-Z]+$.anyOf[1] maxItems": "1000",
   // Older than the decision: the elements of one slide that fitText measures again.
-  "propose_edits.properties.edits.items.anyOf[fitText].properties.elementIds maxItems": "1000",
+  "edit_deck.properties.edits.items.anyOf[fitText].properties.elementIds maxItems": "1000",
   // Older than the decision: a search phrase, not content.
   "get_edit_schema.properties.query maxLength": "200",
 };

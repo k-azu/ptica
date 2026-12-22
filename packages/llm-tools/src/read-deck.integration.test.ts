@@ -45,10 +45,10 @@ function setup() {
       ["西", 2],
     ],
   });
-  const created = toolValue(
-    tools.execute("propose_edits", {
+  toolValue(
+    tools.execute("edit_deck", {
       baseVersion: 0,
-      label: "準備",
+      title: "準備",
       edits: [
         table("a", "t1"),
         table("b", "t2"),
@@ -70,7 +70,6 @@ function setup() {
       ],
     }),
   );
-  expect(tools.accept(created.proposalId).ok).toBe(true);
   const read = (args: Record<string, unknown>) => {
     const result = tools.execute("read_deck", args);
     return { ...result, value: result.isError ? toolError(result) : toolValue(result) };
@@ -123,35 +122,6 @@ it("measures the omitted data of a custom element once across reads and moves", 
   } finally {
     stringify.mockRestore();
   }
-});
-
-it("measures again the data of a prepared proposal that the host froze only on the outside", async () => {
-  const { editor, tools } = setup();
-  const { proposalId } = toolValue<{ proposalId: string }>(
-    tools.execute("propose_edits", {
-      baseVersion: editor.version,
-      label: "Note",
-      edits: [{ type: "updateContent", elementId: "note", text: "Updated" }],
-    }),
-  );
-  // The host prepares the preview itself and freezes the chart data only on the outside.
-  const values = Array.from({ length: 1500 }, (_, i) => i);
-  const proposal = tools.proposal(proposalId);
-  const preview = structuredClone(proposal.preview!);
-  const chart = preview.slides[1]!.elements.find((e) => e.id === "chart") as CustomElement;
-  chart.data = Object.freeze({ values });
-  const chartOf = async () => {
-    const result = await tools.executeAsync(
-      "read_deck",
-      { proposalId, slideId: "b" },
-      async () => [],
-      async () => ({ ...proposal, preview }),
-    );
-    return toolValue(result).pt.slides[0].elements.find((e: { elementId: string }) => e.elementId === "chart").custom;
-  };
-  expect((await chartOf()).dataChars).toBe(JSON.stringify({ values }).length);
-  values.length = 3;
-  expect(await chartOf()).toMatchObject({ data: { values: [0, 1, 2] } });
 });
 
 it("要素の一覧とptを両方求めても同じ要素を2回返さず、slidesは目次にする", () => {

@@ -4,7 +4,7 @@
 import { OperationError } from "@ptica/core/app-api";
 
 /**
- * Every code that the tools of llm-tools name, with what it tells the agent that receives it. propose_edits also
+ * Every code that the tools of llm-tools name, with what it tells the agent that receives it. edit_deck also
  * passes on the code of an operation that core or an extension refuses, with the index of the edit.
  */
 export const DECK_TOOL_ERRORS = {
@@ -12,34 +12,16 @@ export const DECK_TOOL_ERRORS = {
   "not-found": "A slide, element, cell, image or design does not exist. Use IDs from read_deck.",
   "unknown-tool": "The host has no tool by this name. Call one of the listed tools.",
   "unknown-edit": "No edit, extension or command has this name. Call get_edit_schema with no arguments to list the edits.",
-  "base-unavailable": "The version is no longer kept. Read the deck again and propose against the current version.",
-  "stale-base": "The document changed since this version. Read the deck again and use its current version.",
-  "edit-conflict": "The same content changed after the read. Read the deck again and submit a new proposal.",
+  "base-unavailable": "The version is no longer kept. Read the deck again and use its version.",
+  "edit-conflict":
+    "The same content changed after the version you read, so nothing was applied. Read it again, keep what the user changed, and retry.",
   "invalid-document": "The edits would make an invalid document. Correct them as the diagnostics show.",
   "asset-not-imported":
     "Edits cannot register an image directly. Place a registered image by assetId, or import one by path where the host supports it.",
   "extension-command-failed": "The extension command refused its arguments. Correct them as the message says.",
   "no-changes": "The extension command made no changes with these arguments.",
-  "proposal-pending": "The proposal is still waiting for the user.",
-  "proposal-needs-rebuild":
-    "The proposal no longer applies to the current document. Its cause says why, and the message says what to do for that cause.",
-  "proposal-accepted": "The user accepted the proposal. Read the deck again and start a new proposal from the current version.",
-  "proposal-partially-accepted":
-    "The user accepted part of the proposal. Read the deck again and propose the rest from the current version.",
-  "proposal-rejected": "The user discarded the proposal. Read the deck again and create a new proposal.",
-  "proposal-base-rejected": "The proposal closed with the proposal it continued, which the user discarded.",
-  "proposal-base-withdrawn": "The proposal closed with the proposal it continued, which the agent withdrew. The user decided nothing.",
-  "proposal-continued":
-    "Another pending proposal already builds on this one. Build on the last proposal of that chain with after, so that the chain stays one line.",
-  "proposal-withdrawn": "The proposal was withdrawn. Create a new proposal on the current version.",
-  "invalid-selection": "The parts of the proposal chosen for acceptance cannot be applied as chosen.",
-  "proposal-replaced": "A revision replaced the proposal. Use the ID in replacedBy.",
-  "proposal-unknown": "No proposal has this ID. Check the ID.",
-  "proposal-busy": "The user is applying the proposal. Read the deck with its proposalId to see the outcome.",
-  "accept-through-host": "The host writes the document before the editor changes, so it accepts proposals itself.",
-  "proposal-mismatch": "The prepared proposal does not belong to the accept in progress.",
-  "stale-proposal": "The document changed while the proposal was being accepted.",
-  "stale-measurement": "The document changed while the host measured text. Read it again and resubmit.",
+  "change-unknown": "This document has no change with this ID. Use an ID that read_deck lists.",
+  "editor-busy": "The user is composing text, dragging or typing in the editor. Wait a moment and retry.",
   "measurement-required": "The edit needs text measurement, which the host lacks. Give the height in points.",
   "layout-required": "The slide has no stored layout. Create one with composeSlide first.",
   "invalid-layout": "The layout cannot be built or changed as given. Correct it as the message says.",
@@ -56,7 +38,7 @@ export const DECK_TOOL_ERRORS = {
 } satisfies Record<string, string>;
 export type DeckToolErrorCode = keyof typeof DECK_TOOL_ERRORS;
 
-/** An edit that cannot be expanded, which propose_edits reports with its code and the index of the edit. */
+/** An edit that cannot be expanded, which edit_deck reports with its code and the index of the edit. */
 export const editError = (code: DeckToolErrorCode, message: string) => new OperationError(code, message);
 
 export type ToolErrorBody = { error: string; code: string } & Record<string, unknown>;

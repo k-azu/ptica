@@ -27,7 +27,7 @@ function setup(withChart = true) {
     call,
     editor,
     tools,
-    propose: (...edits: unknown[]) => call("propose_edits", { baseVersion: editor.version, label: "例を実行", edits }),
+    editDeck: (...edits: unknown[]) => call("edit_deck", { baseVersion: editor.version, title: "例を実行", edits }),
   };
 }
 
@@ -45,8 +45,8 @@ it.each([
   ["検索ボタンを囲って説明を添える", "annotateImage", "region"],
   ["画面キャプチャの一部をハイライトして補足を書く", "annotateImage", "region"],
   ["入力欄に枠を付けて使い方のラベルを添える", "annotateImage", "region"],
-] as const)("用途「%s」で取得した最小例をそのまま提案できる", (query, type, required) => {
-  const { call, propose } = setup();
+] as const)('applies the smallest example found for "%s" as it is', (query, type, required) => {
+  const { call, editDeck } = setup();
   const found = call("get_edit_schema", { query });
   expect(found.isError).toBe(false);
   const [match] = found.value.matches;
@@ -57,18 +57,17 @@ it.each([
       required: expect.arrayContaining(["content.input.series[].color"]),
       example: { content: { extension: "ptica.chart" } },
     });
-  expect(propose(match.example)).toMatchObject({ isError: false, value: { proposalId: expect.any(String) } });
+  expect(editDeck(match.example)).toMatchObject({ isError: false, value: { changeId: expect.any(String) } });
 });
 
 it("列追加・幅調整・値入力の例を一度の提案で実行し、元の幅と書式を保つ", () => {
-  const { call, editor, tools, propose } = setup();
+  const { call, editor, editDeck } = setup();
   const before = locateElement(editor.deck, "table")!.element;
   if (before.type !== "table") throw new Error("Table not found.");
   const [, { workflow }] = call("get_edit_schema", { query: "表に列を追加" }).value.matches;
   expect(workflow.edits.map((edit: { type: string }) => edit.type)).toEqual(["resizeTableAxis", "changeTableAxis", "pasteTableTsv"]);
-  const result = propose(...workflow.edits);
+  const result = editDeck(...workflow.edits);
   expect(result.isError, JSON.stringify(result.value)).toBe(false);
-  expect(tools.accept(result.value.proposalId).ok).toBe(true);
   const after = locateElement(editor.deck, "table")!.element;
   if (after.type !== "table") throw new Error("Table not found.");
   expect(after.frame).toEqual(before.frame);
@@ -117,9 +116,9 @@ it.each([
   expect(call("get_edit_schema", { query }).value.matches[0]).toMatchObject({ type });
 });
 
-it("列追加の引数と、画像注釈・登録済みグラフの実行できる例をpropose_editsの定義で案内する", () => {
-  const { tools, propose } = setup();
-  const definition = tools.definitions.find(({ name }) => name === "propose_edits")!;
+it("列追加の引数と、画像注釈・登録済みグラフの実行できる例をedit_deckの定義で案内する", () => {
+  const { tools, editDeck } = setup();
+  const definition = tools.definitions.find(({ name }) => name === "edit_deck")!;
   const { properties } = definition.input_schema as { properties: { edits: { items: { anyOf: unknown[] } } } };
   expect(properties.edits.items.anyOf).toContainEqual(
     expect.objectContaining({
@@ -135,16 +134,16 @@ it("列追加の引数と、画像注釈・登録済みグラフの実行でき�
   );
   for (const example of [annotationExample, nativeChartExample]) {
     expect(definition.description).toContain(JSON.stringify(example));
-    expect(propose(example).isError).toBe(false);
+    expect(editDeck(example).isError).toBe(false);
   }
   const bare = setup(false);
-  expect(bare.tools.definitions.find(({ name }) => name === "propose_edits")?.description).not.toContain("ptica.chart");
+  expect(bare.tools.definitions.find(({ name }) => name === "edit_deck")?.description).not.toContain("ptica.chart");
 });
 
-it("未知のaddChartに使える代替例を返し、未登録のホストでは案内しない", () => {
-  const { call, propose } = setup();
+it("answers the unknown addChart with an example that works, and with none on a host without charts", () => {
+  const { call, editDeck } = setup();
   const wrongType = call("get_edit_schema", { type: "addChart" });
-  const wrongEdit = propose({ type: "addChart" });
+  const wrongEdit = editDeck({ type: "addChart" });
   for (const wrong of [wrongType, wrongEdit]) {
     expect(wrong).toMatchObject({
       isError: true,
@@ -153,12 +152,12 @@ it("未知のaddChartに使える代替例を返し、未登録のホストで�
         alternatives: [{ type: "addContent", extension: "ptica.chart" }],
       },
     });
-    expect(propose(wrong.value.alternatives[0].example).isError).toBe(false);
+    expect(setup().editDeck(wrong.value.alternatives[0].example).isError).toBe(false);
   }
   const bare = setup(false);
   expect(bare.call("get_edit_schema", { query: "標準グラフ" }).value.matches).toEqual([]);
   expect(bare.call("get_edit_schema", { type: "addChart" }).value).not.toHaveProperty("alternatives");
-  expect(bare.propose({ type: "addChart" }).value).not.toHaveProperty("alternatives");
+  expect(bare.editDeck({ type: "addChart" }).value).not.toHaveProperty("alternatives");
 });
 
 it.each([
@@ -231,7 +230,7 @@ it("どの操作にも合う語だけの文や関係のない文には候補を�
 });
 
 it("グラフの作成と編集を区別し、編集では要素を残す", () => {
-  const { call, propose } = setup();
+  const { call, editDeck } = setup();
   const first = (query: string) => call("get_edit_schema", { query }).value.matches[0].type;
   expect(first("棒グラフを追加してデータを入れる")).toBe("addContent");
   expect(first("グラフを折れ線に変える")).toBe("setCustomData");
@@ -239,12 +238,12 @@ it("グラフの作成と編集を区別し、編集では要素を残す", () =
     "addContent",
   );
   const { matches } = call("get_edit_schema", { query: "標準グラフ" }).value;
-  expect(propose(matches[0].example).isError).toBe(false);
+  expect(editDeck(matches[0].example).isError).toBe(false);
 });
 
 it("グラフの引数の誤りに、直す位置と使える形を返す", () => {
-  const { propose } = setup();
-  const { isError, value } = propose({
+  const { editDeck } = setup();
+  const { isError, value } = editDeck({
     type: "addContent",
     slideId: "slide-1",
     content: {

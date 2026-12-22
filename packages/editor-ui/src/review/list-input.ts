@@ -1,6 +1,5 @@
 // What the AI tab's proposal list is given. It is plain data, so a host that keeps the proposals in another process
-// computes it there and posts it to the view. `proposalListInput` of @ptica/llm-tools builds exactly this shape; the
-// editor declares it itself so that the UI does not depend on the tools.
+// computes it there and posts it to the view.
 
 import type { Deck } from "@ptica/core/app-api";
 import type { ReviewUnit } from "./review-input.ts";

@@ -5,16 +5,14 @@ import { Editor } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, type Deck, type ImageAsset, OperationError } from "@ptica/extension-office/model";
 import {
   callHostTool,
-  DocumentSession,
   type HostDocument,
   type HostWorkspace,
   hostToolDefinitions,
   type ImportedImage,
   ToolError,
-  textMeasurement,
   toolError,
 } from "@ptica/host-tools";
-import { createDeckTools, proposalListInput, type ReviewChoice, reviewInput } from "@ptica/llm-tools";
+import { createDeckTools } from "@ptica/llm-tools";
 import type { PreparedCustomDocument } from "@ptica/renderer";
 import * as vscode from "vscode";
 import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
@@ -22,8 +20,7 @@ import { startBridge } from "./bridge.ts";
 import { documentExtensions, documentSdk } from "./extensions.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
-import { documents, type OpenDocument } from "./open-documents.ts";
-import { acceptProposal, type DecisionEffects, decide, imagesFor, ProposalDecisions, rejectProposals } from "./proposal-decisions.ts";
+import { createModel, documents, imagesFor, type OpenDocument, post, postFileState, showVersion, snapshot } from "./open-documents.ts";
 import {
   type HostArgs,
   type HostCall,
@@ -32,8 +29,6 @@ import {
   hostCall,
   hostReceives,
   replyError,
-  type Snapshot,
-  type ToView,
   type ViewArgs,
   type ViewCall,
   type ViewMethod,
@@ -42,17 +37,13 @@ import {
 } from "./protocol.ts";
 import { setupAI, setupNotice } from "./setup.ts";
 import { collectErrors, showError } from "./show-error.ts";
-import { checkFileSize, type DocumentData, encodeArchive, type SlideDocument } from "./slide-document.ts";
+import { checkFileSize, encodeArchive } from "./slide-document.ts";
 import { registerSlideEditor, reloadCount, SLIDE_EDITOR, saveThroughVsCode } from "./slide-editor.ts";
 import { applyViewEdit } from "./view-edit.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
 
 const PTICA_GLOB = "[pP][tT][iI][cC][aA]";
 let requestId = 0;
-// Proposal IDs follow one sequence across every open document, so an agent that mixes up documents never names a
-// proposal of another document.
-let proposalSequence = 0;
-const nextProposalId = () => `p${++proposalSequence}`;
 /** What the extension returns only to its integration tests, which VS Code runs in the test mode of extensions. */
 export interface PticaTestApi {
   /**
@@ -131,13 +122,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     async document(uri) {
       const model = documents.get(uri);
       if (!model) throw toolError("document-not-open", "Open the target document in the VS Code slide editor.");
-      if (model.panels.size) await requestView(model, "flush", undefined);
       return documentHost(model);
-    },
-    proposalDocument(id) {
-      for (const model of documents.values())
-        if (model.session.tools.proposalStatus(id).status !== "unknown") return model.document.uri.toString();
-      return undefined;
     },
   };
   let bridge: Promise<Awaited<ReturnType<typeof startBridge>>> | undefined;
@@ -304,16 +289,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     if (file) await openSlideDocument(file);
   });
   register("setupAI", installAI);
-  register("acceptProposal", async (id: unknown) => {
-    if (typeof id !== "string") throw new Error("Supply a proposal ID.");
-    const model = activeModel();
-    // The webview button waits for its edit queue. Commands must also flush edits made before acceptance.
-    if (model.panels.size && !model.decisions.accepting) await requestView(model, "flush", undefined);
-    // A command has no review to show the reason in, so a refusal is an error here.
-    const result = (await dispatch(model, { method: "accept", args: { id } })) as HostResult<"accept">;
-    if (!result.ok) throw new Error(result.message ?? "Could not apply the proposal.");
-    return result;
-  });
   register("newDocument", async (value?: unknown) => {
     const folder = vscode.workspace.workspaceFolders?.[0];
     if (!folder) throw new Error("Open the project folder first.");
@@ -402,7 +377,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     const operations = await requestView(model, "prepare_imported_tables", model.session.editor.deck);
     if (operations.length) {
       await model.session.apply(operations, baseVersion);
-      broadcast(model);
       // Through VS Code, so that its save point follows.
       if (!(await saveThroughVsCode(model.document))) throw new Error("Could not save the imported table row heights.");
     }
@@ -450,17 +424,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     replaceDocument(uri, deck) {
       const model = documents.get(uri.toString());
       if (!model) throw new Error(`The document is not open: ${uri.toString()}`);
-      const baseVersion = model.session.editor.version;
-      const operations = model.session.ingest(deck);
-      if (!operations.length) return;
-      model.document.edit(model.session.editor.deck, model.images);
-      for (const panel of model.panels)
-        void post(panel, {
-          kind: "patch",
-          patch: { baseVersion, version: model.session.editor.version, operations, images: model.transfers.get(panel)!.take(model.images) },
-        });
-      // As for an undo, the change can move a proposal between the sections of the list.
-      postPendingProposals(model);
+      if (model.session.ingest(deck).length) model.document.edit(model.session.editor.deck, model.images);
     },
   };
 }
@@ -475,10 +439,11 @@ const stored = (deck: Parameters<HostDocument["layout"]>[0]) => deck as StoredDe
  */
 function documentHost(model: OpenDocument): HostDocument {
   return {
-    editor: model.session.editor,
-    tools: model.session.tools,
-    proposal: (id) => model.session.proposal(id),
-    prepareProposal: (id) => model.session.prepareProposal(id, model.measure),
+    session: model.session,
+    async settle() {
+      if (model.panels.size) await requestView(model, "flush", undefined);
+    },
+    measure: (write) => requestView(model, "measure", write),
     async inspect(deck, slideId, version) {
       const panel = viewPanel(model);
       const state = { deck: stored(deck), version, images: model.transfers.get(panel)!.take({}) };
@@ -504,14 +469,8 @@ function documentHost(model: OpenDocument): HostDocument {
       }
       return { operations: result.operations, staged };
     },
-    stageImage: (path, baseVersion) => stageWorkspaceImage(model, path, baseVersion),
+    stageImage: (path) => stageWorkspaceImage(model, path),
     releaseImage: (id) => releaseStagedImage(model, id),
-    async proposed(id, replaced) {
-      for (const panel of model.panels) panel.reveal(undefined, true);
-      await postReview(model, id, model.panels, replaced);
-      // The list shows the proposal whether its review opens or it waits, so the views get both messages.
-      postProposals(model);
-    },
   };
 }
 function activeModel(): OpenDocument {
@@ -524,43 +483,6 @@ async function openSlideDocument(uri: vscode.Uri): Promise<OpenDocument> {
   await vscode.commands.executeCommand("vscode.openWith", uri, SLIDE_EDITOR);
   const model = documents.get(uri.toString());
   if (!model) throw toolError("document-open-failed", "Could not open the slide document.");
-  return model;
-}
-function createModel(document: SlideDocument): OpenDocument {
-  let model: OpenDocument;
-  const session = new DocumentSession(
-    documentSdk(),
-    document.data.deck,
-    async (deck, { mergeKey }, isCurrent) => {
-      if (!isCurrent()) return false;
-      document.edit(deck, model.images, mergeKey);
-      return true;
-    },
-    {
-      acceptAsset: (asset) => isStagedImage(model, asset),
-      proposalId: nextProposalId,
-      // A proposal that the agent took back, or that closed with the one it built on, leaves the views' lists, and an
-      // open review of it asks for its state again and says why it cannot be applied (B3).
-      onProposalClosed: () => postProposals(model),
-    },
-  );
-  model = {
-    document,
-    session,
-    images: document.data.images,
-    stagedImages: Object.create(null),
-    panels: new Set(),
-    ready: new Map(),
-    transfers: new WeakMap(),
-    requests: new Map(),
-    decisions: new ProposalDecisions((id) => {
-      for (const panel of model.panels) void post(panel, { kind: "accepting", id });
-    }),
-    measure: async (proposal) => {
-      const measurement = textMeasurement(proposal);
-      return measurement ? requestView(model, "measure", measurement) : [];
-    },
-  };
   return model;
 }
 /**
@@ -593,8 +515,8 @@ async function drawInView(
   }
   return { deck: response.deck, images: prepared, diagnostics: response.diagnostics };
 }
-/** Reads an image of the workspace, checks its size in the webview, and keeps it outside the document until an accept. */
-async function stageWorkspaceImage(model: OpenDocument, path: string, baseVersion: number): Promise<ImportedImage> {
+/** Reads an image of the workspace, checks its size in the webview, and keeps it for the write that uses it. */
+async function stageWorkspaceImage(model: OpenDocument, path: string): Promise<ImportedImage> {
   const folder = vscode.workspace.getWorkspaceFolder(model.document.uri);
   if (folder?.uri.scheme !== "file") throw toolError("invalid-image", "Specify an image inside the workspace.");
   const bytes = await readWorkspaceImage(folder.uri.fsPath, path);
@@ -612,26 +534,12 @@ async function stageWorkspaceImage(model: OpenDocument, path: string, baseVersio
     // the reply keeps its own kind.
     throw error instanceof ToolError ? error : toolError("invalid-image", error instanceof Error ? error.message : String(error));
   });
-  if (baseVersion !== model.session.editor.version) {
-    releaseStagedImage(model, assetId);
-    throw toolError("stale-base", "The document changed while reading images. Read it again with read_deck.", {
-      version: model.session.editor.version,
-    });
-  }
   model.stagedImages[assetId] = bytes;
   const asset = (id: string, info: Metadata): ImageAsset => ({ id, kind: "image", uri: `asset:${id}`, ...info });
   if (!vector || !png) return { raster: asset(assetId, metadata) };
   const rasterId = `image-${randomUUID()}`;
   model.stagedImages[rasterId] = png;
   return { raster: asset(rasterId, metadata), vector: asset(assetId, vector) };
-}
-
-/**
- * Whether the host read the image and holds it for an accept. An entry the model only wrote, with a URI and a size or a
- * data URL, does not count.
- */
-function isStagedImage(model: OpenDocument, asset: ImageAsset): boolean {
-  return Boolean(model.stagedImages[asset.id]) && asset.uri === `asset:${asset.id}`;
 }
 
 function releaseStagedImage(model: OpenDocument, id: string): void {
@@ -643,119 +551,12 @@ function releaseStagedImage(model: OpenDocument, id: string): void {
   }
 }
 
-function fileState(model: OpenDocument): { title: string; dirty: boolean } {
-  return {
-    title: model.document.uri.path
-      .split("/")
-      .pop()!
-      .replace(/\.ptica$/i, ""),
-    dirty: model.document.isDirty,
-  };
-}
-/** Show a version that undo, redo or a read of the file restored. A version that the session rejects is not shown. */
-function showVersion(model: OpenDocument, data: DocumentData): void {
-  const baseVersion = model.session.editor.version;
-  const operations = model.session.ingest(data.deck);
-  model.images = data.images;
-  if (!operations.length) {
-    broadcast(model);
-    return;
-  }
-  for (const panel of model.panels)
-    void post(panel, {
-      kind: "patch",
-      patch: {
-        baseVersion,
-        version: model.session.editor.version,
-        operations,
-        images: model.transfers.get(panel)!.take(model.images),
-      },
-    });
-  // A patch carries the document alone. An undo can return a proposal to the waiting ones (U8), so the lists follow.
-  postPendingProposals(model);
-}
-
-/** Tells the views about the proposals after the document changed, which can move one between the sections. */
-function postPendingProposals(model: OpenDocument): void {
-  if (model.session.tools.pending().length) postProposals(model);
-}
-function postFileState(model: OpenDocument): void {
-  for (const panel of model.panels) void post(panel, { kind: "file_state", ...fileState(model) });
-}
-function snapshot(model: OpenDocument, panel: vscode.WebviewPanel, resetImages = false): Snapshot {
-  return {
-    extensions: model.session.editor.extensions.capabilities(),
-    ...fileState(model),
-    deck: model.session.editor.deck,
-    version: model.session.editor.version,
-    images: model.transfers.get(panel)!.take(model.images, resetImages),
-    accepting: model.decisions.accepting,
-    proposals: proposalListInput(model.session.tools),
-  };
-}
-/**
- * Sends a proposal to the views as the review screen needs it: the plain data of `reviewInput`, with every result
- * measured on the current version and the images they draw. `replaces` is the proposal it revises, which a view
- * replaces in its review and its list. A proposal that no longer applies comes with the reason and without results.
- */
-async function postReview(
-  model: OpenDocument,
-  id: string,
-  panels: Iterable<vscode.WebviewPanel> = model.panels,
-  replaces?: string,
-): Promise<void> {
-  const input = reviewInput(model.session.tools, id);
-  if (!input) throw model.session.proposalError(id);
-  const choices = await Promise.all(input.choices.map((choice) => measuredChoice(model, choice)));
-  const images: Record<string, Uint8Array> = {};
-  for (const choice of choices) Object.assign(images, imagesFor(model, choice.after));
-  const review = { ...input, choices };
-  for (const panel of panels)
-    void post(panel, {
-      kind: "proposal",
-      id,
-      ...(replaces ? { replaces } : {}),
-      label: input.title,
-      version: model.session.editor.version,
-      review,
-      images: model.transfers.get(panel)!.take(images),
-    });
-}
-/**
- * One result of a review with its text measured in the view, so that the review draws the tables as the accept will
- * write them. The accept measures the same selection again and shares this measurement.
- */
-async function measuredChoice(model: OpenDocument, choice: ReviewChoice): Promise<ReviewChoice> {
-  try {
-    // The first alternative is the whole proposal, which needs no selection, so an accept of it shares this result.
-    const measured = await model.session.prepareProposal(
-      choice.proposalId,
-      model.measure,
-      choice.variant ? { variant: choice.variant } : undefined,
-    );
-    return measured.preview ? { ...choice, after: measured.preview, changes: measured.changes } : choice;
-  } catch {
-    // The measurement failed, such as when the view closed. The result is still shown, with its unmeasured layout.
-    return choice;
-  }
-}
-/** Tells the views about every proposal, so that their lists, their notices and their open reviews follow. */
-function postProposals(model: OpenDocument): void {
-  const proposals = proposalListInput(model.session.tools);
-  for (const panel of model.panels) void post(panel, { kind: "proposals", proposals });
-}
-function broadcast(model: OpenDocument): void {
-  for (const panel of model.panels) void post(panel, { kind: "state", state: snapshot(model, panel) });
-}
 function viewPanel(model: OpenDocument): vscode.WebviewPanel {
   const panel = [...model.panels].find((panel) => panel.visible) ?? [...model.panels][0];
   if (!panel) throw toolError("editor-not-open", "Open the slide editor for measurement using open_document.");
   return panel;
 }
 const VIEW_TIMEOUT_MS = 10000;
-function post(panel: vscode.WebviewPanel, message: ToView): Thenable<boolean> {
-  return panel.webview.postMessage(message);
-}
 function requestView<M extends ViewMethod>(
   model: OpenDocument,
   method: M,
@@ -799,10 +600,7 @@ function requestView<M extends ViewMethod>(
       );
   });
 }
-/** The requests of the view that fail while a proposal is accepted. An edit of the person waits for the accept instead. */
-const EDITS: ReadonlySet<HostMethod> = new Set(["undo", "redo", "rename"]);
 async function dispatch(model: OpenDocument, request: HostCall, panel?: vscode.WebviewPanel): Promise<unknown> {
-  if (EDITS.has(request.method)) model.decisions.assertEditable();
   // TypeScript does not relate the arguments in the union of requests to the handler of their method.
   const handle = hostHandlers[request.method] as (model: OpenDocument, args: unknown, panel?: vscode.WebviewPanel) => Promise<unknown>;
   return handle(model, request.args, panel);
@@ -812,22 +610,8 @@ const hostHandlers: {
   [M in HostMethod]: (model: OpenDocument, args: HostArgs<M>, panel?: vscode.WebviewPanel) => Promise<HostResult<M>>;
 } = {
   ready: async () => true,
-  showProposal: async (model, { id }, panel) => {
-    // A revision may have replaced the proposal between the view asking for it and this answer. The view then sees the
-    // revision, marked as one, instead of an error it cannot act on (R12). An accept still names the ID of the version
-    // the person reviewed (D10).
-    const latest = model.session.tools.latestProposal(id);
-    await postReview(model, latest, panel ? [panel] : model.panels, latest === id ? undefined : id);
-    return true;
-  },
   state: async (model, _, panel) => snapshot(model, panel ?? viewPanel(model), true),
-  transact: async (model, input) => {
-    const result = await applyViewEdit(model, input, () => showVersion(model, model.document.data));
-    // The edit can leave a pending proposal behind, which moves its card to 作り直しが必要 (L5). The list is built once
-    // the session has committed the edit, since the proposals are judged against the session's document.
-    postPendingProposals(model);
-    return result;
-  },
+  transact: applyViewEdit,
   undo: async () => {
     await vscode.commands.executeCommand("undo");
     return true;
@@ -900,17 +684,9 @@ const hostHandlers: {
     await exportFile(model, "pptx");
     return true;
   },
-  accept: (model, request) => decide(model, request.id, "accept", () => acceptProposal(model, request, decisionEffects(model))),
-  reject: (model, { ids, comment }) => rejectProposals(model, ids, comment, decisionEffects(model)),
+  changes: async ({ session }) => ({ version: session.editor.version, changes: session.changes.list() }),
+  revertChange: (model, { id, keys }) => model.session.revert(id, keys),
 };
-/** What a decision of the person changes outside the session: the document of VS Code and the views. */
-function decisionEffects(model: OpenDocument): DecisionEffects {
-  return {
-    reload: () => showVersion(model, model.document.data),
-    release: (id) => releaseStagedImage(model, id),
-    broadcast: () => broadcast(model),
-  };
-}
 async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: vscode.Uri): Promise<void> {
   if (model.panels.size) await requestView(model, "flush", undefined);
   const target =

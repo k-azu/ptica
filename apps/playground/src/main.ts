@@ -13,7 +13,7 @@ const playground = createPlayground(document.getElementById("app")!, {
   fitToViewport: new URLSearchParams(location.search).get("zoom") !== "actual",
 });
 new AssistantPanel(playground, sendViaDevServer);
-// 開発者ツールから Editor を触れるようにする（提案の動作確認など）。
+// The developer tools reach the Editor and the changes of the AI through these.
 Object.assign(window, { playground });
 Object.defineProperty(window, "editor", { get: () => playground.canvas.editor });
 

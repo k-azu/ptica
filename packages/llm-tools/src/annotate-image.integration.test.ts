@@ -12,9 +12,8 @@ function setup() {
   const editor = new Editor(deck);
   const tools = createDeckTools(editor);
   const run = (edits: unknown[]) => {
-    const result = toolValue(tools.execute("propose_edits", { baseVersion: editor.version, label: "注釈", edits }));
+    const result = toolValue(tools.execute("edit_deck", { baseVersion: editor.version, title: "注釈", edits }));
     if (result.error) throw new Error(JSON.stringify(result));
-    expect(tools.accept(result.proposalId).ok).toBe(true);
   };
   const el = <T>(id: string) => editor.deck.slides[0]!.elements.find((e) => e.id === id) as T;
   return { editor, tools, run, el };
@@ -66,7 +65,7 @@ it("画像を動かすと囲みが同じ箇所へ移り、説明文への線も�
 it("元画像の外の範囲と、画像以外の対象を拒否する", () => {
   const { editor, tools } = setup();
   const error = (edits: unknown[]) =>
-    toolError(tools.execute("propose_edits", { baseVersion: editor.version, label: "x", edits })).error as string;
+    toolError(tools.execute("edit_deck", { baseVersion: editor.version, title: "x", edits })).error as string;
   const base = [
     { type: "addSlide", id: "s" },
     { type: "addContent", slideId: "s", content: { type: "image", id: "img", assetId: "shot", x: 0, y: 0, width: 100 } },
@@ -93,9 +92,8 @@ it("SVG原本を持つ画像では、cropとannotateImageの範囲と検査を�
   const editor = new Editor(deck);
   const tools = createDeckTools(editor);
   const run = (edits: unknown[]) => {
-    const result = toolValue(tools.execute("propose_edits", { baseVersion: editor.version, label: "SVG", edits }));
+    const result = toolValue(tools.execute("edit_deck", { baseVersion: editor.version, title: "SVG", edits }));
     if (result.error) throw new Error(JSON.stringify(result));
-    expect(tools.accept(result.proposalId).ok).toBe(true);
   };
   run([
     { type: "addSlide", id: "s" },
@@ -121,9 +119,9 @@ it("SVG原本を持つ画像では、cropとannotateImageの範囲と検査を�
   expect(el<ShapeElement>("c").frame).toMatchObject({ x: points(150), y: 0, cx: points(150), cy: points(100) });
   // 原本の範囲を超える指定は、原本の寸法で拒否する。
   const error = toolError(
-    tools.execute("propose_edits", {
+    tools.execute("edit_deck", {
       baseVersion: editor.version,
-      label: "x",
+      title: "x",
       edits: [{ type: "annotateImage", id: "d", imageId: "icon", region: { x: 20, y: 0, width: 20, height: 5 } }],
     }),
   ).error as string;

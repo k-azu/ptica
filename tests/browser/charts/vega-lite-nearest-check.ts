@@ -54,35 +54,30 @@ test("vega-lite-nearest-check", async ({ context }) => {
         ? { layer: [{ mark: { type: "line", color: "#cbd5e1" }, encoding: { detail: { field: "series", type: "nominal" } } }, point] }
         : { ...point, encoding: { ...point.encoding, x: { field: "x", type: "quantitative" }, y: { field: "y", type: "quantitative" } } }),
     };
-    const proposal = await page.evaluate(
+    const edited = await page.evaluate(
       ({ spec, kind }) => {
         const p = window.playground;
         const content = { type: "custom", extension: "ptica:vega-lite", id: "nearest", x: 80, y: 80, width: 480, input: { spec } };
         const result =
           kind === "hover"
-            ? p.proposals.tools.execute("propose_edits", {
+            ? p.tools.execute("edit_deck", {
                 baseVersion: p.canvas.editor.version,
                 edits: [{ type: "addContent", slideId: p.canvas.state.slideId, content }],
-                label: "nearestを含む提案",
+                title: "nearestを含むグラフ",
               })
-            : p.proposals.tools.execute("propose_extension", {
+            : p.tools.execute("run_extension_command", {
                 baseVersion: p.canvas.editor.version,
                 command: "vegaLite.update",
                 arguments: { elementId: "nearest", spec },
-                label: "nearestを含む提案",
+                title: "nearestを含むグラフ",
               });
-        return { result, id: p.proposals.tools.pending()[0]?.id };
+        p.canvas.select(["nearest"]);
+        p.canvas.startCustomInteraction("nearest");
+        return result;
       },
       { spec, kind },
     );
-    assert.equal(proposal.result.isError, false, proposal.result.content);
-    assert.ok(proposal.id);
-    await page.evaluate((id) => {
-      const p = window.playground;
-      p.proposals.accept(id);
-      p.canvas.select(["nearest"]);
-      p.canvas.startCustomInteraction("nearest");
-    }, proposal.id);
+    assert.equal(edited.isError, false, edited.content);
     const chart = page.locator('.pg-canvas [data-element-id="nearest"]');
     await chart.locator('[data-vega-ready="true"]').waitFor();
     const points = chart.locator(".mark-symbol.role-mark path");
