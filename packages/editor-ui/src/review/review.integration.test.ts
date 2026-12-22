@@ -444,3 +444,19 @@ it("shows the decision panel alone in the AI tab while the review holds it", () 
   expect(ui.aside.hasAttribute("data-reviewing")).toBe(false);
   expect(own.isConnected).toBe(true);
 });
+
+it("lists every change of a slide, its own settings and an element's format next to its text included", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, {
+    label: "隠して直す",
+    edits: [
+      { type: "setSlideProps", slideId: "s1", props: { hidden: true } },
+      { type: "setPlainText", elementId: "s1-text", text: "直した" },
+      { type: "setElementProps", elementId: "s1-text", props: { frame: createFrame(500000, 500000, 3000000, 600000) } },
+    ],
+  });
+  open(proposals, id);
+  const rows = [...document.querySelectorAll(".pg-review-card .pg-review-row-change")].map((row) => row.textContent);
+  expect(rows).toEqual(["スライドの表示表示→非表示", "テキストの文字一枚目→直した", "テキスト書式や位置"]);
+  expect(document.querySelector(".pg-review-card .pg-review-count")?.textContent).toBe("変更 3件");
+});

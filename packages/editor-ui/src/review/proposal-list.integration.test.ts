@@ -150,6 +150,35 @@ it("leaves a change too large for a card to the review", () => {
   expect([...cards()[0]!.querySelectorAll(".pg-proposal-actions button")].map((b) => b.textContent)).toEqual(["確認", "差し戻す"]);
 });
 
+it("shows on a small card every change it applies, the slide's own settings included", () => {
+  const { proposals } = setup();
+  propose(proposals, {
+    label: "直して隠す",
+    edits: [
+      { type: "setPlainText", elementId: "s1-text", text: "新しい" },
+      { type: "setSlideProps", slideId: "s1", props: { hidden: true } },
+    ],
+  });
+  show(proposals);
+  const rows = [...cards()[0]!.querySelectorAll(".pg-proposal-row")].map((row) => row.textContent);
+  expect(rows).toEqual([expect.stringContaining("スライドの表示"), expect.stringContaining("テキストの文字")]);
+});
+
+it("counts the values a change sets, not its lines, before it offers a small card", () => {
+  const { proposals } = setup();
+  propose(proposals, {
+    label: "動かして名前も変える",
+    edits: [
+      { type: "setPlainText", elementId: "s1-text", text: "新しい" },
+      { type: "setElementProps", elementId: "s1-text", props: { frame: createFrame(500000, 500000, 3000000, 600000), name: "見出し" } },
+      { type: "setSlideProps", slideId: "s1", props: { hidden: true } },
+    ],
+  });
+  show(proposals);
+  expect(document.querySelector(".pg-proposal-rows")).toBeNull();
+  expect([...cards()[0]!.querySelectorAll(".pg-proposal-actions button")].map((b) => b.textContent)).toEqual(["確認", "差し戻す"]);
+});
+
 it("ties the continuations together and opens the chain up to the step the person picks", () => {
   const { proposals } = setup();
   const base = propose(proposals, { label: "スライドを追加", request: "最後にスライドを足して", edits: [notes("s1", "一")] });
