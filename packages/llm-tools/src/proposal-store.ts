@@ -1028,8 +1028,14 @@ export class ProposalStore {
       return `${head} the user accepted proposal ${cause.acceptedProposal}, which changed the same content. The user chose that one, so do not redo this one: withdraw it, or ask the user whether they still want it.`;
     if ("humanEdit" in cause)
       return `${head} the user edited the same content. Keep the user's edit: read the deck with read_deck, withdraw this proposal, and create a new one on the current version if the request still needs it.`;
-    if (cause.change === "revised")
-      return `${head} proposal ${cause.base}, which it continues, was revised as ${this.latest(cause.base)}. Withdraw it, and build again on ${this.latest(cause.base)} with after if the request still needs it.`;
+    if (cause.change === "revised") {
+      const latest = this.latest(cause.base);
+      const state = this.status(latest).status;
+      const revised = `${head} proposal ${cause.base}, which it continues, was revised as ${latest}`;
+      // Only a pending revision takes a continuation.
+      if (state === "pending") return `${revised}. Withdraw it, and build again on ${latest} with after if the request still needs it.`;
+      return `${revised}, whose status is now "${state}". Withdraw it, read the deck with read_deck, and create a new proposal on the current version if the request still needs it.`;
+    }
     if (cause.change === "accepted")
       return `${head} the user accepted proposal ${cause.base}, which it continues, but it does not apply to the document that accept left. Read the deck with read_deck, withdraw it, and propose what is still needed on the current version.`;
     if (cause.change === "partially-accepted")

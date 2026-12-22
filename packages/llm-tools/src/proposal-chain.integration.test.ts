@@ -207,6 +207,23 @@ it("asks a continuation to be rebuilt on the revision when a revision replaces i
   expect(propose(editor, tools, "Rebuilt", { edits: [note("s2", "next")], after: revised })).toBeDefined();
 });
 
+it("advises building on a base's revision only while the revision is pending", () => {
+  for (const decide of ["accept", "reject"] as const) {
+    const { editor, tools, base, next } = continued();
+    const revised = propose(editor, tools, "Revised base", { edits: [note("s3", "also")], proposalId: base });
+    if (decide === "accept") expect(tools.accept(revised)).toEqual({ ok: true });
+    else tools.reject(revised);
+    const error = tools.proposalError(next).body.error;
+    expect(error).toContain(`was revised as ${revised}, whose status is now "${decide === "accept" ? "accepted" : "rejected"}"`);
+    expect(error).not.toContain("with after");
+    // The advice the error gave before the decision is now refused, so it no longer gives it.
+    const rebuilt = toolError(
+      tools.execute("propose_edits", { baseVersion: editor.version, label: "Rebuilt", after: revised, edits: [note("s2", "next")] }),
+    );
+    expect(rebuilt.code).toBe(decide === "accept" ? "proposal-accepted" : "proposal-rejected");
+  }
+});
+
 it("closes a continuation with the base the user discarded, or with the base the agent withdrew without blaming the user", () => {
   const closed: string[] = [];
   const rejected = continued((_, id, status) => closed.push(`${id}:${status.status}`));
