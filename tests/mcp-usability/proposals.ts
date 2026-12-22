@@ -257,8 +257,7 @@ export function gradeProposal(task: ProposalTask, state: ReviewState): string[] 
   if (view.after !== state.earlier || !earlier)
     return ["Build on the pending proposal of the earlier request with after, and leave that proposal its own decision."];
   // The new request may not revise the proposal the user already has; revisions it had before that decision are its own.
-  if (chainOf(state, state.earlier)!.revisions.at(-1) !== state.earlier)
-    return ["The earlier request's proposal must stay as the user left it."];
+  if (earlier.revisions.at(-1) !== state.earlier) return ["The earlier request's proposal must stay as the user left it."];
   const issues = onlyLines(before, document, [{ slideId: "support", text: words.stepsNote }]);
   if (issues.length) return issues;
   // The continuation's preview holds the base's edits and its own, so the line it bolds is the one the base adds.
