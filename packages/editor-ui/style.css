@@ -2932,7 +2932,8 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   margin-left: 6px;
   padding: 0 4px;
   border-radius: 8px;
-  background: var(--pg-accent);
+  /* As for .pg-primary: the accent itself gives white text 4.48:1. */
+  background: color-mix(in srgb, var(--pg-accent) 95%, #000);
   color: #fff;
   font-size: 10px;
   font-weight: 700;

@@ -73,12 +73,17 @@ it("keeps error text at 4.5:1 in the light and the dark themes", () => {
   for (const background of DARK_BACKGROUNDS) expect(contrast(dark, hex(background)), background).toBeGreaterThanOrEqual(AA);
 });
 
-it("keeps the primary button's white text at 4.5:1", () => {
-  // Within the rule's own block, so the darker hover background cannot stand in for it.
-  const match = /\.pg-primary \{[^}]*?background: color-mix\(in srgb, var\(--pg-accent\) (\d+)%, (#[0-9a-f]{3,6})\);/.exec(css);
-  if (!match) throw new Error("style.css has no background for .pg-primary");
-  const background = mix(fallback("pg-accent"), hex(match[2]!), Number(match[1]) / 100);
-  expect(contrast(hex("#fff"), background)).toBeGreaterThanOrEqual(AA);
+it("keeps white text on the accent at 4.5:1, the primary button and the AI tab's count included", () => {
+  // Each rule block that sets white text over the accent, so a darker hover background cannot stand in for it.
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(
+    ([, , body]) => body!.includes("color: #fff;") && /background: [^;]*var\(--pg-accent\)/.test(body!),
+  );
+  expect(rules.map(([, selector]) => selector!.trim())).toEqual([".ptica-editor .pg-primary", ".pg-tab-count"]);
+  for (const [, selector, body] of rules) {
+    const match = /background: color-mix\(in srgb, var\(--pg-accent\) (\d+)%, (#[0-9a-f]{3,6})\);/.exec(body!);
+    const background = match ? mix(fallback("pg-accent"), hex(match[2]!), Number(match[1]) / 100) : fallback("pg-accent");
+    expect(contrast(hex("#fff"), background), selector!.trim()).toBeGreaterThanOrEqual(AA);
+  }
 });
 
 it("colors text with the text variables, not the accent or a fixed red", () => {
