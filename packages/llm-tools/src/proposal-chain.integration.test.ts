@@ -196,6 +196,22 @@ it("closes a continuation with the base the user discarded, or with the base the
   ]);
 });
 
+it("closes every step of a chain before onProposalClosed tells of any of them", () => {
+  for (const close of ["reject", "withdraw"] as const) {
+    const seen: string[] = [];
+    const { editor, tools, base, next } = continued((t, id) =>
+      seen.push(
+        `${id}: ${[base, next, third].map((step) => t.proposalStatus(step).status).join(",")} list=${proposalListInput(t).items.length}`,
+      ),
+    );
+    const third = propose(editor, tools, "Third", { edits: [note("s3", "third")], after: next });
+    if (close === "reject") tools.reject(base);
+    else toolValue(tools.execute("withdraw_proposal", { proposalId: base }));
+    const states = close === "reject" ? "rejected,base-rejected,base-rejected" : "withdrawn,base-withdrawn,base-withdrawn";
+    expect(seen).toEqual([`${base}: ${states} list=0`, `${next}: ${states} list=0`, `${third}: ${states} list=0`]);
+  }
+});
+
 it("refuses a second continuation of one base and names the last step of its chain", () => {
   const { editor, tools, base, next } = continued();
   const third = propose(editor, tools, "Third", { edits: [note("s3", "third")], after: next });

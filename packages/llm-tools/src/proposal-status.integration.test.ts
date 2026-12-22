@@ -156,6 +156,24 @@ it("closes each proposal once, with its final status", () => {
   expect(tools.proposalStatus(revision)).toEqual({ status: "pending", version: 1 });
 });
 
+it("tells onProposalClosed of a replaced proposal once its revision is pending", () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("A"));
+  const seen: unknown[] = [];
+  const tools: ReturnType<typeof createDeckTools> = createDeckTools(new Editor(deck), {
+    onProposalClosed: (id, status) =>
+      seen.push({
+        id,
+        status: status.status,
+        pending: tools.pending().map((p) => p.id),
+        revision: status.status === "replaced" ? tools.proposalStatus(status.replacedBy).status : undefined,
+      }),
+  });
+  const first = proposeNotes(tools, 0, "first");
+  const revision = proposeNotes(tools, 0, "second", first);
+  expect(seen).toEqual([{ id: first, status: "replaced", pending: [revision], revision: "pending" }]);
+});
+
 it("records the commit through an Editor override that forwards only the proposal", () => {
   const calls = vi.fn();
   class CustomEditor extends Editor {

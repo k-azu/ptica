@@ -547,8 +547,9 @@ export class ProposalStore {
       return source;
     });
     const entry: Entry = { pending, sources, ...(replaced?.base !== undefined ? { base: replaced.base } : {}) };
-    if (input.replaces !== undefined) this.#close(input.replaces, { status: "replaced", replacedBy: id });
+    // The revision is pending before anyone hears that it replaced the old one, so a host that follows it finds it.
     this.#entries.set(id, entry);
+    if (input.replaces !== undefined) this.#close(input.replaces, { status: "replaced", replacedBy: id });
     this.#options.onProposal?.(pending);
     return pending;
   }
@@ -931,14 +932,20 @@ export class ProposalStore {
     return true;
   }
 
+  /**
+   * Closes a proposal that is not accepted. One that is not kept takes the proposals that build on it with it, saying
+   * who closed it. The whole chain closes before anyone hears of it, so no host reads a chain closed halfway.
+   */
   #close(id: string, status: Exclude<ClosedProposalStatus, { status: "accepted" | "partially-accepted" }>): void {
-    if (!this.#record(id, status)) return;
-    this.#options.onProposalClosed?.(id, status);
-    if (status.status === "replaced") return;
-    // A proposal that is not kept takes the proposals that build on it with it, saying who closed it.
-    const withdrawn = status.status === "withdrawn" || status.status === "base-withdrawn";
-    for (const other of [...this.#entries.values()])
-      if (other.pending.after === id) this.#close(other.pending.id, { status: withdrawn ? "base-withdrawn" : "base-rejected", base: id });
+    const closed: [string, ClosedProposalStatus][] = [];
+    const reason = status.status === "withdrawn" ? "base-withdrawn" : "base-rejected";
+    let step: [string, ClosedProposalStatus] | undefined = [id, status];
+    while (step && this.#record(step[0], step[1])) {
+      closed.push(step);
+      const next: string | undefined = step[1].status === "replaced" ? undefined : this.#continuationOf(step[0]);
+      step = next === undefined ? undefined : [next, { status: reason, base: step[0] }];
+    }
+    for (const [closedId, closedStatus] of closed) this.#options.onProposalClosed?.(closedId, closedStatus);
   }
 
   /** Why a proposal cannot be closed or revised now: an accept that applies it is in progress. */
