@@ -1,0 +1,70 @@
+// @vitest-environment happy-dom
+// The right end of the footer: the view menu and the zoom, whose keys are those of the one-slide view of a comparison.
+import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/extension-office/model";
+import { afterEach, expect, it } from "vitest";
+import { StandardEditor } from "./standard-editor.ts";
+
+let ui: StandardEditor;
+let root: HTMLElement;
+function setup(): void {
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("s1", [createShape("box", "rect", createFrame(0, 0, 1000000, 1000000))])];
+  root = document.body.appendChild(document.createElement("div"));
+  ui = new StandardEditor(root, { deck, fitToViewport: true });
+}
+afterEach(() => {
+  ui.dispose();
+  document.body.replaceChildren();
+});
+
+const end = () => root.querySelector<HTMLElement>(".pg-footer .pg-footer-end")!;
+const select = () => end().querySelector<HTMLSelectElement>('select[aria-label="表示倍率"]')!;
+const zoomButton = (label: string) => end().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+const view = () => {
+  const { zoom, fit } = ui.canvas.state.view;
+  return fit ? "fit" : zoom;
+};
+const press = (key: string, target: Element, init: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+  target.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+it("holds the view menu and the zoom at the right end of the footer, and leaves the insert tools alone in the dock", () => {
+  setup();
+  expect(
+    [...end().querySelectorAll("summary, button, select")]
+      .filter((node) => !node.closest(".pg-menu-panel"))
+      .map((node) => node.getAttribute("aria-label")),
+  ).toEqual(["表示", "縮小", "表示倍率", "拡大"]);
+  expect(end().querySelector(".pg-menu-panel")!.textContent).toContain("ルーラー");
+  expect([...root.querySelector(".pg-dock")!.children].map((node) => node.className)).toEqual(["pg-toolbar"]);
+  expect(select().value).toBe("fit");
+  select().value = "0.5";
+  select().dispatchEvent(new Event("change"));
+  expect(view()).toBe(0.5);
+  zoomButton("拡大").click();
+  expect([view(), select().value]).toEqual([0.75, "0.75"]);
+  zoomButton("縮小").click();
+  zoomButton("縮小").click();
+  expect([view(), zoomButton("縮小").disabled]).toEqual([0.25, true]);
+  // A zoom from elsewhere, such as a pinch, shows as it is.
+  ui.canvas.view.setZoom(1.23);
+  expect(select().selectedOptions[0]!.textContent).toBe("123%");
+});
+
+it("zooms with the keys on the canvas, in the slide list and on a button, but never where the person types", () => {
+  setup();
+  const canvas = root.querySelector(".pg-canvas")!;
+  expect([press("1", canvas), view()]).toEqual([true, 1]);
+  expect([press("+", root.querySelector(".pg-thumb")!), view()]).toEqual([true, 1.5]);
+  expect([press("-", zoomButton("縮小")), view()]).toEqual([true, 1]);
+  expect([press("0", canvas), view()]).toEqual([true, "fit"]);
+  expect([press("1", canvas, { ctrlKey: true }), press("1", select()), view()]).toEqual([false, false, "fit"]);
+  // A character pressed on a text box starts its text, so it does not zoom.
+  ui.canvas.insertBasic("text");
+  ui.canvas.exitMode("text");
+  expect(ui.canvas.state.selection).toHaveLength(1);
+  press("1", canvas);
+  expect([ui.canvas.state.mode.kind, view()]).toEqual(["text", "fit"]);
+});

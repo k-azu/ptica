@@ -21,7 +21,6 @@ const paths = {
   edit: "m4 16 11-11 4 4L8 20H4zM13 7l4 4",
   more: "M5 12h.01M12 12h.01M19 12h.01",
   brush: "M4 4h13v5H4zM17 6h3v6h-9v3M9 15h4v6H9z",
-  view: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
 } as const;
 export type IconName = keyof typeof paths;
 export function icon(doc: Document, name: IconName): SVGSVGElement {

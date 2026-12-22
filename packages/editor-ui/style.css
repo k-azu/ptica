@@ -655,24 +655,20 @@ body {
   top: auto;
   bottom: calc(100% + 14px);
 }
-.pg-dock > .pg-menu .pg-menu-panel {
-  top: auto;
-  bottom: calc(100% + 9px);
-  left: auto;
-  right: 0;
-}
 .pg-toolbar .pg-menu-panel :is(button, summary) {
   flex-direction: row;
   font-size: 12px;
 }
+.pg-footer-end .pg-menu-panel {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: auto;
+  right: 0;
+  color: var(--pg-text);
+}
 .pg-toolbar .pg-menu:last-child .pg-menu-panel {
   left: auto;
   right: 0;
-}
-.pg-dock > select {
-  max-width: 115px;
-  font-size: 11px;
-  background: transparent;
 }
 .pg-inspector {
   grid-area: inspector;
@@ -1139,29 +1135,6 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-status[data-error] {
   color: var(--pg-danger);
 }
-/* The right end of the footer: − 画面に合わせる +, after what else the footer offers. */
-.pg-footer-end {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: 6px;
-  margin-left: auto;
-}
-.pg-zoom {
-  display: flex;
-  align-items: center;
-}
-.ptica-editor .pg-footer-end :is(button, summary, select) {
-  min-height: 24px;
-  padding: 2px 8px;
-  font-size: 11px;
-  color: inherit;
-  background: transparent;
-}
-.ptica-editor .pg-footer-end select {
-  max-width: 118px;
-  padding-inline: 4px;
-}
 @media (max-width: 1100px) {
   .pg-document-title {
     --pg-title-max: 110px;
@@ -1198,9 +1171,6 @@ input[data-color-alpha]::-moz-color-swatch {
   }
   .pg-document-title {
     --pg-title-max: 90px;
-  }
-  .pg-dock > select {
-    max-width: 80px;
   }
 }
 @media (max-width: 640px) {
@@ -2686,6 +2656,41 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   opacity: 0.35;
   cursor: default;
 }
+/* The right end of the footer: − 画面に合わせる +, after what else the footer offers. */
+.pg-footer-end {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  margin-left: auto;
+}
+.pg-zoom {
+  display: flex;
+  align-items: center;
+}
+.ptica-editor .pg-footer-end > button,
+.ptica-editor .pg-footer-end > .pg-menu > summary,
+.ptica-editor .pg-footer-end > .pg-zoom > * {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: inherit;
+  background: transparent;
+}
+/* 表示 ▾ */
+.ptica-editor .pg-footer-end .pg-menu > summary {
+  flex-direction: row-reverse;
+  gap: 2px;
+}
+.ptica-editor .pg-footer-end summary svg {
+  width: 12px;
+  height: 12px;
+}
+.ptica-editor .pg-footer-end .pg-zoom select {
+  max-width: 118px;
+  padding-inline: 4px;
+}
+
 /* What agents changed, in the AI tab, below the host's own parts such as the playground's request field. */
 .pg-changes-empty {
   margin: 0;
