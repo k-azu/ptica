@@ -3,7 +3,7 @@
 // current one.
 
 import type { ChangePart, Color, Deck, Fill, FontRef, Paragraph, Slide, SlideElement, TextBody, TextStyle } from "@ptica/core/app-api";
-import { sameJson } from "@ptica/core/engine";
+import { sameJson, slideTheme } from "@ptica/core/engine";
 import { THEME_COLOR_LABELS } from "../color-picker.ts";
 import { OPAQUE } from "../units.ts";
 
@@ -15,6 +15,10 @@ export interface CompareRow {
   what: string;
   from?: string;
   to: string;
+  /** The slide that the line speaks of. Lines about the order of the slides or the deck have none. */
+  slideId?: string;
+  /** The caption of that slide, where the part has several and the line does not name it itself. */
+  on?: string;
 }
 
 const NONE = "（なし）";
@@ -65,17 +69,26 @@ function shorten(text: string, limit = 60): string {
   return line.length > limit ? `${line.slice(0, limit)}…` : line;
 }
 
-/** Every element of a slide, including those inside groups. */
+/** Every element of a slide, including those inside groups. The page numbers follow the order, so they are left out. */
 function elementsOf(slide: Slide): SlideElement[] {
   const out: SlideElement[] = [];
   const walk = (elements: readonly SlideElement[]) => {
     for (const element of elements) {
-      out.push(element);
+      out.push(withoutNumber(element));
       if (element.type === "group") walk(element.children);
     }
   };
   walk(slide.elements);
   return out;
+}
+
+function withoutNumber(element: SlideElement): SlideElement {
+  if (element.type !== "shape" || !element.pageNumber || !element.text) return element;
+  const paragraphs = element.text.paragraphs.map((paragraph) => ({
+    ...paragraph,
+    inlines: paragraph.inlines.map((inline) => (inline.type === "text" ? { ...inline, text: "" } : inline)),
+  }));
+  return { ...element, text: { ...element.text, paragraphs } };
 }
 
 export function findSlide(deck: Deck, slideId: string): Slide | undefined {
@@ -95,24 +108,60 @@ function slideTitle(slide: Slide | undefined): string {
   return shorten(elementText(title ?? elements.find((element) => elementText(element)) ?? elements[0] ?? ({} as SlideElement)) || "", 24);
 }
 
+/** How many slides the name of a part lists. */
+const NAMED_SLIDES = 3;
+
 /**
- * The name of a part on its card. The order of the slides goes by that name alone, since its rows and its slides show
- * which slides moved. A slide has the name that the current document gives it, or else the one it had before.
+ * The name of a part on its card: its slide, or the slides and what else it changed together. The order of the slides
+ * goes by that name alone where no slide changed itself, since the slides that moved are members of its part too. A
+ * slide has the name that the current document gives it, or else the one it had before.
  */
-export function partLabel(before: Deck, after: Deck, part: Pick<ChangePart, "members">, gone: readonly Slide[] = []): string {
-  const members = part.members.includes("order") ? part.members.filter((member) => !member.startsWith("slide:")) : part.members;
-  return members
-    .map((member) => {
-      if (member === "order") return "スライドの順序";
-      if (member === "deck") return "テーマ・レイアウト";
-      const id = member.slice("slide:".length);
-      const deck = findSlide(after, id) ? after : before;
-      const number = slideNumber(deck, id);
-      const title = slideTitle(findSlide(deck, id) ?? gone.find((slide) => slide.id === id));
-      const name = number ? `スライド${number}` : "スライド";
-      return title ? `${name}「${title}」` : name;
-    })
-    .join(" ・ ");
+export function partLabel(
+  before: Deck,
+  after: Deck,
+  { members }: Pick<ChangePart, "members">,
+  rows: readonly CompareRow[],
+  gone: readonly Slide[] = [],
+): string {
+  const ids = members.filter((member) => member.startsWith("slide:")).map((member) => member.slice("slide:".length));
+  const named = members.includes("order")
+    ? ids.filter((id) => rows.some((row) => row.slideId === id) || gone.some((slide) => slide.id === id))
+    : ids;
+  const slides = named.map((id) => {
+    const deck = findSlide(after, id) ? after : before;
+    const title = slideTitle(findSlide(deck, id) ?? gone.find((slide) => slide.id === id));
+    const number = slideNumber(deck, id);
+    const name = !number ? "スライド" : members.length > 1 ? slideCaption(before, after, id) : `スライド${number}`;
+    return title ? `${name}「${title}」` : name;
+  });
+  if (slides.length > NAMED_SLIDES) slides.push(`ほか${slides.splice(NAMED_SLIDES).length}枚`);
+  const others = rows.filter((row) => row.slideId === undefined).map((row) => row.what);
+  // Nothing is left to describe in a part that was taken back.
+  if (!rows.length) others.push(...(members.includes("order") ? [ORDER] : []), ...(members.includes("deck") ? ["文書全体"] : []));
+  return [...slides, ...others].join(" ・ ");
+}
+
+/** Whether a part changed the order of the slides and nothing else. */
+export const changesOrderAlone = ({ members }: Pick<ChangePart, "members">, rows: readonly CompareRow[]): boolean =>
+  members.includes("order") && !members.includes("deck") && rows.every((row) => row.slideId === undefined);
+
+/** The caption of a slide, such as スライド3（追加）. */
+export function slideCaption(before: Deck, now: Deck, slideId: string): string {
+  const number = slideNumber(now, slideId);
+  if (!number) return `スライド${slideNumber(before, slideId)}（削除）`;
+  return findSlide(before, slideId) ? `スライド${number}` : `スライド${number}（追加）`;
+}
+
+/** The first slide that a change of the theme, the masters, the layouts or the size makes look different. */
+export function restyledSlide(before: Deck, after: Deck): string | undefined {
+  const look = (deck: Deck, slide: Slide) => {
+    const layout = deck.masterLayouts?.find(({ id }) => id === slide.masterLayoutId);
+    return [deck.slideSize, slideTheme(deck, slide), layout, deck.masters?.find(({ id }) => id === layout?.masterId)];
+  };
+  return after.slides.find((slide) => {
+    const old = findSlide(before, slide.id);
+    return old && !sameJson(look(before, old), look(after, slide));
+  })?.id;
 }
 
 /** The slides of a part, in the order of the current document; a deleted slide follows in the order it had. */
@@ -427,18 +476,23 @@ function deckChanges(before: Deck, after: Deck): CompareRow[] {
   if (!sameJson(before.slideSize, after.slideSize)) changes.push({ what: "スライドのサイズ", to: "変更" });
   if (!sameJson(before.sections ?? [], after.sections ?? [])) changes.push({ what: "セクション", to: "変更" });
   const rest = (deck: Deck) => Object.fromEntries(Object.entries(deck).filter(([key]) => !DECK_PARTS.has(key)));
-  if (!changes.length || !sameJson(rest(before), rest(after))) changes.push({ what: "文書の設定", to: "変更" });
+  if (!sameJson(rest(before), rest(after))) changes.push({ what: "文書の設定", to: "変更" });
+  // An image that no slide shows, which an agent registers or removes on its own.
+  if (!changes.length) changes.push({ what: "登録した画像", to: "変更" });
   return changes;
 }
 
+const ORDER = "スライドの順序";
+
 function orderChange(before: Deck, after: Deck): CompareRow {
   const order = (deck: Deck) => deck.slides.map((slide) => slideNumber(before, slide.id) || "新").join(" → ");
-  return { what: "スライドの順序", from: order(before), to: order(after) };
+  return { what: ORDER, from: order(before), to: order(after) };
 }
 
 /** What a part changed, one line each. Every change that the part made has a line. */
 export function describePart(before: Deck, after: Deck, part: Pick<ChangePart, "members">): CompareRow[] {
   const changes: CompareRow[] = [];
+  const several = part.members.filter((member) => member.startsWith("slide:")).length > 1;
   for (const member of part.members) {
     if (member === "deck") {
       changes.push(...deckChanges(before, after));
@@ -451,13 +505,14 @@ export function describePart(before: Deck, after: Deck, part: Pick<ChangePart, "
     const id = member.slice("slide:".length);
     const source = findSlide(before, id),
       target = findSlide(after, id);
-    if (!source && target) changes.push({ what: "スライドの追加", to: `スライド${slideNumber(after, id)}` });
-    if (source && !target) changes.push({ what: "スライドの削除", to: `スライド${slideNumber(before, id)}` });
-    if (source && target) changes.push(...slideChanges(before, after, source, target));
-    changes.push(...elementChanges(before, after, id));
+    const own: CompareRow[] = source && target ? slideChanges(before, after, source, target) : [];
+    own.push(...elementChanges(before, after, id));
     const fromNotes = source?.notes ?? "",
       toNotes = target?.notes ?? "";
-    if (fromNotes !== toNotes) changes.push({ what: "ノート", from: shorten(fromNotes) || NONE, to: shorten(toNotes) || NONE });
+    if (fromNotes !== toNotes) own.push({ what: "ノート", from: shorten(fromNotes) || NONE, to: shorten(toNotes) || NONE });
+    if (!source && target) changes.push({ what: "スライドの追加", to: `スライド${slideNumber(after, id)}`, slideId: id });
+    if (source && !target) changes.push({ what: "スライドの削除", to: `スライド${slideNumber(before, id)}`, slideId: id });
+    changes.push(...own.map((row) => ({ ...row, slideId: id, ...(several ? { on: slideCaption(before, after, id) } : {}) })));
   }
   return changes;
 }

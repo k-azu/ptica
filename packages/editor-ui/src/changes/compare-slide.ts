@@ -61,6 +61,7 @@ function scaleSlide(frame: HTMLElement, slide: HTMLElement | null, size: Size, s
 }
 
 interface CompareSlideEntry {
+  /** The comparison's own ID, since two parts of a change can show the same slide. */
   id: string;
   /** The heading of the slide, such as "スライド3（追加）". */
   caption: string;
@@ -74,7 +75,8 @@ export interface CompareSlideView {
 
 /** What the view shows. The comparison keeps it while it draws its slides again after a change of the document. */
 export interface CompareSlideState {
-  slideId: string;
+  /** The ID of the entry that is shown. */
+  entry: string;
   side: CompareSide;
   /** "fit" follows the size of the view. */
   zoom: number | "fit";
@@ -87,15 +89,15 @@ interface CompareSlideOptions {
   title: string;
   /** The slides of the change in their order. There is at least one. */
   slides: readonly CompareSlideEntry[];
-  render(slideId: string, side: CompareSide): CompareSlideView;
+  render(entry: string, side: CompareSide): CompareSlideView;
   /** Releases a slide element that `render` returned. */
   release(element: HTMLElement): void;
   /** Returns to the cards. */
   close(): void;
   /** The view shows another slide, at first and after each move. */
-  shown(slideId: string): void;
+  shown(entry: string): void;
   /** The change rows of a slide, which the view shows open below it whichever side it shows. */
-  rows(slideId: string): HTMLElement | undefined;
+  rows(entry: string): HTMLElement | undefined;
 }
 
 interface Layer {
@@ -124,7 +126,7 @@ export class CompareSlide {
   readonly #gesture: CanvasZoom;
   readonly #resize: ResizeObserver | undefined;
   #layers = new Map<CompareSide, Layer>();
-  #slideId: string;
+  #entry: string;
   #side: CompareSide;
   #zoom = 1;
   #fit = true;
@@ -194,7 +196,7 @@ export class CompareSlide {
         })
       : undefined;
     this.#resize?.observe(this.#viewport);
-    this.#slideId = options.slides.some((slide) => slide.id === initial.slideId) ? initial.slideId : options.slides[0]!.id;
+    this.#entry = options.slides.some((slide) => slide.id === initial.entry) ? initial.entry : options.slides[0]!.id;
     this.#side = initial.side;
     this.#fit = initial.zoom === "fit";
     if (initial.zoom !== "fit") this.#zoom = clampZoom(initial.zoom);
@@ -205,7 +207,7 @@ export class CompareSlide {
 
   get state(): CompareSlideState {
     return {
-      slideId: this.#slideId,
+      entry: this.#entry,
       side: this.#side,
       zoom: this.#fit ? "fit" : this.#zoom,
       scrollLeft: this.#viewport.scrollLeft,
@@ -221,7 +223,7 @@ export class CompareSlide {
   move(offset: 1 | -1): void {
     const slide = this.#options.slides[this.#index() + offset];
     if (!slide) return;
-    this.#slideId = slide.id;
+    this.#entry = slide.id;
     this.#show();
   }
 
@@ -289,16 +291,16 @@ export class CompareSlide {
   }
 
   #index(): number {
-    return this.#options.slides.findIndex((slide) => slide.id === this.#slideId);
+    return this.#options.slides.findIndex((slide) => slide.id === this.#entry);
   }
 
   /** Draws both sides of the current slide. Only the current side is visible, so switching sides keeps the layout. */
   #show(): void {
-    this.#options.shown(this.#slideId);
+    this.#options.shown(this.#entry);
     for (const layer of this.#layers.values()) if (layer.slide) this.#options.release(layer.slide);
     this.#layers = new Map();
     for (const side of this.#sideButtons.keys()) {
-      const view = this.#options.render(this.#slideId, side);
+      const view = this.#options.render(this.#entry, side);
       const element = this.#el("div", "pg-compare-layer");
       element.dataset.side = side;
       let slide: HTMLElement | null = null;
@@ -313,7 +315,7 @@ export class CompareSlide {
     }
     this.#page.replaceChildren(...[...this.#layers.values()].map((layer) => layer.element));
     // The rows go in before the slide is fitted, since they take their height from the view.
-    const rows = this.#options.rows(this.#slideId);
+    const rows = this.#options.rows(this.#entry);
     this.#rows.replaceChildren(...(rows ? [rows] : []));
     this.#rows.hidden = !rows;
     this.#toChanges.disabled = !this.#page.querySelector(`.${CHANGED_CLASS}`);

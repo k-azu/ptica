@@ -42,7 +42,7 @@ function open() {
     shown,
     rows: () => undefined,
   };
-  focus = new CompareSlide(panel, options, { slideId: "first", side: "now", zoom: 1, scrollLeft: 0, scrollTop: 0 });
+  focus = new CompareSlide(panel, options, { entry: "first", side: "now", zoom: 1, scrollLeft: 0, scrollTop: 0 });
   // The comparison puts the controls in its bar.
   panel.prepend(...focus.controls);
   return { panel, view: focus, options, drawn, close, release, shown };
@@ -83,15 +83,15 @@ it("switches sides in place, moves between slides and returns to the cards from 
   expect(view.state.side).toBe("before");
 
   expect(press(view, viewport, "ArrowRight")).toBe(true);
-  expect(view.state).toMatchObject({ slideId: "added", side: "before", zoom: 1 });
+  expect(view.state).toMatchObject({ entry: "added", side: "before", zoom: 1 });
   expect(release.mock.calls.map(([element]) => element)).toEqual(drawn.slice(0, 2));
   expect(panel.querySelector('.pg-compare-layer[data-side="before"]')!.textContent).toBe("（新しいスライド）");
   expect(button(panel, "次のスライド").disabled).toBe(true);
   expect(button(panel, "変更箇所へ").disabled).toBe(false);
   expect(press(view, viewport, "ArrowRight")).toBe(true);
-  expect(view.state.slideId).toBe("added");
+  expect(view.state.entry).toBe("added");
   expect(press(view, viewport, "ArrowLeft")).toBe(true);
-  expect(view.state.slideId).toBe("first");
+  expect(view.state.entry).toBe("first");
 
   expect(press(view, viewport, "Escape")).toBe(true);
   expect(close).toHaveBeenCalledTimes(1);
@@ -145,7 +145,7 @@ it("zooms in steps, follows the view when fitted and keeps the zoom in its state
   const { state } = view;
   view.dispose();
   const restored = new CompareSlide(panel, options, state);
-  expect(restored.state).toMatchObject({ slideId: "first", side: "now", zoom: 0.5 });
+  expect(restored.state).toMatchObject({ entry: "first", side: "now", zoom: 0.5 });
   focus = restored;
 });
 

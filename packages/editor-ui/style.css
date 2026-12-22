@@ -2922,6 +2922,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   gap: 4px 8px;
   margin-left: auto;
 }
+.pg-compare-card:focus-visible {
+  outline: 2px solid var(--pg-accent);
+  outline-offset: 2px;
+}
 /* The count opens and folds the card's change rows, which start folded. */
 .ptica-editor .pg-compare-disclosure {
   min-height: 0;
@@ -3005,6 +3009,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   display: flex;
   align-items: baseline;
   gap: 8px;
+}
+.pg-compare-on {
+  flex: none;
+  font-weight: 600;
 }
 .pg-compare-what {
   flex: none;

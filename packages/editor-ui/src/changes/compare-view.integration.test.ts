@@ -111,8 +111,13 @@ it("takes one part back and marks its card, keeps the other, and follows the und
   const pair = [...cardOf("slide:s2").querySelectorAll(".cx-slide")].map((slide) => slide.textContent);
   expect(pair[0]).toBe(pair[1]);
   expect(buttonIn(cardOf("slide:s2"), "変更 1件")).toBeUndefined();
-  // The button is gone, and the comparison keeps the keyboard.
-  expect(document.activeElement).toBe(root.querySelector(".pg-compare-switch"));
+  // The button is gone, and the card that says so has the focus. Its name tells a screen reader both.
+  const card = cardOf("slide:s2");
+  expect(document.activeElement).toBe(card);
+  const name = card.getAttribute("aria-labelledby")!.split(" ");
+  expect(name.map((id) => document.getElementById(id)!.textContent)).toEqual(["スライド2「二枚目」", "元に戻した"]);
+  press("h", card);
+  expect(pane().dataset.outlines).toBe("hidden");
   canvas().undo();
   await app.settle();
   expect(cards()[1]).toEqual({ title: "スライド2「これも」", end: [THIS_SLIDE], outlined: ["s2-text"] });
@@ -175,7 +180,97 @@ it("names what the button of an added, a deleted and a moved slide, and of the t
   await look([{ type: "moveSlide", slideId: "s2", index: 0 }], { title: "並べ替える" });
   expect(labels()).toEqual([["スライドの順序", "順序を元に戻す"]]);
   await look([{ type: "setDeckProps", props: { theme: { ...deck().theme, colors: { ...deck().theme.colors, accent1: "FF0000" } } } }]);
-  expect(labels()).toEqual([["テーマ・レイアウト", "この変更を元に戻す"]]);
+  expect(labels()).toEqual([["テーマ", "この変更を元に戻す"]]);
+});
+
+it("names the slides that change together, and what each line speaks of", async () => {
+  setup((deck) => {
+    deck.slides.push(createSlide("s3", [textBox("s3-text", "三枚目")]));
+  });
+  const labels = () => cards().map(({ title, end }) => [title, ...end]);
+  // The slide that moves also gets another text, so the part is more than an order.
+  await look([{ type: "moveSlide", slideId: "s3", index: 0 }, write("s3-text", "結論"), notes("s1", "別のノート")]);
+  expect(labels()).toEqual([
+    ["スライド1「結論」 ・ スライドの順序", "まとめて元に戻す"],
+    ["スライド2「一枚目」", THIS_SLIDE],
+  ]);
+  buttonIn(cardOf("slide:s3+order"), "まとめて元に戻す").click();
+  await app.settle();
+  // What was taken back keeps the name that told what it was.
+  expect(labels()[0]).toEqual(["スライド1「結論」 ・ スライドの順序", "元に戻した"]);
+  press("Escape");
+
+  // An element that moves to another slide ties the two slides together.
+  await look([
+    { type: "moveElement", elementId: "s2-text", slideId: "s1", parentId: null, index: 1 },
+    write("s1-text", "まとめ"),
+    { type: "setDeckProps", props: { sections: [{ id: "all", name: "全部", slideIds: ["s1", "s2", "s3"] }] } },
+  ]);
+  expect(labels()).toEqual([
+    ["スライド1「まとめ」 ・ スライド2", "まとめて元に戻す"],
+    ["セクション", "この変更を元に戻す"],
+  ]);
+  const card = cardOf("slide:s1+slide:s2");
+  card.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click();
+  expect(rowsOf(card)).toEqual(["スライド1テキストの文字一枚目→まとめ", "スライド1テキストの追加二枚目", "スライド2テキストの削除二枚目"]);
+  // One slide lists its own lines, which need no name.
+  card.querySelector<HTMLButtonElement>(".pg-compare-open")!.click();
+  const one = () => root.querySelector<HTMLElement>(".pg-compare-one")!;
+  expect(rowsOf(one())).toEqual(["テキストの文字一枚目→まとめ", "テキストの追加二枚目"]);
+  press("ArrowRight");
+  expect(rowsOf(one())).toEqual(["テキストの削除二枚目"]);
+});
+
+it("names three slides of a long part and counts the rest", async () => {
+  setup((deck) => {
+    for (const n of [3, 4, 5]) deck.slides.push(createSlide(`s${n}`));
+    const layout = { id: "old", name: "元", elements: [], background: deck.slides[0]!.background, masterId: "m" };
+    deck.masters = [{ id: "m", name: "M", theme: deck.theme, elements: [], background: deck.slides[0]!.background }] as never;
+    deck.masterLayouts = [layout] as never;
+  });
+  const layout = { ...deck().masterLayouts![0]!, id: "new", name: "特別" };
+  await look([
+    { type: "upsertMasterLayout", layout },
+    ...deck().slides.map(({ id }) => ({ type: "setSlideProps", slideId: id, props: { masterLayoutId: "new" } })),
+  ]);
+  expect(cards().map(({ title }) => title)).toEqual(["スライド1「一枚目」 ・ スライド2「二枚目」 ・ スライド3 ・ ほか2枚 ・ レイアウト"]);
+});
+
+it("does not list or outline the page number of a slide that only moved", async () => {
+  setup((deck) => {
+    const number = { ...textBox("s1-number", "1", 900000), pageNumber: { visible: true } };
+    deck.slides[0]!.elements.push(number as never);
+    deck.pageNumbering = { enabled: true, start: 1 };
+  });
+  await look([{ type: "moveSlide", slideId: "s2", index: 0 }]);
+  expect(cards()).toEqual([{ title: "スライドの順序", end: ["順序を元に戻す"], outlined: [] }]);
+  expect(allRows()).toEqual(["スライドの順序1 → 2→2 → 1"]);
+});
+
+it("shows a change of the look on the first slide that it reaches, beside the card of that slide", async () => {
+  setup();
+  const theme = { ...deck().theme, colors: { ...deck().theme.colors, accent1: "FF0000" } };
+  await look([{ type: "setDeckProps", props: { theme } }, notes("s1", "ノート")]);
+  const figures = (part: string) => [...cardOf(part).querySelectorAll("figcaption")].map((node) => node.textContent);
+  expect(cards().map(({ title }) => title)).toEqual(["スライド1「一枚目」", "テーマ"]);
+  expect([figures("slide:s1"), figures("deck")]).toEqual([
+    ["変更前", "今"],
+    ["変更前", "今"],
+  ]);
+  // The one-slide view of each card keeps to what the card shows.
+  cardOf("deck").querySelector<HTMLButtonElement>(".pg-compare-open")!.click();
+  const one = () => root.querySelector<HTMLElement>(".pg-compare-one")!;
+  expect(rowsOf(one())).toEqual(["テーマ配色や書体の変更"]);
+  expect(root.querySelector(".pg-compare-position")!.textContent).toBe("2 / 2");
+  press("ArrowLeft");
+  expect(rowsOf(one())).toEqual(["ノート（なし）→ノート"]);
+  press("Escape");
+  expect(document.activeElement?.closest(".pg-compare-card")).toBe(cardOf("slide:s1"));
+  press("Escape");
+  // Sections and settings show on no slide.
+  await look([{ type: "setDeckProps", props: { strictFirstAndLastChars: false } }], { title: "設定" });
+  expect(cards()).toEqual([{ title: "文書の設定", end: ["この変更を元に戻す"], outlined: [] }]);
+  expect(cardOf("deck").querySelector("figure")).toBeNull();
 });
 
 it("locks the editor while it shows and gives it back when it closes", async () => {
@@ -454,6 +549,26 @@ it("folds a long request and explanation to three lines until the person reads o
   more()[0]!.click();
   expect(root.querySelector(".pg-compare-clamp")!.hasAttribute("data-expanded")).toBe(true);
   expect(more()).toHaveLength(1);
+});
+
+it("measures the texts again when the one-slide view that covered them closes", async () => {
+  setup();
+  vi.spyOn(root, "getBoundingClientRect").mockReturnValue(sized(480));
+  // The cards, with the texts above them, have no size while one slide takes their place.
+  const height = (whole: number) => () => (pane().dataset.mode === "one" ? 0 : whole);
+  const proto = Object.getPrototypeOf(document.createElement("span")) as HTMLElement;
+  vi.spyOn(proto, "scrollHeight", "get").mockImplementation(height(120));
+  vi.spyOn(proto, "clientHeight", "get").mockImplementation(height(54));
+  const id = await look([notes("s1", "一つ目")], { summary: "長い説明".repeat(40) });
+  const more = () =>
+    [...root.querySelectorAll<HTMLButtonElement>(".pg-compare-head button:not([hidden])")].map((button) => button.textContent);
+  await vi.waitFor(() => expect(more()).toEqual(["続きを読む"]));
+  root.querySelector<HTMLButtonElement>(".pg-compare-open")!.click();
+  await app.write([notes("s1", "続き")], { changeId: id, summary: "もっと長い説明".repeat(40) });
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  expect(more()).toEqual([]);
+  press("Escape");
+  expect(more()).toEqual(["続きを読む"]);
 });
 
 it("keeps the card that the person asked for current when the list cannot scroll it to the top", async () => {
