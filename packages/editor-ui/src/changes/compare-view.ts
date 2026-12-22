@@ -386,7 +386,9 @@ export class CompareView {
     title.id = `pg-compare-part-${crypto.randomUUID()}`;
     card.setAttribute("aria-labelledby", title.id);
     head.append(title);
-    if (part.applied && slides.some((id) => !findSlide(view.before, id))) head.append(this.#text("span", "pg-pill", "追加"));
+    // The name of a part of several says itself which slides are new.
+    if (part.applied && part.members.length === 1 && slides.some((id) => !findSlide(view.before, id)))
+      head.append(this.#text("span", "pg-pill", "追加"));
     const list = rows.length ? this.#rows(rows) : undefined;
     if (list) head.append(this.#disclosure(part.key, rows.length, list));
     const end = this.#el("div", "pg-compare-card-end");

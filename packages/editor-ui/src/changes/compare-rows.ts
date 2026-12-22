@@ -476,11 +476,17 @@ function deckChanges(before: Deck, after: Deck): CompareRow[] {
   if (!sameJson(themes(before), themes(after))) changes.push({ what: "テーマ", to: "配色や書体の変更" });
   if (!sameJson(designs(before), designs(after))) changes.push({ what: "レイアウト", to: "原本の変更" });
   if (!sameJson(before.slideSize, after.slideSize)) changes.push({ what: "スライドのサイズ", to: "変更" });
-  if (!sameJson(before.sections ?? [], after.sections ?? [])) changes.push({ what: "セクション", to: "変更" });
+  // A slide that is new or gone joins or leaves a section, which its own line tells.
+  const sections = (deck: Deck) =>
+    (deck.sections ?? []).map((section) => ({
+      ...section,
+      slideIds: section.slideIds.filter((id) => findSlide(before, id) && findSlide(after, id)).sort(),
+    }));
+  if (!sameJson(sections(before), sections(after))) changes.push({ what: "セクション", to: "変更" });
   const rest = (deck: Deck) => Object.fromEntries(Object.entries(deck).filter(([key]) => !DECK_PARTS.has(key)));
   if (!sameJson(rest(before), rest(after))) changes.push({ what: "文書の設定", to: "変更" });
   // An image that no slide shows, which an agent registers or removes on its own.
-  if (!changes.length) changes.push({ what: "登録した画像", to: "変更" });
+  if (!changes.length && !sameJson(before.assets, after.assets)) changes.push({ what: "登録した画像", to: "変更" });
   return changes;
 }
 

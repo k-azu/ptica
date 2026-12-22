@@ -221,6 +221,23 @@ it("names the slides that change together, and what each line speaks of", async 
   expect(rowsOf(one())).toEqual(["テキストの削除二枚目"]);
 });
 
+it("does not call it a change of the sections when new slides join one with their layout", async () => {
+  setup((deck) => {
+    deck.sections = [{ id: "all", name: "全部", slideIds: ["s1", "s2"] }];
+    deck.masters = [{ id: "m", name: "M", theme: deck.theme, elements: [], background: deck.slides[0]!.background }];
+  });
+  const layout = { id: "new", name: "特別", masterId: "m", elements: [], background: deck().slides[0]!.background };
+  await look([
+    { type: "upsertMasterLayout", layout },
+    { type: "addSlide", id: "s3", masterLayoutId: "new" },
+  ]);
+  const [card, ...rest] = [...root.querySelectorAll(".pg-compare-card")];
+  expect(rest).toEqual([]);
+  expect(card!.querySelector(".pg-compare-card-title")!.textContent).toBe("スライド3（追加） ・ レイアウト");
+  // The title says which slides are new, so the card has no mark for it.
+  expect(card!.querySelector(".pg-pill")).toBeNull();
+});
+
 it("names three slides of a long part and counts the rest", async () => {
   setup((deck) => {
     for (const n of [3, 4, 5]) deck.slides.push(createSlide(`s${n}`));
