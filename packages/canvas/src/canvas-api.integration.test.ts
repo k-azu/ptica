@@ -166,6 +166,30 @@ describe("selection and modes", () => {
     expect(() => canvas.startVertexEditing("t")).toThrow("no vertices");
   });
 
+  it("refuses every edit while a host locks editing, and still undoes and redoes", () => {
+    const { editor, canvas } = mount();
+    canvas.execute([{ type: "insertSlide", index: 3, slide: createSlide("D") }], "add");
+    canvas.lockEditing(true);
+    const before = editor.deck;
+    expect(canvas.canExecute("edit")).toBe(false);
+    expect(canvas.execute([{ type: "deleteSlide", slideId: "B" }], "delete")).toBe(false);
+    canvas.editStructure(() => [{ type: "deleteSlide", slideId: "C" }], { label: "delete" });
+    canvas.select(["t"]);
+    canvas.deleteSelection();
+    canvas.copyFormat();
+    expect(canvas.pasteFormat()).toBe(false);
+    expect(editor.deck).toBe(before);
+    // The host undoes a decision while the lock holds, and the selection still moves.
+    expect(canvas.canExecute("undo")).toBe(true);
+    canvas.undo();
+    expect(editor.deck.slides.map((slide) => slide.id)).toEqual(["A", "B", "C"]);
+    canvas.redo();
+    canvas.selectSlide(1);
+    expect(canvas.state.slideId).toBe("B");
+    canvas.lockEditing(false);
+    expect(canvas.execute([{ type: "deleteSlide", slideId: "D" }], "delete")).toBe(true);
+  });
+
   it("shows another slide with the options of a click in the slide list", () => {
     const { canvas } = mount();
     canvas.selectSlide(1);

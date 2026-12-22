@@ -70,7 +70,7 @@ export class SlideListPanel {
     });
     this._slideReorder = new SlideReorder(
       this.element,
-      () => this.canvas.previewId === null && !this.canvas.state.busy && !this._host.review?.(),
+      () => this.canvas.canExecute("edit"),
       (ids, slot) => {
         this.canvas.editStructure(() => moveSlides(this.canvas.editor.deck, ids, slot), { label: "スライドの移動", keepSlides: ids });
         this._thumbs.get(this.canvas.state.slideId ?? "")?.button.focus({ preventScroll: true });
@@ -189,7 +189,7 @@ export class SlideListPanel {
     if (target.closest('[contenteditable="true"]')) return;
     event.preventDefault();
     event.stopPropagation();
-    if (this.canvas.previewId !== null || this.canvas.state.busy || this._host.review?.()) return;
+    if (!this.canvas.canExecute("edit")) return;
     const thumbnail = target.closest<HTMLElement>(".pg-thumb");
     this.canvas.exitMode("text");
     const index = thumbnail
@@ -391,7 +391,7 @@ export class SlideListPanel {
         this._sectionHeaders.set(section.id, node);
       }
       const collapsed = this._collapsedSections.has(section.id);
-      node.draggable = this.canvas.previewId === null;
+      node.draggable = this.canvas.previewId === null && !this._host.review?.();
       const toggle = node.querySelector<HTMLButtonElement>(".pg-section-toggle")!,
         title = node.querySelector<HTMLButtonElement>(".pg-section-title")!;
       toggle.textContent = collapsed ? "▸" : "▾";
@@ -597,7 +597,7 @@ export class SlideListPanel {
   }
 
   private _nameSection(id?: string, slideId?: string): void {
-    if (this.canvas.previewId || this.canvas.state.busy) return;
+    if (!this.canvas.canExecute("edit")) return;
     this.canvas.exitMode("text");
     const before = this.canvas.editor.deck,
       version = this.canvas.editor.version;
@@ -624,7 +624,7 @@ export class SlideListPanel {
   }
 
   private _sectionMenu(id: string, x: number, y: number): void {
-    if (this.canvas.previewId || this.canvas.state.busy) return;
+    if (!this.canvas.canExecute("edit")) return;
     this.canvas.exitMode("text");
     const sections = this.canvas.editor.deck.sections ?? [],
       index = sections.findIndex((s) => s.id === id);

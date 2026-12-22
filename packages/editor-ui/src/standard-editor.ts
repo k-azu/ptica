@@ -176,6 +176,8 @@ export class StandardEditor {
   private _reviewAssetUrl: ReviewOptions["resolveAssetUrl"];
   private _zoomSelect!: HTMLSelectElement;
   private _buttons!: Record<"undo" | "redo" | "delete", HTMLButtonElement>;
+  /** The edit group of the main menu, which a review takes out of use with the slide actions (U3). */
+  private _editMenu!: HTMLElement;
 
   dispose(): void {
     if (this._disposed) return;
@@ -510,6 +512,7 @@ export class StandardEditor {
     };
     const fileMenu = group("文書");
     const editMenu = group("編集");
+    this._editMenu = editMenu;
     const slideMenu = shell.menu(shell.slideActions, "スライド操作", "more", true);
     const shapeMenu = shell.menu(toolbar, "図形", "shape");
     this._shapeMenu = shapeMenu;
@@ -1122,6 +1125,9 @@ export class StandardEditor {
 
   private _reviewChanged(): void {
     const reviewing = this._review?.showing === true;
+    // Nothing the person does may change the document under the proposal they are looking at, whichever menu or list
+    // they reach for (U3). The canvas refuses the edits itself, so every way to edit through it stops at once.
+    this.canvas.lockEditing(reviewing);
     this._shell.lockTab(reviewing ? "ai" : null, "提案を確認している間は使えません", { open: this._review?.narrow !== true });
     // The AI tab shows the decision panel alone while it holds it, so the host's own content does not push it down
     // (U1). A narrow review carries its controls itself, and the tab keeps showing what the host put there.
@@ -1257,6 +1263,8 @@ export class StandardEditor {
   private _updateCommands(): void {
     if (!this._buttons) return;
     const reviewing = this._review?.showing === true;
+    this._shell.slideActions.inert = reviewing;
+    this._editMenu.inert = reviewing;
     setDisabled(this._buttons.undo, reviewing || !this.canvas.canExecute("undo"));
     setDisabled(this._buttons.redo, reviewing || !this.canvas.canExecute("redo"));
     setDisabled(this._buttons.delete, reviewing || !this.canvas.canExecute("delete"));

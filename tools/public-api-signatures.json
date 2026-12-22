@@ -1721,6 +1721,7 @@
     "insertCustomElement(extension: string, input: unknown, label?: string): void",
     "insertElement(element: SlideElement, label?: string): void",
     "insertSlides(source: CanvasDocumentData, slideIds: string[]): boolean",
+    "lockEditing(locked: boolean): void",
     "measureText(deck: Deck, body: TextBody, width: number): ReturnType<typeof measureTextBody>",
     "pasteFormat(target?: TextTarget | undefined): boolean",
     "readonly images: CanvasImagesApi",

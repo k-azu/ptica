@@ -2089,6 +2089,7 @@
     "insertCustomElement",
     "insertElement",
     "insertSlides",
+    "lockEditing",
     "measureText",
     "output",
     "pasteFormat",

@@ -109,6 +109,34 @@ it("locks the editor while the user reviews and gives it back when the review cl
   expect(parts.later).not.toHaveBeenCalled();
 });
 
+it("keeps the slide list and the menus from changing the document while the user reviews (U3)", () => {
+  const { root, proposals } = setup();
+  ui.canvas.execute([notes("s2", "the person's own note")] as never, "ノート");
+  ui.canvas.select(["s1-text"]);
+  ui.canvas.clipboard.copySelection();
+  ui.canvas.copyFormat();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  open(proposals, id);
+  const before = ui.canvas.editor.deck;
+  const menuButton = (label: string) =>
+    [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)!;
+  for (const label of ["スライドを追加", "スライドを複製", "スライドを削除", "要素を複製", "要素を貼り付け", "書式を貼り付け"]) {
+    expect(menuButton(label), label).toBeTruthy();
+    menuButton(label).click();
+  }
+  root.querySelector(".pg-thumb")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  expect(root.querySelector(".pg-context-menu:not([hidden])")).toBeNull();
+  expect(ui.canvas.editor.deck).toBe(before);
+  expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(true);
+  // The notice that follows an accept still undoes it while the next review is open, through the same step as Ctrl+Z.
+  ui.canvas.undo();
+  expect(ui.canvas.editor.deck.slides[1]!.notes).toBe("");
+  ui.closeReview();
+  expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(false);
+  menuButton("スライドを追加").click();
+  expect(ui.canvas.editor.deck.slides).toHaveLength(3);
+});
+
 it("applies only the units the user kept, with their comment", () => {
   const { proposals } = setup();
   const id = propose(proposals, { label: "両方", edits: [notes("s1", "一つ目"), notes("s2", "二つ目")] });
@@ -185,7 +213,9 @@ it("says why a proposal that the user's own editing broke cannot be applied", ()
   const { proposals } = setup();
   const id = propose(proposals, { label: "ノート", edits: [notes("s2", "二つ目")] });
   open(proposals, id);
-  ui.canvas.execute([{ type: "deleteSlide", slideId: "s2" }], "スライドの削除");
+  // The review locks the canvas, so the person's edit reaches the document the way a host's does, such as an undo in
+  // VS Code.
+  ui.canvas.editor.transact({ operations: [{ type: "deleteSlide", slideId: "s2" }], origin: "user", label: "スライドの削除" });
   ui.updateReview(reviewInput(proposals.tools, id)!);
   // The reason is written from the cause, never from the conflicts the tools report to the agent in English (A3).
   expect(document.querySelector(".pg-review-banner")?.textContent).toBe(
