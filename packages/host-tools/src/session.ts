@@ -250,6 +250,8 @@ function replaceContents(before: Deck, after: Deck): Operation[] {
       "strictFirstAndLastChars",
     ] as const)
       if (!sameJson(before[key], after[key])) Object.assign(props, { [key]: after[key] ?? null });
+    // Where slides come and go, the editor would write the sections again, and an empty one would lose its place.
+    if (operations.length && after.sections) props.sections = after.sections;
     const deckProps: Operation[] = Object.keys(props).length ? [{ type: "setDeckProps", props }] : [];
     return [...deckProps, ...metadata, ...operations, ...patches];
   }

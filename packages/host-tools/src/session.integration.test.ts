@@ -112,6 +112,19 @@ it("外部更新では変更したページだけを置換し、未変更ペー�
   expect(session.editor.deck).toEqual(deck);
 });
 
+it("keeps an empty section in its place when an undo brings back a slide of another structure", async () => {
+  const deck = sample();
+  const [first] = deck.slides;
+  deck.sections = [
+    { id: "empty", name: "Empty", slideIds: [] },
+    { id: "full", name: "Full", slideIds: [first!.id] },
+  ];
+  const session = new DocumentSession(sdk, deck, async () => true);
+  await session.apply(addTextBox(deck, first!.id, "t", createFrame(0, 0, 1000000, 1000000), "text"), 0);
+  session.ingest(deck);
+  expect(session.editor.deck).toEqual(deck);
+});
+
 it("ページ番号の設定・番号枠の解除・外部Undoを差分同期する", async () => {
   const session = new DocumentSession(sdk, sample(), async () => true);
   const original = session.editor.deck;
