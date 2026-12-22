@@ -2783,12 +2783,13 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
 .pg-proposal-stale {
   background: var(--pg-bg);
 }
+/* The pale orange ground mixes into the theme's own, so the text it holds keeps its contrast in dark themes too. */
 .pg-proposal-group-warn {
-  background: #fffaf2;
-  border-color: #f0d9b5;
+  background: color-mix(in srgb, #f59e0b 5%, var(--pg-surface));
+  border-color: color-mix(in srgb, #f59e0b 35%, var(--pg-border));
 }
 .pg-proposal-warn {
-  color: #6b3a00;
+  color: color-mix(in srgb, #b45309 50%, var(--pg-text));
   font-size: 11px;
 }
 .pg-proposal-card-head {

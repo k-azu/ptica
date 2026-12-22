@@ -500,3 +500,84 @@ test("a modal in a shadow root blocks automatic and explicit reviews until close
     [true, true],
   ]);
 });
+
+/** The proposal the agent sends with the notes of a slide, on the document as it is now. */
+function proposeNotes(page: import("playwright/test").Page, text: string, slide = 0) {
+  return page.evaluate(
+    ({ text, slide }) => {
+      const { canvas, proposals } = window.playground;
+      const result = proposals.tools.execute("propose_edits", {
+        baseVersion: canvas.editor.version,
+        label: text,
+        request: text,
+        edits: [{ type: "setSlideProps", slideId: canvas.editor.deck.slides[slide]!.id, props: { notes: text } }],
+      });
+      if (result.isError) throw new Error(result.content);
+      return JSON.parse(result.content).proposalId as string;
+    },
+    { text, slide },
+  );
+}
+
+test("the notice's 元に戻す can be pressed over the next review, which redraws on the result", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const first = await proposeNotes(page, "最初のノート");
+  const next = await proposeNotes(page, "次のノート", 1);
+  assert.equal(await page.evaluate(() => window.playground.reviewId), first);
+  await page.locator(".pg-review-accept").click();
+  assert.equal(await page.evaluate(() => window.playground.reviewId), next);
+  // A real click reaches the notice, so nothing the review draws covers it (decision 2).
+  await page.locator(".pg-notice").getByRole("button", { name: "元に戻す" }).click();
+  const after = await page.evaluate(() => ({
+    notes: window.playground.canvas.editor.deck.slides[0]!.notes ?? "",
+    reviewId: window.playground.reviewId,
+  }));
+  assert.equal(after.reviewId, next);
+  assert.notEqual(after.notes, "最初のノート");
+  await page.locator(".pg-review-accept").filter({ hasText: "すべて反映" }).waitFor();
+  assert.equal(await page.locator(".pg-review-accept").isEnabled(), true);
+});
+
+test("the group of overlapping proposals keeps its text readable in light and dark VS Code themes", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  await proposeNotes(page, "表紙のノートを短くする");
+  await proposeNotes(page, "表紙のノートを強調する");
+  await page.evaluate(() => window.playground.closeReview());
+  const group = page.locator(".pg-proposal-group-warn");
+  await group.waitFor({ state: "attached" });
+  const contrasts = () =>
+    group.evaluate((node) => {
+      const channels = (color: string) => {
+        const numbers = color.match(/[\d.]+/g)!.map(Number);
+        return color.startsWith("color(") ? numbers.slice(0, 3).map((value) => value * 255) : numbers.slice(0, 3);
+      };
+      const luminance = (color: string) => {
+        const [r, g, b] = channels(color).map((value) => {
+          const c = value / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const ground = luminance(getComputedStyle(node).backgroundColor);
+      const contrast = (selector: string) => {
+        const text = luminance(getComputedStyle(node.querySelector(selector)!).color);
+        return (Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05);
+      };
+      return { title: contrast(".pg-proposal-group-title"), warning: contrast(".pg-proposal-warn"), names: contrast("li") };
+    });
+  for (const [part, ratio] of Object.entries(await contrasts())) assert.ok(ratio >= 4.5, `light ${part}: ${ratio.toFixed(2)}`);
+  // The variables a dark VS Code theme gives the webview, on the class VS Code puts on the body.
+  await page.evaluate(() => {
+    document.body.classList.add("vscode-dark");
+    const theme: Record<string, string> = {
+      "--vscode-foreground": "#cccccc",
+      "--vscode-descriptionForeground": "#9d9d9d",
+      "--vscode-editor-background": "#1f1f1f",
+      "--vscode-sideBar-background": "#181818",
+      "--vscode-input-background": "#313131",
+      "--vscode-panel-border": "#2b2b2b",
+    };
+    for (const [name, value] of Object.entries(theme)) document.documentElement.style.setProperty(name, value);
+  });
+  for (const [part, ratio] of Object.entries(await contrasts())) assert.ok(ratio >= 4.5, `dark ${part}: ${ratio.toFixed(2)}`);
+});
