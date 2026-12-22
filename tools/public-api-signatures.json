@@ -376,7 +376,7 @@
     "export interface ReviewProposal { id: string; label: string; request?: string; after?: Deck }",
     "export type ReviewRebuildCause = { kind: \"humanEdit\" }| { kind: \"acceptedProposal\"; id: string; title?: string }| { kind: \"base\"; id: string; title?: string; change: \"revised\" | \"partially-accepted\" | \"needs-rebuild\" }",
     "export interface ReviewReject { ids: readonly string[]; comment?: string }",
-    "export interface ReviewResult { ok: boolean; revised?: boolean; message?: string }",
+    "export interface ReviewResult { ok: boolean; revised?: boolean; changed?: boolean; message?: string }",
     "export interface ReviewRevision { id: string; label: string; at: number }",
     "export interface ReviewUnit { key: string; members: readonly UnitMember[] }",
     "export declare function scaleSlide(frame: HTMLElement, slide: HTMLElement | null, size: Size, scale: number): void",
