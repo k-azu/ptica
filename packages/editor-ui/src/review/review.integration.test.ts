@@ -29,9 +29,10 @@ function slide(id: string, text: string) {
 /** 10:42 on the clock of whoever runs the test, so that what the review shows does not depend on when it runs. */
 const ARRIVED = new Date(2026, 0, 2, 10, 42).getTime();
 
-function setup() {
+function setup(change: (deck: ReturnType<typeof createEmptyDeck>) => void = () => {}) {
   const deck = createEmptyDeck();
   deck.slides = [slide("s1", "一枚目"), slide("s2", "二枚目")];
+  change(deck);
   const root = document.createElement("div");
   document.body.append(root);
   const proposals = createProposalSession({ now: () => ARRIVED });
@@ -323,6 +324,32 @@ it("marks an added element with its own outline", () => {
   });
   open(proposals, id);
   expect(document.querySelectorAll(".pg-review-added").length).toBe(1);
+});
+
+it("lists and outlines a change of the stacking order, also when it is the whole proposal", () => {
+  const { proposals } = setup((deck) =>
+    deck.slides[0]!.elements.push(
+      createTextBox("s1-box", createFrame(0, 700000, 3000000, 600000), createTextBody([createParagraph([createTextRun("箱")])])),
+    ),
+  );
+  const id = propose(proposals, { label: "前に出す", edits: [{ type: "reorderElements", elementIds: ["s1-text"], order: "front" }] });
+  open(proposals, id);
+  const rows = [...document.querySelectorAll(".pg-review-card .pg-review-row-change")].map((row) => row.textContent);
+  expect(rows).toEqual(["テキストの重なり順最背面→最前面"]);
+  expect(document.querySelector(".pg-review-card .pg-review-count")?.textContent).toBe("変更 1件");
+  const outlined = [...pane().querySelectorAll(".pg-review-changed")].map((node) => node.getAttribute("data-element-id"));
+  expect(outlined).toContain("s1-text");
+});
+
+it("lists each value a format change sets, with its value before and after", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, {
+    label: "目立たせる",
+    edits: [{ type: "setTextStyle", target: { elementId: "s1-text" }, style: { color: "FF0000", bold: true, fontSize: 60 } }],
+  });
+  open(proposals, id);
+  const rows = [...document.querySelectorAll(".pg-review-card .pg-review-row-change")].map((row) => row.textContent);
+  expect(rows).toEqual(["テキストの文字サイズ18pt→60pt", "テキストの文字色濃色 1→#FF0000", "テキストの太字なし→あり"]);
 });
 
 it("opens one slide at a time, and Esc goes back to the list and then closes the review", () => {

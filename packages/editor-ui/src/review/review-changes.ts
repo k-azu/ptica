@@ -2,13 +2,15 @@
 // slides and the theme. Everything here is the difference between the current document and the result, so a place that
 // several revisions rewrote appears once, as it would end up.
 
-import type { Deck, Slide, SlideElement, TextBody } from "@ptica/core/app-api";
+import type { Color, Deck, Fill, FontRef, Paragraph, Slide, SlideElement, TextBody, TextStyle } from "@ptica/core/app-api";
 import { sameJson } from "@ptica/core/engine";
+import { THEME_COLOR_LABELS } from "../color-picker.ts";
+import { OPAQUE } from "../units.ts";
 import type { ReviewInput, ReviewUnit } from "./review-input.ts";
 
 /**
  * One line of the list: what changed, from what, to what. A line without `from` is an addition, a removal, or a change
- * that the line names without its values, such as 書式や位置.
+ * that the line names without its values, such as 書式や位置. A line with `from` stands for one value.
  */
 export interface ReviewRow {
   what: string;
@@ -47,10 +49,18 @@ function plainText(body: TextBody | null | undefined): string {
     .trim();
 }
 
+/** The text bodies of an element: a shape's text, the cells of a table, the named texts of a custom element. */
+function bodiesOf(element: SlideElement): TextBody[] {
+  if (element.type === "table") return element.cells.map((cell) => cell.text);
+  if (element.type === "custom") return Object.values(element.textSlots ?? {});
+  return "text" in element && element.text ? [element.text] : [];
+}
+
 /** The text in an element. A table joins the text of its cells. */
 function elementText(element: SlideElement): string {
-  if (element.type === "table") return element.cells.map((cell) => plainText(cell.text)).join(" ");
-  return "text" in element ? plainText(element.text) : "";
+  return bodiesOf(element)
+    .map((body) => plainText(body))
+    .join(" ");
 }
 
 /** What to call an element: its role when it has one, otherwise its kind. */
@@ -146,7 +156,7 @@ export function unitSlides(before: Deck, after: Deck, unit: ReviewUnit): string[
   return [...ids].sort((a, b) => rank(a) - rank(b));
 }
 
-/** The elements to outline in the result of a slide. */
+/** The elements to outline in the result of a slide. An element that only moved in front of or behind others is changed. */
 export function changedElements(before: Deck, after: Deck, slideId: string): ChangedElements {
   const result: ChangedElements = { changed: new Set(), added: new Set(), removed: new Set() };
   const source = findSlide(before, slideId),
@@ -160,13 +170,75 @@ export function changedElements(before: Deck, after: Deck, slideId: string): Cha
     old.delete(element.id);
   }
   for (const id of old.keys()) result.removed.add(id);
+  if (source) for (const move of stackMoves(source, target)) result.changed.add(move.element.id);
   return result;
+}
+
+/** An element that the result puts in front of or behind others, with its place among them before and after. */
+interface StackMove {
+  element: SlideElement;
+  from: number;
+  to: number;
+  /** How many elements share its place in the stack, counting only those both documents have. */
+  of: number;
+}
+
+/**
+ * The elements whose place in the stacking order changed, in each group and on the slide itself. Of the elements both
+ * documents have, the longest run that keeps its order stays; the others moved. Where two runs are as long, as when
+ * two elements swap, the one that was further back is the one that moved, as bringing it to the front moves it.
+ */
+function stackMoves(source: Slide, target: Slide): StackMove[] {
+  const moves: StackMove[] = [];
+  const walk = (from: readonly SlideElement[], to: readonly SlideElement[]) => {
+    const ids = new Set(from.map((element) => element.id));
+    const now = to.filter((element) => ids.has(element.id));
+    const kept = new Set(now.map((element) => element.id));
+    const was = from.filter((element) => kept.has(element.id));
+    const stays = longestKept(
+      was.map((element) => element.id),
+      now.map((element) => element.id),
+    );
+    for (const [index, element] of now.entries())
+      if (!stays.has(element.id)) moves.push({ element, from: was.findIndex((e) => e.id === element.id), to: index, of: now.length });
+    for (const element of to) {
+      const previous = from.find((candidate) => candidate.id === element.id);
+      if (element.type === "group" && previous?.type === "group") walk(previous.children, element.children);
+    }
+  };
+  walk(source.elements, target.elements);
+  return moves;
+}
+
+/** The ids of a longest common subsequence of two orders of the same ids. On a tie the earlier ids of `a` are left out. */
+function longestKept(a: readonly string[], b: readonly string[]): Set<string> {
+  const lengths = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      lengths[i]![j] = a[i] === b[j] ? lengths[i + 1]![j + 1]! + 1 : Math.max(lengths[i + 1]![j]!, lengths[i]![j + 1]!);
+  const kept = new Set<string>();
+  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+    if (a[i] === b[j]) {
+      kept.add(a[i]!);
+      i++;
+      j++;
+    } else if (lengths[i + 1]![j]! >= lengths[i]![j + 1]!) i++;
+    else j++;
+  }
+  return kept;
+}
+
+/** A place in the stacking order as the list writes it: 最背面, 最前面, or 背面から3番目. */
+function stackPlace(index: number, count: number): string {
+  if (index === count - 1) return "最前面";
+  return index === 0 ? "最背面" : `背面から${index + 1}番目`;
 }
 
 /**
  * The whole of a proposal that one card can show and apply on its own: one slide that stays, with at most three
- * values changed and nothing added or removed (L7, L8). A row such as 書式や位置 counts every value it stands for, so
- * that the card never applies more than it shows. Undefined when the proposal is larger than that.
+ * values changed and nothing added or removed, each value shown with what it was and what it becomes (L7, L8). A row
+ * that names a change without its values, such as 書式や位置, leaves the proposal to the review, so that the card never
+ * applies more than it shows. Undefined when the proposal is larger than that.
  */
 export function cardRows(before: Deck, after: Deck, unit: ReviewUnit): ReviewRow[] | undefined {
   const member = unit.members.length === 1 ? unit.members[0]! : "";
@@ -176,18 +248,19 @@ export function cardRows(before: Deck, after: Deck, unit: ReviewUnit): ReviewRow
   const marks = changedElements(before, after, slideId);
   if (marks.added.size || marks.removed.size) return undefined;
   const changes = unitChanges(before, after, unit);
+  if (changes.some((change) => change.from === undefined)) return undefined;
   const values = changes.reduce((sum, change) => sum + change.values, 0);
   return values && values <= 3 ? changes.map(row) : undefined;
 }
 
 /**
  * The values of an element that a line of its own describes: everything but the elements a group holds, which have
- * lines of their own, and without its text when the text has a line already.
+ * lines of their own, and with `withoutText` everything but its text, which lines of their own describe too.
  */
 function ownValues(element: SlideElement, withoutText: boolean): object {
   const { children: _children, ...own } = element as SlideElement & { children?: unknown };
   if (!withoutText) return own;
-  const { text: _text, ...rest } = own as typeof own & { text?: unknown };
+  const { text: _text, textSlots: _slots, ...rest } = own as typeof own & { text?: unknown; textSlots?: unknown };
   if (element.type !== "table") return rest;
   return { ...rest, cells: element.cells.map(({ text: _cellText, ...cell }) => cell) };
 }
@@ -212,16 +285,172 @@ function elementChanges(before: Deck, after: Deck, slideId: string): Change[] {
       continue;
     }
     if (previous === element || sameJson(previous, element)) continue;
+    const label = elementLabel(element);
     const from = elementText(previous),
       to = elementText(element);
-    // A changed text carries the formatting it was written with. Anything else that changed gets a line of its own.
-    if (from !== to)
-      changes.push({ what: `${elementLabel(element)}の文字`, from: shorten(from) || NONE, to: shorten(to) || NONE, values: 1 });
-    const values = differingValues(ownValues(previous, from !== to), ownValues(element, from !== to));
-    if (values) changes.push({ what: elementLabel(element), to: "書式や位置", values });
+    if (from !== to) changes.push({ what: `${label}の文字`, from: shorten(from) || NONE, to: shorten(to) || NONE, values: 1 });
+    changes.push(...textFormatChanges(label, bodiesOf(previous), bodiesOf(element), from !== to));
+    changes.push(...ownChanges(label, ownValues(previous, true), ownValues(element, true)));
   }
   for (const element of old.values())
     if (!now.has(element.id)) changes.push({ what: `${elementLabel(element)}の削除`, to: shorten(elementText(element)) || "—", values: 1 });
+  if (source && target)
+    for (const move of stackMoves(source, target))
+      changes.push({
+        what: `${elementLabel(move.element)}の重なり順`,
+        from: stackPlace(move.from, move.of),
+        to: stackPlace(move.to, move.of),
+        values: 1,
+      });
+  return changes;
+}
+
+/** A value that a line names, with how to write it. A value it cannot write is counted and named without its values. */
+interface ValueName<T> {
+  name: string;
+  write?: (value: T) => string | undefined;
+}
+
+const SHOWN = (on: boolean) => (on ? "あり" : "なし");
+
+function colorName(color: Color): string {
+  const name = color.kind === "rgb" ? `#${color.value}` : THEME_COLOR_LABELS[color.value];
+  const toned = color.transforms?.length ? `${name}（調整あり）` : name;
+  return color.alpha !== undefined && color.alpha < OPAQUE ? `${toned}・不透明度${color.alpha / 1000}%` : toned;
+}
+
+function fontName(font: FontRef): string {
+  if (font.kind === "name") return font.value;
+  return font.value === "major" ? "テーマの見出し" : "テーマの本文";
+}
+
+/** The text format values a line names, in the words of the format panel. */
+const STYLE_NAMES: { [K in keyof TextStyle]-?: ValueName<NonNullable<TextStyle[K]>> } = {
+  size: { name: "文字サイズ", write: (size) => `${size / 100}pt` },
+  color: { name: "文字色", write: colorName },
+  bold: { name: "太字", write: SHOWN },
+  italic: { name: "斜体", write: SHOWN },
+  underline: { name: "下線", write: (line) => ({ none: "なし", single: "一重", double: "二重" })[line] },
+  strike: { name: "取り消し線", write: SHOWN },
+  fonts: {
+    name: "フォント",
+    write: ({ latin, eastAsian }) =>
+      sameJson(latin, eastAsian) ? fontName(latin) : `${fontName(eastAsian)}（日本語）、${fontName(latin)}（欧文）`,
+  },
+  kerning: { name: "文字の書式" },
+  lang: { name: "文字の書式" },
+  caps: { name: "文字の書式" },
+  baseline: { name: "文字の書式" },
+  characterSpacing: { name: "文字の書式" },
+  link: { name: "文字の書式" },
+};
+
+const PARAGRAPH_NAMES: { [K in keyof Omit<Paragraph, "inlines" | "endStyle">]-?: ValueName<NonNullable<Paragraph[K]>> } = {
+  align: { name: "横揃え", write: (align) => ({ left: "左", center: "中央", right: "右", justify: "両端" })[align] },
+  latinLineBreak: { name: "段落の書式" },
+  level: { name: "段落の書式" },
+  marginLeft: { name: "段落の書式" },
+  indent: { name: "段落の書式" },
+  lineSpacing: { name: "段落の書式" },
+  spaceBefore: { name: "段落の書式" },
+  spaceAfter: { name: "段落の書式" },
+  bullet: { name: "段落の書式" },
+  tabs: { name: "段落の書式" },
+  defaultTabSize: { name: "段落の書式" },
+};
+
+const BODY_NAMES: { [K in keyof Omit<TextBody, "paragraphs">]-?: ValueName<NonNullable<TextBody[K]>> } = {
+  anchor: { name: "縦揃え", write: (anchor) => ({ top: "上", middle: "中央", bottom: "下" })[anchor] },
+  insets: { name: "テキストボックスの設定" },
+  wrap: { name: "テキストボックスの設定" },
+  vertical: { name: "テキストボックスの設定" },
+  autofit: { name: "テキストボックスの設定" },
+  paragraphSpacingAtEdges: { name: "テキストボックスの設定" },
+};
+
+/** The values the element itself has that a line names with its values. The rest is named as 書式や位置. */
+const ELEMENT_NAMES: Record<string, ValueName<never>> = {
+  fill: {
+    name: "塗りつぶし",
+    write: (fill: Fill) => (fill.kind === "none" ? "なし" : fill.kind === "solid" ? colorName(fill.color) : undefined),
+  },
+};
+
+/**
+ * One line for each value that differs between two lists of values, such as the styles of every run of a text. A value
+ * is written before and after when each side has one value and both can be written; one that a range of the text
+ * changed, or that cannot be written, gets a line without its values. Values that share a name share that line.
+ */
+function valueChanges<T extends object>(
+  label: string,
+  names: Partial<Record<keyof T & string, ValueName<never>>>,
+  from: readonly T[],
+  to: readonly T[],
+): Change[] {
+  const changes: Change[] = [];
+  const unwritten = new Map<string, number>();
+  for (const key of Object.keys(names) as (keyof T & string)[]) {
+    // The values a side has, each once and in a fixed order, so that only a value that differs makes a line.
+    const distinct = (values: readonly T[]) =>
+      [...new Map(values.map((value) => [JSON.stringify(value[key] ?? null), value[key]]))].sort(([a], [b]) =>
+        a < b ? -1 : a > b ? 1 : 0,
+      );
+    const was = distinct(from).map(([, value]) => value),
+      now = distinct(to).map(([, value]) => value);
+    if (
+      sameJson(
+        distinct(from).map(([json]) => json),
+        distinct(to).map(([json]) => json),
+      )
+    )
+      continue;
+    const { name, write } = names[key]!;
+    const wrote = (values: unknown[]) =>
+      values.length === 1 && values[0] !== undefined && values[0] !== null ? write?.(values[0] as never) : undefined;
+    // A whole text that had several values and now has one says that it was mixed, which is what the person saw.
+    const before = was.length > 1 && now.length === 1 ? "混在" : wrote(was);
+    const after = wrote(now);
+    if (before !== undefined && after !== undefined && before !== after)
+      changes.push({ what: `${label}の${name}`, from: before, to: after, values: 1 });
+    else unwritten.set(name, (unwritten.get(name) ?? 0) + 1);
+  }
+  for (const [name, values] of unwritten) changes.push({ what: `${label}の${name}`, to: "変更", values });
+  return changes;
+}
+
+/**
+ * What changed in the format of an element's text, one value at a time (L8): the text box, the paragraphs and the
+ * characters. A difference none of those values tells, such as the format of an empty line's end, gets a line of its
+ * own, so that every change has a line.
+ */
+function textFormatChanges(label: string, from: readonly TextBody[], to: readonly TextBody[], textChanged: boolean): Change[] {
+  const residual: Change[] = textChanged || sameJson(from, to) ? [] : [{ what: `${label}の文字の書式`, to: "変更", values: 1 }];
+  // A text that one side does not have comes or goes with its format, which the line of the text tells.
+  if (!from.length || !to.length) return residual;
+  const paragraphs = (bodies: readonly TextBody[]) => bodies.flatMap((body) => body.paragraphs);
+  const styles = (bodies: readonly TextBody[]) => {
+    const runs = paragraphs(bodies).flatMap((paragraph) =>
+      paragraph.inlines.flatMap((inline) => (inline.type === "text" ? [inline.style] : [])),
+    );
+    return runs.length ? runs : paragraphs(bodies).map((paragraph) => paragraph.endStyle);
+  };
+  const changes = [
+    ...valueChanges(label, BODY_NAMES, from, to),
+    ...valueChanges(label, PARAGRAPH_NAMES, paragraphs(from), paragraphs(to)),
+    ...valueChanges(label, STYLE_NAMES, styles(from), styles(to)),
+  ];
+  return changes.length ? changes : residual;
+}
+
+/** What changed in the element's own values, which are its place, size, fill, line and the like. */
+function ownChanges(label: string, from: object, to: object): Change[] {
+  const a = from as Record<string, unknown>,
+    b = to as Record<string, unknown>;
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => !sameJson(a[key], b[key]));
+  const named = keys.filter((key) => key in ELEMENT_NAMES);
+  const changes = valueChanges(label, Object.fromEntries(named.map((key) => [key, ELEMENT_NAMES[key]!])), [a], [b]);
+  const rest = keys.length - named.length;
+  if (rest) changes.push({ what: label, to: "書式や位置", values: rest });
   return changes;
 }
 

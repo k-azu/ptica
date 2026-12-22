@@ -29,9 +29,10 @@ function slide(id: string, text: string) {
   ]);
 }
 
-function setup() {
+function setup(change: (deck: ReturnType<typeof createEmptyDeck>) => void = () => {}) {
   const deck = createEmptyDeck();
   deck.slides = [slide("s1", "一枚目"), slide("s2", "二枚目"), slide("s3", "三枚目")];
+  change(deck);
   const root = document.createElement("div");
   document.body.append(root);
   const clock = { at: ARRIVED };
@@ -177,6 +178,62 @@ it("counts the values a change sets, not its lines, before it offers a small car
   show(proposals);
   expect(document.querySelector(".pg-proposal-rows")).toBeNull();
   expect([...cards()[0]!.querySelectorAll(".pg-proposal-actions button")].map((b) => b.textContent)).toEqual(["確認", "差し戻す"]);
+});
+
+it("counts each value a format change sets, so a text change that also restyles the text is left to the review", () => {
+  const { proposals } = setup();
+  propose(proposals, {
+    label: "目立たせる",
+    edits: [
+      { type: "setPlainText", elementId: "s1-text", text: "新しい" },
+      { type: "setTextStyle", target: { elementId: "s1-text" }, style: { color: "FF0000", bold: true, fontSize: 60 } },
+    ],
+  });
+  show(proposals);
+  expect(document.querySelector(".pg-proposal-rows")).toBeNull();
+  expect([...cards()[0]!.querySelectorAll(".pg-proposal-actions button")].map((b) => b.textContent)).toEqual(["確認", "差し戻す"]);
+});
+
+it("shows a change of the text's color on the card with the color before and after", () => {
+  const { proposals } = setup();
+  const id = propose(proposals, {
+    label: "赤くする",
+    edits: [{ type: "setTextStyle", target: { elementId: "s1-text" }, style: { color: "FF0000" } }],
+  });
+  const { accepted } = show(proposals);
+  const rows = [...cards()[0]!.querySelectorAll(".pg-proposal-row")];
+  expect(rows.map((row) => row.textContent)).toEqual(["スライド1 · テキストの文字色濃色 1 → #FF0000"]);
+  press(cards()[0]!, "反映");
+  expect(accepted).toEqual([id]);
+});
+
+it("leaves to the review a change whose values a card cannot show before and after", () => {
+  const { proposals } = setup();
+  propose(proposals, {
+    label: "動かす",
+    edits: [{ type: "setElementProps", elementId: "s1-text", props: { frame: createFrame(500000, 500000, 3000000, 600000) } }],
+  });
+  show(proposals);
+  expect(document.querySelector(".pg-proposal-rows")).toBeNull();
+  expect([...cards()[0]!.querySelectorAll(".pg-proposal-actions button")].map((b) => b.textContent)).toEqual(["確認", "差し戻す"]);
+});
+
+it("shows on the card a change of the stacking order next to a change of text", () => {
+  const { proposals } = setup((deck) =>
+    deck.slides[0]!.elements.push(
+      createTextBox("s1-box", createFrame(0, 700000, 3000000, 600000), createTextBody([createParagraph([createTextRun("箱")])])),
+    ),
+  );
+  propose(proposals, {
+    label: "前に出す",
+    edits: [
+      { type: "setPlainText", elementId: "s1-box", text: "新しい箱" },
+      { type: "reorderElements", elementIds: ["s1-text"], order: "front" },
+    ],
+  });
+  show(proposals);
+  const rows = [...cards()[0]!.querySelectorAll(".pg-proposal-row")].map((row) => row.textContent);
+  expect(rows).toEqual(["スライド1 · テキストの文字箱 → 新しい箱", "スライド1 · テキストの重なり順最背面 → 最前面"]);
 });
 
 it("ties the continuations together and opens the chain up to the step the person picks", () => {
