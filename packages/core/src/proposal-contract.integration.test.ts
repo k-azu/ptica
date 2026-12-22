@@ -524,22 +524,6 @@ describe("Derived changes follow the merged document", () => {
     return editor;
   };
 
-  it("counts the operations that come from the input apart from those derived from them", () => {
-    const deck = createEmptyDeck();
-    deck.slides.push(createSlide("s1"), createSlide("s2"));
-    deck.sections = [{ id: "a", name: "A", slideIds: ["s1", "s2"] }];
-    const editor = new Editor(deck);
-    const proposal = stale(
-      editor,
-      [{ type: "insertSlide", index: 1, slide: createSlide("n") }],
-      [{ type: "setSlideProps", slideId: "s2", props: { notes: "person" } }],
-    );
-    // The new slide joins its section, which the editor derives after the input.
-    expect(proposal.operations!.map((op) => op.type)).toEqual(["insertSlide", "setDeckProps"]);
-    expect(proposal.inputCount).toBe(1);
-    expect(editor.propose({ baseVersion: 0, operations: [{ type: "deleteSlide", slideId: "missing" }] }).inputCount).toBe(0);
-  });
-
   it("routes a connector between two shapes that both sides moved", () => {
     const editor = connected(0);
     const proposal = stale(editor, moveBy(editor.deck, ["B"], 0, 3000), moveBy(editor.deck, ["A"], 0, -2000));

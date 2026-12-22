@@ -29,4 +29,4 @@ The KPI card uses a UI extension because its controls belong in the format panel
 
 - [`create.integration.test.ts`](src/create.integration.test.ts) checks that `create` builds the same card as `createKpi`, and that it rejects an invalid color.
 - [`ui.integration.test.ts`](src/ui.integration.test.ts) edits the card in the format panel of the standard editor.
-- [`workflow.integration.test.ts`](src/workflow.integration.test.ts) saves and reopens a document with a card, runs the command through an AI proposal and undo, exports the PPTX, and validates it with the Open XML SDK.
+- [`workflow.integration.test.ts`](src/workflow.integration.test.ts) saves and reopens a document with a card, runs the command as an AI assistant does and undoes it, exports the PPTX, and validates it with the Open XML SDK.

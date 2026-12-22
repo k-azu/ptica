@@ -9,7 +9,6 @@ import {
   addSlide,
   addStandardMaster,
   applyMasterLayout,
-  changedTargets,
   changeParts,
   changeTableAxis,
   createEmptyDeck,
@@ -44,6 +43,7 @@ import {
   validateDeck,
 } from "@ptica/core/engine";
 import { describe, expect, it } from "vitest";
+import { changed, index } from "./rebase/targets.ts";
 
 const text = (value: string) => createTextBody([createParagraph([createTextRun(value)])]);
 const box = (id: string, value: string, y = 0) => createShape(id, "rect", createFrame(0, y, 900000, 300000), { text: text(value) });
@@ -515,6 +515,9 @@ function edit(editor: Editor, rand: () => number, who: string, commit: (operatio
   }
   if (operations.length) commit(operations);
 }
+
+/** The keys of the targets that differ between two documents. */
+const changedTargets = (before: Deck, after: Deck) => new Set<string>(changed(index(before), index(after)));
 
 describe("random histories of an agent and a person", () => {
   const sample = sampleDeck();

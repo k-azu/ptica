@@ -1416,6 +1416,7 @@ export async function run(): Promise<void> {
       0,
       "表を変更しない編集は計測しない",
     );
+    await vscode.commands.executeCommand("undo");
     current = await tool("read_deck");
     started = performance.now();
     const unedited = doc.getText();
@@ -1483,7 +1484,7 @@ export async function run(): Promise<void> {
     for (const [key, value] of Object.entries(times))
       timeBudget(`40枚・80セル・2MB画像のLLM操作 ${key}`, value, key === "render1" ? 300 : key === "render0" ? 1000 : 1500);
     await vscode.commands.executeCommand("undo");
-    assert.deepEqual(parseDeck(doc.getText()), dense, "提案承認は1回のUndoで戻る");
+    assert.deepEqual(parseDeck(doc.getText()), dense, "One undo removes the edit with its measured rows");
     await vscode.commands.executeCommand("undo");
     assert.deepEqual(parseDeck(doc.getText()), withImage);
     const archive = vscode.Uri.joinPath(root, "export.ptica");
@@ -1797,5 +1798,5 @@ export async function run(): Promise<void> {
   } finally {
     await browser.close();
   }
-  console.log("VSCode実機: 初期化・Webview・MCP提案・計測・反映・ネイティブUndo/Redo・保存・再読込が合格");
+  console.log("VSCode実機: 初期化・Webview・MCPの編集・計測・ネイティブUndo/Redo・保存・再読込が合格");
 }

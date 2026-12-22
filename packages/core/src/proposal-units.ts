@@ -20,11 +20,6 @@ export interface ProposalUnit {
   operations: number[];
 }
 
-/** The keys of the targets that differ between two documents, for comparing what two proposals change. */
-export function changedTargets(before: Deck, after: Deck): Set<string> {
-  return new Set<string>(changed(index(before), index(after)));
-}
-
 /**
  * The units of a proposal: the operations applied to `before`, grouped by what each of them changes.
  * The operations must apply to `before` in order, as a rebased proposal does.
@@ -134,24 +129,10 @@ const SLOT_SETTINGS: readonly (readonly [setting: string, follows: (element: Sli
 ];
 
 /**
- * The operations of the chosen units, in their original order, applied to `before` without the others. A slide or an
- * element that one of them inserts or moves keeps the place among its siblings that the whole proposal gave it, so the
- * part lands where the whole proposal showed it. Keys that no unit has are ignored. Fails when the chosen operations
- * cannot keep those places, or cannot apply, without the others.
+ * The operations that `picked` selects by index, in their original order, applied to `before` without the others. A
+ * slide or an element that one of them inserts or moves keeps the place among its siblings that all of them together
+ * gave it. Fails when the selected operations cannot keep those places, or cannot apply, without the others.
  */
-export function selectUnitOperations(
-  before: Deck,
-  operations: readonly Operation[],
-  units: readonly ProposalUnit[],
-  keys: readonly string[],
-): { ok: true; operations: Operation[] } | { ok: false; message: string } {
-  const chosen = new Set(keys);
-  const picked = new Set<number>();
-  for (const unit of units) if (chosen.has(unit.key)) for (const i of unit.operations) picked.add(i);
-  return selectOperations(before, operations, (i) => picked.has(i));
-}
-
-/** The operations that `picked` selects by index, placed as {@link selectUnitOperations} places those of units. */
 export function selectOperations(
   before: Deck,
   operations: readonly Operation[],
@@ -166,7 +147,7 @@ export function selectOperations(
       if (!picked(i)) continue;
       const placed = place(op, whole, part);
       if ("conflict" in placed)
-        return { ok: false, message: `Operation ${i} cannot keep its place among ${placed.conflict} without the other parts.` };
+        return { ok: false, message: `Operation ${i} cannot keep its place among ${placed.conflict} without the others.` };
       part = applyOperation(part, placed).deck;
       selected.push(placed);
     }

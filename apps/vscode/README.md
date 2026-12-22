@@ -1,6 +1,6 @@
 # Ptica for VS Code
 
-The reference extension embeds the slide editor and lets a connected AI assistant propose changes for review.
+The reference extension embeds the slide editor and lets a connected AI assistant edit the open documents. An assistant's change goes into the document at once, as one step of the undo history. If the assistant and you change the same content at the same time, yours stays.
 
 1. Build the extension with `pnpm vscode:package` from the repository root.
 2. Run **Extensions: Install from VSIX** in VS Code and select `out/ptica.vsix`.

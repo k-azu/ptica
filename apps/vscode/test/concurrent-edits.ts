@@ -128,7 +128,9 @@ async function checkAgentWrites(root: vscode.Uri, frame: Frame, doc: ScenarioDoc
   const read = await call("read_deck");
   await frame.locator('.pg-canvas [data-element-id="mine"]').first().dblclick();
   await frame.locator('[contenteditable="true"]').waitFor();
-  await keyboard.press("Control+a");
+  // VS Code runs its own command for Ctrl+A, which selects the text again after the first key that follows.
+  await keyboard.press("Control+Home");
+  await keyboard.press("Control+Shift+End");
   await keyboard.type("Before. ", { delay: 15 });
   await untilEqual(() => plain(doc.deck, "mine"), "Before. ", "the text replaces what was selected");
   let typing = true;

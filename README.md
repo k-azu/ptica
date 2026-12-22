@@ -1,18 +1,18 @@
 # Ptica
 
-Ptica is a TypeScript SDK in development for building slide editors. It represents each presentation as a structured document. Edits made on the canvas and changes proposed by an AI assistant use the same operations.
+Ptica is a TypeScript SDK in development for building slide editors. It represents each presentation as a structured document. Edits made on the canvas and changes made by an AI assistant use the same operations.
 
 ## Goals
 
-- **Let people and AI assistants edit the same deck.** If an assistant suggests a new title while someone edits the body, accepting the suggestion should preserve both edits. Undoing it should restore only the previous title. If the edits conflict, the editor should surface the conflict for review.
-- **Make the editor easy to embed.** A web app should be able to add a canvas and supply its own controls. A service should be able to apply edits, accept or reject proposals, and read and write `.ptica` and PPTX files without a browser. Measuring text, which fits the height of a text box to its text, and rendering slides need a browser. Without one, text boxes keep the height they were given, AI layout commands need explicit heights, and slides with a flow layout cannot be reflowed. A custom element that PowerPoint cannot show natively, such as a Vega-Lite chart, exports to PPTX only with an image of it that the document already stores. The host application decides where to store documents and whether to connect an AI assistant.
+- **Let people and AI assistants edit the same deck.** An assistant's change goes into the deck at once. If it writes a new title while someone edits the body, both edits stay. Undoing it, or taking it back after later edits, restores only the title. If both change the title, the person's text stays and the assistant learns of it.
+- **Make the editor easy to embed.** A web app should be able to add a canvas and supply its own controls. A service should be able to apply edits, preview them before it accepts them, and read and write `.ptica` and PPTX files without a browser. Measuring text, which fits the height of a text box to its text, and rendering slides need a browser. Without one, text boxes keep the height they were given, AI layout commands need explicit heights, and slides with a flow layout cannot be reflowed. A custom element that PowerPoint cannot show natively, such as a Vega-Lite chart, exports to PPTX only with an image of it that the document already stores. The host application decides where to store documents and whether to connect an AI assistant.
 - **Let applications define their own slide elements.** A reporting app could define a metric card whose label and value can be edited separately, while the card moves and resizes as a single element. The extension specifies how to render and export the card.
 - **Keep presentations editable after export.** In a PPTX file, text should remain text, shapes should remain shapes, and supported charts should retain their data so the recipient can keep working in PowerPoint.
 
 ## Non-goals
 
 - **A standalone presentation app.** The playground and reference integrations are places to test the SDK and show how to build with it.
-- **A hosted AI slide generator.** Model selection, prompting, and the workflow for reviewing suggestions belong to the host application.
+- **A hosted AI slide generator.** Model selection, prompting, and whether a change needs approval belong to the host application.
 - **Lossless round-tripping of every PPTX feature.** Ptica aims for faithful handling of the features it supports and clear diagnostics when it has to approximate or omit content.
 
 ## PowerPoint compatibility

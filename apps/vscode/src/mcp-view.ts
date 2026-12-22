@@ -52,7 +52,7 @@ export async function layoutView(
   };
 }
 
-/** 提案の文字量に合わせて自動調整の枠を伸ばす操作。 */
+/** The operations that fit the text of a write to its boxes, or the boxes to it. */
 export async function measureView(write: TextMeasurement): Promise<Operation[]> {
   if (!write.preview) return [];
   await document.fonts.ready;

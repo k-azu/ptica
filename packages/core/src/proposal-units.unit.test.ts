@@ -1,4 +1,4 @@
-// The parts of a proposal that a person can accept on their own.
+// The parts of an edit that stand on their own, and what is left of it with some of them.
 import {
   addStandardMaster,
   applyOperation,
@@ -12,11 +12,11 @@ import {
   type ImageAsset,
   type Operation,
   proposalUnits,
-  selectUnitOperations,
   setHeaderFooter,
   setPageNumbering,
 } from "@ptica/core/engine";
 import { expect, it } from "vitest";
+import { selectOperations } from "./proposal-units.ts";
 
 const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
 
@@ -28,6 +28,12 @@ function setup(): Deck {
 
 const apply = (deck: Deck, operations: readonly Operation[]): Deck => operations.reduce((d, op) => applyOperation(d, op).deck, deck);
 const keys = (deck: Deck, operations: Operation[]) => proposalUnits(deck, operations).map((unit) => unit.key);
+
+/** The operations of the units with the given keys. */
+function select(deck: Deck, operations: Operation[], chosen: readonly string[]) {
+  const picked = new Set(proposalUnits(deck, operations).flatMap((unit) => (chosen.includes(unit.key) ? unit.operations : [])));
+  return selectOperations(deck, operations, (i) => picked.has(i));
+}
 
 const notes = (slideId: string, text: string): Operation => ({ type: "setSlideProps", slideId, props: { notes: text } });
 
@@ -90,8 +96,7 @@ it("joins a new image asset to the slide that shows it, without a unit for the d
 it("applies the operations of one chosen unit and leaves the other slide alone", () => {
   const deck = setup();
   const operations: Operation[] = [notes("s1", "one"), notes("s2", "two")];
-  const units = proposalUnits(deck, operations);
-  const chosen = selectUnitOperations(deck, operations, units, ["slide:s2"]);
+  const chosen = select(deck, operations, ["slide:s2"]);
   expect(chosen).toEqual({ ok: true, operations: [operations[1]] });
   const after = apply(deck, chosen.ok ? chosen.operations : []);
   expect(after.slides.map((slide) => slide.notes ?? "")).toEqual(["", "two"]);
@@ -100,9 +105,8 @@ it("applies the operations of one chosen unit and leaves the other slide alone",
 it("keeps every unit when all the keys are chosen and none when none is", () => {
   const deck = setup();
   const operations: Operation[] = [notes("s1", "one"), notes("s2", "two")];
-  const units = proposalUnits(deck, operations);
-  expect(selectUnitOperations(deck, operations, units, keys(deck, operations))).toEqual({ ok: true, operations });
-  expect(selectUnitOperations(deck, operations, units, [])).toEqual({ ok: true, operations: [] });
+  expect(select(deck, operations, keys(deck, operations))).toEqual({ ok: true, operations });
+  expect(select(deck, operations, [])).toEqual({ ok: true, operations: [] });
 });
 
 /** Three plain slides, to watch where chosen slides land. */
@@ -112,8 +116,8 @@ function threeSlides(): Deck {
   return deck;
 }
 
-const order = (deck: Deck, operations: readonly Operation[], chosen: string[]) => {
-  const selected = selectUnitOperations(deck, operations, proposalUnits(deck, operations), chosen);
+const order = (deck: Deck, operations: Operation[], chosen: string[]) => {
+  const selected = select(deck, operations, chosen);
   if (!selected.ok) throw new Error(selected.message);
   return apply(deck, selected.operations).slides.map((slide) => slide.id);
 };
@@ -145,8 +149,7 @@ it("refuses a chosen slide whose place depends on a move the person declined", (
     { type: "moveSlide", slideId: "s3", index: 0 },
     { type: "insertSlide", index: 1, slide: createSlide("n1") },
   ];
-  const units = proposalUnits(deck, operations);
-  expect(selectUnitOperations(deck, operations, units, ["slide:n1"])).toMatchObject({ ok: false });
+  expect(select(deck, operations, ["slide:n1"])).toMatchObject({ ok: false });
 });
 
 it("keeps page number slots with the setting that shows them", () => {
