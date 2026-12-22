@@ -13,7 +13,7 @@ import {
 import { createProposalSession, proposalListInput } from "@ptica/llm-tools";
 import { afterEach, expect, it } from "vitest";
 import { StandardEditor } from "../standard-editor.ts";
-import type { ProposalListHandlers } from "./list-input.ts";
+import type { ProposalEntry, ProposalListHandlers, ProposalListItem } from "./list-input.ts";
 
 let ui: StandardEditor;
 afterEach(() => {
@@ -227,6 +227,66 @@ it("moves a proposal the document left behind to its own section, and closes its
   expect(document.querySelector(".pg-proposal-stale")).toBeNull();
   // The AI still has the reason, so the tab counts nothing new.
   expect(aiTab().querySelector(".pg-tab-count")).toBeNull();
+});
+
+it("names the slide the person edited under a proposal that no longer applies", () => {
+  const { proposals } = setup();
+  propose(proposals, { label: "グラフの数値を更新する", edits: [{ type: "setPlainText", elementId: "s2-text", text: "新しい数値" }] });
+  ui.canvas.editor.transact({ operations: [{ type: "deleteElement", elementId: "s2-text" }] });
+  show(proposals);
+  expect(text(".pg-proposal-stale .pg-proposal-muted")).toBe(
+    "あなたがスライド2を編集したため、今の文書には反映できません。理由は AI に伝わっています。",
+  );
+});
+
+it("says what became of the proposal a continuation built on", () => {
+  const { proposals } = setup();
+  const base = propose(proposals, { label: "スライドを追加", edits: [notes("s1", "一")] });
+  propose(proposals, { label: "施策を3つ並べる", after: base, edits: [notes("s2", "二")] });
+  propose(proposals, { label: "スライドを追加", proposalId: base, edits: [notes("s1", "改")] });
+  show(proposals);
+  expect(text(".pg-proposal-stale .pg-proposal-muted")).toBe(
+    "土台の提案「スライドを追加」が改訂されたため、今の文書には反映できません。理由は AI に伝わっています。",
+  );
+});
+
+it("tells a continuation the agent withdrew with its base from one the person sent back", () => {
+  const { proposals } = setup();
+  const base = propose(proposals, { label: "スライドを追加", edits: [notes("s1", "一")] });
+  propose(proposals, { label: "施策を3つ並べる", after: base, edits: [notes("s2", "二")] });
+  proposals.tools.execute("withdraw_proposal", { proposalId: base, reason: "依頼が変わったため" });
+  show(proposals);
+  document.querySelector<HTMLButtonElement>(".pg-proposal-history-toggle")!.click();
+  const rows = [...document.querySelectorAll<HTMLElement>(".pg-proposal-history-row")];
+  expect(rows.map((row) => row.querySelector(".pg-pill")?.textContent)).toEqual(["取り下げ", "取り下げ"]);
+  expect(rows.map((row) => row.querySelector(".pg-proposal-muted")?.textContent)).toEqual([
+    "AI が土台の提案と一緒に取り下げました",
+    "AI: 依頼が変わったため",
+  ]);
+});
+
+it("shows each proposal once even when a host lists two continuations of one base", () => {
+  const { proposals } = setup();
+  const base = propose(proposals, { label: "土台", edits: [notes("s1", "一")] });
+  propose(proposals, { label: "続き", after: base, edits: [notes("s2", "二")] });
+  // The tools keep a chain linear, so a list with a second continuation of the same base is one a host built itself.
+  const steps = (proposalListInput(proposals.tools).items[0] as { steps: readonly ProposalEntry[] }).steps;
+  const other: ProposalEntry = { ...steps[1]!, id: "p9", title: "別の続き" };
+  const { list, reviewed, rejected } = handlers();
+  const items: ProposalListItem[] = [
+    { kind: "chain", at: 0, steps },
+    { kind: "chain", at: 1, steps: [steps[0]!, other] },
+  ];
+  ui.showProposals({ items, rebuild: [], history: [] }, list);
+  const titles = [...document.querySelectorAll(".pg-proposal-step-title, .pg-proposal-card .pg-proposal-title")];
+  expect(titles.map((title) => title.textContent)).toEqual(["土台", "続き", "別の続き"]);
+  const card = document.querySelector<HTMLElement>(".pg-proposal-card")!;
+  expect(card.querySelector(".pg-proposal-muted")?.textContent).toBe("「土台」の上に作成");
+  press(card, "確認");
+  press(card, "差し戻す");
+  expect(reviewed).toEqual(["p9"]);
+  expect(rejected).toEqual([["p9"]]);
+  expect(aiTab().querySelector(".pg-tab-count")?.textContent).toBe("2");
 });
 
 it("keeps the history closed until the person opens it, and says how each proposal ended", () => {

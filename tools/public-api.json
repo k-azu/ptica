@@ -494,6 +494,7 @@
     "ProposalMetadata",
     "ProposalOutcome",
     "ProposalRebuild",
+    "ProposalRebuildCause",
     "ProposalScope",
     "ProposalSession",
     "ProposalSessionEvent",

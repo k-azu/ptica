@@ -2,7 +2,7 @@
 // what the user decided. Everything here is plain data, as `reviewInput` is, so a host that keeps the proposals in
 // another process computes it there and posts it to the view, and a UI draws it without depending on these tools.
 
-import type { Deck, ProposalUnit } from "@ptica/core/app-api";
+import { type Deck, locateElement, type ProposalUnit } from "@ptica/core/app-api";
 import { proposalGroups } from "./proposal-groups.ts";
 import type { PendingProposal } from "./proposal-store.ts";
 import { type ReviewRebuildCause, rebuildCause } from "./review-input.ts";
@@ -47,11 +47,17 @@ export type ProposalListItem =
   /** Proposals of different requests that change the same content, compared side by side (L4, R6). */
   | { kind: "overlap"; at: number; members: readonly ProposalEntry[] };
 
+/** Why a proposal no longer applies, with the title of the proposal the cause names, for the user to read. */
+export type ProposalRebuildCause =
+  | Exclude<ReviewRebuildCause, { kind: "humanEdit" }>
+  /** The person's own edit. `slides` are the IDs of the slides it changed under the proposal, when the conflicts tell. */
+  | { kind: "humanEdit"; slides?: readonly string[] };
+
 /** A proposal that no longer applies to the current document, with the reason the user reads (L5). */
 export interface ProposalRebuild {
   id: string;
   title: string;
-  cause: ReviewRebuildCause;
+  cause: ProposalRebuildCause;
 }
 
 /** A proposal the user finished with, as the history shows it (L6). */
@@ -155,6 +161,25 @@ function cardResult(tools: DeckTools, pending: PendingProposal): ProposalCardRes
 }
 
 /**
+ * The slides that the person's edit changed under a proposal, as the targets of its conflicts name them. An element
+ * is found where the proposal's own result has it, since the edit may have deleted it from the document.
+ */
+function editedSlides(pending: PendingProposal, conflicts: readonly { target?: string | null }[]): string[] {
+  const result = pending.proposal.preview;
+  const slides = new Set<string>();
+  for (const { target } of conflicts) {
+    const at = target?.indexOf(":") ?? -1;
+    if (!target || at < 0) continue;
+    const kind = target.slice(0, at);
+    const id = target.slice(at + 1);
+    if (kind === "slide") slides.add(id);
+    const found = kind === "element" && result ? locateElement(result, id) : undefined;
+    if (found) slides.add(result!.slides[found.slideIndex]!.id);
+  }
+  return [...slides];
+}
+
+/**
  * The proposals as the list shows them. Each item is what one decision covers: a proposal on its own, a chain of
  * continuations, or the proposals of different requests that change the same content.
  */
@@ -172,7 +197,9 @@ export function proposalListInput(tools: DeckTools): ProposalListInput {
   for (const proposal of pending) {
     const state = tools.proposalStatus(proposal.id);
     if (state?.status !== "needs-rebuild") continue;
-    rebuild.push({ id: proposal.id, title: proposal.label, cause: rebuildCause(tools, state.cause) });
+    const cause = rebuildCause(tools, state.cause);
+    const slides = cause.kind === "humanEdit" ? editedSlides(proposal, state.conflicts) : [];
+    rebuild.push({ id: proposal.id, title: proposal.label, cause: slides.length ? { kind: "humanEdit", slides } : cause });
   }
   const history: ProposalDecision[] = [];
   for (const outcome of tools.proposalOutcomes()) {

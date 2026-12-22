@@ -47,9 +47,11 @@ export interface ProposalRebuild {
 
 /** Why a proposal no longer applies, with the title of the proposal the cause names. */
 export type ProposalRebuildCause =
-  | { kind: "humanEdit" }
+  /** The person's own edit. `slides` are the slides it changed under the proposal, when the conflicts tell them. */
+  | { kind: "humanEdit"; slides?: readonly string[] }
   | { kind: "acceptedProposal"; id: string; title?: string }
-  | { kind: "base"; id: string; title?: string };
+  /** The proposal it continues was revised, accepted only in part, or no longer applies itself. */
+  | { kind: "base"; id: string; title?: string; change: "revised" | "partially-accepted" | "needs-rebuild" };
 
 /** A proposal the user finished with, as the history shows it (L6). */
 export interface ProposalDecision {

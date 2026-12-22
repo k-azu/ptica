@@ -12,6 +12,7 @@ export {
   type ProposalListInput,
   type ProposalListItem,
   type ProposalRebuild,
+  type ProposalRebuildCause,
   type ProposalScope,
   proposalListInput,
 } from "./list-input.ts";

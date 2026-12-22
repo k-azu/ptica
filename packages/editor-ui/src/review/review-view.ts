@@ -7,6 +7,7 @@ import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { sameJson } from "@ptica/core/engine";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
 import {
+  BASE_CHANGE,
   changedElements,
   describeSteps,
   describeUnit,
@@ -19,15 +20,7 @@ import {
   unitSlides,
 } from "./review-changes.ts";
 import { ADDED_CLASS, BEFORE_SIDE, CHANGED_CLASS, ReviewFocus, type ReviewFocusState, type ReviewFocusView } from "./review-focus.ts";
-import type {
-  ReviewBlock,
-  ReviewChoice,
-  ReviewHandlers,
-  ReviewInput,
-  ReviewRebuildCause,
-  ReviewResult,
-  ReviewUnit,
-} from "./review-input.ts";
+import type { ReviewBlock, ReviewChoice, ReviewHandlers, ReviewInput, ReviewResult, ReviewUnit } from "./review-input.ts";
 import { type ReviewBanner, ReviewPanel, reconcile, setText } from "./review-panel.ts";
 
 /** The width each slide is drawn at before CSS scales it, as the canvas and the VS Code review draw it. */
@@ -951,13 +944,6 @@ function slideCaption(before: Deck, after: Deck, slideId: string): string {
   if (!number) return `スライド${slideNumber(before, slideId)}（削除）`;
   return findSlide(before, slideId) ? `スライド${number}` : `スライド${number}（追加）`;
 }
-
-/** What became of the proposal this one continues, in the words of the notice (B3). */
-const BASE_CHANGE: Record<Extract<ReviewRebuildCause, { kind: "base" }>["change"], string> = {
-  revised: "が改訂された",
-  "partially-accepted": "の一部だけを反映した",
-  "needs-rebuild": "が作り直しになった",
-};
 
 /**
  * Why the proposal cannot be applied, written from the cause in the words of the editor (B3). The conflicts that the

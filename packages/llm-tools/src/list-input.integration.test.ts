@@ -137,6 +137,13 @@ it("moves a proposal that no longer applies out of the waiting ones and names th
   ]);
 });
 
+it("names the slides the person's own edit changed under a proposal that no longer applies", () => {
+  const { editor, tools } = setup();
+  const mine = propose(editor, tools, "Write the notes", { edits: [note("s2", "second")] });
+  editor.transact({ operations: [{ type: "setSlideProps", slideId: "s2", props: { notes: "mine" } }] });
+  expect(proposalListInput(tools).rebuild).toEqual([{ id: mine, title: "Write the notes", cause: { kind: "humanEdit", slides: ["s2"] } }]);
+});
+
 it("remembers what the user decided, newest first, with the parts applied and the words they sent", () => {
   const { editor, clock, tools } = setup();
   const partial = propose(editor, tools, "Write both notes", { edits: [note("s1", "first"), note("s2", "second")] });

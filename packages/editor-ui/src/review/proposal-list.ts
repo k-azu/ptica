@@ -12,7 +12,7 @@ import type {
   ProposalRebuild,
   ProposalScope,
 } from "./list-input.ts";
-import { cardRows, clockTime, type ReviewRow, slideNumber } from "./review-changes.ts";
+import { BASE_CHANGE, cardRows, clockTime, type ReviewRow, slideNumber } from "./review-changes.ts";
 
 const RESULT_PILL: Record<ProposalDecision["result"], { label: string; tone: string }> = {
   accepted: { label: "反映", tone: "pg-pill-ok" },
@@ -29,6 +29,9 @@ export class ProposalList {
   /** The document the user is editing, which names the slides a proposal changes. */
   readonly #before: () => Deck;
   #input: ProposalListInput = { items: [], rebuild: [], history: [] };
+  /** The items as drawn, each proposal once, and the titles of the proposals they hold. */
+  #items: ProposalListItem[] = [];
+  #titles = new Map<string, string>();
   #handlers: ProposalListHandlers | undefined;
   #options: ProposalListOptions = {};
   /** The rebuild cards the person closed. Closing one hides it; what the agent was told does not change (item 10). */
@@ -43,11 +46,13 @@ export class ProposalList {
 
   /** The proposals waiting for a decision, which the AI tab counts on its badge (item 5). */
   get waiting(): number {
-    return this.#input.items.length;
+    return this.#items.length;
   }
 
   render(input: ProposalListInput, handlers: ProposalListHandlers, options: ProposalListOptions = {}): void {
     this.#input = input;
+    this.#items = distinct(input.items);
+    this.#titles = new Map(this.#items.flatMap(entriesOf).map((entry) => [entry.id, entry.title]));
     this.#handlers = handlers;
     this.#options = options;
     for (const id of [...this.#closed]) if (!input.rebuild.some((entry) => entry.id === id)) this.#closed.delete(id);
@@ -59,7 +64,8 @@ export class ProposalList {
   }
 
   #draw(): void {
-    const { items, history } = this.#input;
+    const { history } = this.#input;
+    const items = this.#items;
     const rebuild = this.#input.rebuild.filter((entry) => !this.#closed.has(entry.id));
     const nodes: HTMLElement[] = [];
     nodes.push(items.length || rebuild.length ? this.#heading("確認待ち", items.length) : this.#text("h3", "pg-proposal-heading", "提案"));
@@ -114,6 +120,8 @@ export class ProposalList {
     if (unseen) head.append(this.#text("span", "pg-pill pg-pill-accent", "新着"));
     card.append(head);
     if (proposal.request) card.append(this.#text("span", "pg-proposal-request", `「${proposal.request}」`));
+    const base = this.#builtOn(proposal);
+    if (base) card.append(this.#text("span", "pg-proposal-muted", base));
     const chips = this.#chips(proposal);
     if (chips) card.append(chips);
     if (rows) card.append(this.#rows(rows, proposal));
@@ -137,7 +145,8 @@ export class ProposalList {
       item.append(this.#text("span", "pg-proposal-step-number", String(index + 1)));
       const body = this.#el("div", "pg-proposal-step-body");
       body.append(this.#text("span", "pg-proposal-step-title", step.title));
-      const said = [...(step.request ? [`「${step.request}」`] : []), ...(index > 0 ? [`${index} の上に作成`] : [])].join(" · ");
+      const base = index > 0 ? `${index} の上に作成` : this.#builtOn(step);
+      const said = [...(step.request ? [`「${step.request}」`] : []), ...(base ? [base] : [])].join(" · ");
       if (said) body.append(this.#text("span", "pg-proposal-muted", said));
       if (index < steps.length - 1) {
         const only = this.#button(`${index + 1} だけを確認`, () => this.#handlers?.review(step.id));
@@ -174,6 +183,12 @@ export class ProposalList {
     return group;
   }
 
+  /** That a proposal continues another one the list shows elsewhere, which only a list a host built can hold. */
+  #builtOn(proposal: ProposalEntry): string | undefined {
+    const title = proposal.after === undefined ? undefined : this.#titles.get(proposal.after);
+    return title === undefined ? undefined : `「${title}」の上に作成`;
+  }
+
   #groupTitle(label: string, count: number): HTMLElement {
     const title = this.#text("span", "pg-proposal-group-title", label);
     title.append(this.#text("span", "pg-proposal-muted", ` · ${count}件`));
@@ -190,8 +205,8 @@ export class ProposalList {
       cause.kind === "acceptedProposal"
         ? `${cause.title ? `「${cause.title}」` : "ほかの提案"}を反映したため`
         : cause.kind === "base"
-          ? `土台の提案${cause.title ? `「${cause.title}」` : ""}が変わったため`
-          : "あなたが同じ箇所を編集したため";
+          ? `土台の提案${cause.title ? `「${cause.title}」` : ""}${BASE_CHANGE[cause.change]}ため`
+          : `あなたが${this.#slideNames(cause.slides ?? []) || "同じ箇所"}を編集したため`;
     card.append(this.#text("span", "pg-proposal-muted", `${why}、今の文書には反映できません。理由は AI に伝わっています。`));
     const actions = this.#el("div", "pg-proposal-actions");
     actions.append(
@@ -227,7 +242,7 @@ export class ProposalList {
       parts.push(`${applied}を反映${left ? `。${left}は見送り` : ""}`);
     }
     if (decision.result === "base-rejected") parts.push("土台の提案と一緒に差し戻しました");
-    if (decision.result === "base-withdrawn") parts.push("AIが土台の提案を取り下げました");
+    if (decision.result === "base-withdrawn") parts.push("AI が土台の提案と一緒に取り下げました");
     if (decision.result === "withdrawn") parts.push(`AI: ${decision.said ?? "取り下げました"}`);
     if (decision.comment) parts.push(`コメント: ${decision.comment}`);
     return parts.join("。");
@@ -244,6 +259,12 @@ export class ProposalList {
       chips.append(this.#text("span", `pg-pill${accent ? " pg-pill-accent" : ""}`, label));
     }
     return chips;
+  }
+
+  /** The slides of the document the person is editing, as スライド2、3. Empty when it holds none of them. */
+  #slideNames(ids: readonly string[]): string {
+    const numbers = ids.map((id) => slideNumber(this.#before(), id)).filter((number) => number > 0);
+    return numbers.length ? `スライド${[...new Set(numbers)].sort((a, b) => a - b).join("、")}` : "";
   }
 
   #scopeName(scope: ProposalScope): string {
@@ -295,6 +316,29 @@ export class ProposalList {
     if (className) node.className = className;
     return node;
   }
+}
+
+function entriesOf(item: ProposalListItem): readonly ProposalEntry[] {
+  return item.kind === "chain" ? item.steps : item.kind === "overlap" ? item.members : [item.proposal];
+}
+
+/**
+ * The items as the list draws them, each proposal once. The tools keep a chain linear, but a host that builds the list
+ * itself may give two continuations of one base: the later item then keeps only the proposals not shown yet.
+ */
+function distinct(items: readonly ProposalListItem[]): ProposalListItem[] {
+  const shown = new Set<string>();
+  const out: ProposalListItem[] = [];
+  for (const item of items) {
+    const entries = entriesOf(item);
+    const fresh = entries.filter((entry) => !shown.has(entry.id));
+    for (const entry of fresh) shown.add(entry.id);
+    if (fresh.length === entries.length) out.push(item);
+    else if (fresh.length === 1) out.push({ kind: "single", at: item.at, proposal: fresh[0]! });
+    else if (fresh.length > 1)
+      out.push(item.kind === "chain" ? { ...item, steps: fresh } : { kind: "overlap", at: item.at, members: fresh });
+  }
+  return out;
 }
 
 /**

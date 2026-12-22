@@ -94,6 +94,16 @@ export function findSlide(deck: Deck, slideId: string): Slide | undefined {
   return deck.slides.find((slide) => slide.id === slideId);
 }
 
+/**
+ * What became of the proposal a continuation builds on, as the review's notice (B3) and the list's rebuild card say
+ * it: 土台の提案「…」が改訂されたため.
+ */
+export const BASE_CHANGE: Record<"revised" | "partially-accepted" | "needs-rebuild", string> = {
+  revised: "が改訂された",
+  "partially-accepted": "の一部だけを反映した",
+  "needs-rebuild": "が作り直しになった",
+};
+
 /** The number of a slide, counted from 1, or 0 when the deck does not hold it. */
 export function slideNumber(deck: Deck, slideId: string): number {
   return deck.slides.findIndex((slide) => slide.id === slideId) + 1;
