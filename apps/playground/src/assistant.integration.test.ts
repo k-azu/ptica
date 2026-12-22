@@ -363,6 +363,81 @@ describe("decisions on a review", () => {
     expect(pg.reviewId).toBe(c);
   });
 
+  it("tells a revision of the proposal the person chose in a comparison, and applies the revision they then see", () => {
+    const { a, b } = comparison();
+    choose(1);
+    const revision = send("強調を強める", [title("B2")], { proposalId: b, request: "強調" });
+    expect(pg.reviewId).toBe(a);
+    expect(banners().join("")).toContain("AI が「強調する」を改訂しました（改訂1: 強調を強める）。");
+    expect(document.querySelectorAll(".pg-review-card[data-revised]")).toHaveLength(1);
+    expect([...document.querySelectorAll<HTMLInputElement>('.pg-review-choice input[type="radio"]')].map((r) => r.checked)).toEqual([
+      false,
+      true,
+    ]);
+    // The revision does not wait in the list behind the review: it is on screen.
+    expect(banners().join("")).not.toContain("ほかに 2 件");
+    document.querySelector<HTMLButtonElement>(".pg-review-accept")!.click();
+    expect(pg.proposals.tools.proposalStatus(revision).status).toBe("accepted");
+    expect(titleText()).toBe("B2");
+  });
+
+  it("tells the agent's withdrawal of one proposal of a comparison and keeps comparing the rest", () => {
+    const { a, b, c } = comparison();
+    pg.proposals.tools.execute("withdraw_proposal", { proposalId: b, reason: "依頼が変わったため" });
+    expect(pg.reviewId).toBe(a);
+    expect(document.querySelectorAll(".pg-review-drop")).toHaveLength(0);
+    expect(banners().join("")).toContain("AI が「強調する」を取り下げました（依頼が変わったため）。");
+    expect(banners().join("")).toContain("ほかに 1 件");
+    expect(pg.notice).toBeUndefined();
+    document.querySelector<HTMLButtonElement>(".pg-review-accept")!.click();
+    expect(titleText()).toBe("A");
+    expect(pg.reviewId).toBe(c);
+  });
+
+  it("keeps the rest of a comparison applying when the agent withdraws the proposal the review opened on", () => {
+    const { a, b, c } = comparison();
+    pg.proposals.tools.execute("withdraw_proposal", { proposalId: a, reason: "やめた" });
+    expect(pg.reviewId).toBe(b);
+    expect(banners().join("")).toContain("AI が「短くする」を取り下げました（やめた）。");
+    // Only the proposal on the notes waits behind the review; the one on screen does not count.
+    expect(banners().join("")).toContain("ほかに 1 件");
+    const accept = document.querySelector<HTMLButtonElement>(".pg-review-accept")!;
+    expect(accept.disabled).toBe(false);
+    accept.click();
+    expect(titleText()).toBe("B");
+    expect(pg.reviewId).toBe(c);
+  });
+
+  it("tells the agent's withdrawal of a chain once, and never shows the chain as a single proposal on the way", async () => {
+    new AssistantPanel(pg, scripted());
+    const base = send("土台", [notes("一")]);
+    send("続き", [title("続き")], { after: base });
+    pg.closeReview();
+    press(document.querySelector(".pg-proposal-group")!, "確認");
+    const kinds: string[] = [];
+    const update = pg.updateReview.bind(pg);
+    vi.spyOn(pg, "updateReview").mockImplementation((input) => {
+      kinds.push(input.blocked ? "blocked" : input.kind);
+      update(input);
+    });
+    pg.proposals.tools.execute("withdraw_proposal", { proposalId: base, reason: "やめた" });
+    expect(kinds).not.toContain("single");
+    expect(banners().join("")).toContain("取り下げた");
+    pg.closeReview();
+    const other = send("別の土台", [notes("二")]);
+    send("別の続き", [title("別")], { after: other });
+    pg.closeReview();
+    const notices: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const node of records.flatMap((record) => [...record.addedNodes]))
+        notices.push((node as HTMLElement).querySelector(".pg-notice-text")?.textContent ?? "");
+    });
+    observer.observe(document.querySelector(".pg-notices")!, { childList: true });
+    pg.proposals.tools.execute("withdraw_proposal", { proposalId: other, reason: "やめた" });
+    await vi.waitFor(() => expect(notices).toEqual(["AI が「別の土台」を取り下げました（やめた）。"]));
+    observer.disconnect();
+  });
+
   it("sends back a whole comparison at once, says so once and opens only the proposal that waited", () => {
     const { a, b, c } = comparison();
     const reviews = opened();

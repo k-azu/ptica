@@ -1065,10 +1065,13 @@ export class StandardEditor {
    * order the person saw them, so that accepting a chain says so once. A proposal that closed with the one it
    * continued needs no notice of its own.
    *
-   * A withdrawal is about the list, so it never covers a review: the review says so itself when it is the proposal
-   * under review (B3), and its count of waiting proposals follows (B4).
+   * A withdrawal is about the list, so it never covers a review. The review tells it itself when it shows the
+   * proposal, as the one under review (B3) or one of a comparison that stays open on the rest, and its count of
+   * waiting proposals follows (B4).
    */
   notifyDecision(decisions: readonly ProposalDecision[], options: DecisionNoticeOptions = {}): void {
+    const withdrawn = decisions.filter((decision) => decision.result === "withdrawn");
+    if (withdrawn.length) this._review?.withdrawn(withdrawn.map(({ id, said }) => (said === undefined ? { id } : { id, said })));
     const notice = decisionNotice(decisions, this.canvas.editor.deck, options);
     if (!notice) return;
     if (decisions.every((decision) => decision.result === "withdrawn" || decision.result === "base-withdrawn")) this._listNotice(notice);

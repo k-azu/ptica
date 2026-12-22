@@ -68,6 +68,11 @@ export interface ReviewProposal {
   request?: string;
   /** The document after this step of a chain, which numbers each change with the step that made it (K3-9). */
   after?: Deck;
+  /**
+   * Every revision of this proposal, oldest first, so that the review tells a revision of any proposal it shows, such
+   * as the other side of a comparison (R12). Without it only a revision of `id` is told.
+   */
+  revisions?: readonly ReviewRevision[];
 }
 
 export interface ReviewInput {

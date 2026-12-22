@@ -21,7 +21,16 @@ import {
   unitSlides,
 } from "./review-changes.ts";
 import { ADDED_CLASS, BEFORE_SIDE, CHANGED_CLASS, ReviewFocus, type ReviewFocusState, type ReviewFocusView } from "./review-focus.ts";
-import type { ReviewBlock, ReviewChoice, ReviewHandlers, ReviewInput, ReviewResult, ReviewUnit } from "./review-input.ts";
+import type {
+  ReviewBlock,
+  ReviewChoice,
+  ReviewHandlers,
+  ReviewInput,
+  ReviewProposal,
+  ReviewResult,
+  ReviewRevision,
+  ReviewUnit,
+} from "./review-input.ts";
 import { type ReviewBanner, ReviewPanel, reconcile, setText } from "./review-panel.ts";
 
 /** The width each slide is drawn at before CSS scales it, as the canvas and the VS Code review draw it. */
@@ -62,7 +71,10 @@ interface Frame {
  * cannot be applied, or a decision failed.
  */
 type ReviewNotice =
-  | { kind: "revised" }
+  /** `member` names a proposal of a comparison that was revised, with its title before the revision. */
+  | { kind: "revised"; member?: { title: string; revisions: readonly ReviewRevision[] } }
+  /** Proposals the review showed that left it while the rest stays, such as one of a comparison the agent withdrew. */
+  | { kind: "left"; proposals: readonly ReviewProposal[] }
   | { kind: "stale" }
   | { kind: "changed" }
   | { kind: "blocked"; block: ReviewBlock | undefined }
@@ -80,6 +92,10 @@ interface ReviewState {
   revised: Set<string>;
   notice: ReviewNotice | undefined;
   busy: boolean;
+  /** The proposals the person sent back from their column, which leave the review without a word (K2-8). */
+  sentBack: Set<string>;
+  /** The proposals of this review the agent withdrew, with the reason it gave, as the host told them (B3, T5). */
+  withdrawn: Map<string, string | undefined>;
 }
 
 /** One unit as the center and the panel show it. */
@@ -206,6 +222,8 @@ export class ReviewView {
       // A proposal that was already blocked when the host opened it says why at once (B3).
       notice: input.blocked ? { kind: "blocked", block: input.blocked } : undefined,
       busy: false,
+      sentBack: new Set(),
+      withdrawn: new Map(),
     };
     // What the person wrote and read for the previous proposal stays with it.
     this.#panel.reset();
@@ -229,9 +247,6 @@ export class ReviewView {
     const state = this.#state;
     if (!state) return;
     const previous = state.input;
-    // A revision names the proposal it replaces. Another proposal of the same group, which is what is left of a
-    // comparison after one of it went back from its column (K2-8), keeps what the person did and is not revised.
-    const revision = previous.id !== input.id && input.revisions.some((entry) => entry.id === previous.id);
     if (input.blocked || !input.choices.length) {
       // The review keeps showing what the person saw, the proposals it names included, and says why it stopped.
       state.input = { ...input, choices: previous.choices, partial: previous.partial, kind: previous.kind, proposals: previous.proposals };
@@ -239,21 +254,53 @@ export class ReviewView {
       this.#renderPanel();
       return;
     }
+    // A revision names the proposals it replaces, whichever of the review's proposals it revises (R12). Any other
+    // proposal the review no longer shows left it: the person sent it back from its column, which needs no word
+    // (K2-8), or it stopped applying, which the review tells while it keeps the rest (R9).
+    const replaced = replacedProposals(previous, input);
+    const revision = replaced.size > 0;
+    const replacedIds = new Set([...replaced.values()].map((proposal) => proposal.id));
+    const left = previous.proposals.filter(
+      (proposal) => !input.proposals.some((p) => p.id === proposal.id) && !replacedIds.has(proposal.id) && !state.sentBack.has(proposal.id),
+    );
     const scroll = this.#list.scrollTop;
-    // The choice follows the proposal and variant the person chose, which a smaller group shows at another place.
+    // The choice follows the proposal and variant the person chose, through a revision of it, and a smaller group
+    // shows it at another place.
     const chosen = previous.choices[state.choice];
-    const kept = input.choices.findIndex((choice) => choice.proposalId === chosen?.proposalId && choice.variant === chosen.variant);
+    const kept = input.choices.findIndex(
+      (choice) =>
+        choice.variant === chosen?.variant &&
+        (choice.proposalId === chosen.proposalId || replaced.get(choice.proposalId)?.id === chosen.proposalId),
+    );
     state.input = input;
     state.choice = kept >= 0 ? kept : Math.min(state.choice, input.choices.length - 1);
-    if (revision) state.revised = this.#revisedUnits(previous, input, state.choice);
+    if (revision) state.revised = this.#revisedUnits(previous, input, state.choice, replaced);
     // B2 stays until the next accept, and a proposal that applies again no longer says it cannot (D10, B3).
-    if (revision && state.notice?.kind !== "stale") state.notice = { kind: "revised" };
-    if (!revision && state.notice?.kind === "blocked") state.notice = undefined;
+    if (revision && state.notice?.kind !== "stale") state.notice = { kind: "revised", ...revisedMember(input, replaced) };
+    else if (left.length) state.notice = { kind: "left", proposals: left };
+    else if (state.notice?.kind === "blocked") state.notice = undefined;
     this.#options.root.dataset.review = input.id;
     this.#build();
     this.#list.scrollTop = scroll;
     this.#followScroll();
     this.#options.changed();
+  }
+
+  /**
+   * The agent withdrew proposals, with the reasons it gave. One that this review shows, or showed until it left, is
+   * told in the review, since no notice covers the review (B3, T5). Returns whether the review told any of them.
+   */
+  withdrawn(proposals: readonly { id: string; said?: string }[]): boolean {
+    const state = this.#state;
+    if (!state) return false;
+    const notice = state.notice;
+    const shown = (id: string) =>
+      state.input.proposals.some((proposal) => proposal.id === id) ||
+      (notice?.kind === "left" && notice.proposals.some((proposal) => proposal.id === id));
+    const told = proposals.filter((proposal) => shown(proposal.id));
+    for (const proposal of told) state.withdrawn.set(proposal.id, proposal.said);
+    if (told.length) this.#renderPanel();
+    return told.length > 0;
   }
 
   close(): void {
@@ -414,6 +461,7 @@ export class ReviewView {
   }
 
   async #rejectIds(state: ReviewState, ids: readonly string[], comment: string): Promise<void> {
+    for (const id of ids) state.sentBack.add(id);
     const result = await this.#decide(state, () => state.handlers.reject({ ids, ...(comment ? { comment } : {}) }));
     if (!result) return;
     state.notice = { kind: "failed", decision: "reject", ...(result.message ? { message: result.message } : {}) };
@@ -519,15 +567,19 @@ export class ReviewView {
 
   /**
    * The units that a revision changed, which the panel and the cards mark (R12): their slides, the order of the slides
-   * or the rest of the deck, whichever the unit holds.
+   * or the rest of the deck, whichever the unit holds. Each result of a revised proposal is compared with the same
+   * alternative before the revision, since the cards show every result side by side.
    */
-  #revisedUnits(previous: ReviewInput, next: ReviewInput, index: number): Set<string> {
-    const before = previous.choices[Math.min(index, previous.choices.length - 1)];
-    const after = next.choices[index] ?? next.choices[0];
+  #revisedUnits(previous: ReviewInput, next: ReviewInput, index: number, replaced: ReadonlyMap<string, ReviewProposal>): Set<string> {
+    const pairs = next.choices.flatMap((choice) => {
+      const old = replaced.get(choice.proposalId)?.id;
+      const candidates = previous.choices.filter((candidate) => candidate.proposalId === old);
+      const before = candidates.find((candidate) => candidate.variant === choice.variant) ?? candidates[0];
+      return before ? [[before.after, choice.after] as const] : [];
+    });
     const changed = new Set<string>();
-    if (!before || !after) return changed;
     for (const { unit } of this.#unitsOf(next, index))
-      if (!sameJson(unitContent(before.after, unit), unitContent(after.after, unit))) changed.add(unit.key);
+      if (pairs.some(([before, after]) => !sameJson(unitContent(before, unit), unitContent(after, unit)))) changed.add(unit.key);
     return changed;
   }
 
@@ -775,13 +827,26 @@ export class ReviewView {
     const toRevised = revised.length ? { action: { label: "変わったスライドへ移る", run: () => this.#showUnit(revised[0]!) } } : {};
     switch (notice.kind) {
       case "revised": {
-        const revision = `改訂${state.input.revisions.length - 1}: ${state.input.revisions.at(-1)?.label ?? ""}`;
+        const revisions = notice.member?.revisions ?? state.input.revisions;
+        const revision = `改訂${revisions.length - 1}: ${revisions.at(-1)?.label ?? ""}`;
+        const who = notice.member ? `「${notice.member.title}」を` : "";
         return {
           tone: "notice",
-          text: `AI が改訂しました（${revision}）。「改訂で変わった」印のスライドを確かめてください。`,
+          text: `AI が${who}改訂しました（${revision}）。「改訂で変わった」印のスライドを確かめてください。`,
           ...toRevised,
         };
       }
+      case "left":
+        return {
+          tone: "notice",
+          text: notice.proposals
+            .map((proposal) =>
+              state.withdrawn.has(proposal.id)
+                ? `AI が「${proposal.label}」を取り下げました${state.withdrawn.get(proposal.id) ? `（${state.withdrawn.get(proposal.id)}）` : ""}。`
+                : `「${proposal.label}」は今の文書には反映できなくなりました。`,
+            )
+            .join(""),
+        };
       case "stale":
         return {
           tone: "warn",
@@ -954,6 +1019,36 @@ export class ReviewView {
     if (className) node.className = className;
     return node;
   }
+}
+
+/**
+ * The proposals of `next` that revise one `previous` showed, each with the one it replaces. A host that gives no
+ * revisions for the other proposals of a review still names the revisions of the one under review (R12).
+ */
+function replacedProposals(previous: ReviewInput, next: ReviewInput): Map<string, ReviewProposal> {
+  const shown = new Map(previous.proposals.map((proposal) => [proposal.id, proposal]));
+  const replaced = new Map<string, ReviewProposal>();
+  for (const proposal of next.proposals) {
+    if (shown.has(proposal.id)) continue;
+    const revisions = proposal.revisions ?? (proposal.id === next.id ? next.revisions : []);
+    const old = revisions.map((revision) => shown.get(revision.id)).find((candidate) => candidate !== undefined);
+    if (old) replaced.set(proposal.id, old);
+  }
+  return replaced;
+}
+
+/**
+ * Which proposal of a comparison a revision revised, so that the notice names it. A review of one proposal names
+ * nothing: the revision is of the proposal it is about.
+ */
+function revisedMember(
+  next: ReviewInput,
+  replaced: ReadonlyMap<string, ReviewProposal>,
+): Pick<Extract<ReviewNotice, { kind: "revised" }>, "member"> {
+  if (next.kind !== "overlap") return {};
+  const [id, old] = [...replaced][0]!;
+  const revisions = next.proposals.find((proposal) => proposal.id === id)?.revisions ?? (id === next.id ? next.revisions : []);
+  return { member: { title: old.label, revisions } };
 }
 
 /** The key of the side of the one-slide view that shows what a choice would make of the slide. */

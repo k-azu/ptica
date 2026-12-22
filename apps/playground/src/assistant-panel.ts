@@ -234,27 +234,46 @@ export class AssistantPanel {
     });
   }
 
-  /** Draws the review that is open again on the current document: a revision, a rebuild, or how many proposals wait. */
+  /**
+   * Draws the review that is open again on the current document: a revision, a rebuild, or how many proposals wait. A
+   * comparison or a chain whose own proposal stopped applying keeps reviewing what of it still applies (R9).
+   */
   #refreshReview(): void {
     const id = this.#playground.reviewId;
     if (id === undefined) return;
-    const input = reviewInput(this.#playground.proposals.tools, id);
+    const { tools } = this.#playground.proposals;
+    const input = reviewInput(tools, id);
     // A proposal that was decided ends the review where the decision is told.
-    if (input && input.blocked?.reason !== "closed") this.#updateReview(input);
+    if (!input || input.blocked?.reason === "closed") return;
+    this.#updateReview((input.blocked && this.#rest([id])) || input);
   }
 
-  /** A proposal arrived. A revision of the one under review takes its place; any other waits in the list (L9, L10, R12). */
+  /** What is left of the open review once `gone` no longer applies, or undefined when none of it is. */
+  #rest(gone: readonly string[]): ReviewInput | undefined {
+    const { tools } = this.#playground.proposals;
+    const next = nextProposal(proposalListInput(tools), gone, this.#reviewed);
+    const input = next === undefined ? undefined : reviewInput(tools, next);
+    return input?.proposals.some((proposal) => this.#reviewed.includes(proposal.id)) ? input : undefined;
+  }
+
+  /**
+   * A proposal arrived. A revision of any proposal the review shows takes its place there, such as the other side of
+   * a comparison; any other proposal waits in the list (L9, L10, R12).
+   */
   #arrived(id: string): void {
     const { proposals, canvas } = this.#playground;
     const reviewing = this.#playground.reviewId;
-    const input = reviewInput(proposals.tools, id);
+    const replaced = reviewInput(proposals.tools, id)?.revisions.map((revision) => revision.id) ?? [];
+    // The review stays on its own proposal, or on the revision of it.
+    const primary = reviewing !== undefined && replaced.includes(reviewing) ? id : reviewing;
+    const next = primary === undefined ? undefined : reviewInput(proposals.tools, primary);
     const action = proposalArrival({
       reviewing,
-      revises: reviewing !== undefined && (id === reviewing || (input?.revisions.some((r) => r.id === reviewing) ?? false)),
+      revises: !next?.blocked && (next?.proposals.some((proposal) => proposal.id === id) ?? false),
       canShow: canvas.canShowProposal({ trigger: "explicit" }),
     });
     if (action === "swap") {
-      if (input) this.#updateReview(input);
+      this.#updateReview(next!);
       return;
     }
     if (action === "open" && this.#openReview(id)) return;
@@ -265,9 +284,10 @@ export class AssistantPanel {
 
   /**
    * Proposals closed together, by a decision of the person or because the agent withdrew one. The editor tells it in
-   * one notice. A decision on the review's own proposals ends it and opens the next one that waits, or keeps
-   * reviewing what is left of a comparison (L10, K2-8). Anything else only redraws the review: why it stopped when
-   * the agent withdrew its proposal (B3), or how many proposals wait (B4).
+   * one notice. What is left of the review's own proposals stays on screen, such as the rest of a comparison after
+   * one of it went back or was withdrawn (K2-8, R9). A decision that leaves none of them ends the review and opens the
+   * next one that waits (L10); a withdrawal that leaves none keeps it open to say why it stopped (B3). Anything else
+   * only redraws the review, which counts what waits (B4).
    */
   #ended(closed: readonly string[]): void {
     const { tools } = this.#playground.proposals;
@@ -279,18 +299,23 @@ export class AssistantPanel {
     const decisions = closed.flatMap((id) => list.history.filter((decision) => decision.id === id)).sort((a, b) => seen(a.id) - seen(b.id));
     this.#playground.notifyDecision(decisions, { rebuild: list.rebuild, undo: () => this.#undo() });
     if (reviewing === undefined) return;
+    if (!closed.some((id) => reviewed.includes(id))) {
+      this.#refreshReview();
+      return;
+    }
+    const rest = this.#rest(closed);
+    if (rest) {
+      this.#updateReview(rest);
+      return;
+    }
     const status = tools.proposalStatus(reviewing).status;
-    if (!closed.some((id) => reviewed.includes(id)) || status === "withdrawn" || status === "base-withdrawn") {
+    if (status === "withdrawn" || status === "base-withdrawn") {
       this.#refreshReview();
       return;
     }
     const next = nextProposal(list, closed, reviewed);
-    const input = next === undefined ? undefined : reviewInput(tools, next);
-    if (input?.proposals.some((proposal) => reviewed.includes(proposal.id))) this.#updateReview(input);
-    else {
-      this.#playground.closeReview();
-      if (next) this.#openReview(next);
-    }
+    this.#playground.closeReview();
+    if (next) this.#openReview(next);
   }
 
   /** The notice's 元に戻す, which takes back the same step as Ctrl+Z. */

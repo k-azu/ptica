@@ -42,7 +42,9 @@ it("describes a proposal with its request, its explanation and the parts the use
   });
   expect(input.revisions.map((revision) => revision.id)).toEqual([id]);
   expect(input.revisions[0]!.at).toBe(Date.UTC(2026, 0, 2, 1, 42));
-  expect(input.proposals).toEqual([{ id, label: "Tidy the notes", request: "Write speaker notes for the first two slides" }]);
+  expect(input.proposals).toEqual([
+    { id, label: "Tidy the notes", request: "Write speaker notes for the first two slides", revisions: input.revisions },
+  ]);
   expect(input.blocked).toBeUndefined();
   expect(input.choices).toHaveLength(1);
   const [choice] = input.choices;
@@ -105,6 +107,9 @@ it("reviews two proposals that change the same slide side by side", () => {
     [second, "Say the number", "Say the number"],
   ]);
   expect(input.choices[1]!.after.slides[0]!.notes).toBe("1.2x");
+  // Each side carries its own revisions, so that the review can tell a revision of the other side too (R12).
+  const revised = propose(editor, tools, "Say the number twice", { proposalId: second, edits: [note("s1", "1.2x, 1.2x")] });
+  expect(reviewInput(tools, first)!.proposals[1]!.revisions.map((revision) => revision.id)).toEqual([second, revised]);
 });
 
 it("counts the proposals of other requests that wait for the review", () => {

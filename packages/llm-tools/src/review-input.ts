@@ -65,6 +65,8 @@ export interface ReviewProposal {
    * (K3-9). Only the steps of a chain have it.
    */
   after?: Deck;
+  /** Every revision of this proposal, oldest first, so that the review tells a revision of any proposal it shows (R12). */
+  revisions: readonly ReviewRevision[];
 }
 
 /** A proposal under review, with everything the review screen shows. */
@@ -184,7 +186,7 @@ export function reviewInput(tools: DeckTools, id: string): ReviewInput | undefin
       ...(pending?.summary === undefined ? {} : { summary: pending.summary }),
       revisions: pending?.revisions ?? [],
       kind: "single",
-      proposals: [{ id, label: title }],
+      proposals: [{ id, label: title, revisions: pending?.revisions ?? [] }],
       partial: false,
       choices: [],
       waiting: waitingAfter(tools, [id]),
@@ -214,6 +216,7 @@ export function reviewInput(tools: DeckTools, id: string): ReviewInput | undefin
       label: p.label,
       ...(p.request === undefined ? {} : { request: p.request }),
       ...(after ? { after } : {}),
+      revisions: p.revisions,
     };
   });
   return {
