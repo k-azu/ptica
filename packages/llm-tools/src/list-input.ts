@@ -104,11 +104,58 @@ export function nextProposal(
   decided: readonly string[] = [],
   reviewed: readonly string[] = [],
 ): string | undefined {
-  const members = (item: ProposalListItem) =>
-    item.kind === "chain" ? item.steps : item.kind === "overlap" ? item.members : [item.proposal];
-  const open = list.items.filter((item) => !members(item).some((entry) => decided.includes(entry.id)));
-  const next = open.find((item) => members(item).some((entry) => reviewed.includes(entry.id))) ?? open[0];
+  const open = list.items.filter((item) => !itemProposals(item).some((id) => decided.includes(id)));
+  const next = open.find((item) => itemProposals(item).some((id) => reviewed.includes(id))) ?? open[0];
   return next && itemProposal(next);
+}
+
+/** The proposals of one item: a proposal on its own, the steps of a chain, or the proposals that overlap. */
+export function itemProposals(item: ProposalListItem): string[] {
+  return (item.kind === "chain" ? item.steps : item.kind === "overlap" ? item.members : [item.proposal]).map((entry) => entry.id);
+}
+
+/**
+ * What is left of an open review once the proposals `gone` left it, by a decision or because they no longer apply:
+ * the proposal whose review goes on in its place, when an item still waiting holds one of the proposals `reviewed`
+ * that the review decides on, such as the other side of a comparison (K2-8, R9). Undefined when none of them waits.
+ */
+export function remainingReview(list: ProposalListInput, gone: readonly string[], reviewed: readonly string[]): string | undefined {
+  const item = list.items.find((candidate) => {
+    const ids = itemProposals(candidate);
+    return !ids.some((id) => gone.includes(id)) && ids.some((id) => reviewed.includes(id));
+  });
+  return item && itemProposal(item);
+}
+
+/** What an open review does once proposals closed. */
+export type ReviewAfterClose =
+  /**
+   * Draw it again on the current state: none of its proposals closed, so only the count of what waits changed (B4),
+   * or the agent withdrew the proposal it shows and left nothing of it, which the review says (B3).
+   */
+  | { kind: "refresh" }
+  /** Go on reviewing what is left of it, such as the rest of a comparison (K2-8, R9). */
+  | { kind: "rest"; id: string }
+  /** Close it, since a decision left none of its proposals, and open the next proposal that waits, if any (L10). */
+  | { kind: "end"; next: string | undefined };
+
+/**
+ * What an open review does once the proposals `closed` closed together, by a decision of the person or because the
+ * agent withdrew them. `shown` is the proposal the review shows and `reviewed` every proposal it decides on; `list` is
+ * the list after they closed.
+ */
+export function reviewAfterClose(
+  list: ProposalListInput,
+  closed: readonly string[],
+  shown: string,
+  reviewed: readonly string[],
+): ReviewAfterClose {
+  if (!closed.some((id) => reviewed.includes(id))) return { kind: "refresh" };
+  const rest = remainingReview(list, closed, reviewed);
+  if (rest !== undefined) return { kind: "rest", id: rest };
+  const result = list.history.find((decision) => decision.id === shown)?.result;
+  if (result === "withdrawn" || result === "base-withdrawn") return { kind: "refresh" };
+  return { kind: "end", next: nextProposal(list, closed) };
 }
 
 /** The places a proposal changes, slides first in the order of the result. */

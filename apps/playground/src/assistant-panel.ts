@@ -1,7 +1,16 @@
 // The panel that asks the AI. It keeps the conversation and leaves the proposals that arrive to the editor's list,
 // review and notices.
 import { failureNotice, type ProposalListHandlers, type ReviewHandlers } from "@ptica/editor-ui";
-import { nextProposal, type ProposalListInput, proposalArrival, proposalListInput, type ReviewInput, reviewInput } from "@ptica/llm-tools";
+import {
+  nextProposal,
+  type ProposalListInput,
+  proposalArrival,
+  proposalListInput,
+  type ReviewInput,
+  remainingReview,
+  reviewAfterClose,
+  reviewInput,
+} from "@ptica/llm-tools";
 import { type AssistantEvent, runAssistant, type SendTurn } from "./assistant.ts";
 import type { Playground } from "./playground.ts";
 
@@ -251,9 +260,8 @@ export class AssistantPanel {
   /** What is left of the open review once `gone` no longer applies, or undefined when none of it is. */
   #rest(gone: readonly string[]): ReviewInput | undefined {
     const { tools } = this.#playground.proposals;
-    const next = nextProposal(proposalListInput(tools), gone, this.#reviewed);
-    const input = next === undefined ? undefined : reviewInput(tools, next);
-    return input?.proposals.some((proposal) => this.#reviewed.includes(proposal.id)) ? input : undefined;
+    const next = remainingReview(proposalListInput(tools), gone, this.#reviewed);
+    return next === undefined ? undefined : reviewInput(tools, next);
   }
 
   /**
@@ -284,10 +292,9 @@ export class AssistantPanel {
 
   /**
    * Proposals closed together, by a decision of the person or because the agent withdrew one. The editor tells it in
-   * one notice. What is left of the review's own proposals stays on screen, such as the rest of a comparison after
-   * one of it went back or was withdrawn (K2-8, R9). A decision that leaves none of them ends the review and opens the
-   * next one that waits (L10); a withdrawal that leaves none keeps it open to say why it stopped (B3). Anything else
-   * only redraws the review, which counts what waits (B4).
+   * one notice, and the review follows as `reviewAfterClose` says, as in VS Code: it goes on with what is left of its
+   * proposals (K2-8, R9), ends and opens the next one that waits (L10), or is drawn again to say why it stopped (B3) or
+   * how many proposals wait (B4).
    */
   #ended(closed: readonly string[]): void {
     const { tools } = this.#playground.proposals;
@@ -299,23 +306,13 @@ export class AssistantPanel {
     const decisions = closed.flatMap((id) => list.history.filter((decision) => decision.id === id)).sort((a, b) => seen(a.id) - seen(b.id));
     this.#playground.notifyDecision(decisions, { rebuild: list.rebuild, undo: () => this.#undo() });
     if (reviewing === undefined) return;
-    if (!closed.some((id) => reviewed.includes(id))) {
-      this.#refreshReview();
-      return;
+    const step = reviewAfterClose(list, closed, reviewing, reviewed);
+    if (step.kind === "refresh") this.#refreshReview();
+    else if (step.kind === "rest") this.#updateReview(reviewInput(tools, step.id)!);
+    else {
+      this.#playground.closeReview();
+      if (step.next) this.#openReview(step.next);
     }
-    const rest = this.#rest(closed);
-    if (rest) {
-      this.#updateReview(rest);
-      return;
-    }
-    const status = tools.proposalStatus(reviewing).status;
-    if (status === "withdrawn" || status === "base-withdrawn") {
-      this.#refreshReview();
-      return;
-    }
-    const next = nextProposal(list, closed, reviewed);
-    this.#playground.closeReview();
-    if (next) this.#openReview(next);
   }
 
   /** The notice's 元に戻す, which takes back the same step as Ctrl+Z. */

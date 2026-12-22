@@ -5,6 +5,7 @@ export { type Content, expandLayout, type LayoutCommand, type LayoutNode, SVG_EL
 // What a host gives the proposal list of the editor's AI tab.
 export {
   itemProposal,
+  itemProposals,
   nextProposal,
   type ProposalCardResult,
   type ProposalDecision,
@@ -15,6 +16,9 @@ export {
   type ProposalRebuildCause,
   type ProposalScope,
   proposalListInput,
+  type ReviewAfterClose,
+  remainingReview,
+  reviewAfterClose,
 } from "./list-input.ts";
 export {
   createProposalSession,

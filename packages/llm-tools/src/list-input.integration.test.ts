@@ -3,7 +3,7 @@
 import { createEmptyDeck, createSlide, Editor } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { toolValue } from "../../../tests/fixtures/tool-results.ts";
-import { createDeckTools, proposalListInput, reviewInput } from "./index.ts";
+import { createDeckTools, proposalListInput, reviewAfterClose, reviewInput } from "./index.ts";
 
 type Tools = ReturnType<typeof createDeckTools>;
 
@@ -191,4 +191,26 @@ it("leaves the time of a decision out of what the agent reads", () => {
   tools.reject(id);
   const read = toolValue<{ outcomes?: Record<string, unknown>[] }>(tools.execute("read_deck", {}));
   expect(read.outcomes).toEqual([{ id, label: "Notes", status: "rejected" }]);
+});
+
+it("says what an open review does once proposals close: go on with what is left of it, end, or draw it again", () => {
+  const { editor, tools } = setup();
+  const short = propose(editor, tools, "Short", { request: "Shorter", edits: [note("s1", "short")] });
+  const long = propose(editor, tools, "Long", { request: "Longer", edits: [note("s1", "long")] });
+  const other = propose(editor, tools, "Other", { edits: [note("s2", "other")] });
+  const reviewed = [short, long];
+  // A decision elsewhere only changes how many wait.
+  tools.reject(other);
+  expect(reviewAfterClose(proposalListInput(tools), [other], short, reviewed)).toEqual({ kind: "refresh" });
+  const waiting = propose(editor, tools, "Waiting", { edits: [note("s3", "waiting")] });
+  // The agent withdraws the proposal the comparison opened on: the review goes on with the other one.
+  tools.execute("withdraw_proposal", { proposalId: short });
+  expect(reviewAfterClose(proposalListInput(tools), [short], short, reviewed)).toEqual({ kind: "rest", id: long });
+  // A withdrawal that leaves nothing of the review keeps it open to say why it stopped.
+  tools.execute("withdraw_proposal", { proposalId: long });
+  expect(reviewAfterClose(proposalListInput(tools), [long], long, [long])).toEqual({ kind: "refresh" });
+  // A decision that leaves nothing of it ends it and opens the next proposal that waits.
+  tools.reject(waiting);
+  const last = propose(editor, tools, "Last", { edits: [note("s3", "last")] });
+  expect(reviewAfterClose(proposalListInput(tools), [waiting], waiting, [waiting])).toEqual({ kind: "end", next: last });
 });
