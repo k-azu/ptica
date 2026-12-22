@@ -410,7 +410,7 @@ export class SlideListPanel {
         this._sectionHeaders.set(section.id, node);
       }
       const collapsed = this._collapsedSections.has(section.id);
-      node.draggable = this.canvas.previewId === null && !comparison;
+      node.draggable = !comparison;
       const toggle = node.querySelector<HTMLButtonElement>(".pg-section-toggle")!,
         title = node.querySelector<HTMLButtonElement>(".pg-section-title")!;
       toggle.textContent = collapsed ? "▸" : "▾";
@@ -467,9 +467,9 @@ export class SlideListPanel {
         this._thumbQueue.add(s.id);
       }
       const marked = unseen?.has(s.id) === true,
-        draggable = this.canvas.previewId === null && !comparison,
+        draggable = !comparison,
         current = s.id === currentId,
-        pressed = comparison ? current : this.canvas.previewId === null ? selected.has(s.id) : i === shown.slideIndex,
+        pressed = comparison ? current : selected.has(s.id),
         section = memberships.get(s.id) ?? "",
         hidden = this._collapsedSections.has(section);
       // 本文の入力でも呼ばれる。同じ値を書くと文字のノードが置き換わり、全サムネイルのレイアウトをやり直す。
@@ -626,7 +626,7 @@ export class SlideListPanel {
   }
 
   private _selectSection(id: string): void {
-    if (this.canvas.previewId || this.canvas.state.busy) return;
+    if (this.canvas.state.busy) return;
     const section = this.canvas.editor.deck.sections?.find((s) => s.id === id);
     if (!section) return;
     this.canvas.exitMode("text");

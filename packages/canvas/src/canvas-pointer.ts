@@ -163,7 +163,7 @@ export class CanvasPointer {
   readonly onPointerDown = (e: PointerEvent): void => {
     const { mode } = this._h.model;
     // A drawing tool has the presses, also one that listens in the bubble phase without stopping them.
-    if (e.button !== 0 || this._h.model.preview !== null || mode.kind === "draw") return;
+    if (e.button !== 0 || mode.kind === "draw") return;
     if (mode.kind === "custom") {
       if (this._h.hit(e.target) === mode.elementId && !(e.target as Element).closest("[data-handle]")) return;
       this._h.exitMode("custom");

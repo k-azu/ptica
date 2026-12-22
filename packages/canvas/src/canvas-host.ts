@@ -72,9 +72,9 @@ export interface CanvasHost {
   readonly generation: number;
   readonly pointer: CanvasPointer;
   readonly clipboard: CanvasClipboardApi;
-  /** The document as drawn: the proposed document while a proposal is shown. */
+  /** The document as drawn. */
   shownDeck(): Deck;
-  /** The document can be edited from the canvas: it is not disposed, shows no proposal, and no text is being composed. */
+  /** The document can be edited from the canvas: it is not disposed, no text is being composed, and no host locked editing. */
   editable(): boolean;
   /** EMU per CSS pixel of the slide at a zoom of 1. */
   emuPerPx(): number;
@@ -111,8 +111,6 @@ export interface CanvasHost {
   startCustomInteraction(id: string): boolean;
   setFormatBrush(brush: FormatBrush | null): void;
   copyFormat(): boolean;
-  /** Stops showing the proposal and shows the document again. */
-  closeProposal(): void;
   openFind(replace: boolean): void;
   openObjectMenu(x: number, y: number): void;
   /** Gives a key to the plugins. Returns true when one took it. */

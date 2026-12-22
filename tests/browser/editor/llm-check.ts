@@ -397,23 +397,3 @@ test("an edit of the agent lands while the person edits masters in a dialog, and
   assert.deepEqual(await state(), { masters: before.masters + 1, text: true });
   assert.deepEqual(errors, []);
 });
-
-test("a modal in a shadow root blocks automatic and explicit reviews until closed", async ({ page }) => {
-  await page.goto(serverURL("playground"));
-  const states = await page.evaluate(() => {
-    const canvas = window.playground.canvas;
-    const host = document.body.appendChild(document.createElement("div"));
-    const shadow = host.attachShadow({ mode: "open" });
-    const dialog = shadow.appendChild(document.createElement("dialog"));
-    dialog.append(document.createElement("button"));
-    const allowed = () => [canvas.idle, canvas.canShowProposal({ trigger: "explicit" })];
-    dialog.showModal();
-    const during = allowed();
-    dialog.close();
-    return [during, allowed()];
-  });
-  assert.deepEqual(states, [
-    [false, false],
-    [true, true],
-  ]);
-});

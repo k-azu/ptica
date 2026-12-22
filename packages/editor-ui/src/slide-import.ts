@@ -7,7 +7,7 @@ interface Options {
   sdk: RenderSdk;
   slideSize(): DocumentData["deck"]["slideSize"];
   load?: (() => Promise<DocumentData | undefined>) | undefined;
-  /** Returns false when the editor cannot take the slides now, as while a proposal is shown. */
+  /** Returns false when the editor cannot take the slides now, as while a change of an agent is compared. */
   insert(source: DocumentData, slideIds: string[]): boolean;
 }
 
@@ -224,7 +224,7 @@ export class SlideImport {
         if (inserted) this.#dialog.close();
         else {
           status.setAttribute("role", "alert");
-          status.textContent = "編集中の入力や提案を確定してから追加してください";
+          status.textContent = "編集中の入力を確定してから追加してください";
         }
       } catch (error) {
         status.setAttribute("role", "alert");

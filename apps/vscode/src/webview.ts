@@ -132,7 +132,6 @@ root.addEventListener("keydown", (event) => {
     state.mode.kind !== "text" &&
     state.mode.kind !== "draw" &&
     state.gesture === null &&
-    ui.previewId === null &&
     target.matches(".pg-canvas") &&
     ui.view.layout.surface.contains(target)
   ) {

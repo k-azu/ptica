@@ -82,8 +82,8 @@ describe("state", () => {
     expect(changed().canUndo).toBe(false);
   });
 
-  it("holds the slide, the slide list, the mode, the brush, the proposal and the view", () => {
-    const { editor, canvas } = mount();
+  it("holds the slide, the slide list, the mode, the brush and the view", () => {
+    const { canvas } = mount();
     const initial: CanvasState = canvas.state;
     expect(initial).toEqual({
       slideId: "A",
@@ -93,7 +93,6 @@ describe("state", () => {
       cells: null,
       mode: { kind: "select" },
       brush: null,
-      proposal: null,
       gesture: null,
       busy: false,
       canUndo: false,
@@ -110,13 +109,6 @@ describe("state", () => {
     canvas.copyFormat("sticky");
     expect(canvas.state.brush).toBe("sticky");
     canvas.setFormatBrush(null);
-    const proposal = editor.propose({
-      baseVersion: editor.version,
-      operations: [{ type: "insertSlide", index: 0, slide: createSlide("X") }],
-    });
-    canvas.showProposal({ id: "p", label: "P", proposal });
-    expect([canvas.state.proposal, canvas.state.slideId, canvas.state.slideIndex]).toEqual([{ id: "p", label: "P" }, "X", 0]);
-    canvas.showProposal(null);
     canvas.view.setGuides({ grid: true });
     expect(canvas.state.view.guides.grid).toBe(true);
   });

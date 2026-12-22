@@ -1,15 +1,8 @@
 // The state of the canvas as one immutable value, the transitions that change it and the normalization that keeps it
 // consistent with the document. Nothing here touches the DOM, so the rules for the selection, the modes and the shown
 // slide can be tested without a browser.
-import { type Deck, getTextBody, type Proposal, type Slide, type SlideElement } from "@ptica/core/app-api";
+import { type Deck, getTextBody, type Slide, type SlideElement } from "@ptica/core/app-api";
 import { isElementVisible, locateElement, nextSlideSelection } from "@ptica/core/engine";
-
-/** A proposal that the canvas shows. Its owner accepts or discards it. */
-export interface CanvasProposal {
-  id: string;
-  label: string;
-  proposal: Proposal;
-}
 
 /** A range of table cells, from the cell where it started to the cell where it ends. */
 export interface CellRange {
@@ -43,34 +36,24 @@ interface ElementSelectionState {
   readonly parents: ReadonlyMap<string, string>;
 }
 
-/** Where the canvas returns to when it stops showing a proposal. */
-interface ReturnPoint {
-  readonly slideId: string | null;
-  readonly slideIndex: number;
-  readonly elements: ElementSelectionState;
-  readonly cells: CellRange | null;
-}
-
 export interface CanvasModel {
-  /** The shown slide. While a proposal is shown, a slide of the proposed document. */
   readonly slideId: string | null;
   /** The position of the shown slide. normalize keeps it in step with slideId, and uses it when the slide is gone. */
   readonly slideIndex: number;
-  /** The slides selected in the slide list, in the document (not in a proposal). */
+  /** The slides selected in the slide list. */
   readonly slides: { readonly selected: ReadonlySet<string>; readonly anchor: string | undefined };
   readonly elements: ElementSelectionState;
   readonly cells: CellRange | null;
   /** Coexists with selecting and with text editing only. */
   readonly brush: FormatBrush | null;
   readonly mode: ModeState;
-  readonly preview: { readonly proposal: CanvasProposal; readonly returnTo: ReturnPoint } | null;
   /** The session number of the last mode entered. */
   readonly sessions: number;
 }
 
 /** The documents that normalize checks the state against. */
 export interface CanvasDecks {
-  /** The document as drawn: the proposed document while a proposal is shown. */
+  /** The document as drawn. */
   readonly shown: Deck;
   /** The committed document in the form that the Editor stores. Text editing writes to it. */
   readonly document: Deck;
@@ -89,7 +72,6 @@ export function initialModel(deck: Deck, sessions = 0): CanvasModel {
     cells: null,
     brush: null,
     mode: SELECT_MODE,
-    preview: null,
     sessions,
   };
 }
@@ -186,25 +168,22 @@ export function normalize(model: CanvasModel, decks: CanvasDecks): CanvasModel {
   }
 
   let mode = model.mode;
-  if (model.preview) mode = SELECT_MODE;
-  else if (mode.kind === "text") {
+  if (mode.kind === "text") {
     if (!(kept.length === 1 && kept[0] === mode.elementId && hasText(decks.document, mode))) mode = SELECT_MODE;
   } else if (mode.kind === "crop" || mode.kind === "vertices" || mode.kind === "custom") {
     if (!(kept.length === 1 && kept[0] === mode.elementId)) mode = SELECT_MODE;
   }
   if (mode.kind === "select" && model.mode.kind === "select") mode = model.mode;
 
-  const brush = model.preview || (mode.kind !== "select" && mode.kind !== "text") ? null : model.brush;
+  const brush = mode.kind !== "select" && mode.kind !== "text" ? null : model.brush;
 
   let slides = model.slides;
-  if (!model.preview) {
-    const present = new Set(deck.slides.map((s) => s.id));
-    let selected = [...slides.selected].filter((id) => present.has(id));
-    if (slides.selected.size && !selected.length && slideId) selected = [slideId];
-    const anchor = slides.anchor !== undefined && present.has(slides.anchor) ? slides.anchor : (slideId ?? undefined);
-    if (selected.length !== slides.selected.size || selected.some((id) => !slides.selected.has(id)) || anchor !== slides.anchor)
-      slides = { selected: new Set(selected), anchor };
-  }
+  const present = new Set(deck.slides.map((s) => s.id));
+  let selected = [...slides.selected].filter((id) => present.has(id));
+  if (slides.selected.size && !selected.length && slideId) selected = [slideId];
+  const anchor = slides.anchor !== undefined && present.has(slides.anchor) ? slides.anchor : (slideId ?? undefined);
+  if (selected.length !== slides.selected.size || selected.some((id) => !slides.selected.has(id)) || anchor !== slides.anchor)
+    slides = { selected: new Set(selected), anchor };
 
   if (
     slideId === model.slideId &&
@@ -294,31 +273,27 @@ interface SlideSelectOptions {
 
 /**
  * Shows a slide and changes the selection of the slide list as a click in the list does. Showing another slide clears
- * the element selection and ends any mode. Drawing ends in any case. While a proposal is shown, only the shown slide
- * changes.
+ * the element selection and ends any mode. Drawing ends in any case.
  */
 export function selectSlide(model: CanvasModel, deck: Deck, index: number, options: SlideSelectOptions = {}): CanvasModel {
   const order = deck.slides.map((slide) => slide.id);
   const mode = model.mode.kind === "draw" ? SELECT_MODE : model.mode;
   if (!order.length) {
-    const slides =
-      model.preview || !model.slides.selected.size ? model.slides : { selected: new Set<string>(), anchor: model.slides.anchor };
+    const slides = model.slides.selected.size ? { selected: new Set<string>(), anchor: model.slides.anchor } : model.slides;
     return slides === model.slides && mode === model.mode ? model : { ...model, slides, mode };
   }
   const result = nextSlideSelection(
     order,
     { selected: model.slides.selected, anchor: model.slides.anchor, active: model.slideIndex },
     index,
-    model.preview ? { preserve: true } : options,
+    options,
   );
   let next: CanvasModel = mode === model.mode ? model : { ...model, mode };
-  if (!model.preview) {
-    const same =
-      result.anchor === model.slides.anchor &&
-      result.selected.size === model.slides.selected.size &&
-      [...result.selected].every((id) => model.slides.selected.has(id));
-    if (!same) next = { ...next, slides: { selected: new Set(result.selected), anchor: result.anchor } };
-  }
+  const same =
+    result.anchor === model.slides.anchor &&
+    result.selected.size === model.slides.selected.size &&
+    [...result.selected].every((id) => model.slides.selected.has(id));
+  if (!same) next = { ...next, slides: { selected: new Set(result.selected), anchor: result.anchor } };
   if (order[result.active] !== model.slideId)
     next = { ...next, slideId: order[result.active]!, slideIndex: result.active, elements: NO_ELEMENTS, cells: null, mode: SELECT_MODE };
   return next;
@@ -336,79 +311,13 @@ export function setBrush(model: CanvasModel, brush: FormatBrush | null): CanvasM
 }
 
 /**
- * Shows a proposal in place of the document. The canvas moves to the first slide that it changes. Showing the proposal
- * with the same id again, after it was rebased, keeps the shown slide. The return point stays the one from before the
- * first proposal was shown, even when another proposal replaces it. document is the document as drawn without a
- * proposal.
- */
-export function showProposal(model: CanvasModel, proposal: CanvasProposal, document: Deck): CanvasModel {
-  const preview = proposal.proposal.preview;
-  if (!preview) return hideProposal(model, false, document);
-  const returnTo = model.preview?.returnTo ?? {
-    slideId: model.slideId,
-    slideIndex: model.slideIndex,
-    elements: model.elements,
-    cells: model.cells,
-  };
-  let { slideId, slideIndex, elements } = model;
-  if (model.preview?.proposal.id !== proposal.id) {
-    const index = preview.slides.findIndex((slide) => proposal.proposal.changes.slides.includes(slide.id));
-    if (index >= 0) {
-      slideId = preview.slides[index]!.id;
-      slideIndex = index;
-    }
-    elements = NO_ELEMENTS;
-  }
-  return { ...model, preview: { proposal, returnTo }, slideId, slideIndex, elements, cells: null, mode: SELECT_MODE, brush: null };
-}
-
-/**
- * Stops showing a proposal. The canvas returns to the slide, the selection and the cell range from before it. With stay
- * it keeps the shown slide instead, and the slide list selects that slide unless it already is in the selection, so that
- * the slide commands act on the slide the person sees. document is the document as drawn without a proposal.
- */
-export function hideProposal(model: CanvasModel, stay: boolean, document: Deck): CanvasModel {
-  if (!model.preview) return model;
-  if (stay) {
-    const slide =
-      document.slides.find((s) => s.id === model.slideId) ??
-      document.slides[Math.min(Math.max(model.slideIndex, 0), document.slides.length - 1)];
-    const slides = slide && !model.slides.selected.has(slide.id) ? { selected: new Set([slide.id]), anchor: slide.id } : model.slides;
-    return { ...model, preview: null, elements: NO_ELEMENTS, cells: null, slides };
-  }
-  const { slideId, slideIndex } = model.preview.returnTo;
-  let { elements, cells } = model.preview.returnTo;
-  // A cell range comes back only with its cells. Without them the table leaves the selection too: Delete removes a
-  // table that is selected without a range, and another cell of it is not what the person chose.
-  if (cells && !cellsRemain(document, slideId, cells)) {
-    const tableId = cells.tableId;
-    elements = withIds(
-      elements.ids.filter((id) => id !== tableId),
-      elements.parents,
-    );
-    cells = null;
-  }
-  return { ...model, preview: null, slideId, slideIndex, elements, cells };
-}
-
-/** Whether the table of a cell range and both of its end cells are still on the slide. */
-function cellsRemain(deck: Deck, slideId: string | null, cells: CellRange): boolean {
-  const table = slideElements(
-    deck,
-    deck.slides.find((slide) => slide.id === slideId),
-  ).visible.get(cells.tableId);
-  return table?.type === "table" && [cells.anchor, cells.focus].every((id) => table.cells.some((cell) => cell.id === id));
-}
-
-/**
  * The state after the canvas opens a document. A new document starts at its first slide with nothing selected. An
  * update of the same document (preserveView) keeps the slide, the selection and any mode whose target remains, except
  * text editing unless keepText says that its text did not change.
  */
 export function openDocument(model: CanvasModel, deck: Deck, preserveView: boolean, keepText = false): CanvasModel {
   if (!preserveView) return initialModel(deck, model.sessions);
-  const shown = model.preview ? hideProposal(model, false, deck) : model;
-  return shown.mode.kind === "text" && !keepText ? { ...shown, mode: SELECT_MODE } : shown;
+  return model.mode.kind === "text" && !keepText ? { ...model, mode: SELECT_MODE } : model;
 }
 
 /**
@@ -421,7 +330,6 @@ export function changeKind(previous: CanvasModel, next: CanvasModel): "order" | 
     previous.elements === next.elements &&
     previous.cells === next.cells &&
     previous.mode === next.mode &&
-    previous.preview === next.preview &&
     previous.slides === next.slides;
   if (!rest) return "view";
   if (previous.brush !== next.brush) return previous.slideIndex === next.slideIndex ? "brush" : "view";

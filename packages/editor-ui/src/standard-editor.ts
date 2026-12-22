@@ -80,7 +80,7 @@ export interface StandardEditorOptions
   /** 挿入ボタンを表示するUI拡張のID。省略時は挿入操作を提供する全拡張を表示する。 */
   toolbarInsertions?: readonly string[];
   /**
-   * Editorを包むホスト（提案の接続、別プロセスへの操作の中継など）が指定する。文書を入れ替えるたびに呼ぶ。
+   * Editorを包むホスト（AIのツールの接続、別プロセスへの操作の中継など）が指定する。文書を入れ替えるたびに呼ぶ。
    * options は sdk の拡張と描画の対応を含むので、そのまま Editor（または部分クラス）へ渡す。
    */
   createEditor?: NonNullable<DocumentEditorOptions<StoredDeck>["createEditor"]>;
@@ -909,18 +909,18 @@ export class StandardEditor {
           }),
       };
       this._openSlideLayout = (index) => {
-        if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
+        if (this.canvas.state.busy || this._compare?.showing) return;
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions, index);
       };
       this._openLayoutChange = () => {
-        if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
+        if (this.canvas.state.busy || this._compare?.showing) return;
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions);
       };
       this._documentEdits.push(
         this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
-          if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
+          if (this.canvas.state.busy || this._compare?.showing) return;
           this.canvas.exitMode("text");
           openMasterLibrary(root, designOptions);
         }),
@@ -958,7 +958,6 @@ export class StandardEditor {
       : undefined;
     const shown =
       this._options.selectionBubble !== false &&
-      this.canvas.previewId === null &&
       !!el &&
       renderSelectionBubble(this._bubble, {
         element: el,
@@ -986,7 +985,7 @@ export class StandardEditor {
     const bubble = this._bubble;
     if (!bubble) return;
     const { gesture, mode } = this.canvas.state;
-    const busy = gesture !== null || mode.kind === "draw" || mode.kind === "crop" || this.canvas.previewId !== null;
+    const busy = gesture !== null || mode.kind === "draw" || mode.kind === "crop";
     const anchor = this._bubbleAnchor();
     if (!anchor || busy || !bubble.childElementCount) {
       bubble.hidden = true;
@@ -1058,7 +1057,7 @@ export class StandardEditor {
 
   /** 要素の選択を外し、スライドの設定を出す。ページ番号は文書の範囲の設定へ移る。 */
   showSlideSettings(section?: "page-numbering"): void {
-    if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
+    if (this.canvas.state.busy || this._compare?.showing) return;
     this._shell.showTab("design");
     this._format.showScope(section === "page-numbering" ? "document" : "slide");
     const target = section && this._format.element.querySelector<HTMLElement>(`[data-section="${section}"]`);
@@ -1094,7 +1093,7 @@ export class StandardEditor {
       compare,
       slides: () => this.canvas.editor.deck.slides,
       shownSlide: () => (compare.showing ? compare.shownSlide : (this.canvas.state.slideId ?? undefined)),
-      marked: () => this._list.update(this.canvas.editor.deck, false),
+      marked: () => this._list.update(this.canvas.shownDeck(), false),
       leave: () => {
         if (this._doc.activeElement === this._doc.body) this.canvas.focus();
       },
@@ -1138,7 +1137,7 @@ export class StandardEditor {
   /** The person looks at another slide, on the canvas or in the comparison. */
   private _slideShown(): void {
     this._changes?.seen();
-    this._list?.update(this.canvas.editor.deck, false);
+    this._list?.update(this.canvas.shownDeck(), false);
   }
 
   save(): Uint8Array {
@@ -1238,9 +1237,6 @@ export class StandardEditor {
         this._slideImport?.close();
         this._list?.cancelInteractions();
         this._list?.reset(change);
-        return;
-      case "proposal":
-        this._shell?.showTab("ai");
         return;
       case "find-match":
         if (change.notes) this._format?.revealNotes();

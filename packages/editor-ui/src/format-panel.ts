@@ -499,7 +499,7 @@ export class FormatPanel {
   }
   /** 指定した範囲の設定を書式パネルに出す。要素・文字の範囲は、選択と編集の状態に従う。 */
   showScope(scope: InspectorScope): void {
-    if (this.canvas.previewId !== null || this.canvas.state.busy) return;
+    if (this.canvas.state.busy) return;
     if (scope === "document" || scope === "slide") {
       this.canvas.exitMode("text");
       this._documentScope = scope === "document";
@@ -627,10 +627,6 @@ export class FormatPanel {
       }
       if (this._inspectorParts.issues !== false && !this._inspectorParts.issues) this.element.append(this.issues.element);
       clearTimeout(this._issueScanTimer);
-      if (this.canvas.previewId !== null) {
-        this.issues.update([]);
-        return;
-      }
       const elementCount = this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex]?.elements.length ?? 0;
       if (scope === "slide" && elementCount > ISSUE_SCAN_CHUNK) {
         this.issues.update([]);
@@ -646,7 +642,7 @@ export class FormatPanel {
       } else this._renderElementScope(body);
     } finally {
       const info =
-        this.canvas.previewId === null && this.canvas.state.selection.length === 1
+        this.canvas.state.selection.length === 1
           ? locateElement(this.canvas.editor.drawingDeck(), this.canvas.state.selection[0]!)
           : undefined;
       const arrange = this.element.querySelector<HTMLElement>('[data-inspector-tab="arrange"]');
@@ -666,7 +662,7 @@ export class FormatPanel {
 
   private _renderNotes(): void {
     const currentSlide = this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex];
-    if (!currentSlide || this.canvas.previewId !== null || this._options.designMode) {
+    if (!currentSlide || this._options.designMode) {
       this.#notes = undefined;
       this._shell.notes.replaceChildren();
       return;
@@ -756,7 +752,7 @@ export class FormatPanel {
                 {
                   label: issue.fix.label,
                   run: () => {
-                    if (this.canvas.previewId !== null || this.canvas.state.busy) return;
+                    if (this.canvas.state.busy) return;
                     this.canvas.exitMode("text");
                     this._editDrawing(() => issue.fix!.operations(this.canvas.editor.drawingDeck()), issue.fix!.label);
                   },
@@ -1440,7 +1436,7 @@ export class FormatPanel {
         input.click();
       },
       (direction) => {
-        if (this.canvas.previewId !== null || this.canvas.state.busy) return;
+        if (this.canvas.state.busy) return;
         this._executeDrawing(
           this.canvas.text.targets().flatMap((target) => changeListLevel(this.canvas.editor.drawingDeck(), target, direction)),
           "箇条書きの階層変更",

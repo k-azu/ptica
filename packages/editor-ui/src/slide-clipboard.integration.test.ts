@@ -145,7 +145,7 @@ it("別の編集画面へ画像・ノートをコピーし、使わない画像�
   expect(loadDocument(b.ui.save()).images[secondAsset]).toEqual(new Uint8Array([1]));
 });
 
-it("pastes only on a thumbnail while no proposal is shown, and changes nothing for broken data or another slide size", () => {
+it("pastes only on a thumbnail while editing is not locked, and changes nothing for broken data or another slide size", () => {
   const { ui, root, thumb, click } = setup();
   click("s0");
   const { data } = clipboard(thumb("s0"), "copy");
@@ -153,18 +153,10 @@ it("pastes only on a thumbnail while no proposal is shown, and changes nothing f
   ui.canvas.focus();
   clipboard(root.querySelector(".pg-canvas")!, "paste", data);
   expect(ui.canvas.editor.deck).toBe(before);
-  ui.canvas.showProposal({
-    id: "preview",
-    label: "Preview",
-    proposal: ui.canvas.editor.propose({
-      baseVersion: ui.canvas.editor.version,
-      operations: [{ type: "insertSlide", index: 0, slide: createSlide("preview") }],
-    }),
-  });
-  expect(ui.canvas.previewId).not.toBeNull();
+  ui.canvas.lockEditing(true);
   clipboard(thumb("s0"), "paste", data);
   expect(ui.canvas.editor.deck).toBe(before);
-  ui.canvas.showProposal(null);
+  ui.canvas.lockEditing(false);
   data.setData(SLIDE_CLIPBOARD, `${SLIDE_CLIPBOARD_PREFIX}invalid`);
   clipboard(thumb("s0"), "paste", data);
   expect(ui.canvas.editor.deck).toBe(before);

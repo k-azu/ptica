@@ -79,7 +79,7 @@ it("本文編集中のキーも共通の入口で処理し、書式をUndoでき
   canvas.undo();
   expect(canvas.editor.deck).toEqual(new Editor(deck()).deck);
 });
-it("IME・提案表示・外部UIの入力をプラグインに渡さない", () => {
+it("passes plugins no keys of a composition, of a locked canvas or of other UI", () => {
   let count = 0;
   const { canvas, root } = mount([
     {
@@ -100,11 +100,7 @@ it("IME・提案表示・外部UIの入力をプラグインに渡さない", ()
   const outside = document.createElement("div");
   document.body.append(outside);
   key(outside);
-  const proposal = canvas.editor.propose({
-    baseVersion: 0,
-    operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "提案" } }],
-  });
-  canvas.showProposal({ id: "p", label: "提案", proposal });
+  canvas.lockEditing(true);
   key(root);
   expect(count).toBe(0);
 });

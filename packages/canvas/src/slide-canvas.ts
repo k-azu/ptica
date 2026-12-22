@@ -111,7 +111,6 @@ import * as canvasState from "./canvas-state.ts";
 import {
   type CanvasDecks,
   type CanvasModel,
-  type CanvasProposal,
   type CellRange,
   changeKind,
   enterMode,
@@ -146,7 +145,7 @@ interface Round {
   layout: boolean;
   /** Draw everything again without a change of the view, as for handles at a new zoom. */
   draw: boolean;
-  /** Changes told before the view: another document, or a proposal shown. */
+  /** Changes told before the view: another document. */
   changes: CanvasChangeKind[];
   /** Document changes for the plugins, in the order they happened. */
   documents: ChangeEvent[];
@@ -190,7 +189,6 @@ function readState(view: StateView): CanvasState {
     };
   else if (current.kind === "select" || current.kind === "draw") mode = { kind: current.kind };
   else mode = { kind: current.kind, elementId: current.elementId };
-  const preview = model.preview?.proposal;
   return freezeSnapshot({
     slideId: model.slideId,
     slideIndex: model.slideIndex,
@@ -199,7 +197,6 @@ function readState(view: StateView): CanvasState {
     cells: model.cells ? { ...model.cells } : null,
     mode,
     brush: model.brush,
-    proposal: preview ? { id: preview.id, label: preview.label } : null,
     gesture: view.gesture,
     busy: view.busy,
     canUndo: view.canUndo,
@@ -362,20 +359,13 @@ export class SlideCanvas {
   private get _cells(): CellRange | null {
     return this._model.cells;
   }
-  /** The proposal shown in place of the document. While it shows, the document cannot be edited. */
-  private get _preview(): CanvasProposal | null {
-    return this._model.preview?.proposal ?? null;
-  }
-  private get _previewId(): string | null {
-    return this._preview?.id ?? null;
-  }
   /** The documents that the state is normalized against. */
-  private _decks(model: CanvasModel): CanvasDecks {
-    return { shown: this.editor.drawingDeck(model.preview?.proposal.proposal.preview ?? this.editor.deck), document: this.editor.deck };
+  private _decks(): CanvasDecks {
+    return { shown: this.editor.drawingDeck(), document: this.editor.deck };
   }
   /** Changes the state. The transition gets the shown document. */
   private _update(transition: (model: CanvasModel, deck: Deck) => CanvasModel): void {
-    this._store.update((model) => transition(model, this._decks(model).shown));
+    this._store.update((model) => transition(model, this._decks().shown));
   }
   private _batch<T>(run: () => T): T {
     return this._store.batch(run);
@@ -431,7 +421,7 @@ export class SlideCanvas {
     this._renderLabels = renderLabels(this._translate);
     this._outputImages = new OutputImages(() => this._renderOptions(), options.drawStaticImagesAhead === true);
     this._store = new CanvasStore(initialModel(options.editor.deck), {
-      normalize: (model) => normalize(model, this._decks(model)),
+      normalize: (model) => normalize(model, this._decks()),
       changed: (previous, next) => this._changed(previous, next),
       flush: () => this._flush(),
     });
@@ -446,7 +436,7 @@ export class SlideCanvas {
       showOutsideSlide: true,
       customInteractive: (id) => {
         const mode = this._model.mode;
-        return mode.kind === "custom" && mode.elementId === id && this._previewId === null;
+        return mode.kind === "custom" && mode.elementId === id;
       },
     });
     this._surface = this._el("main", "pg-stage");
@@ -538,7 +528,6 @@ export class SlideCanvas {
       startCustomInteraction: (id) => this.startCustomInteraction(id),
       setFormatBrush: (brush) => this.setFormatBrush(brush),
       copyFormat: () => this.copyFormat(),
-      closeProposal: () => this.showProposal(null),
       openFind: (replace) => this._finder.open(replace),
       openObjectMenu: (x, y) => this._openObjectMenu(x, y),
       keyDownPlugins: (event) => this._plugins?.keyDown(event) ?? false,
@@ -734,8 +723,8 @@ export class SlideCanvas {
     return last && (Object.keys(view) as (keyof StateView)[]).every((key) => view[key] === last[key]) ? last : view;
   }
   /**
-   * The document can be edited from the canvas: it is not disposed, shows no proposal, no text is being composed, and
-   * no host locked editing. A method that edits or enters a mode does nothing while it is false, and returns false when
+   * The document can be edited from the canvas: it is not disposed, no text is being composed, and no host locked
+   * editing. A method that edits or enters a mode does nothing while it is false, and returns false when
    * it returns a value.
    */
   private _editable(): boolean {
@@ -743,11 +732,11 @@ export class SlideCanvas {
   }
   /** Undo and redo can run: as {@link _editable}, except that a host's lock does not stop them. */
   private _steppable(): boolean {
-    return !this._disposed && !this._busy && this._previewId === null;
+    return !this._disposed && !this._busy;
   }
   /**
    * The selection and the shown slide can change: the canvas is not disposed and no text is being composed. A method
-   * that changes them does nothing while it is false. Showing a proposal does not stop them.
+   * that changes them does nothing while it is false.
    */
   private _movable(): boolean {
     return !this._disposed && !this._busy;
@@ -767,7 +756,7 @@ export class SlideCanvas {
       return false;
     }
   }
-  /** 操作を確定する。提案の表示中やIME変換中は何もせずfalseを返す。mergeKeyが同じ連続した変更は1回のUndoにまとめる。 */
+  /** 操作を確定する。ホストが編集を止めている間やIME変換中は何もせずfalseを返す。mergeKeyが同じ連続した変更は1回のUndoにまとめる。 */
   execute(operations: Operation[], label = "編集", mergeKey?: string): boolean {
     if (!this.canExecute("edit")) return false;
     return this._commit(operations, label, mergeKey);
@@ -1045,7 +1034,7 @@ export class SlideCanvas {
   /**
    * Shows the slide at index and selects it in the slide list, as a click in the list does: toggle and range change the
    * selection as Ctrl and Shift do, and preserve keeps it. Showing another slide clears the element selection and ends
-   * a mode. While a proposal is shown, only the shown slide changes.
+   * a mode.
    */
   selectSlide(index: number, options: { toggle?: boolean; range?: boolean; preserve?: boolean } = {}): void {
     if (!this._movable()) return;
@@ -1185,21 +1174,16 @@ export class SlideCanvas {
     this._update((model) => exitMode(model, "text"));
   }
 
-  /** Calls listener when what the canvas shows changes: the document, the slide, the selection, a proposal or a preview. */
+  /** Calls listener when what the canvas shows changes: the document, the slide or the selection. */
   subscribe(listener: (change: CanvasChange) => void): () => void {
     this._listeners.add(listener);
     return () => this._listeners.delete(listener);
   }
 
-  get previewId(): string | null {
-    return this._previewId;
-  }
-
   /**
-   * Stops editing from the canvas, or with false allows it again, as while the person reviews a proposal in place of
-   * the canvas: every method that edits does nothing, as while a proposal is shown, and the slide list and the menus
-   * that edit through the canvas change nothing. Undo and redo still run, so that the host can undo a decision while
-   * the lock holds.
+   * Stops editing from the canvas, or with false allows it again, as while a host shows something else in place of the
+   * canvas: every method that edits does nothing, and so the slide list and the menus that edit through the canvas change
+   * nothing. Undo and redo still run, for a host that offers them while the lock holds.
    */
   lockEditing(locked: boolean): void {
     if (this._editingLocked === locked) return;
@@ -1208,63 +1192,6 @@ export class SlideCanvas {
     this._store.invalidate();
   }
   private _editingLocked = false;
-
-  /**
-   * Shows the document as a proposal would change it, or with null shows the document again. The canvas moves to the
-   * first slide that the proposal changes and outlines the changed elements. Showing the same id again, as after the
-   * proposal was rebased on a newer version, keeps the shown slide.
-   *
-   * Closing returns to the slide and selection from before the first proposal was shown. With stay, as after accepting,
-   * the canvas stays on the shown slide, or the nearest one when the document does not have it.
-   *
-   * When {@link canShowProposal} refuses an explicit request, as while text is being composed or a modal dialog is open,
-   * the canvas does not show another proposal and returns false. With whenIdle it shows the proposal only when
-   * {@link idle}, so a proposal that arrives on its own does not interrupt the person.
-   */
-  showProposal(proposal: CanvasProposal | null, options: { whenIdle?: boolean; stay?: boolean } = {}): boolean {
-    if (proposal && proposal.id !== this._previewId && !this.canShowProposal({ trigger: options.whenIdle ? "automatic" : "explicit" }))
-      return false;
-    this._batch(() => {
-      this._update((model) => {
-        const document = this._decks({ ...model, preview: null }).shown;
-        return proposal
-          ? canvasState.showProposal(model, proposal, document)
-          : canvasState.hideProposal(model, options.stay ?? false, document);
-      });
-      if (proposal?.proposal.preview) this._round.changes.push({ kind: "proposal", id: proposal.id });
-    });
-    return true;
-  }
-
-  /**
-   * The person is doing nothing that a proposal would interrupt: the canvas selects, shows no proposal, has no format
-   * brush and no pointer operation, no modal dialog is open on the page and no input field on the page has the focus.
-   */
-  get idle(): boolean {
-    return this.canShowProposal({ trigger: "automatic" });
-  }
-
-  /**
-   * Whether a new proposal can take over the view now. An explicit request can interrupt ordinary editing,
-   * but cannot interrupt composition, pointer operations, drawing or a modal dialog. While the canvas shows a proposal,
-   * an explicit request can replace it, such as with its revision, also under a dialog. Check when the proposal arrives.
-   */
-  canShowProposal({ trigger }: { trigger: "automatic" | "explicit" }): boolean {
-    if (this._disposed || this._busy || this._interacting) return false;
-    if (trigger === "automatic" && (this._model.mode.kind !== "select" || this._previewId !== null || this._model.brush)) return false;
-    // The shown proposal only gives its place to the next one, so a dialog opened over it does not matter.
-    if (trigger === "explicit" && this._previewId !== null) return true;
-    // Document selectors do not cross shadow boundaries. Follow focus into embedded controls.
-    if (this._doc.querySelector("dialog:modal")) return false;
-    let active = this._doc.activeElement;
-    while (active?.shadowRoot) {
-      if (active.shadowRoot.querySelector("dialog:modal")) return false;
-      if (!active.shadowRoot.activeElement) break;
-      active = active.shadowRoot.activeElement;
-    }
-    if (trigger === "explicit") return true;
-    return !active?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
-  }
 
   /**
    * The person composes text or holds a pointer operation, such as a drag, which a change of the document would cut
@@ -1351,9 +1278,9 @@ export class SlideCanvas {
     return measureTextBody(deck, body, width, { document: this._doc });
   }
 
-  /** 表示する文書。提案のプレビュー中は適用後の文書。 */
+  /** 表示する文書。拡張の要素も描画できる形にしたもの。 */
   shownDeck(): Deck {
-    return this._decks(this._model).shown;
+    return this._decks().shown;
   }
 
   undo(): void {
@@ -1649,7 +1576,7 @@ export class SlideCanvas {
       }
       this._round.changes.push({ kind: "replace", preserveView, imagesChanged });
       this._render();
-      if (!preserveView) this._setStatus("文書を開きました（Undo履歴と確認待ちの提案は初期化しました）");
+      if (!preserveView) this._setStatus("文書を開きました（Undo履歴は初期化しました）");
     });
   }
 
@@ -1976,8 +1903,6 @@ export class SlideCanvas {
     if (this._editing?.busy) return false;
     const round = this._round;
     this._round = newRound();
-    // The order of the slides in a proposal does not follow the document, so draw the proposal again.
-    if (round.order && this._previewId !== null) round.view = true;
     this._canvas.toggleAttribute("data-format-brush", this._model.brush !== null);
     if ((round.view || round.draw) && !this._renderView()) {
       // The text being edited is no longer drawn, as after undo removed it. End editing and draw once more.
@@ -2028,8 +1953,6 @@ export class SlideCanvas {
         this._overlay,
         overlayNodes({
           doc: this._doc,
-          deck,
-          slideIndex: this._slideIndex,
           visible,
           parents,
           selection: this._selection,
@@ -2038,7 +1961,6 @@ export class SlideCanvas {
           mode: this._model.mode,
           adjustments: this._options.adjustments,
           labels: this._handleLabels,
-          changed: this._preview?.proposal.changes.elements ?? null,
         }),
       );
       this._stage.update(deck, slide);
@@ -2071,11 +1993,7 @@ export class SlideCanvas {
       this._space.setText(undefined);
     }
 
-    const previewing = this._previewId !== null;
-    this._canvas.toggleAttribute("data-preview", previewing);
     if (this._editing && textShown) this._showMode("テキストを編集中（Esc か図形の外のクリックで終了。Shift+Enter で段落内の改行）");
-    else if (previewing)
-      this._showMode(`提案「${this._preview!.label}」のプレビュー中（青い枠が変わる要素）。右のパネルで承認・破棄できます。Esc で戻る`);
     else if (this._drawing) this._showMode(this._drawing.status);
     else if (this._model.mode.kind === "custom") this._showMode("グラフを操作中 · Escapeで通常の編集に戻る");
     else {
@@ -2159,7 +2077,7 @@ export class SlideCanvas {
 
   /**
    * Handle a key that acts on the current state of the canvas: Escape ends a drag, cropping, vertex editing, drawing,
-   * the format brush or a proposal preview, and keeps the selection when it ends cropping, vertex editing or drawing;
+   * or the format brush, and keeps the selection when it ends cropping, vertex editing or drawing;
    * Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format.
    * The canvas does this for keys pressed in its own area. A host calls it for keys pressed in its own UI as well.
    * Returns true when the key is taken: the host should not give it another meaning. Keys typed in a field are taken.

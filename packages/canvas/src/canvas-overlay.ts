@@ -1,15 +1,13 @@
-// The overlay over the slide: selection frames, handles and frames around the elements that a shown proposal changes.
+// The overlay over the slide: selection frames and handles.
 // It is built as a list of nodes from the state and applied only where it differs from what is shown: typing redraws
 // the edited text box, and laying out the overlay in the same pass would relay out every element on the slide.
-import { type Deck, isElementVisible, isLineGeometry, locateElement, type SlideElement, visualBounds } from "@ptica/core/engine";
+import { isLineGeometry, type SlideElement, visualBounds } from "@ptica/core/engine";
 import { createHandles, type HandleLabels, type ShapeAdjustments } from "@ptica/interaction";
 import { drawnCell, drawnElement } from "@ptica/renderer/engine";
 import type { ModeState } from "./canvas-state.ts";
 
 interface OverlayInput {
   readonly doc: Document;
-  readonly deck: Deck;
-  readonly slideIndex: number;
   /** Visible elements on the slide, nested ones included. */
   readonly visible: ReadonlyMap<string, SlideElement>;
   /** The group that contains each nested visible element. */
@@ -22,8 +20,6 @@ interface OverlayInput {
   readonly mode: ModeState;
   readonly adjustments: ShapeAdjustments | undefined;
   readonly labels: HandleLabels;
-  /** The elements that a shown proposal changes, or null when no proposal is shown. A proposal shows no handles. */
-  readonly changed: readonly string[] | null;
 }
 
 type HandledElement = Parameters<typeof createHandles>[1];
@@ -37,10 +33,10 @@ export function handleMode(mode: ModeState, elementId: string): "normal" | "crop
 
 /** The nodes of the overlay for the state. */
 export function overlayNodes(input: OverlayInput): HTMLElement[] {
-  const { doc, deck, visible, parents, selection, scale, mode } = input;
-  const frame = (className: string, bounds: { x: number; y: number; cx: number; cy: number }) => {
+  const { doc, visible, parents, selection, scale, mode } = input;
+  const frame = (bounds: { x: number; y: number; cx: number; cy: number }) => {
     const box = doc.createElement("div");
-    box.className = className;
+    box.className = "pg-selection";
     Object.assign(box.style, {
       left: `${bounds.x / scale}px`,
       top: `${bounds.y / scale}px`,
@@ -59,17 +55,11 @@ export function overlayNodes(input: OverlayInput): HTMLElement[] {
       const parent = visible.get(parentId)!;
       if (parent.type === "group") transformed = { ...parent, children: [transformed] };
     }
-    const box = frame("pg-selection", visualBounds(transformed));
+    const box = frame(visualBounds(transformed));
     box.dataset.elementId = id;
     if (!(selected.type === "shape" && isLineGeometry(selected.geometry))) nodes.push(box);
     // An element selected inside a group is selected to format it. The group's handles resize it as a whole.
-    if (
-      input.changed === null &&
-      !parents.has(id) &&
-      mode.kind !== "draw" &&
-      !(mode.kind === "custom" && mode.elementId === id) &&
-      hasHandles(selected)
-    ) {
+    if (!parents.has(id) && mode.kind !== "draw" && !(mode.kind === "custom" && mode.elementId === id) && hasHandles(selected)) {
       const handles = createHandles(doc, selected, {
         scale,
         zoom: input.zoom,
@@ -80,11 +70,6 @@ export function overlayNodes(input: OverlayInput): HTMLElement[] {
       if (selection.length !== 1) handles.querySelector("[data-element-move]")?.remove();
       nodes.push(handles);
     }
-  }
-  for (const id of input.changed ?? []) {
-    const found = locateElement(deck, id);
-    if (!found || found.slideIndex !== input.slideIndex || !isElementVisible(deck, found.element)) continue;
-    nodes.push(frame("pg-changed", visualBounds(found.element)));
   }
   return nodes;
 }

@@ -95,7 +95,7 @@ it("入力欄・エディタ外・フォーカスを失ったキャンバスの�
   expect(clipboard("paste", data).event.defaultPrevented).toBe(false);
   expect(ui.editor.deck).toBe(before);
 });
-it("leaves the clipboard events of the page alone while text is edited or composed, or a proposal is shown", () => {
+it("leaves the clipboard events of the page alone while text is edited or composed", () => {
   const { ui, root } = setup();
   ui.focus();
   const data = clipboard("copy").data;
@@ -108,18 +108,4 @@ it("leaves the clipboard events of the page alone while text is edited or compos
   ui.focus();
   for (const type of ["copy", "cut", "paste"]) expect(clipboard(type, data).event.defaultPrevented).toBe(false);
   expect(ui.editor.deck).toBe(before);
-  const preview = setup();
-  preview.ui.showProposal({
-    id: "preview",
-    label: "Preview",
-    proposal: preview.ui.editor.propose({
-      baseVersion: preview.ui.editor.version,
-      operations: [{ type: "insertSlide", index: 0, slide: createSlide("preview") }],
-    }),
-  });
-  expect(preview.ui.previewId).not.toBeNull();
-  preview.ui.focus();
-  const snapshot = preview.ui.editor.deck;
-  for (const type of ["copy", "cut", "paste"]) expect(clipboard(type, data).event.defaultPrevented).toBe(false);
-  expect(preview.ui.editor.deck).toBe(snapshot);
 });

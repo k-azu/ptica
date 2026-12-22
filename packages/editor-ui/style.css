@@ -608,10 +608,6 @@ body {
   outline: 2px solid var(--pg-accent);
   outline-offset: 1px;
 }
-.pg-canvas[data-preview] {
-  outline: 3px dashed var(--pg-accent);
-  outline-offset: 4px;
-}
 .pg-canvas [contenteditable="true"] {
   user-select: text;
   cursor: text;
@@ -621,11 +617,6 @@ body {
    so size containment does not change it. */
 .pg-canvas .cx-text[contenteditable="true"] {
   contain: layout size;
-}
-.pg-changed {
-  position: absolute;
-  outline: 2px solid var(--pg-accent);
-  background: #7861e918;
 }
 /* 編集領域を広く使うため、スライドの上に浮かせる。隙間のクリックは下のスライドへ通す。 */
 .pg-dock {
