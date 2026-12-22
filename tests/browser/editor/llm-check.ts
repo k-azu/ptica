@@ -398,6 +398,68 @@ test("an edit of the agent lands while the person edits masters in a dialog, and
   assert.deepEqual(errors, []);
 });
 
+test("the dots, the outlines and the switch of a change stay visible in the colors that the person chose", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.goto(serverURL("playground"));
+  await page.evaluate(async () => {
+    const { canvas, callTool } = window.playground;
+    const { slides } = canvas.editor.deck;
+    const text = (slideId: string) => ({
+      type: "addTextBox",
+      slideId,
+      id: `by-agent-${slideId}`,
+      rect: { x: 28, y: 28, width: 200, height: 40 },
+      text: "By the agent",
+    });
+    // The first section holds the slide on screen, and the other one the slides that the agent also wrote to.
+    const sections = [
+      { id: "first", name: "First", slideIds: [slides[0]!.id] },
+      { id: "rest", name: "Rest", slideIds: slides.slice(1).map((slide) => slide.id) },
+    ];
+    canvas.execute([{ type: "setDeckProps", props: { sections } }]);
+    const edits = slides.slice(0, 2).map((slide) => text(slide.id));
+    await callTool("edit_deck", { baseVersion: canvas.editor.version, title: "Text", edits });
+  });
+  /** The color of a node or its pseudo-element, and of what lies behind it. */
+  const colors = (selector: string, pseudo?: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((node, pseudo) => {
+        let behind = node.parentElement;
+        const clear = (color: string) => color === "transparent" || color === "rgba(0, 0, 0, 0)";
+        while (behind && clear(getComputedStyle(behind).backgroundColor)) behind = behind.parentElement;
+        return [getComputedStyle(node, pseudo).backgroundColor, getComputedStyle(behind!).backgroundColor];
+      }, pseudo);
+  const visible = async (selector: string, pseudo?: string) => {
+    const [color, behind] = await colors(selector, pseudo);
+    assert.notEqual(color, behind, `${selector}${pseudo ?? ""}`);
+  };
+  await visible(".pg-thumb[data-unseen]", "::before");
+  await page.locator('.pg-section-header[data-section-id="rest"] .pg-section-toggle').click();
+  await visible(".pg-section-header[data-unseen]", "::before");
+  const header = (await page.locator(".pg-section-header[data-unseen]").boundingBox())!;
+  const list = (await page.locator(".pg-slides").boundingBox())!;
+  assert.ok(header.x - 12 >= list.x, "The dot of a section stays inside the list");
+  await page.locator(".pg-notice").getByRole("button", { name: "確認する" }).click();
+  await page.locator(".pg-compare-changed").first().waitFor();
+  const outline = () =>
+    page
+      .locator(".pg-compare-changed")
+      .first()
+      .evaluate((node) => getComputedStyle(node).outlineStyle);
+  assert.equal(await outline(), "solid");
+  await visible(".pg-compare-track");
+  await visible(".pg-compare-knob");
+  const [on] = await colors(".pg-compare-track");
+  await page.locator(".pg-compare-switch").click();
+  assert.equal(await outline(), "none");
+  const [off] = await colors(".pg-compare-track");
+  assert.notEqual(on, off, "The switch shows whether it is on");
+  await visible(".pg-compare-knob");
+  await page.emulateMedia({ forcedColors: "none" });
+});
+
 test("the person sees what the agent changed, takes a part back and zooms, in a wide and a narrow window", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(serverURL("playground"));

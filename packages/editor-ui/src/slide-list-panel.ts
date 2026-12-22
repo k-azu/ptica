@@ -417,7 +417,10 @@ export class SlideListPanel {
       toggle.setAttribute("aria-expanded", String(!collapsed));
       toggle.setAttribute("aria-label", `${collapsed ? "展開" : "折りたたむ"}: ${section.name}`);
       title.textContent = `${section.name}（${section.slideIds.length}）`;
-      title.setAttribute("aria-label", `セクション: ${section.name}`);
+      // The dots of the slides that a collapsed section hides show on its header.
+      const marked = collapsed && section.slideIds.some((id) => unseen?.has(id));
+      node.toggleAttribute("data-unseen", marked);
+      title.setAttribute("aria-label", `セクション: ${section.name}${marked ? "（AI が変更）" : ""}`);
       title.setAttribute("aria-pressed", String(section.slideIds.length > 0 && section.slideIds.every((id) => selected.has(id))));
       return node;
     };

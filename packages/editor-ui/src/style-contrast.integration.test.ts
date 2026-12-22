@@ -123,7 +123,9 @@ it("reads every text of the changes and of their comparison in a color that is t
   );
   const dimmedTitle = rule(".pg-change-card[data-taken-back] .pg-change-title").color!;
   const dimmed = /^color-mix\(in srgb, var\(--pg-text\) (\d+)%, var\(--pg-bg\)\)$/.exec(dimmedTitle)?.[1];
-  const tested = [dimmedTitle, "inherit", "var(--pg-text)", "var(--pg-muted)", "var(--pg-accent-text)", "var(--pg-warning)"];
+  // HighlightText is the system's own pair for Highlight, for the person who chose the colors.
+  const system = "HighlightText";
+  const tested = [dimmedTitle, system, "inherit", "var(--pg-text)", "var(--pg-muted)", "var(--pg-accent-text)", "var(--pg-warning)"];
   expect(colors.length).toBeGreaterThan(8);
   expect(colors.filter(([, name, value]) => (name === "color" ? !tested.includes(value!) : value !== "1"))).toEqual([]);
   // A change that was taken back is dimmed, and its title stays readable, also with the text of Light Modern, Dark+ and

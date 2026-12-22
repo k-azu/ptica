@@ -544,6 +544,7 @@ body {
   background: var(--pg-accent);
 }
 .pg-slide-marker[data-unseen]::after,
+.pg-section-header[data-unseen]::before,
 .pg-thumb[data-unseen]::before {
   content: "";
   position: absolute;
@@ -560,6 +561,9 @@ body {
 .pg-thumb[data-unseen]::before {
   left: -12px;
   top: 26px;
+}
+.pg-section-header[data-unseen]::before {
+  left: -12px;
 }
 .ptica-editor .pg-slide-marker:focus-visible {
   outline-offset: -2px;
@@ -3192,6 +3196,55 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+/* These say something with a background or a shadow alone, which the colors that the person chose for the system replace. */
+@media (forced-colors: active) {
+  .pg-slide-marker::before,
+  .pg-slide-marker[data-unseen]::after,
+  .pg-section-header[data-unseen]::before,
+  .pg-thumb[data-unseen]::before,
+  .pg-compare-track,
+  .pg-compare-knob,
+  .ptica-editor .pg-compare-sides button[aria-pressed="true"] {
+    forced-color-adjust: none;
+  }
+  .pg-slide-marker::before {
+    background: CanvasText;
+  }
+  .pg-slide-marker[aria-current="true"]::before,
+  .pg-slide-marker[data-unseen]::before,
+  .pg-slide-marker[data-unseen]::after,
+  .pg-section-header[data-unseen]::before,
+  .pg-thumb[data-unseen]::before {
+    background: Highlight;
+  }
+  .pg-compare-track {
+    outline: 1px solid ButtonText;
+    background: Highlight;
+  }
+  .pg-compare-knob {
+    background: HighlightText;
+  }
+  .pg-compare-switch[aria-checked="false"] .pg-compare-track {
+    background: ButtonFace;
+  }
+  .pg-compare-switch[aria-checked="false"] .pg-compare-knob {
+    background: ButtonText;
+  }
+  .ptica-editor .pg-compare-sides button[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+  .pg-compare-changed {
+    outline: calc(2px / var(--pg-compare-zoom, 1)) solid Highlight;
+  }
+  .pg-compare-pane[data-outlines="hidden"] .pg-compare-changed {
+    outline: none;
+  }
+  .pg-notice {
+    border: 1px solid CanvasText;
   }
 }
 

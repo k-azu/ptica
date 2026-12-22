@@ -231,3 +231,29 @@ it("shows no quotation marks around a request without words", async () => {
   await app.write([notes("s1", "一")]);
   expect(cards()).toMatchObject([{ title: "変更", request: undefined }]);
 });
+
+it("marks a collapsed section that hides a slide with a dot", async () => {
+  app.ui.canvas.execute([
+    {
+      type: "setDeckProps",
+      props: {
+        sections: [
+          { id: "a", name: "前半", slideIds: ["s1"] },
+          { id: "b", name: "後半", slideIds: ["s2", "s3"] },
+        ],
+      },
+    },
+  ] as never);
+  const header = (id: string) => root.querySelector<HTMLElement>(`.pg-section-header[data-section-id="${id}"]`)!;
+  const toggle = () => header("b").querySelector<HTMLButtonElement>(".pg-section-toggle")!;
+  await app.write([notes("s3", "三")]);
+  expect(header("b").hasAttribute("data-unseen")).toBe(false);
+  toggle().click();
+  expect([header("a"), header("b")].map((node) => node.hasAttribute("data-unseen"))).toEqual([false, true]);
+  expect(header("b").querySelector(".pg-section-title")!.getAttribute("aria-label")).toBe("セクション: 後半（AI が変更）");
+  toggle().click();
+  expect(header("b").hasAttribute("data-unseen")).toBe(false);
+  toggle().click();
+  app.ui.canvas.selectSlide(2);
+  expect(header("b").hasAttribute("data-unseen")).toBe(false);
+});
