@@ -58,11 +58,13 @@ interface Frame {
 
 /**
  * What the review says above the buttons until the person acts (notices B1–B3): a revision arrived, an accept was
- * refused for a revision the person had not seen, the proposal cannot be applied, or a decision failed.
+ * refused for a revision the person had not seen or for a document that changed after they looked, the proposal
+ * cannot be applied, or a decision failed.
  */
 type ReviewNotice =
   | { kind: "revised" }
   | { kind: "stale" }
+  | { kind: "changed" }
   | { kind: "blocked"; block: ReviewBlock | undefined }
   | { kind: "failed"; decision: "accept" | "reject"; message?: string };
 
@@ -386,7 +388,9 @@ export class ReviewView {
     if (!result) return;
     state.notice = result.revised
       ? { kind: "stale" }
-      : { kind: "failed", decision: "accept", ...(result.message ? { message: result.message } : {}) };
+      : result.changed
+        ? { kind: "changed" }
+        : { kind: "failed", decision: "accept", ...(result.message ? { message: result.message } : {}) };
     this.#renderPanel();
   }
 
@@ -783,6 +787,11 @@ export class ReviewView {
           tone: "warn",
           text: "反映しませんでした。押したときに AI の改訂が届いていたためです。改訂版を確かめてから、もう一度反映してください。",
           ...toRevised,
+        };
+      case "changed":
+        return {
+          tone: "warn",
+          text: "反映しませんでした。押したときに文書が変わっていたためです。今の内容を確かめてから、もう一度反映してください。",
         };
       case "blocked":
         return { tone: "warn", text: blockedText(notice.block) };

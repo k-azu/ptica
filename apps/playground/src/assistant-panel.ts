@@ -149,11 +149,7 @@ export class AssistantPanel {
       // A revision that arrived before the press replaced the proposal, and the review shows it instead (D10, B2).
       if (proposals.tools.proposalStatus(request.id).status === "replaced") return { ok: false, revised: true };
       // The review is drawn again on every change of the document, so another version is one the person did not see.
-      if (request.version !== canvas.editor.version)
-        return {
-          ok: false,
-          message: "反映しませんでした。押したときに文書が変わっていたためです。今の内容を確かめてから、もう一度反映してください。",
-        };
+      if (request.version !== canvas.editor.version) return { ok: false, changed: true };
       const selection = {
         ...(request.variant === undefined ? {} : { variant: request.variant }),
         ...(request.units ? { units: request.units } : {}),

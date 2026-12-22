@@ -113,6 +113,8 @@ export interface ReviewResult {
   ok: boolean;
   /** The accept was refused because a revision the user has not seen arrived first (D10, notice B2). */
   revised?: boolean;
+  /** The accept was refused because the document changed after the review was drawn (D10). */
+  changed?: boolean;
   /** What to say instead of the usual reason. */
   message?: string;
 }

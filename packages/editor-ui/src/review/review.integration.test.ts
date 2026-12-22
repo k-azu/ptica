@@ -285,6 +285,20 @@ it("shows a warning when the accept was refused because a revision arrived first
   expect(primary().disabled).toBe(false);
 });
 
+it("says that it did not apply when the document changed after the review was drawn", async () => {
+  const { proposals } = setup();
+  const id = propose(proposals, { label: "ノート", edits: [notes("s1", "一つ目")] });
+  const parts = handlers();
+  ui.openReview(reviewInput(proposals.tools, id)!, { ...parts.review, accept: () => ({ ok: false, changed: true }) });
+  primary().click();
+  await vi.waitFor(() =>
+    expect(document.querySelector(".pg-review-warn")?.textContent).toBe(
+      "反映しませんでした。押したときに文書が変わっていたためです。今の内容を確かめてから、もう一度反映してください。",
+    ),
+  );
+  expect(primary().disabled).toBe(false);
+});
+
 it("outlines the changes until the switch or the H key turns them off", () => {
   const { proposals } = setup();
   const id = propose(proposals, {

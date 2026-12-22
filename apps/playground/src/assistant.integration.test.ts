@@ -480,9 +480,7 @@ describe("decisions on a review", () => {
     expect(await review.accept({ id: first, version })).toEqual({ ok: false, revised: true });
     const latest = pg.reviewId!;
     pg.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s1", props: { notes: "メモ" } }] });
-    const stale = await review.accept({ id: latest, version });
-    expect(stale.ok).toBe(false);
-    expect(stale.message).toMatch(/^反映しませんでした。/);
+    expect(await review.accept({ id: latest, version })).toEqual({ ok: false, changed: true });
     pg.canvas.editor.transact({ operations: [{ type: "deleteElement", elementId: "title" }] });
     // A proposal the store refuses says so in the review's own words, never in the store's.
     expect(await review.accept({ id: latest, version: pg.canvas.editor.version })).toEqual({ ok: false });
