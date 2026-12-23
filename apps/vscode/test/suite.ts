@@ -1473,7 +1473,7 @@ export async function run(): Promise<void> {
     const earlier = (await tool("render_slide", { slideId: "slide-1", width: 640 })) as unknown as { data: string };
     assert.notEqual(earlier.data, small.data, "版が違うPNGを混同しない");
     assert.equal(await traffic.evaluate(({ workers }) => workers()), 5);
-    await vscode.commands.executeCommand("undo");
+    await vscode.commands.executeCommand("redo");
     const requests = await traffic.evaluate(({ requests, listener, OriginalWorker }) => {
       window.removeEventListener("message", listener);
       window.Worker = OriginalWorker;
