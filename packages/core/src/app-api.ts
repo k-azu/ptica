@@ -2,8 +2,9 @@
 // and hooks and to read documents directly. @ptica/core and the model entries of extensions (such as
 // @ptica/extension-office/model) re-export the part that applications use, with the names listed in basic.ts.
 // The types of individual operations are in @ptica/core/operations. Helpers for interaction, layout, rendering,
-// importing and rebasing proposals stay in @ptica/core/engine, which only the packages released with the core use.
+// importing and rebasing edits stay in @ptica/core/engine, which only the packages released with the core use.
 
+export type { AiChange, AiChangeStep, ChangePart } from "./ai-change.ts";
 export {
   type ApplyResult,
   applyOperation,
@@ -14,6 +15,7 @@ export {
   OperationError,
 } from "./apply.ts";
 export { elementAssetIds } from "./asset-references.ts";
+export type { UnitMember } from "./change-units.ts";
 export { resolveColor } from "./color.ts";
 export * from "./commands.ts";
 export { connectorPathPoints } from "./connector-path.ts";

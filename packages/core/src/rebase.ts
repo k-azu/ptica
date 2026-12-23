@@ -65,6 +65,21 @@ function blockedTarget(op: Operation, deck: Deck): Target | null {
   return null;
 }
 
+/** The document after each operation, and which operation changed a target last. */
+function trace(steps: readonly Deck[]) {
+  // Only locating a conflict needs the intermediate indexes. Share them across conflict reports.
+  const indexes: Index[] = [];
+  const at = (i: number) => {
+    indexes[i] ??= index(steps[i]!);
+    return indexes[i];
+  };
+  const changedBy = (target: Target) => {
+    for (let i = steps.length - 1; i > 0; i--) if (differs(target, at(i - 1), at(i))) return i - 1;
+    return steps.length - 2;
+  };
+  return { at, changedBy };
+}
+
 const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 
 /**
@@ -82,7 +97,16 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
       cause: error,
     });
   }
-  if (sameJson(start, current)) return { ok: true, operations: [...proposal] };
+  return rebaseFrom(start, proposal, current);
+}
+
+/**
+ * Rebases operations written for `start` onto `current`, whatever made the difference between them. Only the two
+ * documents count, as in rebase. `start` can be a document that no version had, such as that of a view with edits of
+ * its own.
+ */
+export function rebaseFrom(start: Deck, proposal: readonly Operation[], current: Deck): RebaseResult {
+  if (!proposal.length || sameJson(start, current)) return { ok: true, operations: [...proposal] };
   // The proposal is wrong by itself, whatever changed since, so this comes before any conflict.
   const steps: Deck[] = [start];
   for (const [i, op] of proposal.entries()) {
@@ -97,20 +121,10 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
       };
     }
   }
-  // Only locating a conflict needs the intermediate indexes. Share them across conflict reports.
-  const indexes: Index[] = [];
-  const proposed = (i: number) => {
-    indexes[i] ??= index(steps[i]!);
-    return indexes[i];
-  };
+  const { at: proposed, changedBy } = trace(steps);
   const [b, l, p] = [proposed(0), index(current), proposed(proposal.length)];
   const human = changed(b, l);
   const own = changed(b, p);
-  // The operation that last changed a target in the proposal.
-  const changedBy = (target: Target) => {
-    for (let i = proposal.length; i > 0; i--) if (differs(target, proposed(i - 1), proposed(i))) return i - 1;
-    return proposal.length - 1;
-  };
   const deleted = (target: Target) => b.holders.has(target) && !l.holders.has(target);
   const conflict = (target: Target, at: number, message: string): Conflict => ({
     index: at,

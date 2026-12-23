@@ -1,3 +1,4 @@
+export * from "./ai-change.ts";
 export { applyOperation, type Changes, emptyChanges, getTextBody, locateElement, mergeChanges, OperationError } from "./apply.ts";
 export { elementAssetIds, mapElementAssets, mapFillAssets, surfaceAssetIds } from "./asset-references.ts";
 export { bulletNumbers } from "./bullets.ts";
@@ -51,6 +52,7 @@ export * from "./page-numbering.ts";
 export * from "./preset-geometry.ts";
 export * from "./quality.ts";
 export * from "./rebase.ts";
+export * from "./rebase-over.ts";
 export * from "./resize-snapping.ts";
 export * from "./sections.ts";
 export * from "./selection-format.ts";

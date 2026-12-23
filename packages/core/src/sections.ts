@@ -1,6 +1,7 @@
 import { OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, Section } from "./drawing-view.ts";
+import { mergeById } from "./rebase/merge-by-id.ts";
 import { sameJson } from "./snapshot.ts";
 
 const set = (sections: Section[] | null): Operation[] => [{ type: "setDeckProps", props: { sections } }];
@@ -103,6 +104,59 @@ export function sectionOperations(before: Deck, after: Deck, operations: readonl
     (a, b) => (a.slideIds.length ? ids.indexOf(a.slideIds[0]!) : Infinity) - (b.slideIds.length ? ids.indexOf(b.slideIds[0]!) : Infinity),
   );
   return sameJson(sections, after.sections) ? [] : set(sections);
+}
+
+/**
+ * The sections of `slides` when edits, one after the other, win over what others made of the sections in `current`. Each
+ * edit changed the sections of its `before` into those of its `after`. A slide goes to the section that an edit moved it
+ * to, and otherwise stays in the one it is in.
+ */
+export function mergeSections(edits: readonly { before: Deck; after: Deck }[], current: Deck, slides: Deck): Section[] | null {
+  let merged = current.sections ?? [];
+  const owners = sectionOwners(current);
+  for (const { before, after } of edits) {
+    // The slides of a section are those of its owners below.
+    const named = ({ sections }: Deck) => (sections ?? []).map((section) => ({ ...section, slideIds: [] }));
+    merged = mergeById(named(before), named(after), merged);
+    const from = sectionOwners(before);
+    for (const [slideId, section] of sectionOwners(after))
+      if (from.get(slideId) !== section || !owners.has(slideId)) owners.set(slideId, section);
+  }
+  if (!merged.length) return null;
+  return partition(
+    merged,
+    slides.slides.map((slide) => slide.id),
+    owners,
+  );
+}
+
+/** The section that holds each slide. */
+export const sectionOwners = (deck: Deck) =>
+  new Map((deck.sections ?? []).flatMap((section) => section.slideIds.map((id) => [id, section.id] as const)));
+
+/** Sections that hold every slide once, in the order of the document. A slide apart from its section joins its neighbor's. */
+function partition(sections: readonly Section[], slideIds: readonly string[], owners: ReadonlyMap<string, string>): Section[] {
+  const members = new Map(sections.map((section) => [section.id, [] as string[]]));
+  const closed = new Set<string>();
+  let current = slideIds.map((id) => owners.get(id)).find((id) => id !== undefined && members.has(id)) ?? sections[0]!.id;
+  for (const slideId of slideIds) {
+    const wanted = owners.get(slideId);
+    if (wanted !== undefined && wanted !== current && members.has(wanted) && !closed.has(wanted)) {
+      closed.add(current);
+      current = wanted;
+    }
+    members.get(current)!.push(slideId);
+  }
+  const position = (section: Section) => {
+    const slideId = members.get(section.id)![0];
+    return slideId === undefined ? undefined : slideIds.indexOf(slideId);
+  };
+  // Sections come in the order of their slides. An empty one stays where it is unless that order changes.
+  const positions = sections.map(position).filter((at) => at !== undefined);
+  const ordered = positions.every((at, i) => !i || positions[i - 1]! < at)
+    ? sections
+    : sections.toSorted((a, b) => (position(a) ?? slideIds.length) - (position(b) ?? slideIds.length));
+  return ordered.map((section) => ({ ...section, slideIds: members.get(section.id)! }));
 }
 
 /** テンプレートなど一部のページだけを保存するとき、範囲外の参照を落とす。 */
