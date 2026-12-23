@@ -88,6 +88,21 @@ it.each([
   expect(write(read(input), "b", "person, polished").isError).toBe(false);
 });
 
+it("shows the changed background in the read recommended after a slide conflict", () => {
+  const { editor, tools, edit, person } = setup();
+  const paint = (value: string): Operation => ({
+    type: "setSlideProps",
+    slideId: "s0",
+    props: { background: { kind: "solid", color: { kind: "rgb", value } } },
+  });
+  person(paint("AC1234"), { type: "setSlideProps", slideId: "s0", props: { hidden: true } });
+  const retry = () => edit(editor.version, [paint("11BBAA")]);
+  const [read] = reads(retry());
+  const result = toolValue(tools.execute(read!.tool, read!.arguments));
+  expect(result.pt.slides[0]).toMatchObject({ background: editor.deck.slides[0]!.background, hidden: true });
+  expect(retry().isError).toBe(false);
+});
+
 it("takes a picture of a slide for a read of its elements but not of its notes, and not of what changed since", () => {
   const { editor, tools, edit, write, person, type } = setup();
   type("b", "person");
