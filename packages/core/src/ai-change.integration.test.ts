@@ -356,6 +356,28 @@ describe("taking a change back", () => {
       expect(layoutNames(editor)).toEqual([first, "mine", ...rest, "mine too"]);
       expect(states(editor, taken)).toEqual({ deck: "taken back" });
     });
+
+    it("takes a layout and a later write that uses it back together", () => {
+      const editor = withMaster();
+      const start = editor.deck;
+      const steps = [write(editor, createMasterLayout(editor.deck, "m", "made", "AI"))!];
+      steps.push(write(editor, applyMasterLayout(editor.deck, "s1", "made"))!, write(editor, [set("t2", "AI")])!);
+      const taken: AiChange = { id: "c1", title: "Change", steps };
+      expect(states(editor, taken)).toEqual({ "slide:s1+deck": "applied", "slide:s2": "applied" });
+      revert(editor, taken, ["slide:s1+deck"]);
+      expect(show(editor)).toBe("s1[title 1|body 1] s2[AI|body 2]");
+      expect(editor.deck.masterLayouts).toEqual(start.masterLayouts);
+    });
+  });
+
+  it("takes an element back that the change deleted on one slide and made again on another", () => {
+    const editor = open(2);
+    const steps = [write(editor, [{ type: "deleteElement", elementId: "t1" }])!];
+    steps.push(write(editor, [{ type: "insertElement", slideId: "s2", parentId: null, index: 0, element: box("t1", "moved") }])!);
+    const taken: AiChange = { id: "c1", title: "Change", steps };
+    expect(states(editor, taken)).toEqual({ "slide:s1+slide:s2": "applied" });
+    revert(editor, taken);
+    expect(show(editor)).toBe("s1[title 1|body 1] s2[title 2|body 2]");
   });
 
   it("does nothing where the person removed what the change wrote", () => {

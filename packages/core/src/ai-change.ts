@@ -8,7 +8,7 @@ import { surfaceAssetIds } from "./asset-references.ts";
 import { type ChangeUnit, changeUnits, joinUnits, type UnitMember } from "./change-units.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, MasterLayout, Slide, SlideMaster, TextBody } from "./drawing-view.ts";
-import { elementReferences, walkElements } from "./element-traits.ts";
+import { elementIds, elementReferences, walkElements } from "./element-traits.ts";
 import { pageNumberElement } from "./page-numbering.ts";
 import { rebaseOver } from "./rebase-over.ts";
 import { mergeSections } from "./sections.ts";
@@ -61,6 +61,10 @@ interface Inverse {
   members: (readonly UnitMember[] | undefined)[];
   /** What else in the deck each of them needs, which a later edit can have removed because nothing used it any more. */
   needs: ReadonlySet<Need>[];
+  /** The layouts and masters that each of them stops using, or removes. */
+  frees: ReadonlySet<Need>[];
+  /** The elements that each of them names, inserts, or deletes with what holds them. */
+  elements: (readonly string[])[];
 }
 
 const inverses = new WeakMap<AiChangeStep, Inverse>();
@@ -97,15 +101,31 @@ function inverseOf(step: AiChangeStep): Inverse {
     return users.length ? users : both;
   });
   let latest = step.after;
-  const needs = operations.map((op) => {
+  const needs: ReadonlySet<Need>[] = [];
+  const frees: ReadonlySet<Need>[] = [];
+  const elements: string[][] = [];
+  for (const op of operations) {
     const before = latest;
     latest = applyOperation(before, op).deck;
     // What the step itself removed, its own operations bring back.
-    return new Set([...newNeeds(before, latest)].filter((need) => has(step.after, need)));
-  });
-  const inverse = { operations, members, needs };
+    needs.push(new Set([...newNeeds(before, latest)].filter((need) => has(step.after, need))));
+    const removed = mastersOf(before).filter((need) => !has(latest, need));
+    frees.push(new Set([...newNeeds(latest, before), ...removed].filter((need) => !need.startsWith("asset:"))));
+    elements.push(elementsOf(op, before));
+  }
+  const inverse = { operations, members, needs, frees, elements };
   inverses.set(step, inverse);
   return inverse;
+}
+
+/** The elements of `deck` that the operation reaches, with those in what it inserts or deletes. */
+function elementsOf(op: Operation, deck: Deck): string[] {
+  if (op.type === "insertSlide") return op.slide.elements.flatMap(elementIds);
+  if (op.type === "deleteSlide") return deck.slides.find((slide) => slide.id === op.slideId)!.elements.flatMap(elementIds);
+  if (op.type === "insertElement") return elementIds(op.element);
+  if (op.type === "deleteElement") return elementIds(locateElement(deck, op.elementId)!.element);
+  const target = op.type === "setMetadata" ? op.target : op;
+  return "elementId" in target ? [target.elementId] : [];
 }
 
 /** An image, a layout or a master that something in the document shows or uses. */
@@ -117,6 +137,10 @@ const needsOf = memoizeOnSnapshot((surface: Slide | MasterLayout | SlideMaster):
   if ("masterId" in surface) needs.add(`master:${surface.masterId}`);
   return needs;
 });
+const mastersOf = (deck: Deck): Need[] => [
+  ...(deck.masters ?? []).map(({ id }): Need => `master:${id}`),
+  ...(deck.masterLayouts ?? []).map(({ id }): Need => `layout:${id}`),
+];
 const surfaces = (deck: Deck) => [...deck.slides, ...(deck.masterLayouts ?? []), ...(deck.masters ?? [])];
 
 /** What the slides, layouts and masters that changed need and did not need before. */
@@ -222,11 +246,13 @@ function partsOf(change: AiChange): Part[] {
 function joinParts({ steps }: AiChange): Part[] {
   if (!steps.length) return [];
   const units = steps.flatMap((step) => inverseOf(step).members.map((members) => members ?? []));
-  // An element that moved to another slide between two steps ties the slides together: its steps undo in their order.
-  const elements = new Map<string, UnitMember[]>();
-  for (const { operations, members } of steps.map(inverseOf))
-    for (const [i, op] of operations.entries())
-      if ("elementId" in op) elements.set(op.elementId, [...(elements.get(op.elementId) ?? []), ...(members[i] ?? [])]);
+  // An element that moved to another slide between two steps ties the slides together: its steps undo in their order. So
+  // does a layout or a master that the change added: it can only go once nothing uses it.
+  const ties = new Map<string, UnitMember[]>();
+  for (const { members, elements, frees } of steps.map(inverseOf))
+    for (const [i, own] of members.entries())
+      for (const id of [...elements[i]!, ...[...frees[i]!].filter((need) => !has(steps[0]!.before, need))])
+        ties.set(id, [...(ties.get(id) ?? []), ...(own ?? [])]);
   // A change of the sections themselves goes with the slides that the change put in them.
   const sections = steps.flatMap((step) => {
     const { operations, members } = inverseOf(step);
@@ -234,7 +260,7 @@ function joinParts({ steps }: AiChange): Part[] {
     return operations.flatMap((op, i) => ((setsSections(op) || movesSlides(op)) && members[i] ? [{ edited, members: members[i] }] : []));
   });
   const together = sections.some(({ edited }) => edited) ? [sections.flatMap(({ members }) => members)] : [];
-  return joinUnits(steps[0]!.before, steps.at(-1)!.after, [...units, ...elements.values(), ...together]);
+  return joinUnits(steps[0]!.before, steps.at(-1)!.after, [...units, ...ties.values(), ...together]);
 }
 
 /** The operations that undo a step, and which of them to apply. */
