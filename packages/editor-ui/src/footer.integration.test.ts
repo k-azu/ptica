@@ -3,6 +3,7 @@
 import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/extension-office/model";
 import { afterEach, expect, it } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
+import { ZoomControl } from "./zoom-control.ts";
 
 let ui: StandardEditor;
 let root: HTMLElement;
@@ -51,6 +52,17 @@ it("holds the view menu and the zoom at the right end of the footer, and leaves 
   // A zoom from elsewhere, such as a pinch, shows as it is.
   ui.canvas.view.setZoom(1.23);
   expect(select().selectedOptions[0]!.textContent).toBe("123%");
+});
+
+it("goes back to the zoom on screen, also one between the levels, when a choice could not change it", () => {
+  const control = new ZoomControl(document, () => {});
+  const choice = control.element.querySelector("select")!;
+  for (const zoom of [1, 1.23]) {
+    control.show(zoom, false);
+    choice.value = "0.5";
+    choice.dispatchEvent(new Event("change"));
+    expect(choice.value).toBe(String(zoom));
+  }
 });
 
 it("zooms with the keys on the canvas, in the slide list and on a button, but never where the person types", () => {

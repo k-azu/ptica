@@ -72,12 +72,13 @@ export class ZoomControl {
     const step = ZOOM_STEPS.find((value) => Math.abs(value - zoom) < 1e-6);
     const value = fit ? "fit" : String(step ?? zoom);
     const shown = this.#select.querySelector<HTMLOptionElement>("[data-custom]");
-    if (shown?.value === value) return;
-    shown?.remove();
-    if (!fit && step === undefined) {
-      const custom = this.#option(value, `${Math.round(zoom * 100)}%`);
-      custom.dataset.custom = "";
-      this.#select.append(custom);
+    if (shown?.value !== value) {
+      shown?.remove();
+      if (!fit && step === undefined) {
+        const custom = this.#option(value, `${Math.round(zoom * 100)}%`);
+        custom.dataset.custom = "";
+        this.#select.append(custom);
+      }
     }
     if (this.#select.value !== value) this.#select.value = value;
   }
