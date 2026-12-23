@@ -122,6 +122,60 @@ describe("changes", () => {
     editor.undo();
     expect(editor.deck).toEqual(before);
   });
+  it("starts a new run once the host ends the last one, such as at a save, so that each run is one undo step", () => {
+    const { editor, tools } = setup();
+    const { changeId } = toolValue(edit(tools, 0, [write("t1", "first")]));
+    tools.changes.endRun();
+    const second = toolValue(edit(tools, 1, [write("t2", "second")], { changeId }));
+    expect(second.changeId).not.toBe(changeId);
+    const third = toolValue(edit(tools, 2, [write("t3", "third")], { changeId: second.changeId }));
+    expect(third.changeId).toBe(second.changeId);
+    editor.undo();
+    expect(editor.deck).toEqual(tools.changes.compare(second.changeId)!.before);
+  });
+
+  it("keeps the undo step of a run together when the run ended while the host measured its first write", async () => {
+    const { editor, tools } = setup();
+    const { changeId } = toolValue(edit(tools, 0, [write("t1", "first")]));
+    const host: DeckToolsHost = {
+      measure: async () => {
+        tools.changes.endRun();
+        return [];
+      },
+    };
+    const input = { baseVersion: 1, title: "Rewrite", changeId, edits: [write("t2", "second")] };
+    const second = toolValue(await tools.executeAsync("edit_deck", input, host));
+    expect(second.changeId).not.toBe(changeId);
+    const keys: (string | undefined)[] = [];
+    editor.subscribe(({ mergeKey }) => keys.push(mergeKey));
+    const third = toolValue(edit(tools, 2, [write("t3", "third")], { changeId: second.changeId }));
+    expect(third.changeId).toBe(second.changeId);
+    // A host merges by this key, and it has the second write under the key that the write was made with.
+    expect(keys).toEqual([`ai:${changeId}`]);
+  });
+
+  it("tells the agent which changes the user undid, through redo and edits on either side", () => {
+    const { editor, tools } = setup();
+    const undone = () => toolValue(tools.execute("read_deck", {})).changes.map((change: { undone?: true }) => change.undone ?? false);
+    toolValue(edit(tools, 0, [write("t1", "first")]));
+    editor.transact({ operations: [typed("t2", "person")] });
+    toolValue(edit(tools, 2, [write("t3", "second")]));
+    expect(undone()).toEqual([false, false]);
+    editor.undo();
+    expect(undone()).toEqual([true, false]);
+    editor.undo();
+    editor.undo();
+    expect(undone()).toEqual([true, true]);
+    editor.redo();
+    expect(undone()).toEqual([true, false]);
+    editor.undo();
+    // An undo of what the person wrote after that does not bring the undone changes back.
+    editor.transact({ operations: [typed("t1", "person")] });
+    editor.transact({ operations: [typed("t2", "person")] });
+    editor.undo();
+    expect(undone()).toEqual([true, true]);
+  });
+
   it("needs a title for the list, and leaves out a request or a summary that says nothing", () => {
     const { tools } = setup();
     for (const title of ["", " "])

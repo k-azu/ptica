@@ -31,8 +31,8 @@ export class AiChanges {
   /** Something happened that the read in progress may not have seen. */
   #again = false;
   #arrived: NonNullable<EditorChangeEvent["arrived"]>[] = [];
-  /** Slides the person has not visited since the last write. */
-  readonly #unseen = new Set<string>();
+  /** Slides the person has not visited since the last write, each with the changes that wrote to it since. */
+  readonly #unseen = new Map<string, Set<string>>();
   /** The notice of the change that arrived last, while it can be on screen. */
   #notice: { id: string; notice: EditorNotice } | undefined;
   #failure: EditorNotice | undefined;
@@ -101,7 +101,7 @@ export class AiChanges {
         if (this.#disposed) break;
         this.#list.render(changes);
         this.#options.undoTitle(changes.find((change) => change.latest)?.title);
-        this.#mark(arrived);
+        this.#mark(changes, arrived);
         this.#tell(changes, arrived);
         // The person can have opened another change, or none, during the read.
         if (id === undefined || compare.id !== id || version === compare.version) continue;
@@ -117,13 +117,18 @@ export class AiChanges {
     this.#reading = undefined;
   }
 
-  /** Mark unseen writes until the person visits the slide or it disappears. */
-  #mark(arrived: readonly { id: string; slides: readonly string[] }[]): void {
+  /** Marks unseen writes until the person visits the slide, or the slide or the writes are gone. */
+  #mark(changes: readonly EditorChange[], arrived: readonly { id: string; slides: readonly string[] }[]): void {
     const shown = new Set(this.#options.shownSlides());
     const present = new Set(this.#options.slides().map(({ id }) => id));
     const marked = this.#unseen.size > 0;
-    for (const { slides } of arrived) for (const slide of slides) if (!shown.has(slide)) this.#unseen.add(slide);
-    for (const slide of this.#unseen.keys()) if (!present.has(slide)) this.#unseen.delete(slide);
+    const undone = new Set(changes.filter((change) => change.undone).map(({ id }) => id));
+    for (const { id, slides } of arrived)
+      for (const slide of slides) if (!shown.has(slide)) this.#unseen.set(slide, (this.#unseen.get(slide) ?? new Set()).add(id));
+    for (const [slide, ids] of this.#unseen) {
+      for (const id of ids) if (undone.has(id)) ids.delete(id);
+      if (!ids.size || !present.has(slide)) this.#unseen.delete(slide);
+    }
     if (marked || this.#unseen.size) this.#options.marked();
   }
 
@@ -133,7 +138,7 @@ export class AiChanges {
    */
   #tell(changes: readonly EditorChange[], arrived: readonly { id: string }[]): void {
     const { notices, compare } = this.#options;
-    const inDocument = (id: string | undefined) => changes.find((change) => change.id === id);
+    const inDocument = (id: string | undefined) => changes.find((change) => change.id === id && !change.undone);
     const change = inDocument(arrived.at(-1)?.id);
     const told = inDocument(this.#notice?.id);
     if (this.#notice && !told) {

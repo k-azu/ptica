@@ -2,8 +2,8 @@ import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import type { Uri } from "vscode";
 import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
-import { createModel } from "./open-documents.ts";
-import { SlideDocument } from "./slide-document.ts";
+import { createModel, showVersion } from "./open-documents.ts";
+import { SlideDocument, type SlideEdit } from "./slide-document.ts";
 
 const path = { path: "/document.ptica", toString: () => "/document.ptica" } as Uri;
 const setNotes = (text: string) => [{ type: "setSpeakerNotes", slideId: "s", text }];
@@ -75,3 +75,40 @@ it("returns the committed version from applyViewEdit even if ingest advances the
   transfer.remember({ a1: img });
   expect(transfer.take({ a1: new Uint8Array([1, 2, 3]) })).toEqual({});
 });
+
+it.each([false, true])(
+  "undoes in one step what the history shows as the latest change, with a save between its writes: %s",
+  async (save) => {
+    const deck = createEmptyDeck();
+    deck.slides.push(createSlide("s"), createSlide("t"));
+    let file = officeSdk.saveDocument(deck, {});
+    const document = await SlideDocument.open(path, {
+      read: async () => file,
+      exists: async () => true,
+      write: async (_, bytes) => {
+        file = bytes;
+      },
+      remove: async () => {},
+    });
+    const model = createModel(document, 10);
+    const { session } = model;
+    const steps: SlideEdit[] = [];
+    document.onEdit = (edit, merged) => {
+      if (!merged) steps.push(edit);
+    };
+    document.onRestore = (data) => showVersion(model, data);
+    const write = async (baseVersion: number, slideId: string, extra: object = {}) => {
+      const edits = [{ type: "setSpeakerNotes", slideId, text: "agent" }];
+      const outcome = await session.run("edit_deck", { baseVersion, title: "Notes", edits, ...extra });
+      return (outcome as { value: { version: number; changeId: string } }).value;
+    };
+    const first = await write(10, "s");
+    if (save) await document.save();
+    await write(first.version, "t", { changeId: first.changeId });
+    const [latest] = session.changes.list();
+    expect(session.changes.list()).toHaveLength(save ? 2 : 1);
+    steps.at(-1)!.undo();
+    expect(session.editor.deck).toEqual(session.changes.compare(latest!.id)!.before);
+    expect(session.changes.list().map(({ undone }) => undone)).toEqual(save ? [true, false] : [true]);
+  },
+);

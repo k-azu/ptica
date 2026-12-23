@@ -12,6 +12,8 @@ export interface ChangeEntry extends ChangeAbout {
   version: number;
   /** Only the most recent uninterrupted run can offer the host's ordinary Undo. */
   latest: boolean;
+  /** Undo took the run out of the document, and no redo brought it back. */
+  undone: boolean;
 }
 
 export interface ChangeComparison extends ChangeEntry {
@@ -28,6 +30,11 @@ export interface ChangeLog {
   list(): ChangeEntry[];
   get(id: string): AiChange | undefined;
   compare(id: string): ChangeComparison | undefined;
+  /**
+   * The next write starts a run of its own, also for the same request. A host that keeps the undo history calls it when
+   * the next edit cannot join the last undo step, such as after a save, so that each run is one step.
+   */
+  endRun(): void;
   subscribe(listener: (event: ChangeLogEvent) => void): () => void;
 }
 
@@ -35,7 +42,12 @@ interface Entry {
   change: AiChange;
   version: number;
   parts: ChangePart[];
+  /** The key of the undo step that holds the run. */
+  mergeKey: string;
 }
+
+/** The run that a write belongs to, and the key that puts the write into the undo step of the run. */
+export type Run = { readonly id: string; readonly mergeKey: string };
 
 export class WrittenChanges implements ChangeLog {
   readonly #editor: Editor;
@@ -43,11 +55,16 @@ export class WrittenChanges implements ChangeLog {
   readonly #entries = new Map<string, Entry>();
   readonly #pending = new WeakSet<object>();
   readonly #listeners = new Set<(event: ChangeLogEvent) => void>();
+  /** The run that the next write can continue. */
+  #open: string | undefined;
+  /** The runs that the document holds, from each version on where that changed. */
+  readonly #held: { version: number; runs: ReadonlySet<string> }[] = [];
 
   constructor(editor: Editor, options: { changeId?: () => string } = {}) {
     this.#editor = editor;
     this.#nextId = options.changeId ?? randomId;
-    editor.subscribe(({ proposal }) => {
+    editor.subscribe(({ proposal, version, restores }) => {
+      if (restores !== undefined) this.#held.push({ version, runs: this.#heldAt(restores) });
       if (proposal && this.#pending.delete(proposal)) return;
       if (this.#entries.size) this.#emit({});
     });
@@ -62,7 +79,12 @@ export class WrittenChanges implements ChangeLog {
   }
 
   #about({ change: { steps: _, ...about }, version, parts }: Entry): ChangeEntry {
-    return { ...about, parts, version, latest: version === this.#editor.version };
+    const current = this.#editor.version;
+    return { ...about, parts, version, latest: version === current, undone: !this.#heldAt(current).has(about.id) };
+  }
+
+  #heldAt(version: number): ReadonlySet<string> {
+    return this.#held.findLast((held) => held.version <= version)?.runs ?? new Set();
   }
 
   get(id: string): AiChange | undefined {
@@ -76,14 +98,22 @@ export class WrittenChanges implements ChangeLog {
     return { ...this.#about(entry), before: steps[0]!.before, deck: steps.at(-1)!.after };
   }
 
-  /** An intervening edit, undo or redo starts a new history entry even for the same request. */
-  runId(id?: string): string {
-    return id && this.#entries.get(id)?.version === this.#editor.version ? id : this.#nextId();
+  /** The run with the ID while nothing came after it. An intervening edit, undo, redo or save starts another one. */
+  run(id?: string): Run {
+    const open = id !== undefined && id === this.#open ? this.#entries.get(id) : undefined;
+    if (open?.version === this.#editor.version) return { id: open.change.id, mergeKey: open.mergeKey };
+    const next = this.#nextId();
+    return { id: next, mergeKey: `ai:${next}` };
   }
 
-  written(id: string, { title, request, summary }: ChangeAbout, step: AiChangeStep, version: number): string {
+  endRun(): void {
+    this.#open = undefined;
+  }
+
+  written({ id, mergeKey }: Run, { title, request, summary }: ChangeAbout, step: AiChangeStep, version: number): string {
     let earlier = this.#entries.get(id);
-    if (earlier && earlier.version !== version - 1) {
+    // Something came between while the host made the write. It has a step of its own, which keeps the key it was made with.
+    if (earlier && (id !== this.#open || earlier.version !== version - 1)) {
       id = this.#nextId();
       earlier = undefined;
     }
@@ -102,7 +132,9 @@ export class WrittenChanges implements ChangeLog {
       step.after,
       [...(earlier?.parts ?? []), ...units].map((unit) => unit.members),
     );
-    this.#entries.set(id, { change, version, parts });
+    this.#entries.set(id, { change, version, parts, mergeKey });
+    this.#open = id;
+    if (!earlier) this.#held.push({ version, runs: new Set([...this.#heldAt(version), id]) });
     const before = new Map(step.before.slides.map((slide) => [slide.id, slide]));
     const slides = step.after.slides.filter((slide) => !sameJson(before.get(slide.id), slide)).map((slide) => slide.id);
     this.#emit({ arrived: { id, slides } });

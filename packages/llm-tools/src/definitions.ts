@@ -725,7 +725,7 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Table cellStyle contains formatting shared by all cells. " +
         "Position, dimensions, and font sizes use points. Rotation uses degrees. themes lists deck and master palettes and fonts, and slides[].theme identifies the active theme. includePalette:true includes tint, shade, and RGB values. Use a theme color such as accent1 or a palette color to follow the master. Combine includePt and includeDesigns for master and layout elements in pt.designs. " +
         "includeFonts adds selectable latin and eastAsian font families in fontCatalog. fontIssues lists fonts that may be substituted when opening the deck because they are outside the catalog or a standard PowerPoint installation. " +
-        "changes lists recent historical edits, newest first, including undone edits. Read the current slides before editing.",
+        "changes lists your recent edits, newest first. undone marks those that the user reversed with Undo: do not make them again unless the user asks. Read the current slides before editing.",
       input_schema: jsonSchemaOf(ReadDeckInput),
     },
     {
@@ -747,7 +747,7 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Use updateContent with the same point units, fontSize, and color as creation. For custom elements it updates frame and supported rotation. Read custom.data with read_deck and pass the edited full value to setCustomData to change chart data or style. composeSlide retains its layout structure. Use updateLayout with a container path to edit gap, padding, widths, columns, or child references. Use reflowSlide to remeasure. " +
         "Use addDesignContent, updateDesignContent, and removeDesignElement for master or layout elements in points. Set placeholder for placeholders. " +
         "Use point-based operations for creation, movement, dimensions, and font sizes. Percentages use %. Use the exact field names from the schema, e.g. x, y, width, height, fontSize. Low-level operations such as setElementProps and formatText use EMU and hundredths of a point. " +
-        "Pass the latest returned changeId for consecutive writes on one request to share one undo step. An intervening edit starts a new step and returns a new ID. Omit it for a new request. " +
+        "Pass the latest returned changeId for consecutive writes on one request to share one undo step. An intervening edit or save starts a new step and returns a new ID. Omit it for a new request. " +
         "When asked for alternatives, duplicate the slide with duplicateSlide, which places each copy right after the original, make one copy for each alternative, edit the copies and leave the original as it is, and tell the user which slides they are.",
       input_schema: editDeckAdvertised(),
     },

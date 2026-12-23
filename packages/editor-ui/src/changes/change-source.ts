@@ -8,6 +8,8 @@ export interface EditorChange {
   id: string;
   version: number;
   latest: boolean;
+  /** Undo took the change out of the document. */
+  undone: boolean;
   title: string;
   /** The words of the person that asked for it. */
   request?: string;

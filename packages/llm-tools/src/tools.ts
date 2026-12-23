@@ -87,7 +87,7 @@ import { OPERATIONS } from "@ptica/core/operations";
 import { checkValue, type ModelValidation } from "@ptica/core/validation";
 import type { Static, TSchema } from "typebox";
 import { AgentView, elementTargets } from "./agent-view.ts";
-import { type ChangeLog, unknownChange, WrittenChanges } from "./change-log.ts";
+import { type ChangeLog, type Run, unknownChange, WrittenChanges } from "./change-log.ts";
 import { colorShorthand, contentColor } from "./content-format.ts";
 import {
   ADVERTISED_EDITS,
@@ -316,7 +316,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     return changes
       .list()
       .slice(0, RECENT_CHANGES)
-      .map(({ parts, latest: _, ...about }) => ({ ...about, ...describeParts(parts) }));
+      .map(({ parts, latest: _, undone, ...about }) => ({ ...about, ...(undone ? { undone } : {}), ...describeParts(parts) }));
   }
 
   /** The result of a write that changes nothing names the current version. */
@@ -461,14 +461,14 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         throw error;
       }
     }
-    let runId: string;
+    let run: Run;
     const propose = () => {
-      runId = changes.runId(changeId);
-      return editor.propose({ baseVersion, operations, origin: "llm", label: about.title, mergeKey: `ai:${runId}` });
+      run = changes.run(changeId);
+      return editor.propose({ baseVersion, operations, origin: "llm", label: about.title, mergeKey: run.mergeKey });
     };
     const unseen = agentView.conflicts(start, operations);
     if (unseen.length) return refusedWrite(propose(), editor.deck, unseen)!;
-    const written = yield* commit(host, propose, (step, version) => changes.written(runId, about, step, version));
+    const written = yield* commit(host, propose, (step, version) => changes.written(run, about, step, version));
     if (written instanceof DeckToolError) return written;
     if ("unchanged" in written)
       return {

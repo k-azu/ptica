@@ -157,7 +157,7 @@ it("keeps the keyboard in the notice when another change takes its place, on the
 
 it("shows no quotation marks around a request without words", async () => {
   vi.spyOn(app.tools.changes, "list").mockReturnValue([
-    { id: "c", latest: false, version: 1, title: "変更", request: " ", summary: "", parts: [] },
+    { id: "c", latest: false, undone: false, version: 1, title: "変更", request: " ", summary: "", parts: [] },
   ]);
   await app.write([notes("s1", "一")]);
   expect(cards()).toMatchObject([{ title: "変更", request: undefined }]);
@@ -242,4 +242,18 @@ it("keeps history read only and drops the notice shortcut after a later edit", a
   await app.settle();
   expect(root.querySelector(".pg-compare-row")?.textContent).toContain("AI");
   expect(root.querySelector(".pg-compare-row")?.textContent).not.toContain("mine");
+});
+
+it("drops the dot and the notice of a change that the person undid, and keeps the dot of a slide that another change wrote to", async () => {
+  await app.write([notes("s2", "一")], { title: "一つ目" });
+  await app.write([notes("s2", "二"), notes("s3", "二")], { title: "二つ目" });
+  expect(dots(".pg-thumb")).toEqual(["s2", "s3"]);
+  app.ui.canvas.undo();
+  await app.settle();
+  expect([dots(".pg-thumb"), toast()]).toEqual([["s2"], null]);
+  app.ui.canvas.undo();
+  await app.settle();
+  expect(dots(".pg-thumb")).toEqual([]);
+  // The history keeps both.
+  expect(cards().map(({ title }) => title)).toEqual(["二つ目", "一つ目"]);
 });
