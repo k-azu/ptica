@@ -2673,12 +2673,13 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   display: flex;
   align-items: center;
 }
-.ptica-editor .pg-footer-end > button,
 .ptica-editor .pg-footer-end > .pg-menu > summary,
 .ptica-editor .pg-footer-end > .pg-zoom > * {
   min-height: 24px;
   padding: 2px 8px;
   font-size: 11px;
+}
+.ptica-editor .pg-footer-end .pg-zoom select {
   color: inherit;
   background: transparent;
 }

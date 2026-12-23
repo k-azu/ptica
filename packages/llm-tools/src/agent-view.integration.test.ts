@@ -193,3 +193,45 @@ it("never writes over what the person changed and no result has shown, in random
   expect(refused).toBeGreaterThan(20);
   expect(written).toBeGreaterThan(100);
 });
+
+it("refuses extra operations from host.measure when they would overwrite an unseen change", async () => {
+  const { editor, tools, type } = setup();
+  type("b", "person");
+  const result = await tools.executeAsync(
+    "edit_deck",
+    { baseVersion: 0, title: "Measure reflow", edits: [{ type: "setPlainText", elementId: "a", text: "agent" }] },
+    {
+      measure: async () => [{ type: "setElementProps", elementId: "b", props: { frame: createFrame(0, 1200000, 3000000, 600000) } }],
+    },
+  );
+  expect(result.isError).toBe(true);
+  expect(toolError(result).code).toBe("edit-conflict");
+  expect(toolError(result).conflicts).toEqual([expect.objectContaining({ target: "element:b" })]);
+  expect(text(editor, "a")).toBe("a0");
+});
+
+it("tracks unseen changes from the version an async read actually showed when the person reverts in between", () => {
+  const { editor, tools, type, write } = setup();
+  type("b", "b1");
+  const shownVersion = { version: editor.version, deck: editor.deck };
+  // Before the async read reports back, the person reverts b to b0.
+  type("b", "b0");
+  tools.shown(shownVersion, ["s0"]);
+  // The agent saw b="b1", not b="b0", so editing b at the latest version must still conflict.
+  const result = write(editor.version, "b", "agent");
+  expect(result.isError).toBe(true);
+  expect(toolError(result).code).toBe("edit-conflict");
+});
+
+it("does not take the agent's own write for an unseen change when an older picture arrives after it", () => {
+  const { editor, tools, type, write } = setup();
+  const drawn = { version: editor.version, deck: editor.deck };
+  expect(write(drawn.version, "a", "agent").isError).toBe(false);
+  tools.shown(drawn, ["s0"]);
+  expect(write(editor.version, "a", "agent again").isError).toBe(false);
+  // What the person makes of it after the write is unseen all the same.
+  type("a", "person");
+  tools.shown(drawn, ["s0"]);
+  expect(toolError(write(editor.version, "a", "agent once more")).code).toBe("edit-conflict");
+  expect(text(editor, "a")).toBe("person");
+});

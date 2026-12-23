@@ -47,3 +47,29 @@ it("refuses a version and a change that an agent kept from before the document w
   expect(await again.call("revert_change", { changeId })).toEqual({ code: "change-unknown" });
   expect(again.session.editor.deck.slides[0]!.notes).toBe("newer");
 });
+
+it("returns the committed version from applyViewEdit even if ingest advances the version afterward", async () => {
+  const { applyViewEdit } = await import("./view-edit.ts");
+  const { ImageTransfer } = await import("./image-transfer.ts");
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s"));
+  const file = officeSdk.saveDocument(deck, {});
+  const document = await SlideDocument.open(path, {
+    read: async () => file,
+    exists: async () => true,
+    write: async () => {},
+    remove: async () => {},
+  });
+  const model = createModel(document, 10);
+  const reply = await applyViewEdit(model, {
+    baseVersion: 10,
+    operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "from view" } }],
+    images: {},
+  });
+  expect(reply.version).toBe(11);
+
+  const transfer = new ImageTransfer();
+  const img = new Uint8Array([1, 2, 3]);
+  transfer.remember({ a1: img });
+  expect(transfer.take({ a1: new Uint8Array([1, 2, 3]) })).toEqual({});
+});

@@ -175,6 +175,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   };
   let bridgeFailure: string | undefined;
   const resolveEditor = async (model: OpenDocument, panel: vscode.WebviewPanel) => {
+    let disposed = false;
+    let ready: { promise: Promise<void>; resolve(): void } | undefined;
+    // Register disposal before any await so closing the tab early cannot leak panels or autoSave.
+    panel.onDidDispose(() => {
+      disposed = true;
+      model.panels.delete(panel);
+      if (!model.panels.size) {
+        model.autoSave?.dispose();
+        delete model.autoSave;
+      }
+      ready?.resolve();
+      model.ready.delete(panel);
+      for (const p of model.requests.values()) p.reject(toolError("editor-closed", "The editor view closed."));
+      model.requests.clear();
+    });
     // The slide editor works without AI integration. Each editor that opens tries again, and shows a reason once.
     if (vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length)
       await ensureBridge().catch((error: unknown) => {
@@ -183,6 +198,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         bridgeFailure = message;
         void vscode.window.showWarningMessage(`Ptica AI integration is not available: ${message}`);
       });
+    if (disposed) return;
     model.panels.add(panel);
     if (!model.autoSave) {
       model.autoSave = new DocumentAutoSave({
@@ -213,22 +229,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     const promise = new Promise<void>((resolve) => {
       resolveReady = resolve;
     });
-    const ready = { promise, resolve: resolveReady };
+    ready = { promise, resolve: resolveReady };
     model.ready.set(panel, ready);
     model.transfers.set(panel, new ImageTransfer());
     const focusActiveCanvas = () => {
       if (model.panels.has(panel) && panel.active && panel.visible) void post(panel, { kind: "focus_canvas" });
     };
     panel.onDidChangeViewState(() => {
-      if (panel.active && panel.visible) void ready.promise.then(focusActiveCanvas);
+      if (panel.active && panel.visible) void ready!.promise.then(focusActiveCanvas);
     });
     panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "dist")] };
     const js = panel.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, "dist/webview.js"));
     // A style of the same document, whose CSSOM can be read, so that a PNG export takes only the declarations that apply.
     const css = await readFile(vscode.Uri.joinPath(context.extensionUri, "dist/editor.css").fsPath, "utf8");
-    const nonce = randomBytes(16).toString("hex");
-    const editorLayout = vscode.workspace.getConfiguration("ptica").get("editorLayout") === "canvas" ? "canvas" : "standard";
-    panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-layout="${editorLayout}"><div id="app" class="ptica-editor"></div><div id="error" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
+    if (disposed) return;
     // VS Code drops the listener with the panel. A subscription of the extension would keep the document until VS Code ends.
     panel.webview.onDidReceiveMessage(async (received: unknown) => {
       let message: ReturnType<typeof hostReceives>;
@@ -251,7 +265,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         const value = await dispatch(model, request, panel);
         if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, value });
         if (request.method === "ready") {
-          ready.resolve();
+          ready!.resolve();
           focusActiveCanvas();
         }
       } catch (error) {
@@ -259,17 +273,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, ...replyError(error) });
       }
     });
-    panel.onDidDispose(() => {
-      model.panels.delete(panel);
-      if (!model.panels.size) {
-        model.autoSave?.dispose();
-        delete model.autoSave;
-      }
-      ready.resolve();
-      model.ready.delete(panel);
-      for (const p of model.requests.values()) p.reject(toolError("editor-closed", "The editor view closed."));
-      model.requests.clear();
-    });
+    const nonce = randomBytes(16).toString("hex");
+    const editorLayout = vscode.workspace.getConfiguration("ptica").get("editorLayout") === "canvas" ? "canvas" : "standard";
+    panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-layout="${editorLayout}"><div id="app" class="ptica-editor"></div><div id="error" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
   };
   context.subscriptions.push(...registerSlideEditor({ createModel, resolveEditor, requestView, showVersion, postFileState }));
   const register = (name: string, run: (...args: unknown[]) => unknown) =>
@@ -614,7 +620,11 @@ const hostHandlers: {
 } = {
   ready: async () => true,
   state: async (model, _, panel) => snapshot(model, panel ?? viewPanel(model), true),
-  transact: applyViewEdit,
+  transact: async (model, args, panel) => {
+    const result = await applyViewEdit(model, args);
+    if (panel && Object.keys(args.images).length) model.transfers.get(panel)?.remember(args.images);
+    return result;
+  },
   undo: async () => {
     await vscode.commands.executeCommand("undo");
     return true;

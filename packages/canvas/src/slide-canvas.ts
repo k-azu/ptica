@@ -552,7 +552,9 @@ export class SlideCanvas {
     // The pointer holds the gesture in progress. It changes the selection only through select and selectCells.
     this._pointer = new CanvasPointer(host);
     this._keys = new CanvasKeys(host);
-    this._rulers = new CanvasRulers(this._marqueeLayer, (marginLeft, indent) => this._editing?.formatParagraph({ marginLeft, indent }));
+    this._rulers = new CanvasRulers(this._marqueeLayer, (marginLeft, indent) => {
+      if (this._editable()) this._editing?.formatParagraph({ marginLeft, indent });
+    });
     if (options.findPanel !== false) this._marqueeLayer.append(this._finder.panel);
     this._surface.addEventListener("scroll", () => this._updateRulers(), { passive: true });
     root.replaceChildren(this._surface, this._marqueeLayer, this._status);
@@ -1120,7 +1122,13 @@ export class SlideCanvas {
       const data = await this._stage.captureCustomData(id);
       if (!current()) return false;
       const now = locateElement(editor.deck, id)?.element;
-      if (now?.type !== "custom" || !sameJson(now.data, element.data) || !this.canExecute("edit")) {
+      if (
+        now?.type !== "custom" ||
+        now.extension !== element.extension ||
+        now.dataVersion !== element.dataVersion ||
+        !sameJson(now.data, element.data) ||
+        !this.canExecute("edit")
+      ) {
         this._setStatus(refusalText("document-changed"), true);
         return false;
       }
@@ -1188,6 +1196,11 @@ export class SlideCanvas {
   lockEditing(locked: boolean): void {
     if (this._editingLocked === locked) return;
     this._editingLocked = locked;
+    if (locked) {
+      this._pointer.cancel();
+      if (this._model.brush) this._update((model) => ({ ...model, brush: null }));
+      if (this._model.mode.kind !== "select" && (!this._busy || this._model.mode.kind !== "text")) this.exitMode();
+    }
     this._round.state = true;
     this._store.invalidate();
   }
@@ -1311,7 +1324,7 @@ export class SlideCanvas {
 
   /** 選んだ要素を px 単位で動かす。続けて動かした分は1回の Undo で戻す。 */
   private _nudge(dx: number, dy: number): void {
-    if (!this._selection.length) return;
+    if (!this._selection.length || !this._editable()) return;
     const scale = this._emuPerPx();
     this._commit(moveBy(this.editor.deck, [...this._selection], dx * scale, dy * scale), "移動", `nudge:${this._selection.join(",")}`);
   }

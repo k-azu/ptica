@@ -4,6 +4,7 @@
 import {
   createEmptyDeck,
   createFrame,
+  createGroup,
   createImage,
   createParagraph,
   createShape,
@@ -618,5 +619,16 @@ describe("find and replace", () => {
     canvas.setDocument(other, {});
     canvas.find.replaceCurrent("BAD");
     expect(other.deck.slides[0]!.notes).toBe("abold");
+  });
+
+  it("selects the outermost group when a search matches text inside a group", () => {
+    const deck = sampleDeck("hello");
+    deck.slides[0] = {
+      ...deck.slides[0]!,
+      elements: [createGroup("g", [textBox("t", "hello")])],
+    };
+    const { canvas } = mount([], deck);
+    canvas.find.search("hello", {});
+    expect([canvas.state.slideId, canvas.state.selection]).toEqual(["A", ["g"]]);
   });
 });

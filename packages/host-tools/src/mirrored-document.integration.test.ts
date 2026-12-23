@@ -431,4 +431,16 @@ describe("random interleavings of the person, the agent and their messages", () 
     expect(overtaken).toBeGreaterThan(10);
     expect(refused).toBeGreaterThan(3);
   });
+
+  it("does not clear behind when a stale full-document snapshot arrives", () => {
+    const start = createEmptyDeck();
+    start.slides = [createSlide("s1")];
+    const mirror = new MirroredDocument(2, start);
+    // Receive a patch with a version gap (baseVersion 3 > latest 2) so mirror becomes behind.
+    mirror.receive({ baseVersion: 3, version: 4, operations: [{ type: "setSlideProps", slideId: "s1", props: { notes: "gap" } }] });
+    expect(mirror.behind).toBe(true);
+    // A stale full snapshot (version 1 < latest 2) must not clear behind.
+    mirror.receive({ version: 1, deck: start });
+    expect(mirror.behind).toBe(true);
+  });
 });

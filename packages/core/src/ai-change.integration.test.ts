@@ -1229,4 +1229,49 @@ describe("random histories of an agent and a person", () => {
       expect(editor.deck, `trial ${trial}`).toEqual(sample);
     }
   });
+
+  it("refuses a multi-step section revert that would introduce a duplicate ID instead of producing an invalid deck", () => {
+    const editor = open(2);
+    person(editor, ...addSection(editor.deck, "sec1", "One", "s1"));
+    person(editor, ...addSection(editor.deck, "sec2", "Two", "s2"));
+    const step1 = write(editor, deleteSection(editor.deck, "sec2"))!;
+    const step2 = write(editor, renameSection(editor.deck, "sec1", "Renamed"))!;
+    // The person creates an element whose ID collides with the deleted section sec2.
+    person(editor, { type: "insertElement", slideId: "s1", parentId: null, index: 0, element: box("sec2", "collide") });
+    const taken: AiChange = { id: "c-sec", title: "Sections", steps: [step1, step2] };
+    const result = revertOperations(taken, editor.deck);
+    expect(result.refused.some((d) => d.code === "duplicate-id")).toBe(true);
+    if (result.operations.length) expect(editor.transact({ operations: result.operations }).ok).toBe(true);
+  });
+
+  it("recomputes incremental changeState when another slide adds a custom reference to the change's element", () => {
+    const editor = open(2);
+    const step = write(editor, [{ type: "insertElement", slideId: "s1", parentId: null, index: 0, element: box("nt", "init") }])!;
+    const taken: AiChange = { id: "c-ref", title: "Add shape", steps: [step] };
+    person(editor, { type: "setElementProps", elementId: "nt", props: { text: text("edited") } });
+    const beforeDeck = editor.deck;
+    const beforeState = changeState(taken, beforeDeck);
+    // Add a custom element on s2 that references nt on s1.
+    person(editor, {
+      type: "insertElement",
+      slideId: "s2",
+      parentId: null,
+      index: 0,
+      element: {
+        type: "custom",
+        id: "ref-holder",
+        name: "",
+        role: "none",
+        description: "",
+        extension: "test:ref",
+        dataVersion: 1,
+        frame: createFrame(0, 0, 900000, 300000),
+        data: {},
+        references: { assets: {}, elements: { source: "nt" } },
+      },
+    });
+    const full = changeState(taken, editor.deck, beforeState.standing);
+    const incremental = changeState(taken, editor.deck, beforeState.standing, { deck: beforeDeck, state: beforeState });
+    expect(incremental).toEqual(full);
+  });
 });

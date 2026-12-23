@@ -75,7 +75,7 @@ export function createModel(document: SlideDocument, initialVersion = firstVersi
   model = {
     document,
     session,
-    images: document.data.images,
+    images: Object.assign(Object.create(null), document.data.images),
     stagedImages: Object.create(null),
     panels: new Set(),
     ready: new Map(),

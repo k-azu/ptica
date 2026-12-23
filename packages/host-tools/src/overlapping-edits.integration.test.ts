@@ -70,7 +70,9 @@ function vscode(deck = sample()): Host {
     call: (name, input) => session.run(name, input),
     changes: () => session.changes.list(),
     deck: () => session.editor.deck,
-    edit: (operations) => session.apply(operations, session.editor.version),
+    edit: async (operations) => {
+      await session.apply(operations, session.editor.version);
+    },
     revert: (id) => session.revert(id),
     async undo() {
       if (at > 0) session.ingest(versions[--at]!);

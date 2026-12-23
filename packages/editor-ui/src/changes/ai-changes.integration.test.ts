@@ -286,3 +286,42 @@ it("marks a collapsed section that hides a slide with a dot", async () => {
   app.ui.canvas.selectSlide(2);
   expect(header("b").hasAttribute("data-unseen")).toBe(false);
 });
+
+it("keeps the selection bubble hidden during comparison updates and restores it when comparison closes", async () => {
+  app.ui.canvas.insertBasic("text");
+  app.ui.canvas.exitMode("text");
+  const bubble = () => root.querySelector<HTMLElement>(".pg-bubble")!;
+  expect(bubble().hidden).toBe(false);
+  await app.write([notes("s1", "一")], { title: "変更" });
+  toastButton("確認する").click();
+  await app.settle();
+  expect(bubble().hidden).toBe(true);
+  // A document update while comparing must not reveal the bubble behind the comparison pane.
+  await app.write([notes("s2", "二")], { title: "追加" });
+  expect(bubble().hidden).toBe(true);
+  root
+    .querySelector<HTMLElement>(".pg-compare-pane")!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await app.settle();
+  expect(bubble().hidden).toBe(false);
+});
+
+it("ignores an older comparison reply that resolves after a newer one", async () => {
+  await app.write([notes("s1", "一")], { title: "一つ目" });
+  await app.write([notes("s2", "二")], { title: "二つ目" });
+  const [second, first] = app.tools.changes.list();
+  const realCompare = app.tools.changes.compare.bind(app.tools.changes);
+  let resolveFirst!: (value: ReturnType<typeof realCompare>) => void;
+  const firstPending = new Promise<ReturnType<typeof realCompare>>((resolve) => {
+    resolveFirst = resolve;
+  });
+  vi.spyOn(app.tools.changes, "compare").mockImplementation((id) => (id === first!.id ? (firstPending as never) : realCompare(id)));
+  cardButton("一つ目", "確認する").click();
+  cardButton("二つ目", "確認する").click();
+  await app.settle();
+  expect(root.querySelector(".pg-compare-bar-title")?.textContent).toBe("二つ目");
+  resolveFirst(realCompare(first!.id));
+  await app.settle();
+  expect(root.querySelector(".pg-compare-bar-title")?.textContent).toBe("二つ目");
+  expect(second!.title).toBe("二つ目");
+});

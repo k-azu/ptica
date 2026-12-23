@@ -196,7 +196,18 @@ function tableBorderFields(
       const drawn = borders.length > 0 && borders.every((border) => sameJson(border, line));
       button.setAttribute("aria-pressed", String(drawn));
       button.disabled = !borders.length;
-      button.onclick = () => canvas.tables.setBorders(table.id, target, drawn ? { kind: "none" } : line);
+      button.onclick = () => {
+        const own = currentTable(canvas, table.id);
+        if (!own) return;
+        const currentRange = canvas.tables.formatRange(own);
+        const currentLine = pen.line(own, currentRange);
+        const currentCells = new Map(own.cells.map((cell) => [cell.id, cell]));
+        const currentBorders = tableBorderSides(own, currentRange, target).map(
+          ({ cellId, side }) => currentCells.get(cellId)!.borders[side],
+        );
+        const currentDrawn = currentBorders.length > 0 && currentBorders.every((border) => sameJson(border, currentLine));
+        canvas.tables.setBorders(table.id, target, currentDrawn ? { kind: "none" } : currentLine);
+      };
     }
     grid.append(button);
   }
@@ -205,28 +216,37 @@ function tableBorderFields(
 
   // Changing the pen changes no border. The change event redraws the panel and the bubble with the new pen.
   fields.onChange((event) => {
+    const own = currentTable(canvas, table.id);
+    if (!own) return;
+    const currentRange = canvas.tables.formatRange(own);
     const edit = color && colorEdit(event, color);
-    if (edit && edit.kind !== "none") pen.change(table, range, { color: applyColorEdit(line.color, edit) });
+    if (edit && edit.kind !== "none") pen.change(own, currentRange, { color: applyColorEdit(pen.line(own, currentRange).color, edit) });
     else if (event.target === width) {
       // A width the document cannot store would make every button fail, so the pen keeps its width instead.
       const points = width.value.trim() ? propertyNumber(width) : Number.NaN;
       if (Number.isFinite(points) && points > 0 && points <= MAX_BORDER_POINTS)
-        pen.change(table, range, { width: Math.round(points * EMU_PER_POINT) });
-    } else if (event.target === dash) pen.change(table, range, { dash: dash.value as TableLine["dash"] });
+        pen.change(own, currentRange, { width: Math.round(points * EMU_PER_POINT) });
+    } else if (event.target === dash) pen.change(own, currentRange, { dash: dash.value as TableLine["dash"] });
   });
 }
 
 /** Fill of the selected cells and the border pen for the bubble. */
 export function tableCellControls(canvas: SlideCanvas, table: TableElement, pen: TableBorderPen): TableCellControls {
-  const range = () => canvas.tables.formatRange(table);
+  const initialRange = canvas.tables.formatRange(table);
   return {
     fill: shownFill(canvas, table),
     setFill: (edit) => canvas.tables.setCellStyle(table.id, (cell) => ({ fill: applyFillEdit(cell.fill, edit) })),
-    borderColor: pen.line(table, range()).color,
+    borderColor: pen.line(table, initialRange).color,
     setBorderColor: (edit) => {
-      if (edit.kind !== "none") pen.change(table, range(), { color: applyColorEdit(pen.line(table, range()).color, edit) });
+      const own = currentTable(canvas, table.id);
+      if (!own || edit.kind === "none") return;
+      const currentRange = canvas.tables.formatRange(own);
+      pen.change(own, currentRange, { color: applyColorEdit(pen.line(own, currentRange).color, edit) });
     },
-    borderOptions: (panel) => tableBorderFields(new PropertyFields(panel), canvas, table, pen, false),
+    borderOptions: (panel) => {
+      const own = currentTable(canvas, table.id) ?? table;
+      tableBorderFields(new PropertyFields(panel), canvas, own, pen, false);
+    },
   };
 }
 
@@ -316,7 +336,15 @@ export function tableActions(canvas: SlideCanvas, table: TableElement): BubbleAc
     return cell ? run(cell) : [];
   };
   actions.push(
-    action("セルを結合", "mergeCells", (own) => mergeTableCells(canvas.editor.deck, id, canvas.tables.formatRange(own)), true),
+    action(
+      "セルを結合",
+      "mergeCells",
+      (own) => {
+        const range = canvas.tables.range(own);
+        return range ? mergeTableCells(canvas.editor.deck, id, range) : [];
+      },
+      true,
+    ),
     action(
       "結合を解除",
       "splitCell",

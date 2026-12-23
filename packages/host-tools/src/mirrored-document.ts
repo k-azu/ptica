@@ -18,7 +18,7 @@ export interface EditToSend {
 }
 
 /** A change that the host committed, or its whole document at a version. */
-type HostChange = { baseVersion: number; version: number; operations: readonly Operation[] } | { version: number; deck: Deck };
+export type HostChange = { baseVersion: number; version: number; operations: readonly Operation[] } | { version: number; deck: Deck };
 
 /** How the view gets to the document it must show: with operations for its editor, or by opening the document. */
 export interface ViewUpdate {
@@ -194,9 +194,10 @@ export class MirroredDocument {
   #settle(): void {
     this.#sending = undefined;
     for (const change of this.#received.splice(0)) {
+      if (change.version < this.#version) continue;
       // Messages keep their order, so a whole document holds every change that was missing before it.
       if ("deck" in change) this.#behind = false;
-      if (change.version <= this.#version) continue;
+      if (change.version === this.#version) continue;
       if ("deck" in change) {
         this.#host = change.deck;
         this.#changes = undefined;

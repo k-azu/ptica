@@ -306,7 +306,10 @@ export class FormatPanel {
       if (event.target !== this.#typing?.field) return;
       const { redraw } = this.#typing;
       this.#typing = undefined;
-      if (redraw) this._propertyTimer = setTimeout(() => this.renderPanels());
+      if (redraw) {
+        clearTimeout(this._propertyTimer);
+        this._propertyTimer = setTimeout(() => this.renderPanels());
+      }
     });
     // 文字の編集中にマウスで操作したかどうか。キーボードで操作したときは、操作した欄へフォーカスを戻す（読み上げ・連続入力のため）。
     let pointer = false;
@@ -573,6 +576,15 @@ export class FormatPanel {
   /** The person let go of a control of the panel, or the color picker closed. */
   propertyEditEnded(): void {
     if (this.#redrawAfterDrag) this.renderPanels();
+  }
+
+  /** Clears transient typing/note/redraw state when switching to another document. */
+  resetTransientState(): void {
+    clearTimeout(this._propertyTimer);
+    this.#typing = undefined;
+    this.#notes = undefined;
+    this.#redrawAfterDrag = false;
+    this._propertyContext = "";
   }
 
   renderPanels(immediate = false): void {

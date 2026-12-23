@@ -10,7 +10,7 @@ import { coreValidation } from "./check-schemas.ts";
 import type { Operation, OperationOf } from "./drawing-operations.ts";
 import type { Deck, Section, Slide, SlideElement, TextBody } from "./drawing-view.ts";
 import { RULES } from "./edit-rules.ts";
-import { elementIds, mapElementReferences, mapElements, referenceResolves, walkElements } from "./element-traits.ts";
+import { documentIds, elementIds, mapElementReferences, mapElements, referenceResolves, uniqueId, walkElements } from "./element-traits.ts";
 import { followHeaderFooter } from "./header-footer.ts";
 import { mergeById } from "./rebase/merge-by-id.ts";
 import { rebaseFrom } from "./rebase.ts";
@@ -97,8 +97,8 @@ export function rebaseOver(
         }
       } catch (error) {
         dropped.push(index);
-        const errors = [diagnosticOf(error)];
-        if (!homeless(op, next, latest)) refused.push({ ...step, errors });
+        const diagnostic = diagnosticOf(error);
+        if (!homeless(op, next, latest, diagnostic)) refused.push({ ...step, errors: [diagnostic] });
       }
     intended = next;
   }
@@ -144,9 +144,10 @@ function diagnosticOf(error: unknown): Diagnostic {
 }
 
 /** Whether an element has nowhere to come back to: its slide is gone, or its group with everything else that was in it. */
-function homeless(op: Operation, next: Deck, latest: Deck): boolean {
-  if (op.type !== "insertElement") return false;
+function homeless(op: Operation, next: Deck, latest: Deck, error: Diagnostic): boolean {
+  if (op.type !== "insertElement" || error.code !== "not-found") return false;
   if (op.parentId === null) return !latest.slides.some((slide) => slide.id === op.slideId);
+  if (locateElement(latest, op.parentId)) return false;
   return !childrenOf(next, op).some((sibling) => sibling !== op.element.id && locateElement(latest, sibling));
 }
 
@@ -338,15 +339,23 @@ function placeNear(
   op: OperationOf<"insertSlide" | "moveSlide" | "insertElement" | "moveElement">,
   { next, latest, unplaced }: Documents,
 ): Operation[] {
+  let placed = op;
+  if ("parentId" in op && op.parentId !== null) {
+    const parent = locateElement(latest, op.parentId);
+    if (parent) {
+      const slideId = latest.slides[parent.slideIndex]!.id;
+      if (slideId !== op.slideId) placed = { ...op, slideId };
+    }
+  }
   const id =
-    op.type === "insertSlide"
-      ? op.slide.id
-      : op.type === "moveSlide"
-        ? op.slideId
-        : op.type === "insertElement"
-          ? op.element.id
-          : op.elementId;
-  const siblings = (deck: Deck) => ("parentId" in op ? childrenOf(deck, op) : deck.slides.map((slide) => slide.id));
+    placed.type === "insertSlide"
+      ? placed.slide.id
+      : placed.type === "moveSlide"
+        ? placed.slideId
+        : placed.type === "insertElement"
+          ? placed.element.id
+          : placed.elementId;
+  const siblings = (deck: Deck) => ("parentId" in placed ? childrenOf(deck, placed) : deck.slides.map((slide) => slide.id));
   const [beside, now] = [siblings(next), siblings(latest)];
   const at = now.indexOf(id);
   const others = now.filter((sibling) => sibling !== id);
@@ -356,8 +365,8 @@ function placeNear(
   const first = Math.max(-1, ...before!) + 1;
   const last = Math.min(others.length, ...after!);
   // Where the orders cross, the nearest sibling before it decides.
-  if (first > last) return [{ ...op, index: before!.at(-1)! + 1 }];
-  return at >= first && at <= last ? [] : [{ ...op, index: last }];
+  if (first > last) return [{ ...placed, index: before!.at(-1)! + 1 }];
+  return at >= first && at <= last ? [] : [{ ...placed, index: last }];
 }
 
 /** The elements directly on the slide, or in the group on it. */
@@ -373,7 +382,11 @@ function withCellIds(op: OperationOf<"insertTableAxis">, deck: Deck): Operation 
   const table = locateElement(deck, op.elementId)?.element;
   if (table?.type !== "table") return op;
   const most = Math.max(table.columns.length, table.rows.length);
-  const ids = [...op.cellIds, ...Array.from({ length: most }, (_, i) => `${op.axisId}.${i + 1}`)];
+  const used = documentIds(deck);
+  for (const id of op.cellIds) used.add(id);
+  const prefix = op.axisId.slice(0, 100);
+  const extra = Array.from({ length: Math.max(0, most - op.cellIds.length) }, () => uniqueId(used, (n) => `${prefix}.${n + 1}`));
+  const ids = [...op.cellIds, ...extra];
   // Merged cells span the new row or column, so only trying tells how many cells it adds.
   for (let count = 0; count <= most; count++) {
     const candidate = { ...op, cellIds: ids.slice(0, count) };
