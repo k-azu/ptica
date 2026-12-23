@@ -143,10 +143,10 @@ const mastersOf = (deck: Deck): Need[] => [
 ];
 const surfaces = (deck: Deck) => [...deck.slides, ...(deck.masterLayouts ?? []), ...(deck.masters ?? [])];
 
-/** What the slides, layouts and masters that changed need and did not need before. */
+/** What the slides, layouts, masters and settings that changed need and did not need before. */
 function newNeeds(before: Deck, after: Deck): Set<Need> {
   const known = new Map(surfaces(before).map((surface) => [surface.id, surface]));
-  const needs = new Set<Need>();
+  const needs = new Set(before.defaultMasterLayoutId === after.defaultMasterLayoutId ? [] : defaultLayout(after));
   for (const surface of surfaces(after)) {
     const old = known.get(surface.id);
     if (old !== surface) for (const need of needsOf(surface)) if (!old || !needsOf(old).has(need)) needs.add(need);
@@ -154,6 +154,7 @@ function newNeeds(before: Deck, after: Deck): Set<Need> {
   return needs;
 }
 
+const defaultLayout = ({ defaultMasterLayoutId: id }: Deck): Need[] => (id ? [`layout:${id}`] : []);
 const idOf = (need: Need) => need.slice(need.indexOf(":") + 1);
 const listed = (deck: Deck, need: Need): readonly { id: string }[] =>
   (need.startsWith("asset:") ? deck.assets : need.startsWith("layout:") ? deck.masterLayouts : deck.masters) ?? [];
@@ -313,7 +314,7 @@ function takeBack(steps: readonly Undoing[], deck: Deck, part: readonly Undoing[
       let result = undo(missing);
       if (missing.size) {
         // An operation whose own target is gone needs nothing any more.
-        const used = new Set(surfaces(result.deck).flatMap((surface) => [...needsOf(surface)]));
+        const used = new Set([...surfaces(result.deck).flatMap((surface) => [...needsOf(surface)]), ...defaultLayout(result.deck)]);
         const needed = new Set([...missing].filter((need) => used.has(need)));
         if (needed.size < missing.size) result = undo(needed);
       }

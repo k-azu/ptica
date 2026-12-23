@@ -26,6 +26,7 @@ import {
   type Deck,
   deleteMasterLayout,
   deleteSection,
+  deleteSlideMaster,
   Editor,
   getTextBody,
   insertText,
@@ -38,6 +39,7 @@ import {
   replaceTextRange,
   revertOperations,
   type SlideElement,
+  setDefaultMasterLayout,
   setPageNumbering,
   setPlainText,
   standingWithout,
@@ -355,6 +357,21 @@ describe("taking a change back", () => {
       revert(editor, taken);
       expect(layoutNames(editor)).toEqual([first, "mine", ...rest, "mine too"]);
       expect(states(editor, taken)).toEqual({ deck: "taken back" });
+    });
+
+    it("brings the default layout back with its master, which the person deleted once the change named another", () => {
+      const editor = withMaster();
+      person(editor, ...setDefaultMasterLayout(editor.deck, "m.layout1"));
+      const start = editor.deck;
+      const steps = [write(editor, addStandardMaster(editor.deck, "ai"))!];
+      steps.push(write(editor, setDefaultMasterLayout(editor.deck, "ai.layout1"))!);
+      const taken: AiChange = { id: "c1", title: "Change", steps };
+      person(editor, ...deleteSlideMaster(editor.deck, "m"));
+      revert(editor, taken);
+      expect(editor.deck.defaultMasterLayoutId).toBe("m.layout1");
+      expect(editor.deck.masters!.map(({ id }) => id)).toEqual(["m"]);
+      expect(editor.deck.masterLayouts!.map(({ id }) => id)).toEqual(["m.layout1"]);
+      expect(editor.deck).toMatchObject({ slides: start.slides });
     });
 
     it("takes a layout and a later write that uses it back together", () => {
