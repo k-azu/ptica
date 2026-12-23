@@ -70,17 +70,28 @@ function insertSlot(deck: Deck, slide: Slide, kind: HeaderFooterKind, settings: 
 }
 
 /**
- * 文書全体のフッターと日付を設定し、全スライドの枠を揃える。枠のない枠は足し、無効にした枠は消す。
- * 自動の日付の text は、呼び出し側が dateFieldText で求めた現在の表示を渡す（Coreは時計を読まない）。
+ * Sets the footer and the date of the whole document, and gives every slide the slots to match: a missing one is added, and
+ * one that is turned off is removed. For an automatic date, the caller passes the current display that dateFieldText gives
+ * as its text, since the core does not read the clock.
  */
 export function setHeaderFooter(deck: Deck, settings: HeaderFooter): Operation[] {
   if (settings.footer.text.includes("\n") || settings.date.text.includes("\n"))
     throw new OperationError("invalid-header-footer", "Use a single line for footer and date text.");
-  const operations: Operation[] = [{ type: "setDeckProps", props: { headerFooter: settings } }];
+  return [{ type: "setDeckProps", props: { headerFooter: settings } }, ...slotOperations(deck, settings, () => true)];
+}
+
+/** The operations that give the slots of the slides what the settings say, for the slots that `follows` picks. */
+function slotOperations(
+  deck: Deck,
+  settings: HeaderFooter,
+  follows: (slide: Slide, kind: HeaderFooterKind, slot: ShapeElement | undefined) => boolean,
+): Operation[] {
+  const operations: Operation[] = [];
   const ids = documentIds(deck);
   for (const slide of deck.slides)
     for (const kind of ["date", "footer"] as const) {
       const slot = headerFooterElement(slide, kind);
+      if (!follows(slide, kind, slot)) continue;
       if (!shown(settings, kind)) {
         if (slot) operations.push({ type: "deleteElement", elementId: slot.id });
       } else if (!slot) operations.push(insertSlot(deck, slide, kind, settings, ids));
@@ -95,6 +106,24 @@ export function setHeaderFooter(deck: Deck, settings: HeaderFooter): Operation[]
         });
     }
   return operations;
+}
+
+/**
+ * The operations that take the slots along when an edit written for `start` turns the settings of `current` into those of
+ * `deck`. The edit does not know the slides that came after `start`, whose slots the editor made by the settings of
+ * `current`. A slot with another text stays.
+ */
+export function followHeaderFooter(start: Deck, current: Deck, deck: Deck): Operation[] {
+  const { headerFooter: from } = current;
+  const known = new Set(start.slides.map((slide) => slide.id));
+  const newer = new Set(current.slides.flatMap((slide) => (known.has(slide.id) ? [] : [slide.id])));
+  const text = (slot: ShapeElement) =>
+    slot.text?.paragraphs.flatMap((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n"))).join("");
+  return slotOperations(
+    deck,
+    deck.headerFooter ?? EMPTY_HEADER_FOOTER,
+    (slide, kind, slot) => newer.has(slide.id) && (slot ? shown(from, kind) && text(slot) === from![kind].text : !shown(from, kind)),
+  );
 }
 
 const EMPTY_HEADER_FOOTER: HeaderFooter = { footer: { enabled: false, text: "" }, date: { enabled: false, mode: "auto", text: "" } };

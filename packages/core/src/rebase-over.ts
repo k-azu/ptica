@@ -11,6 +11,7 @@ import type { Operation, OperationOf } from "./drawing-operations.ts";
 import type { Deck, Section, Slide, SlideElement, TextBody } from "./drawing-view.ts";
 import { RULES } from "./edit-rules.ts";
 import { mapElementReferences, mapElements, referenceResolves, walkElements } from "./element-traits.ts";
+import { followHeaderFooter } from "./header-footer.ts";
 import { mergeById } from "./rebase/merge-by-id.ts";
 import { rebaseFrom } from "./rebase.ts";
 import { mergeSections } from "./sections.ts";
@@ -60,7 +61,7 @@ export function rebaseOver(
   if (selected.ok) {
     const rebased = rebaseFrom(start, selected.operations, current);
     if (rebased.ok) {
-      const { operations: taken, deck, wrong } = check(current, () => rebased.operations);
+      const { operations: taken, deck, wrong } = check(start, current, () => rebased.operations);
       if (!wrong) return { operations: taken, deck, dropped: [], conflict: false };
     }
   }
@@ -88,7 +89,7 @@ export function rebaseOver(
       }
     intended = next;
   }
-  const kept = allowed(current, placed, (deck) => mergeSections([{ before: start, after: intended }], current, deck));
+  const kept = allowed(start, current, placed, (deck) => mergeSections([{ before: start, after: intended }], current, deck));
   for (const step of placed) if (!kept.steps.includes(step)) dropped.push(step.index);
   // The picked operations can fail to stand apart from the others on a document that nobody else changed.
   const conflict = selected.ok || !rebaseFrom(start, operations, current).ok;
@@ -111,12 +112,17 @@ interface Checked {
 }
 
 /** The steps that the editor takes on the document, with the operations that settle what they leave behind. */
-function allowed(current: Deck, steps: readonly Step[], sections: (deck: Deck) => Section[] | null): Checked & { steps: readonly Step[] } {
+function allowed(
+  start: Deck,
+  current: Deck,
+  steps: readonly Step[],
+  sections: (deck: Deck) => Section[] | null,
+): Checked & { steps: readonly Step[] } {
   type Attempt = Checked & { steps: readonly Step[] };
   const attempt = (candidate: readonly Step[]): Attempt => {
     const operations = candidate.flatMap((step) => step.operations);
     const wanted = candidate.some((step) => step.sections) ? sections : undefined;
-    return { ...check(current, () => settled(current, operations, wanted)), steps: candidate };
+    return { ...check(start, current, () => settled(current, operations, wanted)), steps: candidate };
   };
   let best = attempt(steps);
   // Leave out the step without which the fewest errors stay, so that steps that only work together stay together. The
@@ -144,9 +150,9 @@ function allowed(current: Deck, steps: readonly Step[], sections: (deck: Deck) =
 const ANY_MODEL = { ...coreValidation, acceptsFocusArea: true };
 
 /** What the editor would make of the operations. Without an earlier operation that was left out, one can fail to apply. */
-function check(current: Deck, operations: () => readonly Operation[]): Checked {
+function check(start: Deck, current: Deck, operations: () => readonly Operation[]): Checked {
   try {
-    const completed = complete(current, operations());
+    const completed = complete(start, current, operations());
     const errors = [...semanticChecks(completed.deck, undefined, ANY_MODEL)].flat().filter(({ severity }) => severity === "error");
     return { ...completed, wrong: errors.length };
   } catch (error) {
@@ -156,10 +162,11 @@ function check(current: Deck, operations: () => readonly Operation[]): Checked {
 }
 
 /**
- * The operations with those of the editor's rules. The page numbers and the other slots that a rule hides from the hooks
- * are left to the editor, which writes them again in any case. Throws an OperationError when an operation does not apply.
+ * The operations with those that the footers of newer slides and the rules of the editor add. The page numbers and the
+ * other slots that a rule hides from the hooks are left to the editor, which writes them again in any case. Throws an
+ * OperationError when an operation does not apply.
  */
-function complete(current: Deck, operations: readonly Operation[]): Pick<Checked, "operations" | "deck"> {
+function complete(start: Deck, current: Deck, operations: readonly Operation[]): Pick<Checked, "operations" | "deck"> {
   const result: Operation[] = [];
   let deck = current;
   let changes: Changes = emptyChanges();
@@ -170,6 +177,7 @@ function complete(current: Deck, operations: readonly Operation[]): Pick<Checked
     result.push(op);
   };
   for (const op of operations) apply(op);
+  if (!sameJson(deck.headerFooter, current.headerFooter)) for (const op of followHeaderFooter(start, current, deck)) apply(op);
   if (sameJson(deck, current)) return { operations: [], deck: current };
   for (const rule of RULES) if (!rule.hiddenFromHooks) for (const op of rule.derive(current, deck, { operations, changes })) apply(op);
   return { operations: result, deck };

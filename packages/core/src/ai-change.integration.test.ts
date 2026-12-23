@@ -29,6 +29,7 @@ import {
   deleteSlideMaster,
   Editor,
   getTextBody,
+  headerFooterElement,
   insertText,
   locateElement,
   moveBy,
@@ -40,6 +41,7 @@ import {
   revertOperations,
   type SlideElement,
   setDefaultMasterLayout,
+  setHeaderFooter,
   setPageNumbering,
   setPlainText,
   standingWithout,
@@ -492,6 +494,27 @@ describe("taking a change back", () => {
     const taken = change(editor, addSlide(editor.deck, "n", 1));
     person(editor, ...addSlide(editor.deck, "mine", 0));
     expect(states(editor, taken)).toEqual({ "slide:n": "applied" });
+  });
+
+  it("takes the footers back on the slides that the person added since, except one with a text of its own", () => {
+    const footer = (value: string) =>
+      ({ footer: { enabled: true, text: value }, date: { enabled: false, mode: "fixed", text: "" } }) as const;
+    const footers = (editor: Editor) => editor.deck.slides.map((slide) => headerFooterElement(slide, "footer")?.id);
+    const added = open(1);
+    const adds = change(added, setHeaderFooter(added.deck, footer("AI")));
+    person(added, ...addSlide(added.deck, "n", 1));
+    person(added, ...addSlide(added.deck, "m", 2));
+    person(added, ...setPlainText(added.deck, { elementId: "m-footer" }, "mine"));
+    expect(footers(added)).toEqual(["s1-footer", "n-footer", "m-footer"]);
+    revert(added, adds);
+    expect(footers(added)).toEqual([undefined, undefined, "m-footer"]);
+
+    const edited = open(1);
+    person(edited, ...setHeaderFooter(edited.deck, footer("before")));
+    const edits = change(edited, setHeaderFooter(edited.deck, footer("AI")));
+    person(edited, ...addSlide(edited.deck, "n", 1));
+    revert(edited, edits);
+    expect(["s1-footer", "n-footer"].map((id) => plain(edited.deck, id))).toEqual(["before", "before"]);
   });
 
   it("does not take a slide that joins or leaves a section for an edit of the section", () => {
