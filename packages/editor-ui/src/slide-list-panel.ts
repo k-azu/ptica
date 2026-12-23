@@ -266,10 +266,15 @@ export class SlideListPanel {
     return true;
   }
 
+  /** The items of the menu of a slide. The slides can change while the menu is open, so each item finds its place when it runs. */
   private _slideItems(index: number): (MenuItem | null)[] {
     const ids = [...this.canvas.state.slides.ids],
-      slots = slideMoveTargets(this.canvas.editor.deck, ids),
+      hidden = allSlidesHidden(this.canvas.editor.deck, ids),
       targetSlideId = this.canvas.editor.deck.slides[index]?.id;
+    const afterTarget = () => {
+      const { slides } = this.canvas.editor.deck;
+      return slides.findIndex((s) => s.id === targetSlideId) + 1 || slides.length;
+    };
     const action = (label: string, run: () => Operation[], disabled = false): MenuItem => ({
       label,
       disabled,
@@ -279,12 +284,10 @@ export class SlideListPanel {
       },
     });
     return [
-      action("スライドを追加", () =>
-        addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, Math.min(index + 1, this.canvas.editor.deck.slides.length)),
-      ),
+      action("スライドを追加", () => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, afterTarget())),
       {
         label: "レイアウトから追加",
-        run: () => this._host.openSlideLayout(Math.min(index + 1, this.canvas.editor.deck.slides.length)),
+        run: () => this._host.openSlideLayout(afterTarget()),
       },
       { label: "レイアウトを変更", disabled: !ids.length, run: () => this._host.openLayoutChange() },
       action(
@@ -296,8 +299,8 @@ export class SlideListPanel {
       ...(!this._options.designMode
         ? [
             action(
-              allSlidesHidden(this.canvas.editor.deck, ids) ? "スライドを再表示" : "スライドを非表示",
-              () => toggleSlidesHidden(this.canvas.editor.deck, ids),
+              hidden ? "スライドを再表示" : "スライドを非表示",
+              () => (allSlidesHidden(this.canvas.editor.deck, ids) === hidden ? toggleSlidesHidden(this.canvas.editor.deck, ids) : []),
               !ids.length,
             ),
           ]
@@ -340,18 +343,15 @@ export class SlideListPanel {
       null,
       ...(
         [
-          ["スライドを前へ", slots.previous],
-          ["スライドを後へ", slots.next],
-          ["スライドを先頭へ", 0],
-          ["スライドを末尾へ", this.canvas.editor.deck.slides.length],
-        ] as const
-      ).map(([label, target]) =>
-        action(
-          label,
-          () => moveSlides(this.canvas.editor.deck, ids, target),
-          !ids.length || !moveSlides(this.canvas.editor.deck, ids, target).length,
-        ),
-      ),
+          ["スライドを前へ", (deck) => slideMoveTargets(deck, ids).previous],
+          ["スライドを後へ", (deck) => slideMoveTargets(deck, ids).next],
+          ["スライドを先頭へ", () => 0],
+          ["スライドを末尾へ", (deck) => deck.slides.length],
+        ] satisfies [string, (deck: Deck) => number][]
+      ).map(([label, target]) => {
+        const move = () => moveSlides(this.canvas.editor.deck, ids, target(this.canvas.editor.deck));
+        return action(label, move, !ids.length || !move().length);
+      }),
     ];
   }
 
@@ -649,6 +649,10 @@ export class SlideListPanel {
       disabled,
       run: () => this.canvas.editStructure(run, { label, keepSlides: [...this.canvas.state.slides.ids] }),
     });
+    const move = (by: -1 | 1) => () => {
+      const { deck } = this.canvas.editor;
+      return moveSection(deck, id, (deck.sections ?? []).findIndex((s) => s.id === id) + by);
+    };
     const collapse = (collapsed: boolean) => {
       this._collapsedSections = new Set(collapsed ? sections.map((s) => s.id) : []);
       this.update(this.canvas.shownDeck(), false);
@@ -661,8 +665,8 @@ export class SlideListPanel {
         action("セクションとスライドを削除", () => deleteSection(this.canvas.editor.deck, id)),
         action("すべてのセクションを解除", () => [{ type: "setDeckProps", props: { sections: null } }]),
         null,
-        action("セクションを上へ", () => moveSection(this.canvas.editor.deck, id, index - 1), index === 0),
-        action("セクションを下へ", () => moveSection(this.canvas.editor.deck, id, index + 1), index === sections.length - 1),
+        action("セクションを上へ", move(-1), index === 0),
+        action("セクションを下へ", move(1), index === sections.length - 1),
         null,
         { label: "すべて折りたたむ", run: () => collapse(true) },
         { label: "すべて展開", run: () => collapse(false) },

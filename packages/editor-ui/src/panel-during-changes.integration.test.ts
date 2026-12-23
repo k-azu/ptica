@@ -363,3 +363,48 @@ it.each(["edit", "document"] as const)(
     expect(a()).toMatchObject({ line: { color: { kind: "theme", value: "accent1" }, width: 50800 } });
   },
 );
+
+describe("a menu of the slide list that was open while the agent changed the slides", () => {
+  const ids = () => deck().slides.map((one) => one.id);
+  const sections = [
+    { id: "x", name: "X", slideIds: ["s1"] },
+    { id: "y", name: "Y", slideIds: ["s2"] },
+  ];
+  const openMenu = (selector: string) =>
+    root.querySelector(selector)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  const choose = (label: string) =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === label)!.click();
+
+  it("adds and moves slides beside the slide that the menu is for", () => {
+    open([]);
+    openMenu('.pg-thumb[data-slide-id="s1"]');
+    agent.edit({ type: "insertSlide", index: 0, slide: createSlide("new") });
+    choose("スライドを追加");
+    expect(ids()).toEqual(["new", "s1", expect.any(String), "s2"]);
+    ui.canvas.undo();
+    expect(ids()).toEqual(["new", "s1", "s2"]);
+    openMenu('.pg-thumb[data-slide-id="s2"]');
+    agent.edit({ type: "insertSlide", index: 0, slide: createSlide("newer") });
+    choose("スライドを前へ");
+    expect(ids()).toEqual(["newer", "new", "s2", "s1"]);
+  });
+
+  it("leaves a slide hidden that the agent hid meanwhile", () => {
+    open([]);
+    openMenu('.pg-thumb[data-slide-id="s1"]');
+    agent.edit(setSlide({ hidden: true }));
+    choose("スライドを非表示");
+    expect(slide().hidden).toBe(true);
+  });
+
+  it("moves a section from where it is by now", () => {
+    open([], () => [{ type: "setDeckProps", props: { sections } }]);
+    openMenu('.pg-section-header[data-section-id="y"]');
+    agent.edit(
+      { type: "insertSlide", index: 0, slide: createSlide("new") },
+      { type: "setDeckProps", props: { sections: [{ id: "z", name: "Z", slideIds: ["new"] }, ...sections] } },
+    );
+    choose("セクションを上へ");
+    expect(deck().sections!.map((section) => section.id)).toEqual(["z", "y", "x"]);
+  });
+});
