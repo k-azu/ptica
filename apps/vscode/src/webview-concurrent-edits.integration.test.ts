@@ -290,6 +290,7 @@ it("shows the document of the host after a refusal that arrives while the person
   // The person goes on with the text that the view shows, so the words of the refused edit go to the host again.
   expect(host.text("a")).toBe("Hello1変換");
   expect(shown("a")).toBe("Hello1変換");
+  expect(errors()).toBe("Invalid operation.");
   await host.commit([setText("b", "By the agent")]);
   await settle();
   expect([shown("a"), shown("b")]).toEqual(["Hello1変換", "By the agent"]);
