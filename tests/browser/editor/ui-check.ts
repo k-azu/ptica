@@ -331,7 +331,7 @@ test("ui-check", async ({ context }) => {
     // The check is that nothing overflows after the layout changes, which a wait on a state cannot show.
     await page.waitForTimeout(100);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `横にはみ出さない: ${width}`);
-    for (const selector of [".pg-header-actions", ".pg-toolbar", ".pg-dock > select", ".pg-canvas"]) {
+    for (const selector of [".pg-header-actions", ".pg-toolbar", ".pg-footer-end", ".pg-canvas"]) {
       const box = await page.locator(selector).boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${width}: ${selector} ${JSON.stringify(box)}`);
     }
@@ -601,7 +601,7 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
       .count(),
     0,
   );
-  assert.equal(await page.locator('.pg-dock [data-command-menu="表示"]').count(), 1);
+  assert.equal(await page.locator('.pg-footer [data-command-menu="表示"]').count(), 1);
   assert.equal(await page.locator('.pg-toolbar [aria-label="書式のコピー"]').count(), 0);
   await title.click();
   await input.fill("../別の場所");

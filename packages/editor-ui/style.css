@@ -29,7 +29,7 @@ body {
   --pg-slide-nav-inset: 0px;
   --pg-right: 280px;
   display: grid;
-  grid-template: "header header header" 54px "slides workspace inspector" minmax(0, 1fr) "footer footer footer" 28px / var(--pg-left) minmax(
+  grid-template: "header header header" 54px "slides workspace inspector" minmax(0, 1fr) "slides footer inspector" 28px / var(--pg-left) minmax(
       0,
       1fr
     ) var(--pg-right);
@@ -644,24 +644,20 @@ body {
   top: auto;
   bottom: calc(100% + 14px);
 }
-.pg-dock > .pg-menu .pg-menu-panel {
-  top: auto;
-  bottom: calc(100% + 9px);
-  left: auto;
-  right: 0;
-}
 .pg-toolbar .pg-menu-panel :is(button, summary) {
   flex-direction: row;
   font-size: 12px;
 }
+.pg-footer-end .pg-menu-panel {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: auto;
+  right: 0;
+  color: var(--pg-text);
+}
 .pg-toolbar .pg-menu:last-child .pg-menu-panel {
   left: auto;
   right: 0;
-}
-.pg-dock > select {
-  max-width: 115px;
-  font-size: 11px;
-  background: transparent;
 }
 .pg-inspector {
   grid-area: inspector;
@@ -1405,7 +1401,8 @@ input[data-color-alpha]::-moz-color-swatch {
   }
   .pg-slide-panel {
     position: absolute;
-    top: 54px;
+    /* Placed in its own grid area, which reaches from the header down past the footer. */
+    top: 0;
     bottom: 28px;
     left: 0;
     width: 196px;
@@ -1418,9 +1415,6 @@ input[data-color-alpha]::-moz-color-swatch {
   .pg-document-title {
     --pg-title-max: 90px;
   }
-  .pg-dock > select {
-    max-width: 80px;
-  }
 }
 @media (max-width: 640px) {
   .ptica-editor {
@@ -1428,7 +1422,7 @@ input[data-color-alpha]::-moz-color-swatch {
   }
   .pg-inspector {
     position: absolute;
-    top: 54px;
+    top: 0;
     bottom: 28px;
     right: 0;
     width: min(280px, 85vw);
@@ -2911,28 +2905,37 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
   opacity: 0.35;
   cursor: default;
 }
-#error:not(:empty) {
-  position: fixed;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 85%;
-  padding: 10px 16px;
-  background: #a12835;
-  color: #fff;
-  border-radius: 8px;
-  z-index: 100;
+/* The right end of the footer: − 画面に合わせる +, after what else the footer offers. */
+.pg-footer-end {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-#error button {
   flex: none;
-  padding: 2px 10px;
-  border: 1px solid rgb(255 255 255 / 60%);
-  border-radius: 6px;
-  background: transparent;
+  gap: 6px;
+  margin-left: auto;
+}
+.pg-zoom {
+  display: flex;
+  align-items: center;
+}
+.ptica-editor .pg-footer-end > button,
+.ptica-editor .pg-footer-end > .pg-menu > summary,
+.ptica-editor .pg-footer-end > .pg-zoom > * {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 11px;
   color: inherit;
-  font: inherit;
-  cursor: pointer;
+  background: transparent;
+}
+/* 表示 ▾ */
+.ptica-editor .pg-footer-end .pg-menu > summary {
+  flex-direction: row-reverse;
+  gap: 2px;
+}
+.ptica-editor .pg-footer-end summary svg {
+  width: 12px;
+  height: 12px;
+}
+.ptica-editor .pg-footer-end .pg-zoom select {
+  max-width: 118px;
+  padding-inline: 4px;
 }
