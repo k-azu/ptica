@@ -685,3 +685,25 @@ it("leaves the focus in the slide list when the person presses a slide there whi
   expect(pane().dataset.mode).toBeUndefined();
   expect(focused).toEqual([thumb]);
 });
+
+it("names only the values that changed when a text comes back with its properties in another order", async () => {
+  setup();
+  const element = canvas().editor.deck.slides[0]!.elements[0]!;
+  if (element.type !== "shape") throw new Error();
+  const reversed = (value: unknown): unknown =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value)
+            .reverse()
+            .map(([key, item]) => [key, reversed(item)]),
+        )
+      : Array.isArray(value)
+        ? value.map(reversed)
+        : value;
+  const text = structuredClone(element.text!);
+  const [run] = text.paragraphs[0]!.inlines;
+  if (run?.type !== "text") throw new Error();
+  run.style.bold = !run.style.bold;
+  await look([{ type: "setElementProps", elementId: "s1-text", props: { text: reversed(text) } }]);
+  expect(allRows()).toEqual(["テキストの太字なし→あり"]);
+});

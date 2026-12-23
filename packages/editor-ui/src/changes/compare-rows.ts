@@ -375,20 +375,16 @@ function valueChanges<T extends object>(
   const changes: CompareRow[] = [];
   const unwritten = new Set<string>();
   for (const key of Object.keys(names) as (keyof T & string)[]) {
-    // The values a side has, each once and in a fixed order, so that only a value that differs makes a line.
-    const distinct = (values: readonly T[]) =>
-      [...new Map(values.map((value) => [JSON.stringify(value[key] ?? null), value[key]]))].sort(([a], [b]) =>
-        a < b ? -1 : a > b ? 1 : 0,
-      );
-    const was = distinct(from).map(([, value]) => value),
-      now = distinct(to).map(([, value]) => value);
-    if (
-      sameJson(
-        distinct(from).map(([json]) => json),
-        distinct(to).map(([json]) => json),
-      )
-    )
-      continue;
+    // The values a side has, each once, so that only a value that differs makes a line.
+    const has = (values: readonly unknown[], value: unknown) => values.some((other) => sameJson(other ?? null, value ?? null));
+    const distinct = (values: readonly T[]) => {
+      const found: T[typeof key][] = [];
+      for (const value of values) if (!has(found, value[key])) found.push(value[key]);
+      return found;
+    };
+    const was = distinct(from),
+      now = distinct(to);
+    if (was.length === now.length && was.every((value) => has(now, value))) continue;
     const { name, write } = names[key]!;
     const wrote = (values: unknown[]) =>
       values.length === 1 && values[0] !== undefined && values[0] !== null ? write?.(values[0] as never) : undefined;
