@@ -448,7 +448,7 @@
     "export interface DeckOutline { metadata?: Deck[\"metadata\"]; version: number; slideSize: { width: number; height: number }; pageNumbering?: Deck[\"pageNumbering\"]; headerFooter?: Deck[\"headerFooter\"]; defaultMasterLayoutId?: string; sections?: Deck[\"sections\"]; fonts: Deck[\"theme\"][\"fonts\"]; assets: Pick<Deck[\"assets\"][number], \"id\" | \"mimeType\" | \"pixelWidth\" | \"pixelHeight\">[]; designs?: { masters: { id: string; name: string; theme: Deck[\"theme\"] }[]; layouts: { id: string; name: string; masterId: string }[] }; themes: ThemeSummary[]; slides: { masterLayoutId?: string; hidden?: boolean; id: string; index: number; theme: string; elements: ElementSummary[] }[] }",
     "export declare class DeckToolError extends Error",
     "export type DeckToolErrorCode = keyof typeof DECK_TOOL_ERRORS",
-    "export interface DeckTools { readonly definitions: ReturnType<typeof toolDefinitions>; readonly changes: ChangeLog; execute(name: string, input: unknown): ToolResult; executeAsync(name: string, input: unknown, host: DeckToolsHost): Promise<ToolResult>; run(name: string, input: unknown): ToolOutcome; runAsync(name: string, input: unknown, host: DeckToolsHost): Promise<ToolOutcome> }",
+    "export interface DeckTools { readonly definitions: ReturnType<typeof toolDefinitions>; readonly changes: ChangeLog; execute(name: string, input: unknown): ToolResult; executeAsync(name: string, input: unknown, host: DeckToolsHost): Promise<ToolResult>; run(name: string, input: unknown): ToolOutcome; runAsync(name: string, input: unknown, host: DeckToolsHost): Promise<ToolOutcome>; shown(version: { version: number; deck: Deck }, slideIds: readonly string[]): void }",
     "export interface DeckToolsHost { assets?: readonly ImageAsset[]; layout?(deck: Deck, command: LayoutCommand): Promise<Operation[]>; measure?(proposal: Proposal): Promise<Operation[]>; settle?(): Promise<void>; commit?(proposal: Proposal): Promise<boolean> }",
     "export interface DeckToolsOptions { measureText?: (deck: Deck, body: TextBody, width: number)=> TextExtent; snapshotLimit?: number; fonts?: FontCheckOptions; prepareSvg?: SvgPreparer; changeId?: ()=> string }",
     "export declare function expandDesignCommand(deck: Deck, command: DesignCommand, extensions?: ExtensionRegistry, prepareSvg?: SvgPreparer): Operation[]",
@@ -1761,7 +1761,8 @@
     "readonly sdk: SlideSdk",
     "readonly write: (deck: Deck, change: { mergeKey?: string }, isCurrent: ()=> boolean)=> Promise<boolean>",
     "revert(id: string, keys?: readonly string[]): Promise<boolean>",
-    "run(name: string, input: unknown, view?: Omit<DeckToolsHost, \"commit\">): Promise<ToolOutcome>"
+    "run(name: string, input: unknown, view?: Omit<DeckToolsHost, \"commit\">): Promise<ToolOutcome>",
+    "shown(version: { version: number; deck: Deck }, slideIds: readonly string[]): void"
   ],
   "@ptica/host-tools#MirroredDocument": [
     "accepted({ version, operations }: { version: number; operations?: readonly Operation[]| undefined }): void",

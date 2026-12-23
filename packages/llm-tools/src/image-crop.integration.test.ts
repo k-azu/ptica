@@ -12,7 +12,8 @@ function setup() {
   const editor = new Editor(deck);
   const tools = createDeckTools(editor);
   const run = (edits: unknown[]) => {
-    const result = toolValue(tools.execute("edit_deck", { baseVersion: editor.version, title: "画像", edits }));
+    const { version } = toolValue(tools.execute("read_deck", { includePt: true }));
+    const result = toolValue(tools.execute("edit_deck", { baseVersion: version, title: "画像", edits }));
     if (result.error) throw new Error(JSON.stringify(result));
   };
   const image = () => editor.deck.slides[0]!.elements.find((e) => e.id === "img") as ImageElement;

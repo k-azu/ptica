@@ -31,7 +31,6 @@ interface Host {
   call(name: string, input: unknown): Promise<ToolOutcome>;
   changes(): ChangeEntry[];
   deck(): Deck;
-  version(): number;
   edit(operations: Operation[]): Promise<void>;
   /** The person takes a change back. */
   revert(id: string): Promise<boolean>;
@@ -46,7 +45,6 @@ function playground(deck = sample()): Host {
     call: (name, input) => tools.runAsync(name, input, {}),
     changes: () => tools.changes.list(),
     deck: () => editor.deck,
-    version: () => editor.version,
     async edit(operations) {
       const result = editor.transact({ origin: "user", operations });
       if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(" / "));
@@ -72,7 +70,6 @@ function vscode(deck = sample()): Host {
     call: (name, input) => session.run(name, input),
     changes: () => session.changes.list(),
     deck: () => session.editor.deck,
-    version: () => session.editor.version,
     edit: (operations) => session.apply(operations, session.editor.version),
     revert: (id) => session.revert(id),
     async undo() {
@@ -97,9 +94,15 @@ const moving: Operation[] = [
   },
 ];
 
-/** The ID of the change that the edits made, or the code of the error. */
-async function write(host: Host, edits: unknown[], baseVersion = host.version(), changeId?: string): Promise<string> {
-  const outcome = await host.call("edit_deck", { baseVersion, title: "AI", edits, ...(changeId ? { changeId } : {}) });
+/** The agent reads the whole document, as it does before it edits what the person may have changed. Returns the version. */
+async function read(host: Host): Promise<number> {
+  for (const { id } of host.deck().slides) await host.call("read_deck", { slideId: id });
+  return ((await host.call("read_deck", {})) as { value: { version: number } }).value.version;
+}
+/** The ID of the change that the edits made, or the code of the error. Without a version, the agent reads the document first. */
+async function write(host: Host, edits: unknown[], baseVersion?: number, changeId?: string): Promise<string> {
+  const version = baseVersion ?? (await read(host));
+  const outcome = await host.call("edit_deck", { baseVersion: version, title: "AI", edits, ...(changeId ? { changeId } : {}) });
   return outcome.ok ? (outcome.value as { changeId: string }).changeId : `error:${outcome.error.body.code}`;
 }
 function body(deck: Deck) {

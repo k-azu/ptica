@@ -65,6 +65,21 @@ function blockedTarget(op: Operation, deck: Deck): Target | null {
   return null;
 }
 
+/** The document after each operation, and which operation changed a target last. */
+function trace(steps: readonly Deck[]) {
+  // Only locating a conflict needs the intermediate indexes. Share them across conflict reports.
+  const indexes: Index[] = [];
+  const at = (i: number) => {
+    indexes[i] ??= index(steps[i]!);
+    return indexes[i];
+  };
+  const changedBy = (target: Target) => {
+    for (let i = steps.length - 1; i > 0; i--) if (differs(target, at(i - 1), at(i))) return i - 1;
+    return steps.length - 2;
+  };
+  return { at, changedBy };
+}
+
 const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 
 /**
@@ -83,6 +98,32 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
     });
   }
   return rebaseFrom(start, proposal, current);
+}
+
+/** The targets that an edit of `after` could write over: those that differ from `before`, without the deleted ones. */
+export function changedTargets(before: Deck, after: Deck): string[] {
+  if (before === after) return [];
+  const [from, to] = [index(before), index(after)];
+  return [...changed(from, to)].filter((target) => target.startsWith("deck:") || to.holders.has(target) || to.orders.has(target));
+}
+
+/**
+ * The conflicts of operations with changes that `deck` holds already, but that the author of the operations does not know
+ * of. `unknown` tells whether a target, as {@link changedTargets} names it, has such a change.
+ */
+export function unknownConflicts(deck: Deck, operations: readonly Operation[], unknown: (target: string) => boolean): Conflict[] {
+  const steps = [deck];
+  for (const op of operations) steps.push(applyOperation(steps.at(-1)!, op).deck);
+  const { at, changedBy } = trace(steps);
+  return [...changed(at(0), at(operations.length))]
+    .filter(unknown)
+    .map((target) => ({
+      index: changedBy(target),
+      code: "concurrent-edit" as const,
+      target,
+      message: `${sentence(describe(target, at(0)))} was changed concurrently.`,
+    }))
+    .sort((x, y) => x.index - y.index);
 }
 
 /**
@@ -106,20 +147,10 @@ export function rebaseFrom(start: Deck, proposal: readonly Operation[], current:
       };
     }
   }
-  // Only locating a conflict needs the intermediate indexes. Share them across conflict reports.
-  const indexes: Index[] = [];
-  const proposed = (i: number) => {
-    indexes[i] ??= index(steps[i]!);
-    return indexes[i];
-  };
+  const { at: proposed, changedBy } = trace(steps);
   const [b, l, p] = [proposed(0), index(current), proposed(proposal.length)];
   const human = changed(b, l);
   const own = changed(b, p);
-  // The operation that last changed a target in the proposal.
-  const changedBy = (target: Target) => {
-    for (let i = proposal.length; i > 0; i--) if (differs(target, proposed(i - 1), proposed(i))) return i - 1;
-    return proposal.length - 1;
-  };
   const deleted = (target: Target) => b.holders.has(target) && !l.holders.has(target);
   const conflict = (target: Target, at: number, message: string): Conflict => ({
     index: at,

@@ -135,6 +135,10 @@ export class DocumentSession {
   run(name: string, input: unknown, view: Omit<DeckToolsHost, "commit"> = {}): Promise<ToolOutcome> {
     return this.#tools.runAsync(name, input, { ...view, commit: (proposal) => this.#exclusive(() => this.#commit(proposal, {})) });
   }
+  /** Tells the tools which slides a tool of the host showed to an agent, as DeckTools.shown does. */
+  shown(version: { version: number; deck: Deck }, slideIds: readonly string[]): void {
+    this.#tools.shown(version, slideIds);
+  }
   /**
    * Take a change of an agent back for the person, whole or only the parts with the given keys, as one ordinary edit.
    * Returns false when none of it is in the document any more.

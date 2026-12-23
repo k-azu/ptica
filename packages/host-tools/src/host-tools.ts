@@ -263,6 +263,8 @@ async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_sl
       results.push({ slideId, mimeType, data, issues });
     }
   }
+  // Only a picture shows what the slides hold. The issues of inspect_slide name elements without their content.
+  host.session.shown({ deck, version }, name === "render_slide" ? ids : []);
   const latest = host.session.editor.version;
   const head = { version, ...(latest !== version ? { latestVersion: latest } : {}) };
   return params.single ? { ...head, ...results[0] } : { ...head, slides: results };

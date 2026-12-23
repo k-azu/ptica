@@ -63,6 +63,7 @@ const RESULT_FIELDS = new Set([
   "custom",
   "editedSince",
   "error",
+  "read",
   "slides",
   "suggestions",
   "takenBack",

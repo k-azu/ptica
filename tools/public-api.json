@@ -981,6 +981,7 @@
     "changeListLevel",
     "changeState",
     "changeTableAxis",
+    "changedTargets",
     "checkFonts",
     "clearTableCells",
     "commonSchemaNames",
@@ -1195,6 +1196,7 @@
     "underlineFor",
     "ungroupElements",
     "uniformCellBorders",
+    "unknownConflicts",
     "upsertMasterLayout",
     "upsertSlideMaster",
     "validateDeck",
@@ -2103,7 +2105,7 @@
     "showScope",
     "showSlideSettings"
   ],
-  "@ptica/host-tools#DocumentSession": ["apply", "changes", "editor", "ingest", "revert", "run", "sdk", "write"],
+  "@ptica/host-tools#DocumentSession": ["apply", "changes", "editor", "ingest", "revert", "run", "sdk", "shown", "write"],
   "@ptica/host-tools#MirroredDocument": [
     "accepted",
     "behind",

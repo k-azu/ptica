@@ -50,7 +50,9 @@ export function editedByAi(root: HTMLElement, deck: StandardEditorOptions["deck"
       return tools;
     },
     async write(edits, about = {}) {
-      tools.execute("read_deck", {});
+      // The agent reads everything first, since the person can have changed any of it.
+      tools.execute("read_deck", { includeDesigns: true });
+      for (const { id } of ui.canvas.editor.deck.slides) tools.execute("read_deck", { slideId: id });
       const { changeId } = toolValue(tools.execute("edit_deck", { baseVersion: ui.canvas.editor.version, title: "変更", ...about, edits }));
       await settle();
       return changeId;

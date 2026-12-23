@@ -127,7 +127,10 @@ describe("changes", () => {
 
   it("keeps every change right through undo, take-backs and edits of the same content", () => {
     const { editor, tools } = setup();
-    const change = (text: string) => toolValue(edit(tools, editor.version, [write("t1", text)], { title: text })).changeId as string;
+    const change = (text: string) => {
+      const { version } = toolValue(tools.execute("read_deck", { slideId: "s1" }));
+      return toolValue(edit(tools, version, [write("t1", text)], { title: text })).changeId as string;
+    };
     /** The titles of the changes that are in the document. */
     const applied = () =>
       tools.changes

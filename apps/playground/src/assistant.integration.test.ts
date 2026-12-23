@@ -169,6 +169,8 @@ describe("an edit of the AI", () => {
     // The card takes the change back through the tools of the document that is open.
     [...pg.aside.querySelectorAll<HTMLButtonElement>(".pg-change-card button")].find((b) => b.textContent === "元に戻す")!.click();
     await vi.waitFor(() => expect(pg.tools.changes.list()).toMatchObject([{ parts: [{ applied: false }] }]));
+    // The person took back what the agent wrote, so the agent reads the text again before it edits it.
+    await pg.callTool("read_deck", { elementIds: ["title"] });
     const saved = pg.save();
     const busy = vi.spyOn(pg, "personBusy", "get").mockReturnValue(true);
     const late = write("遅い");

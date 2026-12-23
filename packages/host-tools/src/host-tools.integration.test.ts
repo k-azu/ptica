@@ -3,7 +3,18 @@ import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import { Editor } from "@ptica/extension-office/app-api";
 // MCPの共通層を、描画・計測を置き換えたホストと実際の文書セッションで通す。
 // VSCodeの拡張ホストと評価の頭なしページは同じ層を使うので、ここで公開定義と誤りの形を固定する。
-import { createEmptyDeck, createSlide, points, type Section } from "@ptica/extension-office/model";
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  type Operation,
+  points,
+  type Section,
+} from "@ptica/extension-office/model";
 import { createDeckTools } from "@ptica/llm-tools";
 import { createSlideSdk } from "@ptica/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -164,6 +175,35 @@ it("waits for the person before a call, and again before it writes", async () =>
     throw new ToolError({ error: "The user is composing text.", code: "editor-busy" });
   };
   expect(await failure(call("read_deck"))).toMatchObject({ code: "editor-busy" });
+});
+
+it("takes the version of a picture or an inspection as a base, but only a picture for a read of what the person changed", async () => {
+  const { session, host, call } = setup();
+  const label = (id: string, text: string) =>
+    createTextBox(id, createFrame(0, 0, 100000, 100000), createTextBody([createParagraph([createTextRun(text)])]));
+  const person = (...operations: Operation[]) => session.apply(operations, session.editor.version);
+  await person({ type: "insertElement", slideId: "s1", parentId: null, index: 0, element: label("t1", "text") });
+  await call("read_deck");
+  await person({ type: "setElementProps", elementId: "t1", props: { name: "person" } });
+  const write = (baseVersion: number) =>
+    call("edit_deck", { baseVersion, title: "x", edits: [{ type: "setPlainText", elementId: "t1", text: "agent" }] });
+  // The person goes on in another slide while the host works for the call.
+  const meanwhile = () => person({ type: "setSlideProps", slideId: "s2", props: { notes: `${session.editor.version}` } });
+  host.inspect = async () => {
+    await meanwhile();
+    return { issues: [] };
+  };
+  const inspected = (await call("inspect_slide", { slideId: "s1" })) as { version: number };
+  expect(inspected.version).toBeLessThan(session.editor.version);
+  expect(await failure(write(inspected.version))).toMatchObject({
+    code: "edit-conflict",
+    conflicts: [{ target: "element:t1" }],
+    read: [{ tool: "read_deck", arguments: { elementIds: ["t1"] } }],
+  });
+  const other = (await call("render_slide", { slideId: "s2" })) as { version: number };
+  expect(await failure(write(other.version))).toMatchObject({ code: "edit-conflict" });
+  const drawn = (await call("render_slide", { slideId: "s1" })) as { version: number };
+  expect(await write(drawn.version)).toMatchObject({ changes: { elements: ["t1"] } });
 });
 
 it("render_slide draws one slide of a document with sections", async () => {

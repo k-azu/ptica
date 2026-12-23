@@ -30,6 +30,10 @@ const CUSTOM_DATA_LIMIT = 4000;
 const objectLength = memoizeOnSnapshot((data: object) => JSON.stringify(data).length);
 const dataLength = (data: unknown) => (typeof data === "object" && data !== null ? objectLength(data) : JSON.stringify(data).length);
 
+/** Whether the view leaves out what an element holds: the cells of a table, or the data of a large custom element. */
+export const leavesOut = (el: SlideElement, { cells = true } = {}): boolean =>
+  el.type === "table" ? !cells : el.type === "custom" && dataLength(el.data) > CUSTOM_DATA_LIMIT;
+
 /**
  * 要約では既定値の項目を省く（読み取りは会話に残り、毎ターン送り直すため）。省いた項目の値は次のとおりで、
  * read_deckの説明にも同じ値を書く: bold=false、align=left、verticalAlign=top、insets=すべて0、wrap=true、

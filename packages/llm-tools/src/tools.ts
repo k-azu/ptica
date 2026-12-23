@@ -74,10 +74,19 @@ import {
   upsertSlideMaster,
   validateOperations,
 } from "@ptica/core/app-api";
-import { attachedFrame, deriveTextBoxLayout, emptyChanges, imageSource, mergeChanges, tableCellsInRange } from "@ptica/core/engine";
+import {
+  attachedFrame,
+  type Conflict,
+  deriveTextBoxLayout,
+  emptyChanges,
+  imageSource,
+  mergeChanges,
+  tableCellsInRange,
+} from "@ptica/core/engine";
 import { OPERATIONS } from "@ptica/core/operations";
 import { checkValue, type ModelValidation } from "@ptica/core/validation";
 import type { Static, TSchema } from "typebox";
+import { AgentView, elementTargets } from "./agent-view.ts";
 import { type ChangeLog, unknownChange, type Write, WrittenChanges } from "./change-log.ts";
 import { colorShorthand, contentColor } from "./content-format.ts";
 import {
@@ -87,6 +96,7 @@ import {
   EditDeckInput,
   GetEditSchemaInput,
   GetExtensionsInput,
+  MAX_READ_ELEMENTS,
   ReadDeckInput,
   type Rect,
   RevertChangeInput,
@@ -96,7 +106,7 @@ import {
 import { type DesignCommand, designCommandSteps, expandDesignCommand } from "./design-content.ts";
 import { editHelp, editLookup, searchEditHelp } from "./edit-help.ts";
 import { expandLayout, type LayoutCommand, type SvgPreparer } from "./layout.ts";
-import { pt, readPoints } from "./read-points.ts";
+import { leavesOut, pt, readPoints } from "./read-points.ts";
 import { outline, overview, slideThemeSummary } from "./read-view.ts";
 import { addTableContent, insertTableColumn, insertTableRow } from "./table-content.ts";
 import { DeckToolError, editError, fail } from "./tool-error.ts";
@@ -165,6 +175,12 @@ export interface DeckTools {
   run(name: string, input: unknown): ToolOutcome;
   /** run, with what the host does for the call, as executeAsync. */
   runAsync(name: string, input: unknown, host: DeckToolsHost): Promise<ToolOutcome>;
+  /**
+   * Tells the tools of a result that a tool of the host gave an agent: the version that it names, and the slides whose
+   * elements it showed as that version has them, such as in a picture. The agent can then edit on that version. What the
+   * user changed elsewhere stays unread, so that an edit of it is refused until the agent reads it.
+   */
+  shown(version: { version: number; deck: Deck }, slideIds: readonly string[]): void;
 }
 
 /** How often a write starts over because the document keeps changing before it is refused. */
@@ -178,16 +194,8 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
   let built: ReturnType<typeof toolDefinitions> | undefined;
   const definitions = () => (built ??= toolDefinitions(editor.extensions));
   const changes = new WrittenChanges(editor, options);
-  /** The document of each version that an agent knows, which an edit can name as its base. */
-  const snapshots = new Map<number, Deck>();
-  const remember = (version = editor.version, deck = editor.deck) => {
-    snapshots.delete(version);
-    snapshots.set(version, deck);
-    for (const version of snapshots.keys()) if (snapshots.size > (options.snapshotLimit ?? 20)) snapshots.delete(version);
-  };
-  /** The document of a version that an agent read or wrote, or of the current one. */
-  const base = (version: number): Deck | DeckToolError =>
-    snapshots.get(version) ?? (version === editor.version ? editor.deck : unavailable(version, editor.version));
+  const agentView = new AgentView(editor, options.snapshotLimit ?? 20);
+  const base = (version: number): Deck | DeckToolError => agentView.base(version) ?? unavailable(version, editor.version);
 
   const fontIssues = (deck: Deck) =>
     checkFonts(deck, options.fonts).map(({ code, font, message, targets }) => ({ code, font, message, ...(targets ? { targets } : {}) }));
@@ -200,12 +208,19 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     };
   };
   function readDeck(input: Static<typeof ReadDeckInput>): unknown {
-    remember();
     const { slideId, elementId, elementIds, includeElements, includePt, includeDesigns, includePalette, includeModel, includeFonts } =
       input;
     const { deck } = editor;
     const head = { version: editor.version };
     const designs = includeDesigns ? { masters: deck.masters ?? [], masterLayouts: deck.masterLayouts ?? [] } : {};
+    /** The result shows these targets. The overview also shows the settings of the deck, but it only lists the designs. */
+    const show = (targets: readonly string[], settings = false) => {
+      const shown = new Set(targets);
+      agentView.show((target) => {
+        if (target === "deck:masters" || target === "deck:masterLayouts") return !!includeDesigns;
+        return shown.has(target) || (settings && !/^(?:element|slide|order):./u.test(target));
+      });
+    };
     if (elementId !== undefined && elementIds !== undefined) return fail("invalid-input", "Specify either elementId or elementIds.");
     if (elementIds !== undefined) {
       // 指定した要素だけを、スライドごとにまとめて返す。表のセル・独自要素の値は省略しない。
@@ -229,6 +244,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         slideTheme.set(surface.id, summary.id);
       }
       const view = readPoints(deck, surfaces, includeDesigns, { fullData: true });
+      show(elementTargets(found.map(({ at }) => at!.element)));
       const parents = found.filter(({ at }) => at!.parentId).map(({ id, at }) => ({ elementId: id, parentId: at!.parentId }));
       return {
         ...head,
@@ -247,6 +263,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       if (!found || !slide || (slideId !== undefined && slideId !== slide.id)) return fail("not-found", `Element not found: ${elementId}`);
       const { layout: _layout, ...surface } = slide;
       const view = readPoints(deck, [{ ...surface, elements: [found.element] }], includeDesigns, { fullData: true });
+      show(elementTargets([found.element]));
       return {
         ...head,
         slideId: slide.id,
@@ -260,6 +277,11 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     if (slideId === undefined) {
       const recent = recentChanges();
       const issues = fontIssues(deck);
+      const listed = includePt ? deck.slides.flatMap((slide) => slide.elements) : [];
+      show(
+        elementTargets(listed, (element) => leavesOut(element, { cells: false })),
+        true,
+      );
       // 要素の一覧とptを両方求められたら、要素はptだけに返し、slidesは目次にする（同じ要素を2回返さない）。
       const { version: _, ...summary } =
         includeElements && !includePt
@@ -277,6 +299,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     }
     const slide = deck.slides.find((s) => s.id === slideId);
     if (!slide) return fail("not-found", `Slide not found: ${slideId}`, { slideIds: deck.slides.map((s) => s.id) });
+    show([`slide:${slideId}`, `order:${slideId}`, ...elementTargets(slide.elements, (element) => !includeModel && leavesOut(element))]);
     // 正本の全内容は大きく（全文字列の書式を既定値まで含む）、会話の毎ターンに残るので、求められたときだけ返す。
     // 既定は作成・編集と同じptの要約（表のセル・独自要素の値を含む）。
     return {
@@ -303,6 +326,12 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       });
   }
 
+  /** The result of a write that changes nothing names the current version. */
+  const unchanged = () => {
+    agentView.name();
+    return { unchanged: true } as const;
+  };
+
   /**
    * Commits a write on the current version, where `propose` rebases it. When the document changes while the host measures
    * the write or waits for the person, the write starts over, so that it merges with that change or meets it as a conflict.
@@ -314,8 +343,8 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
   ): Steps<Landed | { unchanged: true } | DeckToolError> {
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
       const placed = propose();
-      if (!placed) return { unchanged: true };
-      const refusal = refusedWrite(placed);
+      if (!placed) return unchanged();
+      const refusal = refusedWrite(placed, editor.deck);
       if (refusal) return refusal;
       let proposal = placed;
       if (measured && host.measure) {
@@ -324,7 +353,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         if (extra.length) {
           const { input, version, operations } = placed;
           proposal = editor.propose({ ...input, baseVersion: version, operations: [...operations!, ...extra] });
-          const refused = refusedWrite(proposal);
+          const refused = refusedWrite(proposal, editor.deck);
           if (refused) return refused;
         }
       }
@@ -334,15 +363,19 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       }
       const before = editor.deck;
       const after = proposal.preview!;
-      if (sameJson(after, before)) return { unchanged: true };
+      if (sameJson(after, before)) return unchanged();
       expect?.(proposal);
       let landed: Landed | undefined;
       let current = before;
       // An edit that commits first moves the write to a later version, and the document can change again before the host
       // answers. So the event of the commit tells which version has the write.
       const stop = editor.subscribe(({ version, operations, changes, proposal: committed }) => {
-        if (committed === proposal) landed = { version, step: { before: current, after: editor.deck, operations }, changes };
-        current = editor.deck;
+        const [before, after] = [current, editor.deck];
+        current = after;
+        if (committed !== proposal) return;
+        landed = { version, step: { before, after, operations }, changes };
+        agentView.wrote(landed.step);
+        agentView.name({ version, deck: after });
       });
       try {
         if (host.commit) {
@@ -354,13 +387,12 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       } finally {
         stop();
       }
-      if (landed) remember(landed.version, landed.step.after);
-      else {
-        // The host has the write from its own document, which the Editor read again.
-        landed = { version: editor.version, step: { before, after, operations: proposal.operations! }, changes: proposal.changes };
-        remember();
-      }
-      return landed;
+      if (landed) return landed;
+      // The host has the write from its own document, which the Editor read again.
+      const step = { before, after, operations: proposal.operations! };
+      agentView.wrote(step);
+      agentView.name();
+      return { version: editor.version, step, changes: proposal.changes };
     }
     return fail("editor-busy", "The user keeps editing the document. Wait a moment and retry.", { version: editor.version });
   }
@@ -430,8 +462,11 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         throw error;
       }
     }
+    const propose = () => editor.propose({ baseVersion, operations, origin: "llm", label: about.title });
+    const unseen = agentView.conflicts(start, operations);
+    if (unseen.length) return refusedWrite(propose(), editor.deck, unseen)!;
     let write: Write | undefined;
-    const written = yield* commit(host, () => editor.propose({ baseVersion, operations, origin: "llm", label: about.title }), {
+    const written = yield* commit(host, propose, {
       measured: true,
       expect: (proposal) => {
         write = changes.expectWrite(proposal, about, write?.id ?? changeId);
@@ -612,6 +647,11 @@ ${issue.font}`),
     executeAsync: async (name, input, host) => toolResult(await callAsync(name, input, host)),
     run: (name, input) => outcome(call(name, input)),
     runAsync: async (name, input, host) => outcome(await callAsync(name, input, host)),
+    shown: (version, slideIds) => {
+      const slides = version.deck.slides.filter((slide) => slideIds.includes(slide.id));
+      const shown = new Set(slides.flatMap((slide) => [`order:${slide.id}`, ...elementTargets(slide.elements)]));
+      agentView.show((target) => shown.has(target), version);
+    },
   };
 }
 
@@ -1183,21 +1223,41 @@ const unavailable = (version: number, current: number) =>
     version: current,
   });
 
-/** What stops a write: content that changed since the version the agent read, or a document that would be invalid. */
-function refusedWrite(proposal: Proposal): DeckToolError | undefined {
-  const { conflicts, errors, input, version } = proposal;
+/** What stops a write: content that changed since the agent read it, or a document that would be invalid. */
+function refusedWrite(proposal: Proposal, deck: Deck, unseen: readonly Conflict[] = []): DeckToolError | undefined {
+  const { errors, input, version } = proposal;
+  const conflicts = [...proposal.conflicts, ...unseen.filter(({ target }) => !proposal.conflicts.some((own) => own.target === target))];
   if (conflicts.length)
     return fail(
       "edit-conflict",
-      `Nothing was applied: the content below changed after version ${input.baseVersion}, by the user or by an earlier edit of yours. Read it again, keep what the user changed, and retry with baseVersion ${version}.`,
+      `Nothing was applied: the content below changed after you read it, by the user or by an earlier edit of yours. Read it again with the calls in read, keep what the user changed, and retry with baseVersion ${version}.`,
       {
         conflicts: conflicts.map(({ index, code, message, target }) => ({ code, message, target, operation: input.operations[index] })),
+        read: readAgain(deck, conflicts),
         version,
       },
     );
   if (errors.some(({ code }) => code === "base-too-old")) return unavailable(input.baseVersion, version);
   if (errors.length) return fail("invalid-document", "Cannot apply the edits.", { diagnostics: errors });
   return undefined;
+}
+
+/** The calls of read_deck that show the targets of conflicts as the document has them now. */
+function readAgain(deck: Deck, conflicts: readonly Conflict[]): { tool: "read_deck"; arguments: object }[] {
+  const elementIds = new Set<string>();
+  const slideIds = new Set<string>();
+  const overview = new Set<string | null>();
+  for (const { target } of conflicts) {
+    const [kind, id] = [target?.split(":", 1)[0], target?.slice(target.indexOf(":") + 1) ?? ""];
+    if ((kind === "element" || kind === "order") && locateElement(deck, id)) elementIds.add(id);
+    else if ((kind === "slide" || kind === "order") && deck.slides.some((slide) => slide.id === id)) slideIds.add(id);
+    else overview.add(target);
+  }
+  const elements = [...elementIds];
+  const calls: object[] = [...slideIds].map((slideId) => ({ slideId }));
+  for (let i = 0; i < elements.length; i += MAX_READ_ELEMENTS) calls.push({ elementIds: elements.slice(i, i + MAX_READ_ELEMENTS) });
+  if (overview.size) calls.push(overview.has("deck:masters") || overview.has("deck:masterLayouts") ? { includeDesigns: true } : {});
+  return calls.map((args) => ({ tool: "read_deck", arguments: args }));
 }
 
 /** Parts of a change as an agent reads them: the IDs of the slides, and whether their order and the deck belong to it. */

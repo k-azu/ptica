@@ -539,6 +539,8 @@ export const COMMANDS = {
 };
 export type Command = Static<(typeof COMMANDS)[keyof typeof COMMANDS]>;
 
+/** How many elements one call of read_deck returns in full. */
+export const MAX_READ_ELEMENTS = 50;
 export const ReadDeckInput = Type.Object(
   {
     includeDesigns: Type.Optional(
@@ -564,7 +566,7 @@ export const ReadDeckInput = Type.Object(
     elementIds: Type.Optional(
       Type.Array(Id, {
         minItems: 1,
-        maxItems: 50,
+        maxItems: MAX_READ_ELEMENTS,
         uniqueItems: true,
         description: "Read multiple elements in one call across slides, including full table cells and custom element values.",
       }),
@@ -608,7 +610,7 @@ const aboutChange = {
       "The change that this adds to, while you work on the same request or correct what it did. title, request, and summary then describe the whole change.",
   }),
 };
-const baseVersion = Type.Integer({ minimum: 0, description: "Version of the deck that you read" });
+const baseVersion = Type.Integer({ minimum: 0, description: "Version of the deck that you read, or that a later result gave" });
 
 export const EditDeckInput = Type.Object(
   {
@@ -744,7 +746,8 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
       name: "edit_deck",
       description:
         "Edit the deck. The edits apply at once, all or none, and the user can undo them or take the change back later. " +
-        "What the user changed meanwhile stays. If the same content changed after baseVersion, by the user or by an earlier edit of yours, nothing is applied and conflicts names it: read it again, keep what the user changed, and retry. " +
+        "What the user changed meanwhile stays. If the same content changed after you read it, by the user or by an earlier edit of yours, nothing is applied: conflicts names it and read has the calls that show it. Make them, keep what the user changed, and retry. " +
+        "The version of a later result does not tell you what the user changed: only reading or rendering the content does. " +
         "Use setPlainText to replace an entire text body or replaceAllText for targeted words and numbers, optionally scoped by slideId, elementId, or cellId. Use moveBy, align, and distribute for positioning. " +
         "Use insertTableRow or insertTableColumn to add cells and their values together. insertTableColumn preserves the table width by default (preserveWidth:true). Use addTable, mergeTableCells, and changeTableAxis to create tables, merge cells, and remove rows or columns. " +
         "To rename only the duplicate, pass the original title element ID and new text in duplicateSlide.title. " +
