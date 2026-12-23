@@ -183,6 +183,40 @@ it("keeps a slide whose layout was deleted, and a layout that is in use", () => 
   expect(layout.deck.masterLayouts!.map((l) => l.id)).toContain("own");
 });
 
+it("keeps the operations that only work together when another one is refused", () => {
+  const start = sample(
+    (d) => addStandardMaster(d, "m"),
+    (d) => applyMasterLayout(d, "s1", "m.layout2"),
+  );
+  const { deck, dropped } = over(
+    start,
+    (d) => {
+      const applied = applyMasterLayout(d, "s1", "m.layout3");
+      expect(applied.length).toBeGreaterThan(1);
+      return [
+        ...applied,
+        ...deleteMasterLayout(
+          edited(d, () => applied),
+          "m.layout2",
+        ),
+      ];
+    },
+    (d) => applyMasterLayout(d, "s2", "m.layout2"),
+  );
+  expect(deck.slides.map((slide) => slide.masterLayoutId)).toEqual(["m.layout3", "m.layout2"]);
+  expect(deck.masterLayouts!.map(({ id }) => id)).toContain("m.layout2");
+  expect(dropped).toHaveLength(1);
+});
+
+it("keeps the other operations when the sections cannot be set", () => {
+  const { deck, dropped } = over(
+    sample(),
+    (d) => [...addSection(d, "one", "One", "s1"), set("a", "mine")],
+    () => [set("a", "theirs"), { type: "insertElement", slideId: "s2", parentId: null, index: 0, element: box("one") }],
+  );
+  expect([plain(deck, "a"), deck.sections, dropped]).toEqual(["mine", undefined, [0]]);
+});
+
 it("gives slides of both sides one place in the order and in the sections", () => {
   const start = sample(
     (d) => addSection(d, "one", "One", "s1"),

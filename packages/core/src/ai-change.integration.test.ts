@@ -374,6 +374,24 @@ describe("taking a change back", () => {
       expect(editor.deck).toMatchObject({ slides: start.slides });
     });
 
+    it("returns the layout of a slide while the person uses an image that came with the new one", () => {
+      const editor = withMaster();
+      person(editor, ...applyMasterLayout(editor.deck, "s1", "m.layout1"));
+      const start = editor.deck.slides[0];
+      const picture = (id: string): Operation => {
+        const element = createImage(id, "photo", createFrame(0, 0, 100000, 100000));
+        return { type: "insertElement", slideId: id === "ai" ? "s1" : "s2", parentId: null, index: 0, element };
+      };
+      const asset = { id: "photo", kind: "image", uri: "asset:photo", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 } as const;
+      const layout = applyMasterLayout(editor.deck, "s1", "m.layout2");
+      const taken = change(editor, [...layout, { type: "insertAsset", index: 0, asset }, picture("ai")]);
+      person(editor, picture("mine"));
+      revert(editor, taken);
+      expect(editor.deck.slides[0]).toEqual(start);
+      expect([locateElement(editor.deck, "mine")?.slideIndex, editor.deck.assets]).toEqual([1, [asset]]);
+      expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
+    });
+
     it("takes a layout and a later write that uses it back together", () => {
       const editor = withMaster();
       const start = editor.deck;

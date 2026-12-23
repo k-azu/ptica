@@ -4,6 +4,7 @@
 // what the other side made of it.
 
 import { applyOperation, type Changes, emptyChanges, getTextBody, locateElement, mergeChanges, OperationError } from "./apply.ts";
+import { surfaceAssetIds } from "./asset-references.ts";
 import { selectOperations } from "./change-units.ts";
 import { coreValidation } from "./check-schemas.ts";
 import type { Operation, OperationOf } from "./drawing-operations.ts";
@@ -33,8 +34,9 @@ interface RebasedOver {
  * operations win. An operation writes only what it names: text typed into a shape that moved meanwhile keeps the move.
  * Text that both sides changed becomes the text of the operations, since positions in one text mean nothing in the
  * other. An operation whose target is gone is dropped, and so is one that an editor would refuse on this document, such
- * as deleting an image that other content uses by now. What already has the wanted state is left as it is, so that
- * putting the same edit over its own result changes nothing.
+ * as deleting a layout that other slides use by now. An image that other content shows stays, and is not counted as
+ * dropped. What already has the wanted state is left as it is, so that putting the same edit over its own result changes
+ * nothing.
  *
  * `picked` selects some of the operations by index. They keep the places among siblings that all of them together give.
  * `unplaced` names slides and elements whose place another edit settles: this one neither moves them nor places others
@@ -57,8 +59,10 @@ export function rebaseOver(
   const selected = all ? { ok: true as const, operations } : selectOperations(start, operations, picked);
   if (selected.ok) {
     const rebased = rebaseFrom(start, selected.operations, current);
-    const taken = rebased.ok && complete(current, rebased.operations);
-    if (taken) return { ...taken, dropped: [], conflict: false };
+    if (rebased.ok) {
+      const { operations: taken, deck, wrong } = check(current, () => rebased.operations);
+      if (!wrong) return { operations: taken, deck, dropped: [], conflict: false };
+    }
   }
   const placed: Step[] = [];
   const dropped: number[] = [];
@@ -66,15 +70,16 @@ export function rebaseOver(
   let latest = current;
   for (const [index, op] of operations.entries()) {
     const next = applyOperation(intended, op).deck;
+    const step = { index, sections: op.type === "setDeckProps" && "sections" in op.props };
     // A redundant operation must not write over what the other side made of its target.
     if (picked(index) && !sameJson(intended, next))
       try {
         const adapted = adapt(op, intended, next, latest, unplaced);
         const result = adapted.reduce((deck, each) => applyOperation(deck, each).deck, latest);
         // What already has the wanted state takes no operation, which the rules of the editor would follow.
-        if (sameJson(result, latest)) placed.push({ index, operations: [] });
+        if (sameJson(result, latest)) placed.push({ ...step, operations: [] });
         else {
-          placed.push({ index, operations: adapted });
+          placed.push({ ...step, operations: adapted });
           latest = result;
         }
       } catch (error) {
@@ -83,53 +88,78 @@ export function rebaseOver(
       }
     intended = next;
   }
-  const sections = operations.some((op, i) => picked(i) && op.type === "setDeckProps" && "sections" in op.props);
-  const kept = allowed(current, placed, (deck) =>
-    sections ? mergeSections([{ before: start, after: intended }], current, deck) : undefined,
-  );
-  for (const { index } of placed) if (!kept.steps.some((step) => step.index === index)) dropped.push(index);
+  const kept = allowed(current, placed, (deck) => mergeSections([{ before: start, after: intended }], current, deck));
+  for (const step of placed) if (!kept.steps.includes(step)) dropped.push(step.index);
   // The picked operations can fail to stand apart from the others on a document that nobody else changed.
   const conflict = selected.ok || !rebaseFrom(start, operations, current).ok;
-  return { ...kept.taken, dropped: dropped.sort((a, b) => a - b), conflict };
+  return { operations: kept.operations, deck: kept.deck, dropped: dropped.sort((a, b) => a - b), conflict };
 }
 
-type Step = { index: number; operations: Operation[] };
-/** The sections that the edit gives a document, or undefined when it does not set them. */
-type SectionsOf = (deck: Deck) => Section[] | null | undefined;
-type Taken = { operations: Operation[]; deck: Deck };
+/** An operation as the current document takes it. */
+interface Step {
+  index: number;
+  operations: Operation[];
+  /** It also sets the sections, which hold the slides of the whole edit. So they are worked out at the end. */
+  sections: boolean;
+}
+/** What the editor makes of operations. */
+interface Checked {
+  operations: Operation[];
+  deck: Deck;
+  /** The number of errors for which the editor would refuse them, infinite when an operation does not apply. */
+  wrong: number;
+}
 
 /** The steps that the editor takes on the document, with the operations that settle what they leave behind. */
-function allowed(current: Deck, steps: readonly Step[], sections: SectionsOf): { steps: readonly Step[]; taken: Taken } {
-  const attempt = (candidate: readonly Step[]) => {
-    try {
-      const taken = complete(
-        current,
-        settled(
-          current,
-          candidate.flatMap((step) => step.operations),
-          sections,
-        ),
-      );
-      return taken && { steps: candidate, taken };
-    } catch (error) {
-      // A step can need an earlier one that was left out.
-      if (error instanceof OperationError) return undefined;
-      throw error;
-    }
+function allowed(current: Deck, steps: readonly Step[], sections: (deck: Deck) => Section[] | null): Checked & { steps: readonly Step[] } {
+  type Attempt = Checked & { steps: readonly Step[] };
+  const attempt = (candidate: readonly Step[]): Attempt => {
+    const operations = candidate.flatMap((step) => step.operations);
+    const wanted = candidate.some((step) => step.sections) ? sections : undefined;
+    return { ...check(current, () => settled(current, operations, wanted)), steps: candidate };
   };
-  const whole = attempt(steps);
-  if (whole) return whole;
-  // Build up from nothing, and keep each step that the document takes.
-  let best: { steps: readonly Step[]; taken: Taken } = { steps: [], taken: { operations: [], deck: current } };
-  for (const step of steps) best = attempt([...best.steps, step]) ?? best;
+  let best = attempt(steps);
+  // Leave out the step without which the fewest errors stay, so that steps that only work together stay together. The
+  // later steps come first: an edit usually makes a layout before the slides that use it, and undoes that in reverse.
+  while (best.wrong && best.steps.length) {
+    let fewest: Attempt | undefined;
+    for (const step of best.steps.toReversed()) {
+      const without = attempt(best.steps.filter((other) => other !== step));
+      if (!fewest || without.wrong < fewest.wrong) fewest = without;
+      if (!fewest.wrong) break;
+    }
+    best = fewest!;
+  }
+  // A step left out on the way can work beside those that stay.
+  if (steps.length - best.steps.length > 1)
+    for (const step of steps) {
+      if (best.steps.includes(step)) continue;
+      const more = attempt(steps.filter((other) => other === step || best.steps.includes(other)));
+      if (!more.wrong) best = more;
+    }
   return best;
 }
 
+/** The editor checks what only some models allow, such as that of Office. */
+const ANY_MODEL = { ...coreValidation, acceptsFocusArea: true };
+
+/** What the editor would make of the operations. Without an earlier operation that was left out, one can fail to apply. */
+function check(current: Deck, operations: () => readonly Operation[]): Checked {
+  try {
+    const completed = complete(current, operations());
+    const errors = [...semanticChecks(completed.deck, undefined, ANY_MODEL)].flat().filter(({ severity }) => severity === "error");
+    return { ...completed, wrong: errors.length };
+  } catch (error) {
+    if (!(error instanceof OperationError)) throw error;
+    return { operations: [], deck: current, wrong: Number.POSITIVE_INFINITY };
+  }
+}
+
 /**
- * The operations with those of the editor's rules, or undefined when the editor would refuse them. The page numbers and
- * the other slots that a rule hides from the hooks are left to the editor, which writes them again in any case.
+ * The operations with those of the editor's rules. The page numbers and the other slots that a rule hides from the hooks
+ * are left to the editor, which writes them again in any case. Throws an OperationError when an operation does not apply.
  */
-function complete(current: Deck, operations: readonly Operation[]): Taken | undefined {
+function complete(current: Deck, operations: readonly Operation[]): Pick<Checked, "operations" | "deck"> {
   const result: Operation[] = [];
   let deck = current;
   let changes: Changes = emptyChanges();
@@ -139,25 +169,10 @@ function complete(current: Deck, operations: readonly Operation[]): Taken | unde
     changes = mergeChanges(changes, applied.changes);
     result.push(op);
   };
-  try {
-    for (const op of operations) apply(op);
-    if (sameJson(deck, current)) return { operations: [], deck: current };
-    for (const rule of RULES) if (!rule.hiddenFromHooks) for (const op of rule.derive(current, deck, { operations, changes })) apply(op);
-  } catch (error) {
-    if (error instanceof OperationError) return undefined;
-    throw error;
-  }
-  const invalid = sameJson(deck, current) ? 0 : errors(deck);
-  return invalid && invalid > errors(current) ? undefined : { operations: result, deck };
-}
-
-/** The editor checks what only some models allow, such as that of Office. */
-const ANY_MODEL = { ...coreValidation, acceptsFocusArea: true };
-
-function errors(deck: Deck): number {
-  let count = 0;
-  for (const diagnostics of semanticChecks(deck, undefined, ANY_MODEL)) count += diagnostics.filter((d) => d.severity === "error").length;
-  return count;
+  for (const op of operations) apply(op);
+  if (sameJson(deck, current)) return { operations: [], deck: current };
+  for (const rule of RULES) if (!rule.hiddenFromHooks) for (const op of rule.derive(current, deck, { operations, changes })) apply(op);
+  return { operations: result, deck };
 }
 
 /** The operation as the latest document takes it: none when there is nothing left to do, and an error when it cannot. */
@@ -283,21 +298,26 @@ function withCellIds(op: OperationOf<"insertTableAxis">, deck: Deck): Operation 
 }
 
 /**
- * The operations with what the two sides together make necessary: an emptied group goes, a line or a shape lets go of an
- * element that is not beside it, and the sections hold the slides that there are.
+ * The operations with what the two sides together make necessary: an image that the document shows stays, an emptied
+ * group goes, a line or a shape lets go of an element that is not beside it, and the sections hold the slides that there
+ * are.
  */
-function settled(current: Deck, operations: readonly Operation[], sections: SectionsOf): Operation[] {
-  const result = [...operations];
+function settled(current: Deck, operations: readonly Operation[], sections?: (deck: Deck) => Section[] | null): Operation[] {
+  const result: Operation[] = [];
   let deck = current;
-  for (const op of result) deck = applyOperation(deck, op).deck;
   const add = (op: Operation) => {
     result.push(op);
     deck = applyOperation(deck, op).deck;
   };
+  for (const op of operations) if (op.type !== "deleteAsset") add(op);
+  if (result.length < operations.length) {
+    const shown = new Set([...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])].flatMap(surfaceAssetIds));
+    for (const op of operations) if (op.type === "deleteAsset" && !shown.has(op.assetId)) add(op);
+  }
   for (let empty = emptyGroup(deck, current); empty !== undefined; empty = emptyGroup(deck, current))
     add({ type: "deleteElement", elementId: empty });
   for (const op of detached(deck, current)) add(op);
-  const wanted = sections(deck);
+  const wanted = sections?.(deck);
   if (wanted !== undefined && !sameJson(wanted ?? undefined, deck.sections)) add({ type: "setDeckProps", props: { sections: wanted } });
   return result;
 }
