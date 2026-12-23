@@ -1,9 +1,9 @@
 import { OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck, ShapeElement, Slide, SlideElement, TextBody } from "./drawing-view.ts";
+import type { Deck, ShapeElement, Slide, SlideElement } from "./drawing-view.ts";
 import { documentIds, uniqueId } from "./element-traits.ts";
 import { createFrame, createParagraph, createTextBody, createTextBox, createTextRun, points } from "./factory.ts";
-import { memoizeOnSnapshot, sameJson } from "./snapshot.ts";
+import { memoizeOnSnapshot } from "./snapshot.ts";
 
 const slots = memoizeOnSnapshot((slide: Slide) => slide.elements.find((el): el is ShapeElement => el.type === "shape" && !!el.pageNumber));
 
@@ -50,23 +50,6 @@ function createSlot(deck: Deck, slide: Slide, value: number, ids = documentIds(d
     { name: "ページ番号", pageNumber: { visible: true } },
   );
 }
-
-/** Whether the element is a page number as the editor makes it for a new slide, which nobody changed since. */
-export function isNewPageNumber(deck: Deck, slide: Slide, element: ShapeElement): boolean {
-  return (
-    !!element.pageNumber &&
-    sameJson({ ...createSlot(deck, slide, 0, new Set()), id: element.id }, { ...element, text: numberText(element, 0) })
-  );
-}
-
-/** The text of a page number slot without the number, which the editor writes again whenever slides come, go or move. */
-export const withoutNumber = (body: TextBody): TextBody => ({
-  ...body,
-  paragraphs: body.paragraphs.map((p) => ({
-    ...p,
-    inlines: p.inlines.map((inline) => (inline.type === "text" ? { ...inline, text: "" } : inline)),
-  })),
-});
 
 /** 文書全体の設定。hideFirst は先頭だけを明示的に切り替え、他のスライドの指定は保持する。 */
 export function setPageNumbering(deck: Deck, settings: { enabled: boolean; start?: number; hideFirst?: boolean }): Operation[] {
