@@ -247,9 +247,9 @@ export class CompareView {
   }
 
   dispose(): void {
-    this.#dropOne();
+    // Closing is the one way out of a comparison, which gives the editor back what the comparison locked.
+    this.close();
     this.#resize?.disconnect();
-    this.#releaseSlides();
     this.#details.dispose();
     this.#pane.remove();
   }

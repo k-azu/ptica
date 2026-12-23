@@ -636,3 +636,15 @@ it("keeps its keys after a press on 続きを読む, すべて元に戻す or an
   press("Escape", document.activeElement!);
   expect(pane().hidden).toBe(true);
 });
+
+it("gives the editor back when the host connects the changes again while it shows", async () => {
+  setup();
+  await look([notes("s1", "一つ目")]);
+  app.ui.followChanges({ subscribe: () => () => {}, list: () => [], compare: () => undefined, takeBack: () => {} });
+  expect(root.dataset.comparing).toBeUndefined();
+  expect(app.ui.aside.hasAttribute("data-comparing")).toBe(false);
+  expect([tab("デザイン").disabled, buttonIn(root, "マスター編集").disabled]).toEqual([false, false]);
+  expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(false);
+  expect(canvas().canExecute("edit")).toBe(true);
+  expect(root.querySelectorAll(".pg-compare-pane, .pg-compare-details")).toHaveLength(1);
+});
