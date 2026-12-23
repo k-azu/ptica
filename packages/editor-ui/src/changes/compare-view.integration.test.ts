@@ -707,3 +707,17 @@ it("names only the values that changed when a text comes back with its propertie
   await look([{ type: "setElementProps", elementId: "s1-text", props: { text: reversed(text) } }]);
   expect(allRows()).toEqual(["テキストの太字なし→あり"]);
 });
+
+it("shows the first slide of a section that the person presses in the list, and leaves the canvas where it was", async () => {
+  setup((deck) => {
+    deck.sections = [
+      { id: "one", name: "前", slideIds: ["s1"] },
+      { id: "two", name: "後", slideIds: ["s2"] },
+    ];
+  });
+  await look([notes("s1", "一つ目"), notes("s2", "二つ目")]);
+  const { slideId, slides } = canvas().state;
+  buttonIn(root, "セクション: 後").click();
+  expect(canvas().state).toMatchObject({ slideId, slides });
+  expect(root.querySelector<HTMLElement>('.pg-thumb[aria-current="true"]')!.dataset.slideId).toBe("s2");
+});

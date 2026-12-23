@@ -632,6 +632,12 @@ export class SlideListPanel {
     if (this.canvas.state.busy) return;
     const section = this.canvas.editor.deck.sections?.find((s) => s.id === id);
     if (!section) return;
+    // While a change is compared, a section shows its first slide there, as a slide of the list does.
+    const comparison = this._host.comparison?.();
+    if (comparison) {
+      if (section.slideIds[0]) comparison.show(section.slideIds[0]);
+      return;
+    }
     this.canvas.exitMode("text");
     if (section.slideIds.length && !section.slideIds.includes(this.canvas.editor.deck.slides[this.canvas.state.slideIndex]?.id ?? ""))
       this.canvas.selectSlide(this.canvas.editor.deck.slides.findIndex((s) => s.id === section.slideIds[0]));
