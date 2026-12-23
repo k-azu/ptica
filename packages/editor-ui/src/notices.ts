@@ -41,6 +41,8 @@ export class Notices {
     this.#doc = doc;
     this.element = doc.createElement("div");
     this.element.className = "pg-notices";
+    // A screen reader reads what comes into a region that was there before, so the region has the role, not the notice.
+    this.element.setAttribute("role", "status");
     this.element.addEventListener("pointerenter", () => {
       this.#pointer = true;
       this.#hold();
@@ -75,7 +77,7 @@ export class Notices {
     const error = notice.kind === "error";
     const toast = this.#doc.createElement("div");
     toast.className = `pg-notice${error ? " pg-notice-error" : ""}`;
-    toast.setAttribute("role", error ? "alert" : "status");
+    this.element.setAttribute("role", error ? "alert" : "status");
     const text = this.#doc.createElement("span");
     text.className = "pg-notice-text";
     text.textContent = notice.text;

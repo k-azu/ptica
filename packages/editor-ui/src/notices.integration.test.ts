@@ -29,9 +29,11 @@ const press = (label: string) =>
 it("shows the notice under the editing area and takes it away after its time", () => {
   vi.useFakeTimers();
   const root = setup();
+  // A screen reader reads what comes into a status region that it already knows.
+  const region = root.querySelector(".pg-workspace > .pg-notices")!;
+  expect(region.getAttribute("role")).toBe("status");
   ui.notify({ text: "「売上の整理」を反映しました。" });
-  expect(root.querySelector(".pg-workspace > .pg-notices")).not.toBeNull();
-  expect(toast()?.getAttribute("role")).toBe("status");
+  expect(toast()!.closest('[role="status"]')).toBe(region);
   expect(ui.notice?.text).toBe("「売上の整理」を反映しました。");
   vi.advanceTimersByTime(7999);
   expect(toast()).not.toBeNull();
@@ -67,7 +69,7 @@ it("keeps the red notice until the person closes it and tells a screen reader at
   vi.useFakeTimers();
   setup();
   ui.notify({ kind: "error", text: "反映できませんでした。" });
-  expect(toast()?.getAttribute("role")).toBe("alert");
+  expect(toast()!.closest('[role="alert"], [role="status"]')!.getAttribute("role")).toBe("alert");
   vi.advanceTimersByTime(60_000);
   expect(toast()).not.toBeNull();
   press("閉じる");
