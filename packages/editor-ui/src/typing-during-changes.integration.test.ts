@@ -105,6 +105,18 @@ it("shows a change that waited for a value the person then left as it was", asyn
   expect(Number(field<HTMLInputElement>("位置X(cm)").value)).toBeCloseTo(500000 / 360000, 1);
 });
 
+it("draws nothing more once the editor is gone", async () => {
+  ui.canvas.select(["b"]);
+  const size = field<HTMLInputElement>("文字サイズ(pt)");
+  size.focus();
+  size.dispatchEvent(new Event("input", { bubbles: true }));
+  change.edit(moveOther);
+  size.blur();
+  ui.dispose();
+  await frame();
+  expect(field("文字サイズ(pt)")).toBe(size);
+});
+
 const handles = () => [...root.querySelectorAll<HTMLElement>(".pg-gradient-stop")];
 /** Gives the box a gradient of black to white, and the bar of the panel a width of 100 pixels. */
 function gradient(): void {

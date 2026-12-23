@@ -306,7 +306,7 @@ export class FormatPanel {
       if (event.target !== this.#typing?.field) return;
       const { redraw } = this.#typing;
       this.#typing = undefined;
-      if (redraw) this._doc.defaultView!.requestAnimationFrame(() => this.renderPanels());
+      if (redraw) this._propertyTimer = setTimeout(() => this.renderPanels());
     });
     // 文字の編集中にマウスで操作したかどうか。キーボードで操作したときは、操作した欄へフォーカスを戻す（読み上げ・連続入力のため）。
     let pointer = false;
