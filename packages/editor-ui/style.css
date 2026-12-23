@@ -8,8 +8,7 @@ body {
     14px system-ui,
     sans-serif;
 }
-.ptica-editor,
-.pg-review {
+.ptica-editor {
   --pg-bg: var(--vscode-editor-background, #fff);
   --pg-surface: var(--vscode-sideBar-background, #fafafb);
   --pg-field: var(--vscode-input-background, #f2f3f6);
@@ -49,17 +48,14 @@ body {
 .ptica-editor[hidden] {
   display: none;
 }
-.ptica-editor :is(button, input, select, textarea, summary),
-.pg-review button {
+.ptica-editor :is(button, input, select, textarea, summary) {
   font: inherit;
   color: inherit;
 }
-.ptica-editor :is(button, summary),
-.pg-review button {
+.ptica-editor :is(button, summary) {
   cursor: pointer;
 }
-.ptica-editor button:not(:where(.pg-overlay *)),
-.pg-review button {
+.ptica-editor button:not(:where(.pg-overlay *)) {
   display: inline-flex;
   gap: 7px;
   align-items: center;
@@ -74,12 +70,10 @@ body {
     border-color 0.12s ease;
 }
 .ptica-editor button:not(:where(.pg-overlay *)):hover:not(:disabled),
-.ptica-editor summary:hover,
-.pg-review button:hover:not(:disabled) {
+.ptica-editor summary:hover {
   background: var(--pg-field);
 }
-.ptica-editor button:not(:where(.pg-overlay *)):disabled,
-.pg-review button:disabled {
+.ptica-editor button:not(:where(.pg-overlay *)):disabled {
   opacity: 0.35;
   cursor: default;
 }
@@ -88,8 +82,7 @@ body {
 .ptica-editor .pg-menu-group[inert] > :not(.pg-menu-heading) {
   opacity: 0.35;
 }
-.ptica-editor :is(button, summary, input, select, textarea):focus-visible,
-.pg-review button:focus-visible {
+.ptica-editor :is(button, summary, input, select, textarea):focus-visible {
   outline: 2px solid var(--pg-accent);
   outline-offset: 2px;
 }
@@ -342,16 +335,14 @@ body {
 .pg-header .pg-button-label {
   white-space: nowrap;
 }
-.ptica-editor .pg-primary,
-.pg-review .pg-primary {
+.ptica-editor .pg-primary {
   /* The accent itself gives white text 4.48:1; a touch darker reaches 4.5:1. */
   background: color-mix(in srgb, var(--pg-accent) 95%, #000);
   color: #fff;
   padding-inline: 16px;
   font-weight: 600;
 }
-.ptica-editor .pg-primary:hover:not(:disabled),
-.pg-review .pg-primary:hover {
+.ptica-editor .pg-primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--pg-accent) 85%, #000);
 }
 .pg-menu {
@@ -1096,22 +1087,19 @@ input[data-color-alpha]::-moz-color-swatch {
   flex-wrap: wrap;
   margin: 8px 0;
 }
-.pg-log,
-.pg-proposals {
+.pg-log {
   display: flex;
   flex-direction: column;
   gap: 8px;
   font-size: 12px;
 }
-.pg-entry,
-.pg-proposal {
+.pg-entry {
   padding: 10px;
   border-radius: 8px;
   background: var(--pg-surface);
   white-space: pre-wrap;
 }
-.pg-entry.user,
-.pg-proposal[data-active] {
+.pg-entry.user {
   background: var(--pg-selected);
 }
 .pg-entry.tool,
@@ -1131,55 +1119,10 @@ input[data-color-alpha]::-moz-color-swatch {
   white-space: pre-wrap;
   word-break: break-all;
 }
-.pg-proposal {
-  border: 1px solid var(--pg-border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.pg-proposal[data-new] {
-  border-color: var(--pg-accent);
-}
-.pg-proposal-notice {
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--pg-selected);
-  color: var(--pg-text);
-}
-.pg-proposal-conflict {
-  color: var(--pg-danger);
-}
 .pg-manual summary {
   font-size: 11px;
   color: var(--pg-muted);
   margin-top: 16px;
-}
-.pg-ai-welcome {
-  line-height: 1.8;
-  padding-top: 14px;
-}
-.pg-eyebrow {
-  color: var(--pg-accent-text);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-.pg-ai-welcome h2 {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.6;
-  margin: 16px 0 10px;
-}
-.pg-ai-welcome p {
-  color: var(--pg-muted);
-}
-.pg-ai-welcome blockquote {
-  margin: 20px 0;
-  padding: 14px;
-  background: var(--pg-surface);
-  border-left: 2px solid var(--pg-accent);
-  border-radius: 6px;
-  font-size: 11px;
 }
 .pg-footer {
   grid-area: footer;
@@ -1204,211 +1147,6 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-status[data-error] {
   color: var(--pg-danger);
-}
-.pg-review {
-  min-height: 100vh;
-  padding: 24px 32px 48px;
-  background: var(--pg-field);
-}
-.pg-review button[aria-pressed="true"] {
-  background: var(--pg-selected);
-  color: var(--pg-accent-text);
-}
-.pg-review select {
-  min-height: 32px;
-  padding: 0 6px;
-  border: 1px solid var(--pg-border);
-  border-radius: 7px;
-  background: var(--pg-bg);
-  color: inherit;
-  font: inherit;
-}
-.pg-review select:focus-visible,
-.pg-review [role="button"]:focus-visible,
-.pg-review-viewport:focus-visible {
-  outline: 2px solid var(--pg-accent);
-  outline-offset: 2px;
-}
-.pg-review-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  position: sticky;
-  top: 0;
-  padding: 16px;
-  margin: -8px -8px 28px;
-  border: 1px solid var(--pg-border);
-  border-radius: 12px;
-  background: var(--pg-bg);
-  z-index: 1;
-}
-.pg-review-header h2 {
-  font-size: 14px;
-  margin: 0;
-}
-.pg-review-header p {
-  color: var(--pg-muted);
-  font-size: 11px;
-  flex: 1;
-}
-.pg-review-row {
-  margin: 0 auto 32px;
-  width: fit-content;
-  max-width: 100%;
-}
-.pg-review-row h3 {
-  font-size: 12px;
-  margin: 0 0 8px;
-}
-.pg-review-pair {
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.pg-review-pair figure {
-  margin: 0;
-}
-.pg-review-pair figcaption {
-  color: var(--pg-muted);
-  font-size: 11px;
-  margin-bottom: 4px;
-}
-.pg-review-slide {
-  box-shadow: 0 8px 24px #0002;
-  overflow: hidden;
-}
-.pg-review-pair [role="button"] {
-  cursor: zoom-in;
-}
-.pg-review-empty {
-  display: grid;
-  place-items: center;
-  border: 1px dashed var(--pg-border);
-  color: var(--pg-muted);
-  font-size: 12px;
-}
-/*
- * CSS scales the slides, and dividing by --pg-review-zoom keeps the ring 2px wide on screen at every scale. The ring is
- * a box-shadow because Chromium rounds an outline width up to 1px, which a slide scaled up 4 times would show as 4px.
- */
-.pg-review-changed {
-  box-shadow: 0 0 0 calc(2px / var(--pg-review-zoom, 1)) var(--pg-accent);
-}
-.pg-review[data-outlines="hidden"] .pg-review-changed {
-  box-shadow: none;
-}
-.pg-review[data-mode="focus"] {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  min-height: 0;
-  padding-bottom: 24px;
-  overflow: hidden;
-}
-.pg-review[data-mode="focus"] > .pg-review-row {
-  display: none;
-}
-.pg-review[data-mode="focus"] > .pg-review-header {
-  flex: none;
-  margin-bottom: 12px;
-}
-.pg-review-focus {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-}
-.pg-review-focus-bar {
-  display: flex;
-  align-items: center;
-  gap: 4px 8px;
-  flex-wrap: wrap;
-}
-.pg-review-focus-bar h3 {
-  font-size: 12px;
-  margin: 0;
-}
-.pg-review-focus-position {
-  color: var(--pg-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.pg-review-sides {
-  display: inline-flex;
-  margin-left: auto;
-  padding: 2px;
-  border: 1px solid var(--pg-border);
-  border-radius: 9px;
-  background: var(--pg-bg);
-}
-.pg-review-zoom {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.pg-review-viewport {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  overflow: auto;
-  border-radius: 12px;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-.pg-review-viewport[data-fit] {
-  overflow: hidden;
-}
-.pg-review-viewport.pg-panning {
-  cursor: grabbing;
-}
-/* margin: auto centers a small slide and still lets a large one scroll to every edge. */
-.pg-review-stage {
-  flex: none;
-  margin: auto;
-  padding: 24px;
-}
-.pg-review-page {
-  position: relative;
-  box-shadow: 0 8px 24px #0002;
-}
-.pg-review-layer {
-  position: absolute;
-  top: 0;
-  left: 0;
-  overflow: hidden;
-}
-.pg-review-layer:not([data-active]) {
-  visibility: hidden;
-}
-.pg-ai-proposals {
-  padding-top: 14px;
-}
-.pg-ai-proposals h3 {
-  font-size: 12px;
-  margin: 0 0 8px;
-}
-.pg-ai-proposals ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.pg-ai-proposals li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--pg-border);
-}
-.pg-ai-notice {
-  margin: 0 0 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--pg-selected);
-  font-size: 12px;
 }
 @media (max-width: 1100px) {
   .pg-document-title {
@@ -2332,13 +2070,6 @@ input[data-color-alpha]::-moz-color-swatch {
   transform: rotate(var(--pg-gradient-angle));
   transform-origin: 0 50%;
 }
-.pg-ai-proposals li span {
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-.pg-ai-proposals li[data-new] span {
-  font-weight: 700;
-}
 .pg-gradient-focus-field {
   grid-column: 1 / -1;
   display: flex;
@@ -2895,8 +2626,8 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 
 /* In VS Code's dark themes, darken the native parts too (checkboxes, select lists, scroll bars), and lighten the accent, error and warning text so they keep 4.5:1 on a dark background. */
-body.vscode-dark :is(.ptica-editor, .pg-review),
-body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .pg-review) {
+body.vscode-dark .ptica-editor,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .ptica-editor {
   --pg-accent-text: color-mix(in srgb, var(--pg-accent) 60%, #fff);
   --pg-danger: color-mix(in srgb, #d74455 75%, #fff);
   --pg-warning: color-mix(in srgb, #f59e0b 70%, #fff);

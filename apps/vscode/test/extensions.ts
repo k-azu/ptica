@@ -7,7 +7,7 @@ import * as vscode from "vscode";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
-import { editorFrame, findFrame, hasElement, sleep, until, untilEqual } from "./wait.ts";
+import { editorFrame, findFrame, hasElement, until, untilEqual } from "./wait.ts";
 
 export async function checkExtensions(root: vscode.Uri, browser: Browser): Promise<void> {
   const config = vscode.workspace.getConfiguration("ptica");
@@ -61,9 +61,9 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
         "検証・拡張用の挿入ボタンを表示しない",
       );
     const kpi = { title: "売上", value: 120, unit: "万円", color: "E8F0FF" };
-    await call("propose_edits", {
+    await call("edit_deck", {
       baseVersion: (await read()).version,
-      label: "検証用KPIを提案から追加",
+      title: "検証用KPIを追加",
       edits: [
         {
           type: "addContent",
@@ -72,17 +72,6 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
         },
       ],
     });
-    assert.equal(await card(), undefined);
-    // 反映には時間がかかり、ボタンを連続して押しやすい。2回目は処理中として受け付けず、誤りも出さない。
-    const accept = frame.getByRole("button", { name: "提案を反映", exact: true });
-    await accept.dblclick();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
-    // 2回目の依頼の誤りは反映の完了と前後して届くので、しばらく出ないことを確かめる。
-    for (let i = 0; i < 20; i++) {
-      assert.equal(await frame.locator("#error").textContent(), "", "反映ボタンの連続クリックで誤りを表示しない");
-      await sleep(50);
-    }
-    await until(card, "The accepted proposal adds the KPI card");
     const initial = (await card())!;
     assert.equal(initial.extension, "example:kpi");
     assert.equal((initial.data as { value: number }).value, 120);
@@ -98,14 +87,12 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     }
     const before = await card();
     const state = await read();
-    const proposal = (await call("propose_extension", {
+    await call("run_extension_command", {
       baseVersion: state.version,
       command: "example.kpi.update",
-      label: "KPIの更新",
+      title: "KPIの更新",
       arguments: { elementId: initial.id, data: { title: "予測", value: 360, unit: "万円", color: "DDEEFF" } },
-    })) as { proposalId: string };
-    assert.deepEqual(await card(), before, "提案だけでは正本を変更しない");
-    await vscode.commands.executeCommand("ptica.acceptProposal", proposal.proposalId);
+    });
     assert.equal(((await card())!.data as { value: number }).value, 360);
     await vscode.commands.executeCommand("undo");
     assert.deepEqual(await card(), before);
@@ -132,18 +119,11 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       width: 480,
       input: { spec: sampleVegaLiteSpec },
     };
-    await call("propose_edits", {
+    await call("edit_deck", {
       baseVersion: (await read()).version,
-      label: "LLMからグラフを追加",
+      title: "LLMからグラフを追加",
       edits: [{ type: "addContent", slideId: "slide-1", content: vega }],
     });
-    await frame.locator('#proposal [data-vega-ready="true"]').waitFor();
-    assert.equal(
-      (await read()).slide.elements.some((element) => element.id === "vega-test"),
-      false,
-    );
-    await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
     const graph = async () =>
       (await read()).slide.elements.find(
         (element): element is CustomElement => element.type === "custom" && element.extension === "ptica:vega-lite",
@@ -158,13 +138,12 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     await until(async () => (await graph())!.frame.x !== firstGraph.frame.x, "Moving a chart reaches the document.");
     await vscode.commands.executeCommand("undo");
     assert.deepEqual(await graph(), firstGraph, "One undo moves the chart back.");
-    const graphProposal = (await call("propose_extension", {
+    await call("run_extension_command", {
       baseVersion: (await read()).version,
       command: "vegaLite.setParameter",
-      label: "フィルタを保存",
+      title: "フィルタを保存",
       arguments: { elementId: firstGraph.id, name: "minimum", value: 30 },
-    })) as { proposalId: string };
-    await vscode.commands.executeCommand("ptica.acceptProposal", graphProposal.proposalId);
+    });
     let changedGraph = (await graph())!;
     assert.notDeepEqual(changedGraph.data, firstGraph.data);
     await vscode.commands.executeCommand("undo");
@@ -217,16 +196,12 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
         },
       ],
     };
-    await call("propose_extension", {
+    await call("run_extension_command", {
       baseVersion: (await read()).version,
       command: "vegaLite.update",
-      label: "並び順に警告があるlayerを反映",
+      title: "並び順に警告があるlayerを反映",
       arguments: { elementId: firstGraph.id, spec: warningSpec },
     });
-    await frame.locator('#proposal [data-vega-ready="true"]').last().waitFor();
-    assert.deepEqual(await graph(), changedGraph, "警告のある提案もプレビューだけでは正本を変えない");
-    await frame.getByRole("button", { name: "提案を反映", exact: true }).click();
-    await frame.locator("#proposal").waitFor({ state: "detached" });
     const warningGraph = (await graph())!;
     assert.deepEqual(warningGraph.data, { spec: warningSpec });
     await vscode.commands.executeCommand("undo");
@@ -261,12 +236,11 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
       width: 320,
       input: { title: "見出し", body: "本文" },
     };
-    const textProposal = (await call("propose_edits", {
+    await call("edit_deck", {
       baseVersion: (await read()).version,
-      label: "本文カードを追加",
+      title: "本文カードを追加",
       edits: [{ type: "addContent", slideId: "slide-1", content: textCardContent }],
-    })) as { proposalId: string };
-    await vscode.commands.executeCommand("ptica.acceptProposal", textProposal.proposalId);
+    });
     const textCard = async () =>
       (await read()).slide.elements.find((e): e is CustomElement => e.id === "text-card-test" && e.type === "custom");
     const textValue = async (slot: string) =>
@@ -279,13 +253,12 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     await frame.page().keyboard.insertText("人間の本文");
     await untilEqual(() => textValue("body"), "人間の本文", "Text typed in a named slot reaches the document");
     await frame.page().keyboard.press("Escape");
-    const titleProposal = (await call("propose_extension", {
+    await call("run_extension_command", {
       baseVersion: (await read()).version,
       command: "example.textCard.title",
-      label: "見出しを変更",
+      title: "見出しを変更",
       arguments: { elementId: "text-card-test", text: "LLMの見出し" },
-    })) as { proposalId: string };
-    await vscode.commands.executeCommand("ptica.acceptProposal", titleProposal.proposalId);
+    });
     assert.equal(await textValue("title"), "LLMの見出し");
     await vscode.commands.executeCommand("undo");
     assert.equal(await textValue("title"), "見出し");
@@ -308,7 +281,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
   await config.update("editorLayout", "standard", vscode.ConfigurationTarget.Workspace);
   await checkChartExportTime(root, browser);
   console.log(
-    "VSCode実機: 標準UI/Canvasで挿入ボタン非表示・LLM経由のKPI・Vega-Lite作成・プロパティ・提案・Undo/Redo・保存再読込・警告/nearestを含む図の反映・近傍ホバー・名前付き本文の直接編集とLLM変更・Exporter選択が合格",
+    "VSCode実機: 標準UI/Canvasで挿入ボタン非表示・LLM経由のKPI・Vega-Lite作成・プロパティ・拡張コマンド・Undo/Redo・保存再読込・警告/nearestを含む図の反映・近傍ホバー・名前付き本文の直接編集とLLM変更・Exporter選択が合格",
   );
 }
 

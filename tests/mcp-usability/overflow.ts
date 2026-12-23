@@ -1,10 +1,10 @@
-// Repair the existing draft while retaining the facts, editable text, frame and surrounding content.
+// Repair an overflowing text of an earlier change while retaining the facts, editable text, frame and surrounding content.
 import { isDeepStrictEqual as same } from "node:util";
 import type { Deck } from "@ptica/extension-office/model";
 
 export const overflowRequest = {
-  en: "The summary in the pending Support volume draft spills out of its box. Shorten the wording while keeping the phrases “42 tickets” and “5 teams”. Keep the box, typography and everything else as they are. Revise the existing draft and leave it for review.",
-  ja: "承認待ちの Support volume の下書きで、要約の文章が枠からはみ出しています。「42 tickets」と「5 teams」という語句を残したまま、文章を短くしてください。枠、文字の書式、そのほかはすべてそのままにしてください。既存の下書きを修正し、確認できるように残しておいてください。",
+  en: "The summary on Support volume spills out of its box. Shorten the wording while keeping the phrases “42 tickets” and “5 teams”. Keep the box, typography and everything else as they are.",
+  ja: "Support volume の要約の文章が枠からはみ出しています。「42 tickets」と「5 teams」という語句を残したまま、文章を短くしてください。枠、文字の書式、そのほかはすべてそのままにしてください。",
 };
 export const overflowSummary =
   "In this reporting period the service desk processed a total of 42 tickets across 5 teams. This support volume reflects all requests that came through the service desk throughout the reporting period.";
@@ -31,8 +31,7 @@ export function gradeOverflow(before: Deck, after: Deck): string[] {
   const shape = (deck: Deck) => deck.slides.find((s) => s.id === "support")?.elements.find((e) => e.id === "summary");
   const initial = shape(expected),
     actual = shape(after);
-  if (initial?.type !== "shape" || !initial.text || actual?.type !== "shape" || !actual.text)
-    return ["Keep the draft's editable summary box."];
+  if (initial?.type !== "shape" || !initial.text || actual?.type !== "shape" || !actual.text) return ["Keep the editable summary box."];
   const paragraphs = actual.text.paragraphs;
   const text = paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : " ")).join("")).join(" ");
   if (!/\b42\s+tickets\b/i.test(text) || !/\b5\s+teams\b/i.test(text)) return ["Retain both requested facts in the summary."];
@@ -48,5 +47,5 @@ export function gradeOverflow(before: Deck, after: Deck): string[] {
   )
     return ["Preserve the summary typography."];
   initial.text.paragraphs = paragraphs;
-  return same(expected, after) ? [] : ["Preserve the draft's frame, text settings and surrounding content."];
+  return same(expected, after) ? [] : ["Preserve the box's frame, text settings and surrounding content."];
 }

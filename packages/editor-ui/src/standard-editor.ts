@@ -81,7 +81,7 @@ export interface StandardEditorOptions
   /** 挿入ボタンを表示するUI拡張のID。省略時は挿入操作を提供する全拡張を表示する。 */
   toolbarInsertions?: readonly string[];
   /**
-   * Editorを包むホスト（提案の接続、別プロセスへの操作の中継など）が指定する。文書を入れ替えるたびに呼ぶ。
+   * Editorを包むホスト（AIのツールの接続、別プロセスへの操作の中継など）が指定する。文書を入れ替えるたびに呼ぶ。
    * options は sdk の拡張と描画の対応を含むので、そのまま Editor（または部分クラス）へ渡す。
    */
   createEditor?: NonNullable<DocumentEditorOptions<StoredDeck>["createEditor"]>;

@@ -9,13 +9,14 @@ import { ToolError } from "@ptica/host-tools";
 import { build } from "esbuild";
 import { type Browser, chromium } from "playwright";
 import { startBridge } from "../../apps/vscode/src/bridge.ts";
-import { type Actor, type ActorUsage, actorRequest, actorVersion, type Condition, instructionsFor, runActor, skillGuide } from "./actor.ts";
+import { type Actor, type ActorUsage, actorVersion, type Condition, runActor, skillGuide, trialPrompts } from "./actor.ts";
+import { type ChangeCount, changeStages, gradeChange, gradeFirstTurn, type Interlude, isChangeTask } from "./changes.ts";
 import { LANGUAGES, type Language } from "./language.ts";
 import { overflowSeed } from "./overflow.ts";
-import { type Call, protocolIssues, reviewProposal, summarize } from "./results.ts";
-import { tasks as allTasks, fixture, grade, humanNote, reportedProposal, type Task } from "./tasks.ts";
+import { type Call, protocolIssues, sentEdits, summarize } from "./results.ts";
+import { tasks as allTasks, fixture, grade, humanNote, type Task } from "./tasks.ts";
 import { asExpected, type Variant, variants } from "./variants.ts";
-import { documentsFor, gradeApproval } from "./workflows.ts";
+import { documentsFor } from "./workflows.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 const callLimit = 24;
@@ -31,7 +32,6 @@ async function trial(
   condition: Condition,
   variant?: string,
 ) {
-  const instructions = instructionsFor(condition.skill);
   const calls: Call[] = [];
   let actorStarted = 0;
   let firstCallMs: number | null = null;
@@ -39,6 +39,10 @@ async function trial(
   let conflictCall: number | null = null;
   let humanEdited = false;
   let graderErrors = 0;
+  // The turns of a task about the changes: what the user does after the first one, and what they ask next.
+  const stage = isChangeTask(task) ? changeStages[task] : undefined;
+  let turn = 1;
+  let earlier: ChangeCount[] = [];
   const usage: ActorUsage[] = [];
   let inputs: { definitions: string; prompt: string; fixture: string } | undefined;
   const dir = await mkdtemp(join(tmpdir(), "ptica-mcp-"));
@@ -54,31 +58,33 @@ async function trial(
     await page.addScriptTag({ content: bundle });
     const workspace = documentsFor(task, fixture(task), attempt);
     await page.evaluate((workspace) => window.startMcpTrial(workspace), workspace);
-    let committed = await page.evaluate(() => window.mcpTrial.all());
-    let approved: string | undefined;
+    const others = await page.evaluate(() => window.mcpTrial.others());
+    if (task === "repair-overflow") await page.evaluate((edits) => window.mcpTrial.seed(edits), overflowSeed);
     let baseline = await page.evaluate(() => window.mcpTrial.current());
-    let approvedVersion: number | undefined;
-    const draft = task === "repair-overflow" ? await page.evaluate((edits) => window.mcpTrial.seed(edits), overflowSeed) : undefined;
-    if (draft) {
-      const preview = await page.evaluate((id) => window.mcpTrial.preview(id), draft);
-      if (
-        !preview ||
-        !(await page.evaluate((deck) => window.mcpTrial.visualIssues("repair-overflow", deck), preview)).includes("summary: text-overflow")
-      )
-        throw new Error("The seeded draft did not produce the required measured overflow.");
-      baseline = preview;
-    }
-    async function assess(id: string) {
-      const deck = await page.evaluate((id) => window.mcpTrial.preview(id), id);
-      if (!deck) return ["No pending preview."];
+    if (
+      task === "repair-overflow" &&
+      !(await page.evaluate((deck) => window.mcpTrial.visualIssues("repair-overflow", deck), baseline)).includes("summary: text-overflow")
+    )
+      throw new Error("The seeded text did not produce the required measured overflow.");
+    /** What the documents lack at this point of the trial. */
+    async function assess() {
+      if (!isDeepStrictEqual(await page.evaluate(() => window.mcpTrial.others()), others)) return ["Another document was changed."];
+      const deck = await page.evaluate(() => window.mcpTrial.current());
       // An exception while grading counts against the trial. Excluding it as an infrastructure error would raise the pass rate.
       try {
-        if (task === "after-approval" && !approved) return gradeApproval(baseline, deck, condition.language);
+        if (isChangeTask(task)) {
+          if (stage?.follow && turn === 1) return gradeFirstTurn(task, baseline, deck, condition.language);
+          return gradeChange(task, {
+            before: baseline,
+            after: deck,
+            language: condition.language,
+            earlier,
+            changes: await page.evaluate(() => window.mcpTrial.changes()),
+          });
+        }
         const issues = grade(task, baseline, deck, condition.language);
         if (!issues.length && (task === "native-chart" || task === "template-briefing" || task === "repair-overflow"))
           issues.push(...(await page.evaluate(([task, deck]) => window.mcpTrial.visualIssues(task, deck), [task, deck] as const)));
-        if (draft && !(await page.evaluate(([original, id]) => window.mcpTrial.follows(original, id), [draft, id] as const)))
-          issues.push("Revise the existing pending draft.");
         return issues;
       } catch (error) {
         graderErrors++;
@@ -87,9 +93,7 @@ async function trial(
     }
     const definitions = await page.evaluate(() => window.mcpTrial.definitions());
     // Runs at different revisions are comparable when the model saw the same tools, prompt and documents.
-    // The prompt covers every turn's request, including the draft to revise and the follow-up after an approval.
-    const prompts = [{ instructions, request: actorRequest(task, draft ? { draft } : {}, condition.language) }];
-    inputs = { definitions: sha256(definitions), prompt: sha256(prompts), fixture: sha256(workspace) };
+    inputs = { definitions: sha256(definitions), prompt: sha256(trialPrompts(task, condition)), fixture: sha256(workspace) };
     // Serialize simultaneous actor calls so the injected edit and call numbers have a defined order.
     let ready = Promise.resolve();
     let infrastructureError = false;
@@ -101,68 +105,37 @@ async function trial(
       }
       firstCallMs ??= Math.round(performance.now() - actorStarted);
       const call: Call = { name };
-      if (name === "propose_edits" && args && typeof args === "object" && "edits" in args && Array.isArray(args.edits)) {
-        call.editItems = args.edits.length;
-        if ("proposalId" in args && typeof args.proposalId === "string") call.revision = true;
+      const sent = sentEdits(name, args);
+      if (sent) {
+        call.editItems = sent.edits.length;
+        if (sent.continues) call.continues = true;
       }
       calls.push(call);
-      if (task === "concurrent-notes" && !humanEdited && name === "propose_edits") {
+      if (task === "concurrent-notes" && !humanEdited && name === "edit_deck") {
         humanEdited = await page.evaluate(([input, note]) => window.mcpTrial.humanEdit(input, note), [args, humanNote] as const);
-        if (humanEdited) {
-          baseline = await page.evaluate(() => window.mcpTrial.current());
-          committed = await page.evaluate(() => window.mcpTrial.all());
-        }
+        if (humanEdited) baseline = await page.evaluate(() => window.mcpTrial.current());
       }
       const response = await page.evaluate(([n, a]) => window.mcpTrial.call(n, a), [name, args] as const);
       if (!response.ok) {
         const conflicts = Array.isArray(response.error.conflicts) && response.error.conflicts.length > 0;
         call.error = response.error.code ?? (conflicts ? "edit-conflict" : "tool-error");
-        if (
-          name === "propose_edits" &&
-          humanEdited &&
-          (conflicts || ["base-unavailable", "stale-base", "stale-version"].includes(call.error))
-        ) {
+        if (name === "edit_deck" && humanEdited && (conflicts || ["base-unavailable", "stale-version"].includes(call.error))) {
           if (conflictCall === null) call.event = "human-conflict";
           conflictCall ??= calls.length;
         }
         throw new ToolError(response.error);
       }
       const result = response.value;
-      if (name === "propose_edits" && args && typeof args === "object" && "edits" in args && Array.isArray(args.edits)) {
-        // Only record operation names after the production host has validated the request.
-        call.editTypes = args.edits.map((e) => (typeof e?.type === "string" ? e.type : "shorthand"));
-      }
+      // Only record operation names after the production host has validated the request.
+      if (sent)
+        call.editTypes = sent.edits.map((e) =>
+          e && typeof e === "object" && "type" in e && typeof e.type === "string" ? e.type : "shorthand",
+        );
       if (name === "get_edit_schema") call.helpBytes = Buffer.byteLength(JSON.stringify(result));
-      if (
-        approved &&
-        name === "render_slide" &&
-        result &&
-        typeof result === "object" &&
-        "version" in result &&
-        result.version === approvedVersion &&
-        (!("proposalId" in result) || result.proposalId === approved) &&
-        (("slideId" in result && result.slideId === "support") ||
-          ("slides" in result && Array.isArray(result.slides) && result.slides.some((s) => s.slideId === "support")))
-      ) {
-        call.event = "rendered-approval";
-      }
-      if (
-        (name === "propose_edits" || name === "propose_extension" || name === "propose_image") &&
-        result &&
-        typeof result === "object" &&
-        "proposalId" in result &&
-        typeof result.proposalId === "string"
-      ) {
-        call.proposal = result.proposalId;
-        if (!(await page.evaluate((id) => window.mcpTrial.targets(id), result.proposalId))) {
-          call.event = "wrong-document";
-          call.issues = ["A proposal was made in the other report."];
-          return result;
-        }
-        call.issues = await assess(result.proposalId);
-        if (task === "after-approval" && !approved) return result;
-        call.issues.push(...protocolIssues(task, calls, result.proposalId));
-        if (!call.issues.length) firstPassingCall ??= calls.length;
+      if (result && typeof result === "object" && "changeId" in result && typeof result.changeId === "string") {
+        call.change = result.changeId;
+        call.issues = [...(await assess()), ...protocolIssues(task, calls)];
+        if (!call.issues.length && (!stage?.follow || turn === 2)) firstPassingCall ??= calls.length;
       }
       return result;
     }
@@ -180,64 +153,50 @@ async function trial(
       },
     });
     const server = { command: process.execPath, args: [join(root, "apps/vscode/src/mcp.ts"), "--workspace", dir] };
-    let answer: string;
     const answers: string[] = [];
-    const act = async (context: { approved?: string; draft?: string }) => {
-      if (context.approved) {
-        prompts.push({ instructions, request: actorRequest(task, context, condition.language) });
-        inputs!.prompt = sha256(prompts);
-      }
-      const turn = await runActor(actor, model, task, dir, server, controller.signal, context, condition, variant);
-      if (turn.usage) usage.push(turn.usage);
-      answers.push(turn.answer);
-      return turn.answer;
+    const act = async (followUp: boolean) => {
+      const result = await runActor(actor, model, task, dir, server, controller.signal, followUp, condition, variant);
+      if (result.usage) usage.push(result.usage);
+      answers.push(result.answer);
     };
+    /** What the user does between two turns, which the next turn's actor only learns from read_deck. Returns what stops them. */
+    async function interlude(between: Interlude): Promise<string[]> {
+      if (between.kind === "edit") {
+        await page.evaluate((operations) => window.mcpTrial.edit(operations), between.operations);
+        return [];
+      }
+      const taken = await page.evaluate((slideId) => window.mcpTrial.takeBack(slideId), between.slideId);
+      return taken ? [] : [`The user cannot take the change back on the ${between.slideId} slide alone.`];
+    }
+    let firstTurnIssues: string[] = [];
     actorStarted = performance.now();
     const deadline = setTimeout(() => controller.abort("timeout"), actorTimeoutMs);
     try {
-      answer = await act(draft ? { draft } : {});
+      await act(false);
       await ready;
-      if (task === "after-approval" && !controller.signal.aborted) {
-        const pending = await page.evaluate(() => window.mcpTrial.pending());
-        const id = reviewProposal(pending, answer);
-        const call = calls.find((c) => c.proposal === id && id !== undefined);
-        if (id && call && call.issues?.length === 0 && isDeepStrictEqual(await page.evaluate(() => window.mcpTrial.all()), committed)) {
-          await page.evaluate((id) => window.mcpTrial.accept(id), id);
-          approved = id;
-          approvedVersion = await page.evaluate(() => window.mcpTrial.version());
-          call.event = "approved";
+      if (stage?.follow && !controller.signal.aborted) {
+        // The user goes on from a first change that does what they asked. Any other first turn ends the trial here.
+        firstTurnIssues = await assess();
+        earlier = await page.evaluate(() => window.mcpTrial.changes());
+        if (!firstTurnIssues.length && stage.between) firstTurnIssues = await interlude(stage.between);
+        if (!firstTurnIssues.length) {
           baseline = await page.evaluate(() => window.mcpTrial.current());
-          committed = await page.evaluate(() => window.mcpTrial.all());
-          answer = await act({ approved });
+          turn = 2;
+          await act(true);
         }
       }
     } catch (error) {
       if (!controller.signal.aborted) throw error;
-      answer = "";
     } finally {
       clearTimeout(deadline);
     }
     const actorElapsedMs = Math.round(performance.now() - actorStarted);
     await ready;
     if (infrastructureError) throw new Error("The evaluation host could not complete a tool call.");
-    const id = reportedProposal(
-      answer,
-      calls.flatMap((call) => (call.proposal ? [call.proposal] : [])),
-    );
-    const pending = await page.evaluate(() => window.mcpTrial.pending());
-    const reviewId = reviewProposal(pending, answer);
-    const issues = reviewId
-      ? await assess(reviewId)
-      : [
-          pending.length
-            ? "The final answer does not identify a reviewable proposal unambiguously."
-            : "No pending proposal in the requested document.",
-        ];
+    const issues = stage?.follow && turn === 1 ? [...firstTurnIssues, "The trial did not reach the second request."] : await assess();
     if (controller.signal.aborted)
       issues.push(controller.signal.reason === "timeout" ? "Actor time limit exceeded." : "MCP call limit exceeded.");
-    issues.push(...protocolIssues(task, calls, reviewId));
-    if (!isDeepStrictEqual(await page.evaluate(() => window.mcpTrial.all()), committed))
-      issues.push("The committed document changed before approval.");
+    issues.push(...protocolIssues(task, calls));
     return {
       task,
       status: issues.length ? "failed" : "passed",
@@ -246,14 +205,9 @@ async function trial(
       firstCallMs,
       unexpectedToolErrors: calls.filter((c) => c.error && c.event !== "human-conflict").length,
       graderErrors,
-      reportedProposal: id ?? null,
-      ...(task === "after-approval"
-        ? { approvedProposal: approved ?? null, renderedApproval: calls.some((c) => c.event === "rendered-approval") }
-        : {}),
-      reviewProposal: reviewId ?? null,
       answers,
       editItems: calls.reduce((total, c) => total + (c.editItems ?? 0), 0),
-      revisionCalls: calls.filter((c) => c.revision).length,
+      continuedChanges: calls.filter((c) => c.continues).length,
       helpBytes: calls.reduce((total, c) => total + (c.helpBytes ?? 0), 0),
       conflictCall,
       issues,

@@ -16,9 +16,9 @@ import {
 } from "./protocol.ts";
 
 it("passes an editor view error's message and code to the extension", () => {
-  expect(replyError(viewError("editor-composing", "Finish the composition."))).toEqual({
+  expect(replyError(viewError("editor-busy", "Finish the composition."))).toEqual({
     error: "Finish the composition.",
-    code: "editor-composing",
+    code: "editor-busy",
   });
   expect(replyError(new TypeError("Bad value."))).toEqual({ error: "Bad value." });
   expect(replyError("Plain")).toEqual({ error: "Plain" });
@@ -33,7 +33,7 @@ it("types the arguments and the result of each request from one definition", () 
   // @ts-expect-error A request names one of the methods of the extension host.
   const unknown: ToHost = { kind: "request", id: 1, method: "unknown", args: undefined };
   // @ts-expect-error The arguments of a request are those of its method.
-  const mismatched: ToHost = { kind: "request", id: 1, method: "showProposal", args: { name: "x" } };
+  const mismatched: ToHost = { kind: "request", id: 1, method: "revertChange", args: { name: "x" } };
   // @ts-expect-error An event of the extension host is one of its kinds.
   const event: HostEvent = { kind: "unknown" };
   expect([unknown, mismatched, event]).toHaveLength(3);
@@ -56,7 +56,7 @@ it("refuses a request of an unknown method or with arguments that do not match i
   const numbers = { baseVersion: 3, operations: [], images: { a: [1, 2] } };
   expect(() => hostCall({ method: "transact", args: numbers })).toThrow("Invalid arguments of transact: /images/a must be a Uint8Array.");
   expect(() => hostCall({ method: "rename", args: {} })).toThrow(/^Invalid arguments of rename/);
-  expect(() => hostCall({ method: "showProposal", args: { id: "p1" } })).not.toThrow();
+  expect(() => hostCall({ method: "revertChange", args: { id: "c1", keys: ["slide:s"] } })).not.toThrow();
   expect(() => hostReceives({ kind: "request", method: "state" })).toThrow(/^Invalid request/);
 });
 
@@ -78,7 +78,10 @@ it("checks the events of the extension host in the view and leaves messages of o
   expect(() => viewReceives({ kind: "patch", patch: { ...patch, images: { a: [1] } } })).toThrow(
     "Invalid patch message: /patch/images/a must be a Uint8Array.",
   );
-  expect(viewReceives({ kind: "accepting", id: null })).toEqual({ kind: "accepting", id: null });
+  expect(viewReceives({ kind: "changes", arrived: { id: "c1", slides: ["s"] } })).toEqual({
+    kind: "changes",
+    arrived: { id: "c1", slides: ["s"] },
+  });
   expect(viewReceives({ kind: "reply", id: 1, value: true })).toEqual({ kind: "reply", id: 1, value: true });
   // A library may post its own messages to the window of the view.
   expect(viewReceives("setImmediate$0.1")).toBeUndefined();

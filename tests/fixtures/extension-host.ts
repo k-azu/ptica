@@ -1,0 +1,127 @@
+// The extension host of a view of the VS Code extension, for tests that run the view in happy-dom: the extension's own open
+// document and edit handler, with VS Code's undo stack kept here. The view and the host talk by messages.
+import type { Operation } from "@ptica/extension-office/model";
+import type { DocumentSession } from "@ptica/host-tools";
+import type { Uri, WebviewPanel } from "vscode";
+import { documentSdk } from "../../apps/vscode/src/extensions.ts";
+import { ImageTransfer } from "../../apps/vscode/src/image-transfer.ts";
+import { createModel, type OpenDocument, showVersion, snapshot } from "../../apps/vscode/src/open-documents.ts";
+import { type HostArgs, type Reply, type Request, replyError } from "../../apps/vscode/src/protocol.ts";
+import { encodeArchive, SlideDocument, type SlideEdit } from "../../apps/vscode/src/slide-document.ts";
+import { applyViewEdit } from "../../apps/vscode/src/view-edit.ts";
+
+export class ExtensionHost {
+  model!: OpenDocument;
+  readonly panel = { webview: { postMessage: (message: unknown) => this.post(message) } } as unknown as WebviewPanel;
+  /** The edits that VS Code was told of, and how many of them are done. */
+  edits: SlideEdit[] = [];
+  done = 0;
+  readonly requests: string[] = [];
+  readonly #replies = new Map<number, (reply: Reply) => void>();
+  #request = 0;
+
+  /** Opens a new document, which the view shows in place of the one before. */
+  async open(deck: Parameters<ReturnType<typeof documentSdk>["storeDocument"]>[0]): Promise<void> {
+    const path = { path: "/deck.ptica", toString: () => "/deck.ptica" } as Uri;
+    const bytes = encodeArchive({ deck: documentSdk().storeDocument(deck), images: {} });
+    const document = await SlideDocument.open(path, {
+      read: async () => bytes,
+      exists: async () => true,
+      write: async () => {},
+      remove: async () => {},
+    });
+    // The view compares versions, so a new document goes on from the version of the one before.
+    this.model = createModel(document, this.model ? this.session.editor.version + 1 : 0);
+    document.onEdit = (edit, merged) => {
+      if (!merged) this.edits.splice(this.done++, Infinity, edit);
+    };
+    document.onRestore = (data) => showVersion(this.model, data);
+    this.edits = [];
+    this.done = 0;
+    this.model.transfers.set(this.panel, new ImageTransfer());
+    this.model.panels.add(this.panel);
+  }
+  get session(): DocumentSession {
+    return this.model.session;
+  }
+  /** Posts in order: each message reaches the view in a task of its own, as a webview's messages do. */
+  post(message: unknown): void {
+    setTimeout(() => window.dispatchEvent(new MessageEvent("message", { data: message })));
+  }
+  /** A change that is not the person's, such as one of the file. The view hears of it later, by itself or with the document. */
+  async commit(operations: Operation[], { as = "patch" }: { as?: "patch" | "state" } = {}): Promise<void> {
+    if (as === "state") this.model.panels.clear();
+    await this.session.apply(operations, this.session.editor.version);
+    if (as === "patch") return;
+    this.model.panels.add(this.panel);
+    this.post({ kind: "state", state: snapshot(this.model, this.panel) });
+  }
+  /** An agent's write, which waits for the person as the extension lets it. */
+  async write(edits: unknown[], baseVersion = this.session.editor.version): Promise<string> {
+    const settle = async () => void (await this.ask("flush"));
+    const outcome = await this.session.run("edit_deck", { baseVersion, title: "Agent", edits }, { settle });
+    if (!outcome.ok) throw outcome.error;
+    return (outcome.value as { changeId: string }).changeId;
+  }
+  /** A request of the extension host to the view, with the reply or the error of the view. */
+  ask(method: string): Promise<unknown> {
+    const id = ++this.#request;
+    const reply = new Promise<unknown>((resolve, reject) =>
+      this.#replies.set(id, (message) =>
+        message.error === undefined ? resolve(message.value) : reject(Object.assign(new Error(message.error), { code: message.code })),
+      ),
+    );
+    this.post({ kind: "request", id, method });
+    return reply;
+  }
+  async receive(message: Request | Reply): Promise<void> {
+    if (message.kind === "reply") {
+      this.#replies.get(message.id)?.(message);
+      return;
+    }
+    this.requests.push(message.method);
+    try {
+      this.post({ kind: "reply", id: message.id, value: await this.#handle(message) });
+    } catch (error) {
+      this.post({ kind: "reply", id: message.id, ...replyError(error) });
+    }
+  }
+  async #handle({ method, args }: Request): Promise<unknown> {
+    if (method === "state") return snapshot(this.model, this.panel, true);
+    if (method === "ready") return true;
+    if (method === "transact") return applyViewEdit(this.model, args as HostArgs<"transact">);
+    if (method === "undo") {
+      if (this.done) this.edits[--this.done]!.undo();
+      return true;
+    }
+    if (method === "changes") return this.session.changes.list();
+    if (method === "compareChange") return this.session.changes.compare((args as HostArgs<"compareChange">).id) ?? null;
+    if (method === "revertChange") {
+      const { id, keys } = args as HostArgs<"revertChange">;
+      return this.session.revert(id, keys);
+    }
+    throw new Error(`The test host does not handle ${method}.`);
+  }
+  text(id: string): string | undefined {
+    return textOf(this.session.editor.deck, id);
+  }
+  frameX(id: string): number | undefined {
+    return elementOf(this.session.editor.deck, id)?.frame.x;
+  }
+}
+type Stored = DocumentSession["editor"]["deck"];
+const elementOf = (deck: Stored, id: string) => deck.slides.flatMap((slide) => slide.elements).find((element) => element.id === id);
+function textOf(deck: Stored, id: string): string | undefined {
+  const element = elementOf(deck, id);
+  if (element?.type !== "shape") return undefined;
+  return element.text?.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n");
+}
+
+/** Gives the view the message API of VS Code, answered by `host`. */
+export function connectView(host: ExtensionHost): void {
+  // happy-dom has no font loading, which the view watches to draw again.
+  Object.defineProperty(document, "fonts", { value: Object.assign(new EventTarget(), { ready: Promise.resolve() }), configurable: true });
+  Object.assign(globalThis, {
+    acquireVsCodeApi: () => ({ postMessage: (message: Request) => setTimeout(() => void host.receive(message)) }),
+  });
+}

@@ -2,7 +2,7 @@ import { chartExtension } from "@ptica/extension-chart";
 import { Editor } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, points, type TextBody } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
+import { toolError } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 // Tool responses must be English, as documented for the MCP interface. Kana indicates leftover Japanese
@@ -16,13 +16,13 @@ const measure = (_deck: unknown, body: TextBody, width: number) => {
 function setup() {
   const editor = new Editor(createEmptyDeck(), { extensions: chartExtension.model });
   const tools = createDeckTools(editor, { measureText: measure });
-  const propose = (baseVersion: number, edits: unknown[]) => tools.execute("propose_edits", { baseVersion, label: "edit", edits });
-  return { editor, tools, propose };
+  const editDeck = (baseVersion: number, edits: unknown[]) => tools.execute("edit_deck", { baseVersion, title: "edit", edits });
+  return { editor, tools, editDeck };
 }
 
 it("reports invalid layouts in English", () => {
-  const { editor, propose } = setup();
-  const result = propose(editor.version, [
+  const { editor, editDeck } = setup();
+  const result = editDeck(editor.version, [
     {
       type: "composeSlide",
       id: "s",
@@ -35,16 +35,15 @@ it("reports invalid layouts in English", () => {
 });
 
 it("reports conflicts with concurrent edits in English", () => {
-  const { editor, tools, propose } = setup();
-  const created = propose(editor.version, [
+  const { editor, editDeck } = setup();
+  editDeck(editor.version, [
     { type: "addSlide", id: "s" },
     { type: "addContent", slideId: "s", content: { type: "text", id: "t", text: "Hello", width: 100, fontSize: 14 } },
   ]);
-  expect(tools.accept(toolValue(created).proposalId).ok).toBe(true);
   const base = editor.version;
   expect(editor.transact({ operations: [{ type: "deleteElement", elementId: "t" }], origin: "user" }).ok).toBe(true);
 
-  const result = propose(base, [{ type: "updateContent", elementId: "t", fontSize: 20 }]);
+  const result = editDeck(base, [{ type: "updateContent", elementId: "t", fontSize: 20 }]);
   expect(result.isError).toBe(true);
   const body = toolError<{ conflicts: { code: string; message: string }[] }>(result);
   expect(body.conflicts.map((c) => [c.code, c.message])).toEqual([
@@ -54,8 +53,8 @@ it("reports conflicts with concurrent edits in English", () => {
 });
 
 it("reports invalid extension input in English", () => {
-  const { editor, propose } = setup();
-  const result = propose(editor.version, [
+  const { editor, editDeck } = setup();
+  const result = editDeck(editor.version, [
     { type: "addSlide", id: "s" },
     {
       type: "addContent",

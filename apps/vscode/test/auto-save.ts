@@ -60,12 +60,11 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     };
     const notes = async () => (await disk()).slides[0]!.notes;
     const editNotes = async (notes: string) => {
-      const proposal = (await call("propose_edits", {
+      await call("edit_deck", {
         baseVersion: (await read()).version,
-        label: "自動保存の検証",
+        title: "自動保存の検証",
         edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes } }],
-      })) as { proposalId: string };
-      await vscode.commands.executeCommand("ptica.acceptProposal", proposal.proposalId);
+      });
     };
     const clean = () =>
       !vscode.window.tabGroups.all
@@ -107,7 +106,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     await assert.rejects(
       call("read_deck"),
       (error: unknown) =>
-        error instanceof ToolError && error.body.code === "editor-composing" && /^The editor is composing text/.test(error.body.error),
+        error instanceof ToolError && error.body.code === "editor-busy" && /^The user is composing text/.test(error.body.error),
     );
     await settings.update("ptica.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
     // Over twice the 500 ms autosave delay, since the check is that no save happens while text is being composed.

@@ -60,11 +60,9 @@ it("runs a timer only while a document from the host waits for a composition to 
     deck: deck(text),
     version,
     images: {},
-    accepting: null,
     extensions,
     title: "deck.ptica",
     dirty: false,
-    proposals: [],
   });
   await reply("state", (request) => {
     extensions = request.extensions;

@@ -2,7 +2,7 @@
 // receives the same text.
 import type { ToolErrorBody } from "@ptica/host-tools";
 
-/** A slide that render_slide drew: its image, its ID and issues, and for one slide, the version and the proposal. */
+/** A slide that render_slide drew: its image, its ID and issues, and for one slide, the version. */
 type RenderedSlide = { slideId: string; mimeType: string; data: string } & Record<string, unknown>;
 export type McpContent =
   | { type: "text"; text: string }

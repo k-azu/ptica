@@ -7,15 +7,14 @@ import { toolDefinitions } from "./definitions.ts";
 import { createDeckTools } from "./index.ts";
 
 const background = { kind: "solid", color: { kind: "theme", value: "lt1" } };
-function propose(tools: ReturnType<typeof createDeckTools>, editor: Editor, edits: unknown[]) {
+function editDeck(tools: ReturnType<typeof createDeckTools>, editor: Editor, edits: unknown[]) {
   tools.execute("read_deck", {});
-  const result = tools.execute("propose_edits", { baseVersion: editor.version, label: "原本", edits });
+  const result = tools.execute("edit_deck", { baseVersion: editor.version, title: "原本", edits });
   return { result, error: result.isError ? toolError(result) : undefined };
 }
 function accept(tools: ReturnType<typeof createDeckTools>, editor: Editor, edits: unknown[]) {
-  const { result } = propose(tools, editor, edits);
+  const { result } = editDeck(tools, editor, edits);
   expect(result.isError, result.content).toBe(false);
-  expect(tools.accept(toolValue(result).proposalId).ok).toBe(true);
 }
 
 it("空の文書にptでマスター・レイアウトの入力枠を作り、スライドが引き継ぐ", () => {
@@ -101,7 +100,7 @@ it("原本の要素は寸法の省略・IDの重複・文字以外の入力枠�
     { type: "addDesignContent", designId: "missing", content },
     { type: "updateDesignContent", designId: "m", elementId: "missing", y: 10 },
   ])
-    expect(propose(tools, editor, [edit]).result.isError, JSON.stringify(edit)).toBe(true);
+    expect(editDeck(tools, editor, [edit]).result.isError, JSON.stringify(edit)).toBe(true);
 });
 
 it("表・グラフ・図形はrect（pt）で追加し、EMUのframeと位置の省略を拒否する", () => {
@@ -142,11 +141,11 @@ it("表・グラフ・図形はrect（pt）で追加し、EMUのframeと位置�
   expect(toolDefinitions(editor.extensions).map((t) => t.name)).toContain("get_extensions");
   expect(JSON.stringify(toolDefinitions()).includes('"bubbleSizes"')).toBe(false);
   const frame = { x: 0, y: 0, cx: 100, cy: 100, rot: 0, flipH: false, flipV: false };
-  expect(propose(tools, editor, [{ type: "addShape", slideId: "s", id: "a", frame, geometry: "rect" }]).error).toMatchObject({
+  expect(editDeck(tools, editor, [{ type: "addShape", slideId: "s", id: "a", frame, geometry: "rect" }]).error).toMatchObject({
     diagnostics: expect.arrayContaining([expect.objectContaining({ path: ["edits", 0, "frame"] })]),
     lookup: { tool: "get_edit_schema", arguments: { type: "addShape" } },
   });
-  expect(propose(tools, editor, [{ type: "addShape", slideId: "s", id: "a", geometry: "rect" }]).result.isError).toBe(true);
+  expect(editDeck(tools, editor, [{ type: "addShape", slideId: "s", id: "a", geometry: "rect" }]).result.isError).toBe(true);
 });
 
 it("includePtとincludeDesignsで原本の要素をptで読む", () => {

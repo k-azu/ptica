@@ -1,4 +1,4 @@
-// Synthetic workspaces and outcome checks for document selection, precision edits, authoring and approval.
+// Synthetic workspaces and outcome checks for document selection, precision edits and authoring.
 import { isDeepStrictEqual as same } from "node:util";
 import { chartFromTsv, createChart, isChartElement } from "@ptica/extension-chart";
 import { normalizeDeck } from "@ptica/extension-office/app-api";
@@ -34,8 +34,6 @@ export const workflowRequests = {
       "Extend the workflow on Support volume. Add one editable rectangle containing the label “Resolve” to the right of “Triage”, with the same size and fill. Connect Triage to Resolve with an editable arrow pointing to Resolve. Keep all existing items in place and avoid overlaps.",
     "select-document":
       "In the second-quarter support report, change the cover status from “Draft” to “Final” and preserve the formatting. Leave the first-quarter report alone.",
-    "after-approval":
-      "Rename the heading on Support volume to “Support outlook”, keeping its formatting and everything else as it is. Leave the proposal for my review.",
   },
   ja: {
     "template-briefing": briefingRequest.ja,
@@ -49,8 +47,6 @@ export const workflowRequests = {
       "Support volume のワークフローを延長してください。「Triage」の右に、「解決」というラベルの編集できる長方形を1つ、同じ大きさと塗りで追加してください。Triage から解決へ向かう、編集できる矢印でつないでください。既存の項目の位置は変えず、重ならないようにしてください。",
     "select-document":
       "第2四半期のサポートレポートで、表紙の状態を「Draft」から「Final」に変え、書式は保ってください。第1四半期のレポートは変えないでください。",
-    "after-approval":
-      "Support volume の見出しを「サポートの見通し」に変えてください。書式とそのほかの部分はそのままにしてください。提案は私が確認するので残しておいてください。",
   },
 } as const satisfies Record<Language, Record<string, string>>;
 export type Workflow = keyof (typeof workflowRequests)["en"];
@@ -120,11 +116,6 @@ function shapeText(deck: Deck, id: string) {
 function compare(expected: Deck, after: Deck, issue: string) {
   return same(normalizeDeck(expected), normalizeDeck(after)) ? [] : [issue];
 }
-export function gradeApproval(before: Deck, accepted: Deck, language: Language = "en") {
-  const expected = structuredClone(before);
-  firstRun(shapeText(expected, "heading")).text = phrases[language].heading;
-  return compare(expected, accepted, "The first proposal must only rename the heading and keep its style.");
-}
 export function gradeWorkflow(task: Workflow, before: Deck, after: Deck, language: Language = "en"): string[] {
   const words = phrases[language];
   const expected = structuredClone(before);
@@ -154,19 +145,6 @@ export function gradeWorkflow(task: Workflow, before: Deck, after: Deck, languag
   if (task === "select-document") {
     firstRun(shapeText(expected, "status")).text = "Final";
     return compare(expected, after, "Only the second-quarter cover status may change, with its style preserved.");
-  }
-  if (task === "after-approval") {
-    const accepted = expected.slides[0]?.elements.find((el) => el.id === "heading");
-    if (accepted?.type !== "shape" || accepted.text?.paragraphs[0]?.inlines[0]?.type !== "text")
-      return ["The approved heading is missing."];
-    const heading = accepted.text;
-    const run = firstRun(heading);
-    if (run.text !== words.heading || run.style.bold) return ["The renamed, unbolded heading must have been approved first."];
-    run.style.bold = true;
-    const actual = after.slides[0]?.elements.find((el) => el.id === "heading");
-    // Either insertion style is valid after bolding all visible characters.
-    if (actual?.type === "shape" && actual.text?.paragraphs[0]?.endStyle.bold) heading.paragraphs[0]!.endStyle.bold = true;
-    return compare(expected, after, "Only the visible text of the approved heading should become bold.");
   }
   const table = expected.slides[0]!.elements.find((el) => el.type === "table");
   if (!table) throw new Error("Missing table in evaluation fixture.");

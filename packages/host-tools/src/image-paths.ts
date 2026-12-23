@@ -1,6 +1,5 @@
-// Replaces the workspace paths in the image contents of propose_edits with the assetIds of the imported images. The
-// import, the placement, the deletion of an old image and a change of stacking order then form one proposal, so that the
-// user never approves an intermediate state.
+// Replaces the workspace paths in the image contents of edit_deck with the assetIds of the images that the host read, so
+// that an agent places an image of the workspace in one call.
 import type { ImageAsset } from "@ptica/core/app-api";
 import { toolError } from "./tool-error.ts";
 
@@ -37,7 +36,7 @@ function mapImagePaths(edits: unknown[], image: (node: RecordValue, path: string
   });
 }
 
-/** The image paths in a proposal, without duplicates, in order of appearance. */
+/** The image paths in the edits, without duplicates, in order of appearance. */
 export function imagePaths(edits: unknown[]): string[] {
   const found = new Set<string>();
   mapImagePaths(edits, (node, path) => {
@@ -47,45 +46,10 @@ export function imagePaths(edits: unknown[]): string[] {
   return [...found];
 }
 
-/** Replaces paths with assetIds and puts the registration of the imported images at the start of the proposal. */
-export function withImportedImages(edits: unknown[], assets: ReadonlyMap<string, ImportedImage>, assetCount: number): unknown[] {
-  const replaced = mapImagePaths(edits, ({ path: _, ...node }, path) => {
-    const { raster, vector } = assets.get(path)!;
+/** The edits with each path replaced by the assetId of its image. The host registers the images. */
+export function withAssetIds(edits: unknown[], images: ReadonlyMap<string, ImportedImage>): unknown[] {
+  return mapImagePaths(edits, ({ path: _, ...node }, path) => {
+    const { raster, vector } = images.get(path)!;
     return { ...node, assetId: raster.id, ...(vector ? { vectorAssetId: vector.id } : {}) };
   });
-  const all = [...assets.values()].flatMap(({ raster, vector }) => (vector ? [vector, raster] : [raster]));
-  return [...all.map((asset, i) => ({ type: "insertAsset", index: assetCount + i, asset })), ...replaced];
-}
-
-const shift = (index: number, offset: number) => (index >= offset ? index - offset : undefined);
-/**
- * Maps the positions in an error (index, edits[N] in the message and the paths of diagnostics) back to the edits that the
- * AI sent, by the offset edits that the host added at the start. An error in an edit that the host added gets no number;
- * it names that edit as hostEdit.
- */
-export function originalEditPositions<T extends Record<string, unknown>>(
-  body: T,
-  offset: number,
-  hostEdit: (index: number) => string = () => "Register imported image",
-): T {
-  if (!offset) return body;
-  const out: Record<string, unknown> = { ...body };
-  if (typeof body.index === "number") {
-    const index = shift(body.index, offset);
-    if (index === undefined) delete out.index;
-    else out.index = index;
-  }
-  if (typeof body.error === "string")
-    out.error = body.error.replace(/edits\[(\d+)\]( ?)/gu, (_, n: string, space: string) => {
-      const index = shift(Number(n), offset);
-      return index === undefined ? hostEdit(Number(n)) : `edits[${index}]${space}`;
-    });
-  if (Array.isArray(body.diagnostics))
-    out.diagnostics = body.diagnostics.map((d: unknown) => {
-      if (!record(d) || !Array.isArray(d.path) || d.path[0] !== "edits" || typeof d.path[1] !== "number") return d;
-      const index = shift(d.path[1], offset);
-      // Positions inside edits that the AI did not send are not shown.
-      return index === undefined ? { ...d, path: [] } : { ...d, path: ["edits", index, ...d.path.slice(2)] };
-    });
-  return out as T;
 }

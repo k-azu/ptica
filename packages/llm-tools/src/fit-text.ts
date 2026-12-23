@@ -27,7 +27,7 @@ export function fitText(deck: Deck, command: FitText, measure?: TextMeasurer): O
   return expandTextFrames(deck, command.slideId, command.elementIds, measure);
 }
 
-/** LLMへ返す検査結果。寸法・超過量・修正量はptで、そのままpropose_editsへ渡せる修正の編集を付ける。 */
+/** LLMへ返す検査結果。寸法・超過量・修正量はptで、そのままedit_deckへ渡せる修正の編集を付ける。 */
 export type IssueWithEdits = Omit<SlideIssue, "suggestions"> & {
   suggestions: (Omit<SlideIssue["suggestions"][number], "dx" | "dy"> & {
     dxPt?: number;

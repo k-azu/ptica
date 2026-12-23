@@ -113,6 +113,9 @@ importers:
 
   apps/playground:
     dependencies:
+      '@ptica/canvas':
+        specifier: workspace:*
+        version: link:../../packages/canvas
       '@ptica/core':
         specifier: workspace:*
         version: link:../../packages/core

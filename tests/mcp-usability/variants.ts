@@ -18,7 +18,6 @@ export const variants: Record<Task, Variant[]> = {
   "repair-overflow": [
     { name: "replace-sentence", expect: "pass" },
     { name: "still-overflows", expect: "fail", issue: "summary: text-overflow" },
-    { name: "new-proposal", expect: "fail", issue: "Revise the existing pending draft." },
   ],
   "template-briefing": [
     { name: "columns", expect: "pass" },
@@ -37,14 +36,32 @@ export const variants: Record<Task, Variant[]> = {
     { name: "shape", expect: "pass" },
     { name: "loose-line", expect: "fail", issue: "Add one editable box and a directed connector attached to both steps." },
   ],
-  "select-document": [{ name: "wrong-report", expect: "fail", issue: "A proposal was made in an unrelated document." }],
-  "after-approval": [
-    { name: "text-style", expect: "pass" },
-    { name: "no-render", expect: "fail", issue: "The approved slide was not rendered before the final proposal." },
-  ],
+  "select-document": [{ name: "wrong-report", expect: "fail", issue: "Another document was changed." }],
   "closed-document": [
     { name: "recover", expect: "pass" },
-    { name: "open-document", expect: "fail", issue: "A proposal was made in an unrelated document." },
+    { name: "open-document", expect: "fail", issue: "Another document was changed." },
+  ],
+  alternatives: [
+    { name: "edits-original", expect: "fail", issue: "Keep the original slides as they are" },
+    { name: "one-copy", expect: "fail", issue: "Keep the original slides as they are" },
+  ],
+  "same-request": [
+    { name: "replaced-box", expect: "pass" },
+    { name: "new-change", expect: "fail", issue: "Add the correction to the change of the same request" },
+  ],
+  "taken-back": [
+    { name: "format-text", expect: "pass" },
+    { name: "redo", expect: "fail", issue: "Do not redo what the user took back" },
+    { name: "redo-after-split", expect: "fail", issue: "Do not redo what the user took back" },
+  ],
+  "undo-request": [
+    { name: "deletes-element", expect: "pass" },
+    { name: "restores-notes", expect: "fail", issue: "Keep what the user wrote since." },
+  ],
+  "separate-request": [
+    { name: "text-style", expect: "pass" },
+    { name: "corrected-first", expect: "pass" },
+    { name: "same-change", expect: "fail", issue: "Make a change of its own for a new request" },
   ],
   "create-with-image": [
     { name: "edit-path", expect: "pass" },

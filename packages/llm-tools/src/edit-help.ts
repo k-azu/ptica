@@ -464,7 +464,7 @@ export function editLookup(type: unknown, extensions: ExtensionRegistry) {
 }
 
 const note =
-  "Pass example as one item in propose_edits.edits. Set baseVersion to the read_deck version and label to a short description for the reviewer. Match IDs and assetId to the deck. Use includePt:true to read point values and container paths.";
+  "Pass example as one item in edit_deck.edits. Set baseVersion to the read_deck version and title to a short description for the user. Match IDs and assetId to the deck. Use includePt:true to read point values and container paths.";
 type EditHelpInput = { type?: string | undefined; extension?: string | undefined; command?: string | undefined };
 
 function creatableEntries(extensions: ExtensionRegistry) {
@@ -481,10 +481,10 @@ export function editHelp({ type, extension, command }: EditHelpInput, extensions
     return (
       definition && {
         command,
-        tool: "propose_extension",
+        tool: "run_extension_command",
         description: definition.description,
         schema: compactSchema(definition.inputSchema, { hoist: true }),
-        note: "Use the schema to supply arguments to propose_extension.",
+        note: "Use the schema to supply arguments to run_extension_command.",
       }
     );
   }
@@ -497,7 +497,7 @@ export function editHelp({ type, extension, command }: EditHelpInput, extensions
       description: creation.description,
       schema: compactSchema(jsonSchemaOf(addCustomContentSchema(extension, creation)), { hoist: true }),
       ...(extension === nativeChartExample.content.extension && nativeChartCreation(extensions) ? { example: nativeChartExample } : {}),
-      note: "Pass this as an item in propose_edits.edits. Use the slideId from read_deck and an unused content.id. Position and size use points.",
+      note: "Pass this as an item in edit_deck.edits. Use the slideId from read_deck and an unused content.id. Position and size use points.",
     };
   }
   if (type === undefined)
@@ -524,7 +524,7 @@ export function editHelp({ type, extension, command }: EditHelpInput, extensions
     ),
     example: examples[type as keyof typeof examples],
     ...(type === "addContent" ? { creatable: creatableEntries(extensions) } : {}),
-    note: `${note}${
+    note: `${note} ${
       entry.kind === "operation" || type === "upsertSlideMaster" || type === "upsertMasterLayout"
         ? "Lengths use EMU and font sizes use hundredths of a point."
         : "Coordinates, dimensions, and font sizes use points."

@@ -1,7 +1,8 @@
 import type { Deck as StoredDeck } from "@ptica/core";
 import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import type { Deck } from "@ptica/extension-office/model";
-import { callHostTool, DocumentSession, type HostDocument, type HostWorkspace, textMeasurement, toolErrorBody } from "@ptica/host-tools";
+import { callHostTool, DocumentSession, type HostDocument, type HostWorkspace, toolErrorBody } from "@ptica/host-tools";
+import { createDeckTools } from "@ptica/llm-tools";
 import { vscodeEditorUi } from "../../apps/vscode/src/editor-ui.ts";
 import { documentSdk } from "../../apps/vscode/src/extensions.ts";
 import { inspectView, layoutView, measureView } from "../../apps/vscode/src/mcp-view.ts";
@@ -18,14 +19,9 @@ const layoutHost = {
     await document.fonts.ready;
     const session = new DocumentSession(documentSdk(), deck, async () => true);
     const host: HostDocument = {
-      editor: session.editor,
-      tools: session.tools,
-      proposal: (id) => session.proposal(id),
-      prepareProposal: (id) =>
-        session.prepareProposal(id, async (proposal) => {
-          const measurement = textMeasurement(proposal);
-          return measurement ? measureView(measurement) : [];
-        }),
+      session,
+      settle: async () => {},
+      measure: (write) => measureView(write),
       inspect: async (value, slideId, version) => ({ version, ...(await inspectView(sdk, value as StoredDeck, slideId)) }),
       layout: async (value, command) => {
         const { operations, images } = await layoutView(value as StoredDeck, command, sdk.extensions as unknown as ExtensionRegistry);
@@ -34,16 +30,14 @@ const layoutHost = {
       render: unsupported,
       listFonts: unsupported,
       stageImage: unsupported,
-      releaseImage: unsupported,
-      proposed: async () => {},
+      releaseImage: () => {},
     };
     workspace = {
-      reference: host.tools,
+      reference: createDeckTools(session.editor),
       listDocuments: unsupported,
       createDocument: unsupported,
       openDocument: unsupported,
       document: async (requested) => (requested === uri ? host : unsupported()),
-      proposalDocument: (id) => (host.tools.proposalStatus(id).status === "unknown" ? undefined : uri),
     };
   },
   async call(name: string, args: Record<string, unknown>) {

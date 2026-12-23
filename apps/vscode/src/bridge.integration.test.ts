@@ -57,7 +57,7 @@ it("公式MCPクライアントからstdioでツールを列挙・呼び出せ�
       ],
     }),
     call: async (name) => {
-      if (name === "propose_edits") throw new ToolError({ error: "edits[0] を適用できません", code: "stale-base", index: 0 });
+      if (name === "edit_deck") throw new ToolError({ error: "edits[0] を適用できません", code: "edit-conflict", index: 0 });
       if (name === "render_slide") throw toolError("stale-version", "文書の版が 3 ではなく 4 です");
       if (name === "open_document") throw new Error("対象文書を開いてください");
       return { version: 7, slides: [] };
@@ -81,7 +81,7 @@ it("公式MCPクライアントからstdioでツールを列挙・呼び出せ�
       expect(failed.isError).toBe(true);
       return JSON.parse((failed.content as { text: string }[])[0]!.text);
     };
-    expect(await errorText("propose_edits")).toEqual({ error: "edits[0] を適用できません", code: "stale-base", index: 0 });
+    expect(await errorText("edit_deck")).toEqual({ error: "edits[0] を適用できません", code: "edit-conflict", index: 0 });
     expect(await errorText("render_slide")).toEqual({ error: "文書の版が 3 ではなく 4 です", code: "stale-version" });
     // An exception that the host did not classify still carries a code.
     expect(await errorText("open_document")).toEqual({ error: "対象文書を開いてください", code: "internal-error" });

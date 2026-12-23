@@ -29,15 +29,12 @@ it("an LLM adds a chart with addContent and edits it with a command, and undo an
   const tools = createDeckTools(ed);
   const initial = ed.deck;
   const content = { type: "custom", extension: VEGA_LITE_ID, id: "chart", x: 80, y: 80, width: 480, input: { spec: sampleVegaLiteSpec } };
-  const result = tools.execute("propose_edits", {
+  const result = tools.execute("edit_deck", {
     baseVersion: ed.version,
     edits: [{ type: "addContent", slideId: "slide", content }],
-    label: "グラフを追加",
+    title: "グラフを追加",
   });
   expect(result.isError, result.content).toBe(false);
-  expect(ed.deck).toBe(initial);
-  const proposal = tools.pending()[0]!.proposal;
-  expect(ed.accept(proposal).ok).toBe(true);
   // The height comes from the definition's aspect ratio.
   expect(locateElement(ed.deck, "chart")!.element.frame).toEqual(createFrame(80 * 12700, 80 * 12700, 480 * 12700, 300 * 12700));
   const inserted = ed.deck;

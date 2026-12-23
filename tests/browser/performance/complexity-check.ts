@@ -36,7 +36,7 @@ test("complexity-check", async ({ context, browser }) => {
      * Forced layouts inside the action that started at the document root. A layout from the root revisits every
      * element on the slide when the edited text box is also waiting for layout, even when few objects changed, so
      * typing must lay out only the edited text box. The layout after the action is not counted: by then the text box
-     * is laid out, and a root layout for panels outside the canvas, such as the playground's proposal list, does not
+     * is laid out, and a root layout for panels outside the canvas, such as the playground's log of the assistant, does not
      * visit the slide.
      */
     rootLayouts: number;

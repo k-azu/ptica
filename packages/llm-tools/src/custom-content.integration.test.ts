@@ -1,4 +1,4 @@
-// LLMが独自要素を含むスライドを、1回の提案と1回の承認で作れることを確かめる。
+// An LLM makes a slide with custom elements in one edit.
 
 import { Editor, ExtensionRegistry, locateElement, type Operation } from "@ptica/extension-office/app-api";
 import { addStandardMaster, type CustomElement, createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
@@ -37,11 +37,11 @@ function setup() {
   deck.slides.push(createSlide("s", []));
   const editor = new Editor(deck, { extensions: registry() });
   const tools = createDeckTools(editor, { measureText: () => ({ width: 100000, height: 254000 }) });
-  const propose = (edits: unknown[]) => {
-    const result = tools.execute("propose_edits", { baseVersion: editor.version, label: "テスト", edits });
-    return { result, body: result.isError ? toolError(result) : toolValue<{ proposalId: string }>(result) };
+  const editDeck = (edits: unknown[]) => {
+    const result = tools.execute("edit_deck", { baseVersion: editor.version, title: "テスト", edits });
+    return { result, body: result.isError ? toolError(result) : toolValue<{ changeId: string }>(result) };
   };
-  return { editor, tools, propose };
+  return { editor, tools, editDeck };
 }
 
 const pt = (n: number) => n * 12700;
@@ -62,9 +62,8 @@ describe("独自要素を含む配置", () => {
       const content = { type: "custom", id, extension: "test:input", width: 100, height: 50, ...(supplied ? { input: null } : {}) };
       const edit = type === "composeSlide" ? { type, id: `${id}-slide`, layout: content } : { type, slideId: "s", content };
       const before = editor.deck;
-      const proposal = tools.execute("propose_edits", { baseVersion: editor.version, label: "入力の保持", edits: [edit] });
-      expect(proposal.isError, proposal.content).toBe(false);
-      expect(tools.accept(toolValue(proposal).proposalId)).toEqual({ ok: true });
+      const result = tools.execute("edit_deck", { baseVersion: editor.version, title: "入力の保持", edits: [edit] });
+      expect(result.isError, result.content).toBe(false);
       expect((locateElement(editor.deck, id)!.element as CustomElement).data).toEqual(supplied ? null : {});
       const after = editor.deck;
       expect(editor.undo()?.ok).toBe(true);
@@ -87,9 +86,9 @@ describe("独自要素を含む配置", () => {
     expect(detail("test:note").schema.properties.content.required).toEqual(["type", "id", "extension", "width", "height"]);
   });
 
-  it("composeSlideで文字と独自要素を並べたスライドを1回の提案で作り、1回のUndoで戻す", () => {
-    const { editor, tools, propose } = setup();
-    const { result, body } = propose([
+  it("makes a slide of text and custom elements with composeSlide in one edit, which one undo takes back", () => {
+    const { editor, editDeck } = setup();
+    const { result } = editDeck([
       {
         type: "composeSlide",
         id: "chart-slide",
@@ -105,7 +104,6 @@ describe("独自要素を含む配置", () => {
       },
     ]);
     expect(result.isError, result.content).toBe(false);
-    expect(tools.accept(body.proposalId!)).toEqual({ ok: true });
     const chart = locateElement(editor.deck, "chart")!.element as CustomElement;
     expect(chart).toMatchObject({ type: "custom", extension: "test:chart", dataVersion: 1, data: { values: [1, 2, 3] }, name: "グラフ" });
     // 2列の右側。幅は配置で決まり、高さは縦横比2から求める。
@@ -118,26 +116,24 @@ describe("独自要素を含む配置", () => {
   });
 
   it("追加した独自要素の枠をupdateContentで変え、内容の編集にはsetCustomDataを案内する", () => {
-    const { editor, tools, propose } = setup();
-    const added = propose([
+    const { editor, editDeck } = setup();
+    editDeck([
       {
         type: "addContent",
         slideId: "s",
         content: { type: "custom", id: "note", extension: "test:note", x: 10, y: 20, width: 100, height: 50 },
       },
     ]);
-    expect(tools.accept(added.body.proposalId!)).toEqual({ ok: true });
     expect(locateElement(editor.deck, "note")!.element.frame).toMatchObject({ x: pt(10), y: pt(20), cx: pt(100), cy: pt(50) });
-    const moved = propose([{ type: "updateContent", elementId: "note", x: 30, width: 120, rotation: 15 }]);
-    expect(tools.accept(moved.body.proposalId!)).toEqual({ ok: true });
+    editDeck([{ type: "updateContent", elementId: "note", x: 30, width: 120, rotation: 15 }]);
     expect(locateElement(editor.deck, "note")!.element.frame).toMatchObject({ x: pt(30), cx: pt(120), rot: 900000 });
-    const text = propose([{ type: "updateContent", elementId: "note", text: "本文" }]);
+    const text = editDeck([{ type: "updateContent", elementId: "note", text: "本文" }]);
     expect(text.result.isError).toBe(true);
     expect(text.result.content).toContain("setCustomData");
   });
 
-  it("不正な引数・未登録の拡張・高さの決まらない独自要素は提案にしない", () => {
-    const { tools, propose } = setup();
+  it("applies nothing for wrong arguments, an unknown extension or a custom element without a height", () => {
+    const { tools, editDeck } = setup();
     const cases: [unknown, string][] = [
       [{ type: "custom", id: "a", extension: "test:chart", input: { values: "x" } }, "must be array"],
       [{ type: "custom", id: "b", extension: "test:chart", input: { values: [] } }, "値を1つ以上"],
@@ -145,18 +141,18 @@ describe("独自要素を含む配置", () => {
       [{ type: "custom", id: "d", extension: "test:note" }, "height"],
     ];
     for (const [content, message] of cases) {
-      const { result } = propose([{ type: "composeSlide", id: `slide-${String((content as { id: string }).id)}`, layout: content }]);
+      const { result } = editDeck([{ type: "composeSlide", id: `slide-${String((content as { id: string }).id)}`, layout: content }]);
       expect(result.isError, JSON.stringify(content)).toBe(true);
       expect(result.content).toContain(message);
     }
-    expect(tools.pending()).toEqual([]);
+    expect(tools.changes.list()).toEqual([]);
   });
 
-  it("原本への独自要素の追加を提案し、承認後にUndoで戻す", () => {
-    const { editor, tools, propose } = setup();
+  it("adds a custom element to a master, and one undo removes it", () => {
+    const { editor, editDeck } = setup();
     expect(editor.transact({ operations: addStandardMaster(editor.deck, "master") }).ok).toBe(true);
     const before = editor.deck;
-    const { result, body } = propose([
+    const { result } = editDeck([
       {
         type: "addDesignContent",
         designId: "master",
@@ -164,8 +160,6 @@ describe("独自要素を含む配置", () => {
       },
     ]);
     expect(result.isError, result.content).toBe(false);
-    expect(editor.deck).toEqual(before);
-    expect(tools.accept(body.proposalId!)).toEqual({ ok: true });
     expect(editor.deck.masters![0]!.elements.at(-1)).toMatchObject({ id: "x", type: "custom", extension: "test:note" });
     expect(editor.undo()?.ok).toBe(true);
     expect(editor.deck).toEqual(before);
@@ -220,9 +214,9 @@ describe("extensions that cannot do what the agent asked", () => {
     const { tools } = setup();
     const add = (extension: string) =>
       body(
-        tools.execute("propose_edits", {
+        tools.execute("edit_deck", {
           baseVersion: 0,
-          label: "Custom",
+          title: "Custom",
           edits: [
             { type: "addSlide", id: "other" },
             { type: "addContent", slideId: "s", content: { type: "custom", id: "c", extension, x: 0, y: 0, width: 100 } },
@@ -232,7 +226,7 @@ describe("extensions that cannot do what the agent asked", () => {
     expect(add("test:throws")).toMatchObject({ code: "extension-create", index: 1, error: expect.stringContaining("extension exploded") });
     expect(add("test:nothing")).toMatchObject({ code: "extension-data", index: 1 });
     expect(add("test:cyclic")).toMatchObject({ code: "extension-data", index: 1 });
-    expect(tools.pending()).toEqual([]);
+    expect(tools.changes.list()).toEqual([]);
   });
 
   it("reads the elements of a deck whose extension cannot summarize its element", () => {
@@ -259,58 +253,36 @@ describe("extensions that cannot do what the agent asked", () => {
   it("reports a command that makes no change, and the message of one that fails", () => {
     const { tools } = setup();
     const run = (args: object) =>
-      tools.execute("propose_extension", { baseVersion: 0, command: "test.addSlide", arguments: args, label: "Run" });
+      tools.execute("run_extension_command", { baseVersion: 0, command: "test.addSlide", arguments: args, title: "Run" });
     expect(body(run({ id: "s2", noop: true })).code).toBe("no-changes");
     expect(body(run({ id: "s2", fail: true }))).toMatchObject({
       code: "extension-command-failed",
       error: "Cannot execute the extension command: bad command argument",
     });
-    expect(tools.pending()).toEqual([]);
+    expect(tools.changes.list()).toEqual([]);
+  });
+
+  it("adds the changes of a command to the change it names, as the definition offers", () => {
+    const { editor, tools } = setup();
+    const added = toolValue(tools.execute("edit_deck", { baseVersion: 0, title: "Add s2", edits: [{ type: "addSlide", id: "s2" }] }));
+    const run = tools.execute("run_extension_command", {
+      baseVersion: added.version,
+      title: "Add s2 and s3",
+      changeId: added.changeId,
+      command: "test.addSlide",
+      arguments: { id: "s3" },
+    });
+    expect(toolValue(run)).toMatchObject({ changeId: added.changeId, addedSlides: [{ slideId: "s3" }] });
+    expect(editor.deck.slides.map((slide) => slide.id)).toEqual(["s", "s2", "s3"]);
+    expect(tools.changes.list()).toMatchObject([{ title: "Add s2 and s3", parts: [{ members: ["slide:s2"] }, { members: ["slide:s3"] }] }]);
   });
 
   it("points a command that is not registered, such as a removed insert command, to the commands and to addContent", () => {
     const { tools } = setup();
-    const result = body(tools.execute("propose_extension", { baseVersion: 0, command: "vegaLite.insert", arguments: {}, label: "Run" }));
+    const result = body(
+      tools.execute("run_extension_command", { baseVersion: 0, command: "vegaLite.insert", arguments: {}, title: "Run" }),
+    );
     expect(result).toMatchObject({ code: "unknown-edit", commands: ["test.addSlide"] });
     expect(result.error).toContain("addContent");
-  });
-
-  it("adds the changes of a command to a pending proposal, as the definition offers", () => {
-    const { editor, tools } = setup();
-    const first = toolValue<{ proposalId: string }>(
-      tools.execute("propose_edits", { baseVersion: 0, label: "Add s2", edits: [{ type: "addSlide", id: "s2" }] }),
-    );
-    const run = (extra: object) =>
-      tools.execute("propose_extension", {
-        baseVersion: editor.version,
-        command: "test.addSlide",
-        arguments: { id: "s3" },
-        label: "Add s3",
-        ...extra,
-      });
-    const revised = run({ proposalId: first.proposalId });
-    expect(revised.isError, revised.content).toBe(false);
-    const { proposalId } = toolValue<{ proposalId: string }>(revised);
-    expect(tools.proposalStatus(first.proposalId)).toMatchObject({ status: "replaced", replacedBy: proposalId });
-    expect(
-      tools
-        .pending()
-        .find((p) => p.id === proposalId)
-        ?.proposal.preview?.slides.map((s) => s.id),
-    ).toEqual(["s", "s2", "s3"]);
-
-    // A revision continues from the latest version, as with propose_edits.
-    editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "person" } }] });
-    expect(body(run({ proposalId, baseVersion: 0 })).code).toBe("stale-base");
-    expect(body(run({ proposalId: first.proposalId })).code).toBe("proposal-replaced");
-    const again = run({ proposalId, arguments: { id: "s4" } });
-    expect(again.isError, again.content).toBe(false);
-    const latest = toolValue<{ proposalId: string }>(again).proposalId;
-    expect(
-      tools
-        .pending()
-        .find((p) => p.id === latest)
-        ?.proposal.preview?.slides.map((s) => s.id),
-    ).toEqual(["s", "s2", "s3", "s4"]);
   });
 });

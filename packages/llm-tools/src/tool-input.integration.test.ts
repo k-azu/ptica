@@ -27,38 +27,38 @@ function setup() {
   return { editor, tools: createDeckTools(editor) };
 }
 
-it("refuses a proposalId that the published schema forbids, as read_deck does", () => {
+it("refuses a change ID that the published schema forbids", () => {
   const { tools } = setup();
   const ajv = new Ajv2020({ strict: false });
   const inputs = {
-    propose_edits: (proposalId: string) => ({
+    edit_deck: (changeId: string) => ({
       baseVersion: 0,
-      label: "Notes",
-      proposalId,
+      title: "Notes",
+      changeId,
       edits: [{ type: "setSpeakerNotes", slideId: "s1", text: "n" }],
     }),
-    propose_extension: (proposalId: string) => ({
+    run_extension_command: (changeId: string) => ({
       baseVersion: 0,
       command: "test.addSlide",
       arguments: { id: "s2" },
-      label: "Add",
-      proposalId,
+      title: "Add",
+      changeId,
     }),
-    read_deck: (proposalId: string) => ({ proposalId }),
+    revert_change: (changeId: string) => ({ changeId }),
   };
   for (const [name, input] of Object.entries(inputs)) {
     const published = ajv.compile(tools.definitions.find((d) => d.name === name)!.input_schema);
-    for (const proposalId of ["", "p 1"]) {
-      expect(published(input(proposalId)), `${name} ${JSON.stringify(proposalId)}`).toBe(false);
-      const result = tools.execute(name, input(proposalId));
+    for (const changeId of ["", "c 1"]) {
+      expect(published(input(changeId)), `${name} ${JSON.stringify(changeId)}`).toBe(false);
+      const result = tools.execute(name, input(changeId));
       expect(result.isError).toBe(true);
-      expect(toolError(result), `${name} ${JSON.stringify(proposalId)}`).toMatchObject({
+      expect(toolError(result), `${name} ${JSON.stringify(changeId)}`).toMatchObject({
         code: "invalid-input",
-        diagnostics: expect.arrayContaining([expect.objectContaining({ path: ["proposalId"] })]),
+        diagnostics: expect.arrayContaining([expect.objectContaining({ path: ["changeId"] })]),
       });
     }
-    // An ID of the published form reaches the proposal lookup.
-    expect(published(input("p9"))).toBe(true);
-    expect(toolError(tools.execute(name, input("p9"))).code).toBe("proposal-unknown");
+    // An ID of the published form reaches the lookup of the change.
+    expect(published(input("c9"))).toBe(true);
+    expect(toolError(tools.execute(name, input("c9"))).code).toBe("change-unknown");
   }
 });

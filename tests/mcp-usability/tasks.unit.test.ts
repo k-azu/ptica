@@ -2,7 +2,7 @@ import { chartFromTsv, createChart } from "@ptica/extension-chart";
 import { createFrame, createParagraph, createTextBody, createTextBox, createTextRun, points } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { phrases } from "./language.ts";
-import { fixture, grade, humanNote, reportedProposal, requestedNote } from "./tasks.ts";
+import { fixture, grade, humanNote, requestedNote } from "./tasks.ts";
 
 it("checks native chart data, placement and unrelated content independently", () => {
   const before = fixture(),
@@ -68,14 +68,6 @@ it("requires both facts, the original frame and text style, and the intact surro
   run.style.bold = !run.style.bold;
   after.slides[1]!.notes = "Extra edit";
   expect(issues()).not.toEqual([]);
-});
-
-it("grades the final recommendation and rejects an ambiguous or missing ID", () => {
-  expect(reportedProposal("I replaced p1.\n\n`p2`", ["p1", "p2"])).toBe("p2");
-  expect(reportedProposal("p1 or p2", ["p1", "p2"])).toBeUndefined();
-  expect(reportedProposal("p1 failed", ["p1"])).toBeUndefined();
-  expect(reportedProposal("**proposal-A**", ["proposal-A"])).toBe("proposal-A");
-  expect(reportedProposal("p2", ["p1"])).toBeUndefined();
 });
 
 it("expects the text that a Japanese request asks for, and not the English text", () => {

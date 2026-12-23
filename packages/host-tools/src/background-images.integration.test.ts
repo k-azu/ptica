@@ -5,6 +5,7 @@
 import { OperationError, type Deck as StoredDeck } from "@ptica/core";
 import { createEmptyDeck, createFrame, createImage, createSlide, type ImageAsset } from "@ptica/extension-office/model";
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
+import { createDeckTools } from "@ptica/llm-tools";
 import { createRenderSdk } from "@ptica/sdk/render";
 import { expect, it } from "vitest";
 import { callHostTool, DocumentSession, type HostDocument, type HostWorkspace } from "./index.ts";
@@ -31,10 +32,9 @@ function draw(view: StoredDeck, slideId: string): string {
 function workspace(deck: ReturnType<typeof createEmptyDeck>): HostWorkspace {
   const session = new DocumentSession(sdk, deck, async () => true);
   const host: HostDocument = {
-    editor: session.editor,
-    tools: session.tools,
-    proposal: (id) => session.proposal(id),
-    prepareProposal: (id) => session.prepareProposal(id),
+    session,
+    settle: async () => {},
+    measure: async () => [],
     // The host receives the document of the editor, which is in the stored form, as the VS Code webview does.
     inspect: async (view, slideId) => ({ issues: [], images: draw(view as StoredDeck, slideId) }),
     render: async (view, slideId) => ({ mimeType: "text/plain", data: draw(view as StoredDeck, slideId) }),
@@ -44,15 +44,13 @@ function workspace(deck: ReturnType<typeof createEmptyDeck>): HostWorkspace {
       throw new Error(`Unused: ${path}`);
     },
     releaseImage: () => {},
-    proposed: async () => {},
   };
   return {
-    reference: session.tools,
+    reference: createDeckTools(session.editor),
     listDocuments: async () => ({ documents: [{ document: DOCUMENT }] }),
     createDocument: async (input) => input,
     openDocument: async (document) => ({ document }),
     document: async () => host,
-    proposalDocument: () => undefined,
   };
 }
 

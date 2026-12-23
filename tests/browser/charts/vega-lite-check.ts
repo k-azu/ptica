@@ -112,25 +112,18 @@ test("vega-lite-check", async ({ context }) => {
   await clickEditorButton(page, "スライドを追加");
   for (const name of ["KPIカードを挿入", "Vega-Liteグラフを挿入"])
     assert.equal(await page.getByRole("button", { name, exact: true, includeHidden: true }).count(), 0);
-  const proposed = await page.evaluate((spec) => {
+  const edited = await page.evaluate((spec) => {
     const p = window.playground;
-    const before = p.canvas.editor.deck;
     const content = { type: "custom", extension: "ptica:vega-lite", id: "vega-test", x: 80, y: 80, width: 480, input: { spec } };
-    const result = p.proposals.tools.execute("propose_edits", {
+    const result = p.tools.execute("edit_deck", {
       baseVersion: p.canvas.editor.version,
-      label: "LLMからグラフを追加",
+      title: "LLMからグラフを追加",
       edits: [{ type: "addContent", slideId: p.canvas.state.slideId, content }],
     });
-    return { result, unchanged: p.canvas.editor.deck === before, id: p.proposals.tools.pending()[0]?.id };
-  }, sampleVegaLiteSpec);
-  assert.equal(proposed.result.isError, false, proposed.result.content);
-  assert.ok(proposed.unchanged);
-  assert.ok(proposed.id);
-  await page.evaluate((id) => {
-    const p = window.playground;
-    p.proposals.accept(id);
     p.canvas.select(["vega-test"]);
-  }, proposed.id);
+    return result;
+  }, sampleVegaLiteSpec);
+  assert.equal(edited.isError, false, edited.content);
   await page.locator('.pg-canvas [data-vega-ready="true"]').waitFor();
   const state = () =>
     page.evaluate(() => {

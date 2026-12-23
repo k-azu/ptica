@@ -1,7 +1,7 @@
 {
   "name": "@ptica/llm-tools",
   "version": "0.0.0",
-  "description": "Tool definitions for reading slide documents and proposing edits",
+  "description": "Tools with which AI assistants read and edit slide documents, and the changes that they made",
   "license": "MIT",
   "private": true,
   "type": "module",

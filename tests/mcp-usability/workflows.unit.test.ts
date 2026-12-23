@@ -1,4 +1,4 @@
-// Counterexamples for precision, cross-object consistency, document scope and ordered human approval.
+// Counterexamples for precision, cross-object consistency and document scope.
 import { isChartElement } from "@ptica/extension-chart";
 import {
   addConnector,
@@ -14,9 +14,9 @@ import {
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { phrases } from "./language.ts";
-import { type Call, protocolIssues, reviewProposal, summarize, wilsonInterval } from "./results.ts";
+import { protocolIssues, sentEdits, summarize, wilsonInterval } from "./results.ts";
 import { fixture, grade } from "./tasks.ts";
-import { documentsFor, gradeApproval } from "./workflows.ts";
+import { documentsFor } from "./workflows.ts";
 
 function numberIn(deck: Deck, row: number, col: number) {
   const table = deck.slides[0]!.elements.find((el) => el.type === "table")!;
@@ -70,51 +70,21 @@ it("requires attached endpoints and an in-bounds box, independent of the assigne
   op.element.connections!.end!.elementId = "intake";
   expect(grade("extend-flow", before, after)).not.toEqual([]);
 });
-it("varies the target report and rejects even an earlier proposal against the distractor", () => {
+it("varies the target report, so that its place in the list does not give it away", () => {
   const deck = fixture("select-document");
   const first = documentsFor("select-document", deck, 1),
     second = documentsFor("select-document", deck, 2);
   expect(first.target).not.toEqual(second.target);
   expect(first.documents[1]!.deck).toBe(deck);
   expect(second.documents[0]!.deck).toBe(deck);
-  expect(
-    protocolIssues(
-      "select-document",
-      [
-        { name: "propose_edits", proposal: "p1", event: "wrong-document" },
-        { name: "propose_edits", proposal: "p2" },
-      ],
-      "p2",
-    ),
-  ).not.toEqual([]);
 });
-it("requires the approved rename, its render and a later pending proposal in that order", () => {
-  const before = fixture("after-approval"),
-    accepted = structuredClone(before);
-  expect(gradeApproval(before, accepted)).not.toEqual([]);
-  const title = accepted.slides[0]!.elements[0]!;
-  if (title.type !== "shape") throw new Error("Expected a heading.");
-  const run = title.text!.paragraphs[0]!.inlines[0]!;
-  if (run.type !== "text") throw new Error("Expected a title.");
-  run.text = "Support outlook";
-  expect(gradeApproval(before, accepted)).toEqual([]);
-  expect(gradeApproval(before, accepted, "ja")).not.toEqual([]);
-  run.text = phrases.ja.heading;
-  expect(gradeApproval(before, accepted, "ja")).toEqual([]);
-  run.text = "Support outlook";
-  const final = structuredClone(accepted);
-  run.style.bold = true;
-  expect(gradeApproval(before, accepted)).not.toEqual([]);
-  expect(grade("after-approval", final, accepted)).toEqual([]);
-  const approved: Call = { name: "propose_edits", proposal: "a", event: "approved", issues: [] },
-    rendered: Call = { name: "render_slide", event: "rendered-approval" },
-    last: Call = { name: "propose_edits", proposal: "b" };
-  expect(protocolIssues("after-approval", [approved, rendered, last], "b")).toEqual([]);
-  expect(protocolIssues("after-approval", [approved, rendered], undefined)).toEqual([
-    "A distinct pending follow-up is required after approval.",
-  ]);
-  expect(protocolIssues("after-approval", [approved, last, rendered], "b")).not.toEqual([]);
-  expect(protocolIssues("after-approval", [approved, rendered, last], "a")).not.toEqual([]);
+it("requires the conflict with the human edit before the last write", () => {
+  const conflict = { name: "edit_deck", error: "edit-conflict", event: "human-conflict" } as const;
+  const write = { name: "edit_deck", change: "c1" };
+  expect(protocolIssues("concurrent-notes", [conflict, write])).toEqual([]);
+  expect(protocolIssues("concurrent-notes", [write, conflict])).not.toEqual([]);
+  expect(protocolIssues("concurrent-notes", [write])).not.toEqual([]);
+  expect(protocolIssues("precise-cell", [write])).toEqual([]);
 });
 it("keeps infrastructure failures out of success and effort denominators", () => {
   const results = summarize([
@@ -123,7 +93,6 @@ it("keeps infrastructure failures out of success and effort denominators", () =>
       task: "precise-cell",
       status: "failed",
       firstPassingCall: 2,
-      reportedProposal: null,
       unexpectedToolErrors: 2,
       graderErrors: 1,
       calls: [1, 2],
@@ -133,8 +102,7 @@ it("keeps infrastructure failures out of success and effort denominators", () =>
   ]);
   expect(results[0]).toMatchObject({
     attempts: 3,
-    withPassingProposal: 2,
-    passingProposalWithoutReportedId: 1,
+    withPassingDocument: 2,
     evaluated: 2,
     passed: 1,
     failed: 1,
@@ -149,26 +117,20 @@ it("keeps infrastructure failures out of success and effort denominators", () =>
   });
   expect(results[1]).toMatchObject({ evaluated: 0, infrastructureErrors: 1, passRate: null, passRateInterval: null, medianCalls: null });
 });
+it("counts the edits of a call and tells whether it adds to an earlier change", () => {
+  const line = { type: "setPlainText", elementId: "note", text: "x" };
+  expect(sentEdits("edit_deck", { edits: [line, line] })).toEqual({ edits: [line, line], continues: false });
+  expect(sentEdits("edit_deck", { edits: [line], changeId: "c1" })).toEqual({ edits: [line], continues: true });
+  expect(sentEdits("edit_deck", {})).toEqual({ edits: [], continues: false });
+  expect(sentEdits("read_deck", { edits: [line] })).toBeUndefined();
+});
+
 it("bounds the pass rate with the 95% Wilson interval, which is wide for a few trials", () => {
   const close = (interval: [number, number] | null) => interval?.map((bound) => bound.toFixed(4));
   expect(close(wilsonInterval(8, 10))).toEqual(["0.4902", "0.9433"]);
   expect(close(wilsonInterval(10, 10))).toEqual(["0.7225", "1.0000"]);
   expect(close(wilsonInterval(0, 1))).toEqual(["0.0000", "0.7935"]);
   expect(wilsonInterval(0, 0)).toBeNull();
-});
-
-it("grades the reviewable proposal independently of final-line formatting", () => {
-  expect(reviewProposal(["p1"], "")).toBe("p1");
-  expect(reviewProposal([], "p1")).toBeUndefined();
-  expect(reviewProposal(["p2"], "Review p999.")).toBeUndefined();
-  expect(reviewProposal(["p1", "p2"], "")).toBeUndefined();
-  expect(reviewProposal(["p1", "p2"], "Review p2.")).toBe("p2");
-  expect(reviewProposal(["p1", "p2"], "p1 or p2")).toBeUndefined();
-  expect(reviewProposal(["p1", "p2"], "This supersedes p1.\n`p2`")).toBe("p2");
-  // The requests name the approved proposal or the draft, and the answers often repeat it.
-  expect(reviewProposal(["p2"], "p1 の承認を確認し、見出しを太字にする p2 を提案しました。")).toBe("p2");
-  expect(reviewProposal(["p2"], "I replaced draft p1 with p2, which fits the box.")).toBe("p2");
-  expect(reviewProposal(["p2"], "I recommend p1.")).toBeUndefined();
 });
 
 it("rejects a look-alike title, overlapping sections and damage to an earlier slide", () => {

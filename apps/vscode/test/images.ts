@@ -16,7 +16,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   await vscode.workspace.fs.writeFile(source, bytes);
   await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, "broken.png"), new Uint8Array([1, 2, 3]));
   const definitions = (await bridgeRequest(root.fsPath, "/tools")) as { tools: { name: string }[] };
-  assert.ok(definitions.tools.some((tool) => tool.name === "propose_image"));
+  assert.ok(definitions.tools.some((tool) => tool.name === "insert_image"));
   const created = (await bridgeRequest(root.fsPath, "/call", {
     name: "create_document",
     arguments: { path: "slides/MCP画像.ptica" },
@@ -24,8 +24,8 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   const uri = vscode.Uri.parse(created.document);
   const call = (name: string, input: Record<string, unknown> = {}) =>
     bridgeRequest(root.fsPath, "/call", { name, arguments: { document: created.document, ...input } });
-  const read = async (proposalId?: string) =>
-    (await call("read_deck", { includeModel: true, slideId: "slide-1", ...(proposalId ? { proposalId } : {}) })) as {
+  const read = async () =>
+    (await call("read_deck", { includeModel: true, slideId: "slide-1" })) as {
       version: number;
       slide: Slide;
     };
@@ -43,34 +43,33 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
     baseVersion: initial.version,
     slideId: "slide-1",
     path: "mcp-source.png",
+    title: "Picture",
     id: "mcp-picture",
     frame: { x: 50, y: 50, width: 200, height: 100 },
     mode: "cover",
   };
-  await assert.rejects(() => call("propose_image", { ...input, path: "broken.png" }), /PNG, JPEG, (?:GIF, or SVG|or GIF)/);
+  await assert.rejects(() => call("insert_image", { ...input, path: "broken.png" }), /PNG, JPEG, (?:GIF, or SVG|or GIF)/);
   assert.deepEqual(await read(), initial);
-  const proposal = (await call("propose_image", input)) as { proposalId: string; assetId: string };
-  const preview = await read(proposal.proposalId);
-  const picture = preview.slide.elements.find((el) => el.id === "mcp-picture")!;
+  const inserted = (await call("insert_image", input)) as { version: number; changeId: string; assetId: string };
+  const picture = (await read()).slide.elements.find((el) => el.id === "mcp-picture")!;
   assert.equal(picture.type, "image");
   assert.equal(picture.frame.x, 50 * 12700);
   assert.equal(picture.frame.cx, 200 * 12700);
-  assert.deepEqual((await read()).slide, initial.slide);
   assert.deepEqual(await vscode.workspace.fs.readFile(uri), disk);
-  assert.deepEqual(await files(), originalFiles, "提案時に画像ファイルを書かない");
-  const png = (await call("render_slide", { slideId: "slide-1", proposalId: proposal.proposalId, width: 640 })) as { mimeType: string };
+  assert.deepEqual(await files(), originalFiles, "画像は文書に入れ、ファイルは書かない");
+  const png = (await call("render_slide", { slideId: "slide-1", width: 640 })) as { mimeType: string };
   assert.equal(png.mimeType, "image/png");
   // 全スライドを同じ版でまとめて描画・検査し、版が違えば描画しない。
-  const batch = (await call("render_slide", { proposalId: proposal.proposalId, width: 320 })) as {
+  const batch = (await call("render_slide", { width: 320 })) as {
     version: number;
     slides: { slideId: string; mimeType: string }[];
   };
-  assert.equal(batch.version, initial.version);
+  assert.equal(batch.version, inserted.version);
   assert.deepEqual(
     batch.slides.map((s) => [s.slideId, s.mimeType]),
     [["slide-1", "image/png"]],
   );
-  const inspected = (await call("inspect_slide", { slideIds: ["slide-1"], version: initial.version })) as {
+  const inspected = (await call("inspect_slide", { slideIds: ["slide-1"], version: inserted.version })) as {
     version: number;
     slides: { slideId: string; issues: unknown[] }[];
   };
@@ -84,37 +83,43 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   );
   await call("open_document");
   const frame = await editorFrame(browser, "MCP画像");
-  await frame.locator("#proposal img").first().waitFor({ state: "visible" });
-  assert.ok(
-    await frame
-      .locator("#proposal img")
-      .first()
-      .evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0),
-  );
-  await frame.getByRole("button", { name: "提案を破棄", exact: true }).click();
+  /** The images that the canvas draws from the bytes it received. */
+  const drawn = () => frame.locator('.pg-canvas [data-element-id="mcp-picture"] img');
+  await drawn().waitFor({ state: "visible" });
+  assert.ok(await drawn().evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0));
+  // The change is taken back, and an undo of that brings the image back, which no other version of the document holds.
+  await call("revert_change", { changeId: inserted.changeId });
   assert.deepEqual((await read()).slide, initial.slide);
-  assert.deepEqual(await files(), originalFiles);
+  await drawn().waitFor({ state: "detached" });
+  await vscode.commands.executeCommand("undo");
+  await drawn().waitFor({ state: "visible" });
+  assert.deepEqual(
+    parseDeck((await testApi()).document(uri)!.text).assets.map((asset) => asset.id),
+    [inserted.assetId],
+  );
+  await vscode.commands.executeCommand("undo");
+  assert.deepEqual((await read()).slide, initial.slide);
 
-  const note = (await call("propose_edits", {
-    baseVersion: initial.version,
-    label: "既存の提案",
-    edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "保持する" } }],
-  })) as { proposalId: string };
-  const added = (await call("propose_image", { ...input, proposalId: note.proposalId })) as { proposalId: string; assetId: string };
-  assert.equal((await read(added.proposalId)).slide.notes, "保持する");
-  const revised = (await call("propose_edits", {
-    baseVersion: initial.version,
-    proposalId: added.proposalId,
-    label: "画像の位置を調整",
-    edits: [{ type: "moveBy", elementIds: ["mcp-picture"], dxPt: 1, dyPt: 0 }],
-  })) as { proposalId: string };
-  await vscode.commands.executeCommand("ptica.acceptProposal", revised.proposalId);
+  const added = (await call("insert_image", { ...input, baseVersion: (await read()).version })) as {
+    version: number;
+    changeId: string;
+    assetId: string;
+  };
+  await call("edit_deck", {
+    baseVersion: added.version,
+    changeId: added.changeId,
+    title: "画像の位置を調整",
+    edits: [
+      { type: "moveBy", elementIds: ["mcp-picture"], dxPt: 1, dyPt: 0 },
+      { type: "setSlideProps", slideId: "slide-1", props: { notes: "保持する" } },
+    ],
+  });
   const accepted = (await read()).slide;
   assert.equal(accepted.elements.find((el) => el.id === "mcp-picture")!.frame.x, 51 * 12700);
   assert.equal(accepted.notes, "保持する");
-  await vscode.commands.executeCommand("undo");
+  for (let i = 0; i < 2; i++) await vscode.commands.executeCommand("undo");
   assert.deepEqual((await read()).slide, initial.slide);
-  await vscode.commands.executeCommand("redo");
+  for (let i = 0; i < 2; i++) await vscode.commands.executeCommand("redo");
   assert.deepEqual((await read()).slide, accepted);
   // 直前のRedoの同期で編集画面の文書が置き換わると、画像の読み込み中の貼り付けは中断される（文書の取り違えを防ぐ）。
   // 利用者と同じく、中断の通知が出たら貼り付け直す。
@@ -179,34 +184,32 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><defs><linearGradient id="g"><stop stop-color="red"/></linearGradient></defs><path style="fill:url(\'#g\')" d="M0 0h40v20H0z"/></svg>';
   await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, "drawing.svg"), Buffer.from(svg));
-  const version = (await read()).version;
+  let { version } = await read();
   const inline = { type: "addContent", slideId: "slide-1", content: { type: "svg", id: "inline", width: 80, svg, alt: "赤い長方形" } };
   const file = { type: "addContent", slideId: "slide-1", content: { type: "image", id: "file", width: 80, path: "drawing.svg" } };
   const unsafe = svg.replace("<path", '<path onclick="run()"');
   await assert.rejects(
     () =>
-      call("propose_edits", {
+      call("edit_deck", {
         baseVersion: version,
-        label: "SVGの検証",
+        title: "SVGの検証",
         edits: [{ ...inline, content: { ...inline.content, svg: unsafe } }],
       }),
     /SVG must omit event handlers/,
   );
-  const standalone = (await call("propose_image", {
+  await call("insert_image", {
     ...input,
     baseVersion: version,
     path: "drawing.svg",
     id: "cropped-svg",
     crop: { x: 0, y: 0, width: 20, height: 20 },
-  })) as { proposalId: string };
-  const cropped = (await read(standalone.proposalId)).slide.elements.find((el) => el.id === "cropped-svg");
+  });
+  const cropped = (await read()).slide.elements.find((el) => el.id === "cropped-svg");
   assert.ok(cropped?.type === "image" && cropped.vectorAssetId);
   assert.equal(cropped.crop.right, 50000);
-  await frame.getByRole("button", { name: "提案を破棄", exact: true }).click();
-  const svgProposal = (await call("propose_edits", { baseVersion: version, label: "SVGの挿入", edits: [inline, file] })) as {
-    proposalId: string;
-  };
-  await vscode.commands.executeCommand("ptica.acceptProposal", svgProposal.proposalId);
+  await vscode.commands.executeCommand("undo");
+  ({ version } = await read());
+  await call("edit_deck", { baseVersion: version, title: "SVGの挿入", edits: [inline, file] });
   const withSvg = (await read()).slide;
   await vscode.commands.executeCommand("workbench.action.files.save");
   const saved = await vscode.workspace.fs.readFile(uri);
@@ -230,5 +233,5 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   await call("open_document");
   assert.deepEqual((await read()).slide, withSvg);
   await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
-  console.log("VSCode実機: MCP画像の提案・破棄・部分修正・PNG確認・承認・Undo/Redo・保存再読込・PPTXが合格");
+  console.log("VSCode実機: MCP画像の挿入・元に戻す・部分修正・PNG確認・Undo/Redo・保存再読込・PPTXが合格");
 }

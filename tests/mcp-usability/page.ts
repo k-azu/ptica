@@ -2,17 +2,17 @@
 
 import { getFontChoices } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
-import { createEmptyDeck, type Deck, type ImageAsset } from "@ptica/extension-office/model";
+import { createEmptyDeck, type Deck, type ImageAsset, type Operation } from "@ptica/extension-office/model";
 import {
   callHostTool,
   DocumentSession,
   type HostDocument,
   type HostWorkspace,
   hostToolDefinitions,
-  textMeasurement,
   toolError,
   toolErrorBody,
 } from "@ptica/host-tools";
+import { createDeckTools } from "@ptica/llm-tools";
 import { base64 } from "../../apps/vscode/src/base64.ts";
 import { templateDeck } from "../../apps/vscode/src/document-template.ts";
 import { vscodeEditorUi } from "../../apps/vscode/src/editor-ui.ts";
@@ -35,20 +35,14 @@ function workspacePath(path: string) {
   }
   return parts.length ? parts.join("/") : undefined;
 }
-function openDeck(deck: Deck, proposalId: () => string, files: ReadonlyMap<string, Uint8Array> = new Map()) {
+function openDeck(deck: Deck, changeId: () => string, files: ReadonlyMap<string, Uint8Array> = new Map()) {
   const assets = new Map<string, string>();
   let imageSequence = 0;
-  const session = new DocumentSession(documentSdk(), deck, async () => true, { proposalId, acceptAsset: (asset) => assets.has(asset.id) });
-  const measure = async (proposal: Awaited<ReturnType<DocumentSession["prepareProposal"]>>) => {
-    const input = textMeasurement(proposal);
-    return input ? measureView(input) : [];
-  };
-  const prepare = (id: string) => session.prepareProposal(id, measure);
+  const session = new DocumentSession(documentSdk(), deck, async () => true, { changeId });
   const host: HostDocument = {
-    editor: session.editor,
-    tools: session.tools,
-    proposal: (id) => session.proposal(id),
-    prepareProposal: prepare,
+    session,
+    settle: async () => {},
+    measure: (write) => measureView(write),
     inspect: async (deck, slideId, version) => ({ version, ...(await inspectView(sdk, deck as StoredDeck, slideId)) }),
     async render(deck, slideId, version, width) {
       const bytes = await renderView(sdk, deck as StoredDeck, slideId, width, {
@@ -65,8 +59,8 @@ function openDeck(deck: Deck, proposalId: () => string, files: ReadonlyMap<strin
       for (const [id, bytes] of Object.entries(images)) assets.set(id, base64(Uint8Array.from(bytes)));
       return { operations, staged: Object.keys(images) };
     },
-    // Read a workspace file and decode it as the VS Code host does, keeping it outside the document until approval.
-    async stageImage(path, baseVersion) {
+    // Read a workspace file and decode it as the VS Code host does, for the write that uses it.
+    async stageImage(path) {
       const relative = workspacePath(path);
       if (relative === undefined) throw toolError("invalid-image", "Specify an image inside the workspace.");
       const bytes = files.get(relative);
@@ -77,10 +71,6 @@ function openDeck(deck: Deck, proposalId: () => string, files: ReadonlyMap<strin
       } catch (error) {
         throw toolError("invalid-image", error instanceof Error ? error.message : String(error));
       }
-      if (baseVersion !== session.editor.version)
-        throw toolError("stale-base", "The document changed while reading images. Read it again with read_deck.", {
-          version: session.editor.version,
-        });
       const stage = (info: Parameters<typeof imageMetadata>[0], data: Uint8Array): ImageAsset => {
         const id = `image-${++imageSequence}`;
         assets.set(id, base64(data));
@@ -91,19 +81,18 @@ function openDeck(deck: Deck, proposalId: () => string, files: ReadonlyMap<strin
       return { raster: stage(image, image.bytes), vector: stage(image.vector, bytes) };
     },
     releaseImage: (id) => {
-      assets.delete(id);
+      if (!session.editor.deck.assets.some((asset) => asset.id === id)) assets.delete(id);
     },
-    proposed: async () => {},
   };
-  return { host, session, prepare, accept: (id: string) => session.accept(id, measure) };
+  return { host, session };
 }
 function trial(fixture: Workspace) {
   let sequence = 0;
-  const proposalId = () => `p${++sequence}`;
+  const changeId = () => `c${++sequence}`;
   const files = new Map((fixture.images ?? []).map(({ path, data }) => [path, Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
   type Doc = { path: string; open: boolean } & ReturnType<typeof openDeck>;
   const docs = new Map<string, Doc>(
-    fixture.documents.map(({ path, deck, closed }) => [`${root}/${path}`, { path, open: !closed, ...openDeck(deck, proposalId, files) }]),
+    fixture.documents.map(({ path, deck, closed }) => [`${root}/${path}`, { path, open: !closed, ...openDeck(deck, changeId, files) }]),
   );
   const uri = `${root}/${fixture.target}`;
   // The target that the actor is asked to create is its template until it exists.
@@ -125,9 +114,8 @@ function trial(fixture: Workspace) {
     if (!doc) throw new Error("The target document has not been created.");
     return doc;
   }
-  const owner = (id: string) => Array.from(docs).find(([, d]) => d.session.tools.proposalStatus(id).status !== "unknown")?.[0];
   const workspace: HostWorkspace = {
-    reference: (docs.get(uri) ?? openDeck(template ?? createEmptyDeck(), () => "reference")).session.tools,
+    reference: createDeckTools(documentSdk().createEditor(documentSdk().storeDocument(createEmptyDeck()))),
     listDocuments: async () => ({
       workspaces: [{ name: "workspace", workspace: root }],
       // A closed document has no editor, so the host reports no version for it.
@@ -153,64 +141,54 @@ function trial(fixture: Workspace) {
       if (path === undefined) throw toolError("invalid-input", "Specify a document within the workspace.");
       const document = `${root}/${path}`;
       if (docs.has(document)) throw toolError("document-exists", "A document exists at this path. Use another path or call open_document.");
-      const doc: Doc = { path, open: true, ...openDeck(templateDeck(input.template), proposalId, files) };
+      const doc: Doc = { path, open: true, ...openDeck(templateDeck(input.template), changeId, files) };
       docs.set(document, doc);
       return { document, version: doc.session.editor.version };
     },
-    proposalDocument: owner,
   };
-  /** The support notes that a proposal would leave, from a dry run on a copy of the document, or null when it fails. */
-  async function proposedNotes(args: object) {
-    // A revision appends its edits to the pending proposal, so its dry run starts from that proposal's preview.
-    const { proposalId, ...request } = args as { proposalId?: unknown };
-    const { session } = target();
-    let deck: Deck = session.editor.deck;
-    if (proposalId !== undefined) {
-      const pending = session.tools.pending().find((p) => p.id === proposalId)?.proposal.preview;
-      if (!pending) return null;
-      deck = pending;
-    }
-    const copy = openDeck(structuredClone(deck), () => "dry-run");
-    const scratch: HostWorkspace = { ...workspace, reference: copy.session.tools, document: async () => copy.host };
+  /** The support notes that an edit would leave, from a dry run on a copy of the document, or null when it fails. */
+  async function editedNotes(args: object) {
+    // The copy has no change to add to.
+    const { changeId: _, ...request } = args as { changeId?: unknown };
+    const copy = openDeck(structuredClone(target().session.editor.deck), () => "dry-run");
+    const scratch: HostWorkspace = { ...workspace, document: async () => copy.host };
     try {
-      await callHostTool(scratch, "propose_edits", { ...request, baseVersion: copy.session.editor.version });
+      await callHostTool(scratch, "edit_deck", { ...request, baseVersion: copy.session.editor.version });
     } catch {
       return null;
     }
-    const preview = copy.session.tools.pending()[0]?.proposal.preview;
-    return preview ? (preview.slides.find((s) => s.id === "support")?.notes ?? "") : null;
+    return copy.session.editor.deck.slides.find((s) => s.id === "support")?.notes ?? "";
   }
   return {
-    pending: () =>
-      docs
-        .get(uri)
-        ?.session.tools.pending()
-        .map((p) => p.id) ?? [],
-    targets: (id: string) => owner(id) === uri,
-    accept: (id: string) => target().accept(id),
-    /** The committed content of each document by path. Creating the target from its template changes nothing. */
-    all: () => {
-      const decks: Record<string, Deck> = Object.fromEntries(Array.from(docs.values(), (d) => [d.path, d.session.editor.deck]));
-      if (template && !(fixture.target in decks)) decks[fixture.target] = template;
-      return decks;
-    },
+    /** The content of the target document. Creating it from its template changes nothing. */
+    current: () => docs.get(uri)?.session.editor.deck ?? template!,
+    /** The content of every other document by path. */
+    others: () => Object.fromEntries(Array.from(docs).flatMap(([at, d]) => (at === uri ? [] : [[d.path, d.session.editor.deck]]))),
+    /** The changes of the target document, oldest first, with how many writes each has. */
+    changes: () =>
+      (docs.get(uri)?.session.changes.list() ?? [])
+        .map(({ id }) => ({ id, writes: docs.get(uri)!.session.changes.get(id)!.steps.length }))
+        .reverse(),
     version: () => target().session.editor.version,
     visualIssues,
+    /** A change that an agent made before the trial. */
     async seed(edits: unknown[]) {
-      const result = await callHostTool(workspace, "propose_edits", {
+      await callHostTool(workspace, "edit_deck", {
         document: uri,
         baseVersion: target().session.editor.version,
-        label: "Support summary draft",
+        title: "Support summary",
         edits,
       });
-      if (!result || typeof result !== "object" || !("proposalId" in result) || typeof result.proposalId !== "string")
-        throw new Error("Unable to prepare the pending draft.");
-      return result.proposalId;
     },
-    follows: (original: string, id: string) => {
-      const result = target().session.tools.proposalTarget(original);
-      return original !== id && "proposalId" in result && result.proposalId === id;
+    /** The user takes back what the changes did to a slide alone. Returns false when no change has such a part to take back. */
+    async takeBack(slideId: string) {
+      const { session } = target();
+      let taken = false;
+      for (const { id } of session.changes.list()) if (await session.revert(id, [`slide:${slideId}`])) taken = true;
+      return taken;
     },
+    /** The user edits the target document. */
+    edit: (operations: Operation[]) => target().session.apply(operations, target().session.editor.version),
     definitions: () => hostToolDefinitions(workspace.reference),
     async call(name: string, args: unknown) {
       try {
@@ -219,7 +197,7 @@ function trial(fixture: Workspace) {
         return { ok: false as const, error: toolErrorBody(error) };
       }
     },
-    // Introduce the race only on a request that would propose new notes for this document at its current version. A
+    // Introduce the race only on a request that would write new notes in this document at its current version. A
     // rejected request does not use it up, and the human edit then conflicts with the request it preempts.
     async humanEdit(args: unknown, note: string) {
       const { session } = target();
@@ -233,20 +211,14 @@ function trial(fixture: Workspace) {
       )
         return false;
       const notes = session.editor.deck.slides.find((s) => s.id === "support")?.notes ?? "";
-      const proposed = await proposedNotes(args);
-      if (proposed === null || proposed === notes) return false;
+      const edited = await editedNotes(args);
+      if (edited === null || edited === notes) return false;
       const result = session.editor.transact({
         origin: "human",
         operations: [{ type: "setSlideProps", slideId: "support", props: { notes: `${session.editor.deck.slides[0]!.notes} ${note}` } }],
       });
       if (!result.ok) throw new Error("Could not apply the concurrent edit.");
       return true;
-    },
-    current: () => docs.get(uri)?.session.editor.deck ?? template!,
-    async preview(id: string) {
-      const doc = docs.get(uri);
-      if (doc?.session.tools.proposalStatus(id).status !== "pending") return null;
-      return (await doc.prepare(id)).preview ?? null;
     },
   };
 }

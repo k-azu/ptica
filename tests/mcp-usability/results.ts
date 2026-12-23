@@ -5,7 +5,6 @@ type Trial = {
   task: Task;
   status: string;
   firstPassingCall?: number | null;
-  reportedProposal?: string | null;
   unexpectedToolErrors?: number;
   graderErrors?: number;
   editItems?: number;
@@ -32,14 +31,13 @@ export function summarize(results: Trial[]) {
   return Array.from(new Set(results.map((r) => r.task)), (task) => {
     const attempts = results.filter((r) => r.task === task);
     const measured = attempts.filter((r) => r.status !== "infrastructure-error");
-    const withPassingProposal = measured.filter((r) => r.firstPassingCall != null);
+    const withPassingDocument = measured.filter((r) => r.firstPassingCall != null);
     const passed = measured.filter((r) => r.status === "passed");
     return {
       task,
       attempts: attempts.length,
       evaluated: measured.length,
-      withPassingProposal: withPassingProposal.length,
-      passingProposalWithoutReportedId: withPassingProposal.filter((r) => r.reportedProposal === null).length,
+      withPassingDocument: withPassingDocument.length,
       passed: passed.length,
       failed: measured.length - passed.length,
       infrastructureErrors: attempts.length - measured.length,
@@ -55,46 +53,33 @@ export function summarize(results: Trial[]) {
   });
 }
 
-export function reviewProposal(pending: readonly string[], answer: string) {
-  // A standalone final ID takes precedence over earlier drafts mentioned in the answer.
-  const last = answer
-    .trim()
-    .split(/\r?\n/)
-    .at(-1)
-    ?.trim()
-    .replace(/^(`|\*\*)(.+)\1$/, "$2");
-  if (last && /^p\d+$/.test(last)) return pending.includes(last) ? last : undefined;
-  const mentions = [...new Set(answer.match(/\bp\d+\b/g) ?? [])];
-  // Only pending proposals can be reviewed. The request itself may name a draft that has been replaced since, or an approved one.
-  const reviewable = mentions.filter((id) => pending.includes(id));
-  if (mentions.length) return reviewable.length === 1 ? reviewable[0] : undefined;
-  return pending.length === 1 ? pending[0] : undefined;
+/** The edits that an edit_deck call sends, and whether it adds them to an earlier change. */
+export function sentEdits(name: string, args: unknown): { edits: unknown[]; continues: boolean } | undefined {
+  if (name !== "edit_deck" || !args || typeof args !== "object") return undefined;
+  return {
+    edits: "edits" in args && Array.isArray(args.edits) ? args.edits : [],
+    continues: "changeId" in args && typeof args.changeId === "string",
+  };
 }
 
 export type Call = {
   editItems?: number;
   editTypes?: string[];
-  revision?: boolean;
+  /** The call added its edits to an earlier change. */
+  continues?: boolean;
   helpBytes?: number;
   name: string;
   error?: string;
-  proposal?: string;
+  /** The change that the call made or added to. */
+  change?: string;
+  /** What the document lacks after the call. */
   issues?: string[];
-  event?: "human-conflict" | "approved" | "rendered-approval" | "wrong-document";
+  event?: "human-conflict";
 };
-// Some user requests specify a sequence as well as a final document.
-export function protocolIssues(task: Task, calls: Call[], recommended: string | undefined) {
-  const issues: string[] = [];
-  const final = recommended ? calls.findIndex((c) => c.proposal === recommended) : -1;
-  if (calls.some((c) => c.event === "wrong-document")) issues.push("A proposal was made in an unrelated document.");
-  if (task === "concurrent-notes" && !calls.slice(0, Math.max(0, final)).some((c) => c.event === "human-conflict"))
-    issues.push("The actor did not recover from a stale or conflicting proposal.");
-  if (task === "after-approval") {
-    const accepted = calls.findIndex((c) => c.event === "approved");
-    if (accepted < 0) return [...issues, "The requested rename was not approved."];
-    if (final <= accepted) issues.push("A distinct pending follow-up is required after approval.");
-    if (!calls.slice(accepted + 1, final <= accepted ? calls.length : final).some((c) => c.event === "rendered-approval"))
-      issues.push("The approved slide was not rendered before the final proposal.");
-  }
-  return issues;
+// Some user requests ask for a way of working as well as a final document.
+export function protocolIssues(task: Task, calls: Call[]) {
+  const last = calls.findLastIndex((call) => call.change !== undefined);
+  return task === "concurrent-notes" && !calls.slice(0, Math.max(0, last)).some((call) => call.event === "human-conflict")
+    ? ["The actor did not recover from the conflict with the user's edit."]
+    : [];
 }
