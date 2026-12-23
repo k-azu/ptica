@@ -1,5 +1,5 @@
 import { reflowSlide } from "@ptica/core/engine";
-// 画像の切り抜き範囲（元画像のpx）と配置枠（pt）を一度に指定し、縦横比を保って配置できることを確かめる。
+// An agent gives the visible region of an image in its own pixels together with the box in points, and the image keeps its proportions.
 import { createEmptyDeck, Editor, type ImageElement, inspectSlide, points } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
@@ -107,7 +107,7 @@ it("元画像の外に出る範囲と、画像以外へのcropを拒否する", 
   ).toContain("400×300px");
 });
 
-it("縦横比が崩れた画像の検査結果の編集をそのまま渡すと、崩れが直る", () => {
+it("straightens a stretched image with the edit that the inspection suggests, passed on as it is", () => {
   const { editor, run, image } = setup();
   run([
     { type: "addSlide", id: "s" },

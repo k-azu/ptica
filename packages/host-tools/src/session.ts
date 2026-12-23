@@ -16,8 +16,8 @@ export class DocumentSession {
   readonly sdk: SlideSdk;
   readonly editor: Editor;
   /**
-   * What agents changed, for the views to follow. `revert` takes a change back. `compare` only tells what that would do,
-   * for a view that shows it before.
+   * What agents changed, for the views to follow. {@link revert} of the session takes a change back. `compare` only tells
+   * what that would do, for a view that shows it before.
    */
   readonly changes: Pick<ChangeLog, "list" | "get" | "compare" | "subscribe">;
   #writing: Deck | null = null;

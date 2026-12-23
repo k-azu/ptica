@@ -125,13 +125,13 @@ export interface ToolResult {
 export type ToolOutcome = { ok: true; value: unknown } | { ok: false; error: DeckToolError };
 
 export interface DeckToolsOptions {
-  /** ブラウザの実測。作成・編集後の再配置に使う（単位はEMU）。 */
+  /** Measures text as the browser lays it out, in EMU. Used to place content again after it is created or edited. */
   measureText?: (deck: Deck, body: TextBody, width: number) => TextExtent;
   /** How many of the versions that an agent read stay as the base of a later edit. An edit on an older one has to read again. */
   snapshotLimit?: number;
-  /** 対応フォントの一覧と、文書を開くと想定するPowerPointの環境。省略時は標準の一覧。 */
+  /** The fonts to choose from and the PowerPoint that is expected to open the document. The standard list by default. */
   fonts?: FontCheckOptions;
-  /** SVGの内容（content type: svg）を受け付けるホストが、原本と代替画像を登録する。省略時はSVGを作れない。 */
+  /** Registers the original and the fallback image of SVG content (content type: svg). Without it, no SVG can be placed. */
   prepareSvg?: SvgPreparer;
   /**
    * The ID of a new change. An agent can keep an ID longer than these tools live, or mix up documents, so an ID must
@@ -155,7 +155,8 @@ export interface DeckToolsHost {
   settle?(): Promise<void>;
   /**
    * Commits a write, such as after storing the document. Returns false when the document changed first: the tools then
-   * rebase the write and try again. A host that asks the person before a write can ask here.
+   * rebase the write and try again, and after several times report editor-busy. A host that asks the person before a
+   * write can ask here, and refuses the write by throwing a DeckToolError.
    */
   commit?(proposal: Proposal): Promise<boolean>;
 }
@@ -199,7 +200,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
 
   const fontIssues = (deck: Deck) =>
     checkFonts(deck, options.fonts).map(({ code, font, message, targets }) => ({ code, font, message, ...(targets ? { targets } : {}) }));
-  // 選べるフォントを用途別に示し、LLMが一覧から選べるようにする。
+  // The fonts by use, for the agent to choose from.
   const fontCatalog = () => {
     const catalog = options.fonts?.catalog ?? standardFontCatalog;
     return {
@@ -223,7 +224,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     };
     if (elementId !== undefined && elementIds !== undefined) return fail("invalid-input", "Specify either elementId or elementIds.");
     if (elementIds !== undefined) {
-      // 指定した要素だけを、スライドごとにまとめて返す。表のセル・独自要素の値は省略しない。
+      // Only the elements asked for, grouped by slide, with all table cells and custom data.
       const found = elementIds.map((id) => ({ id, at: locateElement(deck, id) }));
       const missing = found.filter(({ at }) => !at).map(({ id }) => id);
       if (missing.length) return fail("not-found", `Elements not found: ${missing.join(", ")}`, { elementIds: missing });
@@ -235,7 +236,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       });
       if (slideId !== undefined && surfaces.some((surface) => surface.id !== slideId))
         return fail("invalid-input", "Some elements belong to a different slide than slideId.", { slideId });
-      // テーマはスライドごとに繰り返さず、使われているものを一度ずつ返す（pt.slides[].themeで参照）。
+      // Each theme in use once instead of for each slide. pt.slides[].theme refers to it.
       const themes = new Map<string, ReturnType<typeof slideThemeSummary>>();
       const slideTheme = new Map<string, string>();
       for (const surface of surfaces) {
@@ -282,7 +283,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         elementTargets(listed, (element) => leavesOut(element, { cells: false })),
         true,
       );
-      // 要素の一覧とptを両方求められたら、要素はptだけに返し、slidesは目次にする（同じ要素を2回返さない）。
+      // Asked for both the list of elements and pt, return the elements only in pt, so that none comes twice.
       const { version: _, ...summary } =
         includeElements && !includePt
           ? outline(deck, editor.version, { palette: !!includePalette, extensions: editor.extensions })
@@ -300,12 +301,12 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     const slide = deck.slides.find((s) => s.id === slideId);
     if (!slide) return fail("not-found", `Slide not found: ${slideId}`, { slideIds: deck.slides.map((s) => s.id) });
     show([`slide:${slideId}`, `order:${slideId}`, ...elementTargets(slide.elements, (element) => !includeModel && leavesOut(element))]);
-    // 正本の全内容は大きく（全文字列の書式を既定値まで含む）、会話の毎ターンに残るので、求められたときだけ返す。
-    // 既定は作成・編集と同じptの要約（表のセル・独自要素の値を含む）。
+    // The stored slide is large, since it has the format of each text with the defaults, and it stays in the conversation.
+    // So it comes only on request, and otherwise the summary in pt, which has table cells and custom data too.
     return {
       ...head,
       ...(includeModel ? { slide } : { slideId: slide.id }),
-      // 要素の色はテーマの参照のまま返すので、解決に使う配色（とincludePaletteなら濃淡の一覧）を添える。
+      // Colors come as references to the theme, so add the colors that they resolve to, and the shades with includePalette.
       theme: slideThemeSummary(deck, slide, !!includePalette),
       ...designs,
       ...(includeModel && !includePt ? {} : { pt: readPoints(deck, [slide], includeDesigns) }),
