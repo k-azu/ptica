@@ -63,13 +63,9 @@ export const hostMethods = {
   exportPptx: method(None, Done),
   /** What agents changed, the change written last first, with what the document says about each part. */
   changes: method(None, Type.Array(Opaque<ChangeEntry>())),
-  /** A change with the operations that take each part back from the document at its version. Null when there is none. */
+  /** Historical snapshots of one change. Null when there is none. */
   compareChange: method(Type.Object({ id: Type.String() }), Type.Union([Opaque<ChangeComparison>(), Type.Null()])),
-  /**
-   * Takes a change back, whole or only the parts with the given keys. The document arrives as any other change. False
-   * when none of it was in the document any more.
-   */
-  revertChange: method(Type.Object({ id: Type.String(), keys: Type.Optional(Type.Array(Type.String())) }), Type.Boolean()),
+  undoLatest: method(Type.Object({ version: Type.Integer() }), Type.Boolean()),
 };
 
 const ImageInfo = { mimeType: Type.Unsafe<ImageAsset["mimeType"]>(Type.String()), pixelWidth: Type.Number(), pixelHeight: Type.Number() };

@@ -57,11 +57,13 @@ export function createPlayground(root: HTMLElement, options: PlaygroundOptions):
       return () => listeners.delete(listener);
     },
     list: () => tools.changes.list(),
-    compare: (id) => {
-      const comparison = tools.changes.compare(id);
-      return comparison && { ...comparison, deck: editor.canvas.editor.deck };
+    compare: (id) => tools.changes.compare(id),
+    undoLatest: (version) => {
+      const { canvas } = editor;
+      if (canvas.editor.version !== version || !canvas.canExecute("undo")) return false;
+      canvas.undo();
+      return canvas.editor.version !== version;
     },
-    takeBack: (id, keys) => tools.changes.revert(id, keys),
   });
   return Object.defineProperty(Object.assign(editor, { callTool }), "tools", { get: () => tools }) as Playground;
 }

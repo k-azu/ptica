@@ -65,6 +65,8 @@ export interface ChangeEvent {
 }
 
 export interface ProposalInput {
+  /** Consecutive accepted proposals with the same key share one undo step. */
+  mergeKey?: string;
   /** 提案を作るときに見ていた版。 */
   baseVersion: number;
   operations: Operation[];
@@ -456,7 +458,7 @@ export class Editor {
       ...(input.mergeKey !== undefined ? { mergeKey: input.mergeKey } : {}),
     };
     const last = this.#undo.at(-1);
-    if (input.mergeKey && last?.mergeKey === input.mergeKey && last.version === this.#version - 1) {
+    if (input.mergeKey && last?.mergeKey === input.mergeKey && last.origin === entry.origin && last.version === this.#version - 1) {
       last.forward = [...last.forward, ...entry.forward];
       last.inverse = [...entry.inverse, ...last.inverse];
       last.version = last.after = this.#version;
@@ -571,6 +573,7 @@ export class Editor {
     return this.#transact(
       {
         operations: current.operations,
+        ...(proposal.input.mergeKey ? { mergeKey: proposal.input.mergeKey } : {}),
         origin: proposal.input.origin ?? "llm",
         ...(proposal.input.label !== undefined ? { label: proposal.input.label } : {}),
       },

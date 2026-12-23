@@ -1,18 +1,17 @@
-// The parts of a list of operations that stand on their own, for a person who takes a change back in part. Each unit
+// The parts of a list of operations that stand on their own, which the comparison of a change shows apart. Each unit
 // holds the operations that change one slide, the order of the slides, or the deck. Operations that cannot be separated
 // share a unit: one operation that changes two of them, and a change that another one needs to apply, such as a new slide
 // and the layout it uses.
 
-import { applyOperation, OperationError } from "./apply.ts";
+import { applyOperation } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, SlideElement } from "./drawing-view.ts";
-import { place } from "./rebase/place.ts";
 import { changed, dependencies, type Index, index, named, type Target } from "./rebase/targets.ts";
 
 /** What a unit covers: one slide, the order of the slides, or the deck and everything shared by its slides. */
 export type UnitMember = `slide:${string}` | "order" | "deck";
 
-export interface ChangeUnit {
+interface ChangeUnit {
   /** Stable key: the members joined with "+", slides first in deck order, then order, then deck. */
   key: string;
   /** The base units merged into this unit. Usually one. */
@@ -128,36 +127,6 @@ const SLOT_SETTINGS: readonly (readonly [setting: string, follows: (element: Sli
     (element) => element.type === "shape" && (element.placeholder?.kind === "footer" || element.placeholder?.kind === "date"),
   ],
 ];
-
-/**
- * The operations that `picked` selects by index, in their original order, applied to `before` without the others. A
- * slide or an element that one of them inserts or moves keeps the place among its siblings that all of them together
- * gave it. Fails when the selected operations cannot keep those places, or cannot apply, without the others.
- */
-export function selectOperations(
-  before: Deck,
-  operations: readonly Operation[],
-  picked: (index: number) => boolean,
-): { ok: true; operations: Operation[] } | { ok: false; message: string } {
-  const selected: Operation[] = [];
-  let whole = before;
-  let part = before;
-  try {
-    for (const [i, op] of operations.entries()) {
-      whole = applyOperation(whole, op).deck;
-      if (!picked(i)) continue;
-      const placed = place(op, whole, part);
-      if ("conflict" in placed)
-        return { ok: false, message: `Operation ${i} cannot keep its place among ${placed.conflict} without the others.` };
-      part = applyOperation(part, placed).deck;
-      selected.push(placed);
-    }
-  } catch (error) {
-    if (!(error instanceof OperationError)) throw error;
-    return { ok: false, message: error.message };
-  }
-  return { ok: true, operations: selected };
-}
 
 /**
  * The units of a target that is not an asset, in the document after the change and in the one before it. A target

@@ -225,5 +225,5 @@ export function gradeChange(task: ChangeTask, state: ChangeState): string[] {
   const untouched = earlier.every((change) => changes.some((now) => same(now, change)));
   return changes.length === earlier.length + 1 && untouched
     ? []
-    : ["Make a change of its own for a new request, so that the user can take it back alone."];
+    : ["Make a change of its own for a new request, so that it has its own undo step."];
 }

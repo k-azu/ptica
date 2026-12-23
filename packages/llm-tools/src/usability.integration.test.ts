@@ -74,9 +74,7 @@ it("keeps the automatic height of a text placed without a height when its font g
   // 既定値（wrap=true）は要約から省く。
   expect(result.pt.slides[0].elements[0]).not.toHaveProperty("wrap");
   editor.undo();
-  editor.undo();
   expect(editor.deck).toEqual(before);
-  editor.redo();
   editor.redo();
   expect(read().slide).toEqual(result.slide);
 });
@@ -156,7 +154,7 @@ it("塗り・線・段落余白を作成と同じ単位で編集し、省略し�
   expect(read().slide.elements[0]).toMatchObject({ line: { kind: "none" }, text: { wrap: false, autofit: { kind: "none" } } });
 });
 
-it("入れ子のコンテナーをptで編集し、既存要素を挿入、削除時は内容と現在位置を残す", () => {
+it("edits a nested layout in points and groups insertion and removal in one undo step", () => {
   const { editor, editDeck, read } = setup();
   const first = editDeck([compose]);
   const initial = read();
@@ -180,7 +178,7 @@ it("入れ子のコンテナーをptで編集し、既存要素を挿入、削�
   expect(removed.slide.elements[0]).toEqual(a);
   expect(removed.slide.layout.children[0].widths).toEqual([2]);
   editor.undo();
-  expect(read().slide).toEqual(result.slide);
+  expect(editor.deck.slides).toHaveLength(0);
   editor.redo();
   expect(read().slide).toEqual(removed.slide);
 });
@@ -347,7 +345,6 @@ it("文字の上下揃えと内側余白をptで読み書きし、部分更新�
     fontSize: 14,
   });
   expect(result.slide.elements[0].frame).toEqual(firstFrame);
-  editor.undo();
   editor.undo();
   expect(editor.deck).toEqual(before);
 });

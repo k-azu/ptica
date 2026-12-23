@@ -128,6 +128,8 @@ export class SlideDocument implements CustomDocument {
   onRestore: (data: DocumentData) => void = () => {};
   /** Called when undo or redo returns to the saved version after the file changed on disk, so that it can be read. */
   onChangedOnDisk: () => void = () => {};
+  /** Called when the next edit starts a step of undo whatever its merge key, such as after a save. */
+  onRunEnd: () => void = () => {};
   onDispose: () => void = () => {};
 
   /**
@@ -209,9 +211,13 @@ export class SlideDocument implements CustomDocument {
     this.#run = started;
     this.onEdit(started.edit, false);
   }
+  #endRun(): void {
+    this.#run = undefined;
+    this.onRunEnd();
+  }
   /** Undo or redo returns to a version. A saved version that the file was read again over returns to that read. */
   #restore(version: Version): void {
-    this.#run = undefined;
+    this.#endRun();
     let target = version;
     for (let next = this.#replaced.get(target); next; next = this.#replaced.get(target)) target = next;
     const before = this.#current;
@@ -226,7 +232,7 @@ export class SlideDocument implements CustomDocument {
   }
   /** Make the content of the file the saved and current version. */
   #take(bytes: Uint8Array): void {
-    this.#run = undefined;
+    this.#endRun();
     const before = { current: this.#current, saved: this.#saved, disk: this.#disk };
     // The same bytes hold the saved version. Other bytes start a new read.
     const version = before.saved && sameBytes(bytes, before.disk) ? before.saved : { data: decodeArchive(bytes), read: this.#read + 1 };
@@ -261,7 +267,7 @@ export class SlideDocument implements CustomDocument {
       const version = this.#current;
       // VS Code moves its save point past the edits it knows of when the save ends, and an edit that joined them after
       // that would count as saved. So edits from now on make a new step, and so do those after the save.
-      this.#run = undefined;
+      this.#endRun();
       // A version made from earlier content of the file would undo the change on disk.
       if (version.read !== this.#read)
         throw new Error("The file changed externally after these edits began. Save your changes under a new name or reload.");
@@ -274,7 +280,7 @@ export class SlideDocument implements CustomDocument {
       this.#disk = bytes;
       this.#saved = version;
       this.#changedOnDisk = false;
-      this.#run = undefined;
+      this.#endRun();
     });
   }
   async saveAs(destination: Uri, token?: CancellationToken): Promise<void> {
@@ -291,7 +297,7 @@ export class SlideDocument implements CustomDocument {
   /** Drop the unsaved edits and read the file. */
   async revert(): Promise<void> {
     // VS Code drops the edits after its save point, whether the file is read or not.
-    this.#run = undefined;
+    this.#endRun();
     await this.#serialize(async () => {
       // A file that is gone has nothing to read, and the document stays as it is.
       if (!(await this.#storage.exists(this.uri))) return;

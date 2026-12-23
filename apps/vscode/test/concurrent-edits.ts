@@ -111,7 +111,7 @@ export async function checkConcurrentEdits(root: vscode.Uri, browser: Browser): 
 
 /**
  * An agent writes through MCP while the person types in another shape. The write is one step of VS Code's undo history,
- * and the change can be taken back later, after the person edited more.
+ * and the history preserves the comparison after further edits.
  */
 async function checkAgentWrites(root: vscode.Uri, frame: Frame, doc: ScenarioDocument): Promise<void> {
   const call = (name: string, args: Record<string, unknown> = {}) =>
@@ -119,7 +119,7 @@ async function checkAgentWrites(root: vscode.Uri, frame: Frame, doc: ScenarioDoc
       version: number;
       changeId: string;
       status?: string;
-      changes?: { id: string; applied?: { slides: string[] }; takenBack?: { slides: string[] } }[];
+      changes?: { id: string; slides?: string[] }[];
     }>;
   const write = (elementId: string, value: string, baseVersion: number) =>
     call("edit_deck", { baseVersion, title: "Rewrite", edits: [{ type: "setPlainText", elementId, text: value }] });
@@ -176,19 +176,10 @@ async function checkAgentWrites(root: vscode.Uri, frame: Frame, doc: ScenarioDoc
   await keyboard.type("!");
   await untilEqual(() => plain(doc.deck, "mine"), `${mine}!`, "a later edit of the person reaches the document");
   await keyboard.press("Escape");
-  assert.equal((await call("revert_change", { changeId: written.changeId })).status, "taken-back");
-  assert.deepEqual([plain(doc.deck, "other"), plain(doc.deck, "mine")], [other, `${mine}!`], "the change goes and the later edit stays");
-  assert.equal((await call("revert_change", { changeId: second.changeId })).status, "already-taken-back");
-  await vscode.commands.executeCommand("undo");
-  assert.equal(plain(doc.deck, "other"), "By the agent", "taking a change back is one step of the history");
-  // The person looks at the change in the view and takes it back there, which the document hears of like of any edit.
+  assert.equal(plain(doc.deck, "other"), "By the agent");
   await frame.getByRole("tab", { name: "AI", exact: true }).click();
   const cards = frame.locator(".pg-change-card");
-  await untilEqual(
-    () => cards.evaluateAll((nodes) => nodes.map((node) => node.hasAttribute("data-taken-back"))),
-    [true, false],
-    "the AI tab lists both changes, the last one first, with what is left of them",
-  );
+  await untilEqual(() => cards.count(), 2, "Both changes remain in history");
   await cards.nth(1).getByRole("button", { name: "確認する", exact: true }).click();
   const figures = frame.locator(".pg-compare-card figure");
   await untilEqual(
@@ -199,24 +190,11 @@ async function checkAgentWrites(root: vscode.Uri, frame: Frame, doc: ScenarioDoc
     [other, "By the agent"],
     "the comparison draws the document without the change beside the document",
   );
-  const takeBack = frame.getByRole("button", { name: "このスライドを元に戻す", exact: true });
-  const mark = frame.locator(".pg-compare-card").getByText("元に戻した", { exact: true });
-  await takeBack.click();
-  await untilEqual(() => plain(doc.deck, "other"), other, "the button of the slide takes the change back");
-  await mark.waitFor();
-  // The comparison follows VS Code's undo and redo while it is open.
-  await vscode.commands.executeCommand("undo");
-  await takeBack.waitFor();
-  await vscode.commands.executeCommand("redo");
-  await mark.waitFor();
   await keyboard.press("Escape");
   await frame.locator(".pg-compare-pane").waitFor({ state: "hidden" });
-  await frame.waitForFunction(
-    (value) => document.querySelector('.pg-canvas [data-element-id="other"]')?.textContent?.replaceAll("\u200b", "") === value,
-    other,
-  );
   assert.deepEqual(
-    (await call("read_deck")).changes?.map(({ takenBack }) => takenBack),
-    [{ slides: ["slide-1"] }, { slides: ["slide-1"] }],
+    (await call("read_deck")).changes?.map((change) => change.id),
+    [second.changeId, written.changeId],
   );
+  assert.deepEqual([plain(doc.deck, "other"), plain(doc.deck, "mine")], ["By the agent", `${mine}!`]);
 }

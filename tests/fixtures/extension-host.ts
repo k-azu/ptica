@@ -90,16 +90,13 @@ export class ExtensionHost {
     if (method === "state") return snapshot(this.model, this.panel, true);
     if (method === "ready") return true;
     if (method === "transact") return applyViewEdit(this.model, args as HostArgs<"transact">);
-    if (method === "undo") {
+    if (method === "undoLatest" && (args as HostArgs<"undoLatest">).version !== this.session.editor.version) return false;
+    if (method === "undo" || method === "undoLatest") {
       if (this.done) this.edits[--this.done]!.undo();
       return true;
     }
     if (method === "changes") return this.session.changes.list();
     if (method === "compareChange") return this.session.changes.compare((args as HostArgs<"compareChange">).id) ?? null;
-    if (method === "revertChange") {
-      const { id, keys } = args as HostArgs<"revertChange">;
-      return this.session.revert(id, keys);
-    }
     throw new Error(`The test host does not handle ${method}.`);
   }
   text(id: string): string | undefined {

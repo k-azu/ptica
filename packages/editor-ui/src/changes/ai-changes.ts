@@ -16,12 +16,11 @@ interface AiChangesOptions {
   shownSlides: () => readonly string[];
   /** The dots changed, which the slide list shows. */
   marked: () => void;
-  /** An action in a notice took the change back, and the focus went with the notice. */
+  undoTitle: (title: string | undefined) => void;
+  /** Undo ran from a notice, and the focus went with the notice. */
   leave: () => void;
 }
 
-// Trying again does not help where the person uses what the change made, which is the usual reason.
-const TAKE_BACK_FAILED = "元に戻せませんでした。AI が追加したレイアウトを使っているスライドがあれば、先に別のレイアウトに変えてください。";
 const COMPARE_FAILED = "変更を表示できませんでした。もう一度お試しください。";
 
 export class AiChanges {
@@ -32,19 +31,19 @@ export class AiChanges {
   /** Something happened that the read in progress may not have seen. */
   #again = false;
   #arrived: NonNullable<EditorChangeEvent["arrived"]>[] = [];
-  /** The changes that wrote to each slide which the person has not looked at since. */
+  /** Slides the person has not visited since the last write, each with the changes that wrote to it since. */
   readonly #unseen = new Map<string, Set<string>>();
   /** The notice of the change that arrived last, while it can be on screen. */
   #notice: { id: string; notice: EditorNotice } | undefined;
   #failure: EditorNotice | undefined;
   #compareSeq = 0;
   #eventSeq = 0;
-  #takingBack = false;
+
   #disposed = false;
 
   constructor(doc: Document, options: AiChangesOptions) {
     this.#options = options;
-    this.#list = new ChangeList(doc, { compare: (id) => void this.compare(id), takeBack: (id) => void this.takeBack(id) });
+    this.#list = new ChangeList(doc, { compare: (id) => void this.compare(id) });
     this.#list.render([]);
     this.#stop = options.source.subscribe(({ arrived }) => {
       this.#eventSeq++;
@@ -76,6 +75,7 @@ export class AiChanges {
     this.#disposed = true;
     this.#compareSeq++;
     this.#stop();
+    this.#options.undoTitle(undefined);
     // Its buttons speak of the changes of this source.
     if (this.#notice) this.#options.notices.dismiss(this.#notice.notice);
     if (this.#failure) this.#options.notices.dismiss(this.#failure);
@@ -96,13 +96,15 @@ export class AiChanges {
       try {
         const changes = await source.list();
         const { id } = compare;
-        const comparison = id === undefined ? undefined : await source.compare(id);
+        const version = changes.find((change) => change.id === id)?.version;
+        const comparison = id === undefined || version === compare.version ? undefined : await source.compare(id);
         if (this.#disposed) break;
         this.#list.render(changes);
+        this.#options.undoTitle(changes.find((change) => change.latest)?.title);
         this.#mark(changes, arrived);
         this.#tell(changes, arrived);
         // The person can have opened another change, or none, during the read.
-        if (id === undefined || compare.id !== id) continue;
+        if (id === undefined || compare.id !== id || version === compare.version) continue;
         if (comparison) compare.update(comparison);
         else compare.close();
       } catch (error) {
@@ -115,18 +117,16 @@ export class AiChanges {
     this.#reading = undefined;
   }
 
-  /** Marks the slides that agents wrote to, and takes the marks of what was taken back away. */
+  /** Marks unseen writes until the person visits the slide, or the slide or the writes are gone. */
   #mark(changes: readonly EditorChange[], arrived: readonly { id: string; slides: readonly string[] }[]): void {
     const shown = new Set(this.#options.shownSlides());
     const present = new Set(this.#options.slides().map(({ id }) => id));
     const marked = this.#unseen.size > 0;
+    const undone = new Set(changes.filter((change) => change.undone).map(({ id }) => id));
     for (const { id, slides } of arrived)
-      for (const slide of slides) if (!shown.has(slide)) this.#unseen.set(slide, new Set(this.#unseen.get(slide)).add(id));
-    const applied = new Map(
-      changes.map(({ id, parts }) => [id, new Set<string>(parts.flatMap((part) => (part.applied ? part.members : [])))]),
-    );
+      for (const slide of slides) if (!shown.has(slide)) this.#unseen.set(slide, (this.#unseen.get(slide) ?? new Set()).add(id));
     for (const [slide, ids] of this.#unseen) {
-      for (const id of ids) if (!applied.get(id)?.has(`slide:${slide}`)) ids.delete(id);
+      for (const id of ids) if (undone.has(id)) ids.delete(id);
       if (!ids.size || !present.has(slide)) this.#unseen.delete(slide);
     }
     if (marked || this.#unseen.size) this.#options.marked();
@@ -138,7 +138,7 @@ export class AiChanges {
    */
   #tell(changes: readonly EditorChange[], arrived: readonly { id: string }[]): void {
     const { notices, compare } = this.#options;
-    const inDocument = (id: string | undefined) => changes.find((change) => change.id === id && change.parts.some((part) => part.applied));
+    const inDocument = (id: string | undefined) => changes.find((change) => change.id === id && !change.undone);
     const change = inDocument(arrived.at(-1)?.id);
     const told = inDocument(this.#notice?.id);
     if (this.#notice && !told) {
@@ -152,20 +152,28 @@ export class AiChanges {
     notices.show(notice);
   }
 
-  /** Where taking the change back can remove later edits, the notice leads to the comparison, which has room to say so. */
-  #noticeOf({ id, title, parts }: EditorChange): EditorNotice {
-    const look = { label: "確認する", run: () => void this.compare(id) };
-    const takeBack = {
-      label: "元に戻す",
-      run: () =>
-        void this.takeBack(id).then(() => {
-          if (!this.#disposed) this.#options.leave();
-        }),
-    };
-    return { text: `「${title}」を反映しました`, actions: parts.some((part) => part.editedSince) ? [look] : [look, takeBack] };
+  #noticeOf({ id, title, version, latest }: EditorChange): EditorNotice {
+    const actions = [{ label: "確認する", run: () => void this.compare(id) }];
+    if (latest && this.#options.source.undoLatest) actions.push({ label: "元に戻す", run: () => void this.#undo(version) });
+    return { text: `「${title}」を反映しました`, actions };
   }
 
-  /** Compares the document with what taking a change back would leave. */
+  async #undo(version: number): Promise<void> {
+    if (this.#disposed) return;
+    try {
+      if (!(await this.#options.source.undoLatest?.(version))) {
+        this.#fail("文書が更新されたため、元に戻せませんでした。");
+      }
+    } catch (error) {
+      console.error("Undo failed:", error);
+      this.#fail("元に戻せませんでした。");
+    }
+    if (!this.#disposed) {
+      if (this.#notice) this.#options.notices.dismiss(this.#notice.notice);
+      this.#options.leave();
+    }
+  }
+
   async compare(id: string): Promise<void> {
     const seq = ++this.#compareSeq;
     const eventSeq = this.#eventSeq;
@@ -183,22 +191,6 @@ export class AiChanges {
       console.error("The change of the AI could not be compared:", error);
       this.#fail(COMPARE_FAILED);
     }
-  }
-
-  /** Takes a change back, whole or only the parts with the given keys. */
-  async takeBack(id: string, keys?: readonly string[]): Promise<void> {
-    if (this.#takingBack || this.#disposed) return;
-    this.#takingBack = true;
-    try {
-      await this.#options.source.takeBack(id, keys);
-      this.#succeeded();
-    } catch (error) {
-      console.error("The change of the AI could not be taken back:", error);
-      this.#fail(TAKE_BACK_FAILED);
-    } finally {
-      this.#takingBack = false;
-    }
-    if (!this.#disposed) await this.refresh();
   }
 
   #succeeded(): void {

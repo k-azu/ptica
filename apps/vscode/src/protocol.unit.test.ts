@@ -33,7 +33,7 @@ it("types the arguments and the result of each request from one definition", () 
   // @ts-expect-error A request names one of the methods of the extension host.
   const unknown: ToHost = { kind: "request", id: 1, method: "unknown", args: undefined };
   // @ts-expect-error The arguments of a request are those of its method.
-  const mismatched: ToHost = { kind: "request", id: 1, method: "revertChange", args: { name: "x" } };
+  const mismatched: ToHost = { kind: "request", id: 1, method: "undoLatest", args: { name: "x" } };
   // @ts-expect-error An event of the extension host is one of its kinds.
   const event: HostEvent = { kind: "unknown" };
   expect([unknown, mismatched, event]).toHaveLength(3);
@@ -56,7 +56,7 @@ it("refuses a request of an unknown method or with arguments that do not match i
   const numbers = { baseVersion: 3, operations: [], images: { a: [1, 2] } };
   expect(() => hostCall({ method: "transact", args: numbers })).toThrow("Invalid arguments of transact: /images/a must be a Uint8Array.");
   expect(() => hostCall({ method: "rename", args: {} })).toThrow(/^Invalid arguments of rename/);
-  expect(() => hostCall({ method: "revertChange", args: { id: "c1", keys: ["slide:s"] } })).not.toThrow();
+  expect(() => hostCall({ method: "undoLatest", args: { version: 1 } })).not.toThrow();
   expect(() => hostReceives({ kind: "request", method: "state" })).toThrow(/^Invalid request/);
 });
 

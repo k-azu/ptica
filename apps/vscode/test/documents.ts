@@ -83,7 +83,14 @@ export async function checkDocuments(root: vscode.Uri): Promise<void> {
   assert.equal(parseDeck(docB.getText()).slides[0]!.notes, "報告書だけの変更");
   assert.equal(docA.getText(), beforeA);
   await assert.rejects(
-    () => call("revert_change", { document: a, changeId: eb.changeId }),
+    async () =>
+      call("edit_deck", {
+        document: a,
+        changeId: eb.changeId,
+        baseVersion: await versionOf(a),
+        title: "Notes",
+        edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes: "stale" } }],
+      }),
     (error: unknown) => error instanceof ToolError && error.body.code === "change-unknown",
   );
   // 検査のtext-overflowに付くfitTextをそのまま渡すと、編集画面の計測で枠が広がる。

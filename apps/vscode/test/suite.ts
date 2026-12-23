@@ -1429,7 +1429,7 @@ export async function run(): Promise<void> {
     current = await tool("read_deck", { slideId: "slide-1" });
     started = performance.now();
     const unedited = doc.getText();
-    const rewritten = await tool("edit_deck", {
+    await tool("edit_deck", {
       baseVersion: current.version,
       title: "80セルの表を更新",
       edits: [{ type: "setPlainText", elementId: "dense-table", cellId: "dense-table.r0c0", text: "AIによる更新。" }],
@@ -1470,12 +1470,12 @@ export async function run(): Promise<void> {
     await tool("render_slide", { slideId: "slide-1", width: 640 });
     assert.equal(await traffic.evaluate(({ workers }) => workers()), 4, "フォントの更新でキャッシュを無効化する");
     // The version before the edit is another picture, although nothing else of the view changed.
-    await tool("revert_change", { changeId: rewritten.changeId });
+    await vscode.commands.executeCommand("undo");
     assert.equal(doc.getText(), unedited, "元に戻すと、測り直しの跡を残さない");
     const earlier = (await tool("render_slide", { slideId: "slide-1", width: 640 })) as unknown as { data: string };
     assert.notEqual(earlier.data, small.data, "版が違うPNGを混同しない");
     assert.equal(await traffic.evaluate(({ workers }) => workers()), 5);
-    await vscode.commands.executeCommand("undo");
+    await vscode.commands.executeCommand("redo");
     const requests = await traffic.evaluate(({ requests, listener, OriginalWorker }) => {
       window.removeEventListener("message", listener);
       window.Worker = OriginalWorker;
@@ -1713,7 +1713,7 @@ export async function run(): Promise<void> {
       slide: Deck["slides"][number];
     };
     const oldFooter = initialLayout.slide.elements.find((el) => el.id === "auto-footer")!.frame;
-    const revised = await tool("edit_deck", {
+    await tool("edit_deck", {
       baseVersion: auto.version,
       changeId: auto.changeId,
       title: "部分修正",
@@ -1766,7 +1766,7 @@ export async function run(): Promise<void> {
     assert.deepEqual(automatic.slides.at(-1), revisedLayout.slide, "読み取りは計測済みの内容を返す");
     assert.equal(automatic.slides.at(-1)!.id, "auto", "自動配置スライドを末尾に挿入する");
     assert.equal(automatic.slides.at(-1)!.elements.at(-1)!.id, "auto-page", "pt指定要素を末尾に追加する");
-    await tool("revert_change", { changeId: revised.changeId });
+    await vscode.commands.executeCommand("undo");
     assert.equal(doc.getText(), valid);
     assert.equal(await doc.save(), true);
     const distributed = await readFile(join(root.fsPath, claudeSkill), "utf8");

@@ -71,8 +71,6 @@ const sync: {
 const personBusy = () => (standardUi ?? ui)?.personBusy ?? false;
 /** The width in CSS pixels at which the canvas shows a slide at 100%. */
 const SLIDE_WIDTH = 960;
-/** Each attempt asks the host again, so this many mean that the view and the host do not agree on the version. */
-const COMPARE_ATTEMPTS = 20;
 /** The changes that agents made, which the extension host keeps. */
 const changes: EditorChangeSource & { readonly listeners: Set<(event: EditorChangeEvent) => void> } = {
   listeners: new Set(),
@@ -81,21 +79,10 @@ const changes: EditorChangeSource & { readonly listeners: Set<(event: EditorChan
     return () => changes.listeners.delete(listener);
   },
   list: () => call("changes"),
-  compare: async (id) => {
-    for (let attempt = 0; attempt < COMPARE_ATTEMPTS; attempt++) {
-      await sync.chain;
-      const comparison = await call("compareChange", { id });
-      if (!comparison || !sync.document) return undefined;
-      // The changes of the document arrive before the reply that was made after them. One that came since makes the reply old.
-      if (comparison.version === sync.document.latest) return { ...comparison, deck: sync.document.host };
-      if (sync.document.behind) install(await call("state"));
-    }
-    throw new Error("The document kept changing while the change was compared.");
-  },
-  // What the person did before they took the change back reaches the host first, and stays a step of its own.
-  takeBack: (id, keys) => {
+  compare: async (id) => (await call("compareChange", { id })) ?? undefined,
+  undoLatest: (version) => {
     sync.document?.endRun();
-    const run = sync.chain.then(() => call("revertChange", keys ? { id, keys: [...keys] } : { id }));
+    const run = sync.chain.then(() => (!personBusy() && sync.document?.latest === version ? call("undoLatest", { version }) : false));
     sync.chain = run.then(
       () => {},
       () => {},

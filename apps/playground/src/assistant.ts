@@ -1,5 +1,5 @@
 // The tool use loop that asks an LLM to edit the document. The tools run against the Editor in the browser.
-// The LLM's changes go into the document at once, and the user can take them back.
+// The LLM's changes go into the document at once, and share the regular undo history.
 // The development server (src/server/) hides how the APIs (Claude, OpenAI) differ, so this handles one shape, Turn.
 import type { DeckTools, ToolResult } from "@ptica/llm-tools";
 import type { Turn, TurnRequest } from "./server/types.ts";

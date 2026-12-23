@@ -121,24 +121,11 @@ it("reads every text of the changes and of their comparison in a color that is t
         value,
       ]),
   );
-  const dimmedTitle = rule(".pg-change-card[data-taken-back] .pg-change-title").color!;
-  const dimmed = /^color-mix\(in srgb, var\(--pg-text\) (\d+)%, var\(--pg-bg\)\)$/.exec(dimmedTitle)?.[1];
   // HighlightText is the system's own pair for Highlight, for the person who chose the colors.
   const system = "HighlightText";
-  const tested = [dimmedTitle, system, "inherit", "var(--pg-text)", "var(--pg-muted)", "var(--pg-accent-text)", "var(--pg-warning)"];
+  const tested = [system, "inherit", "var(--pg-text)", "var(--pg-muted)", "var(--pg-accent-text)", "var(--pg-warning)"];
   expect(colors.length).toBeGreaterThan(8);
   expect(colors.filter(([, name, value]) => (name === "color" ? !tested.includes(value!) : value !== "1"))).toEqual([]);
-  // A change that was taken back is dimmed, and its title stays readable, also with the text of Light Modern, Dark+ and
-  // Dark Modern.
-  for (const [text, bg, surface] of [
-    [fallback("pg-text"), fallback("pg-bg"), fallback("pg-surface")],
-    ...[
-      ["#3b3b3b", "#ffffff", "#f8f8f8"],
-      ["#cccccc", "#1e1e1e", "#252526"],
-      ["#cccccc", "#1f1f1f", "#181818"],
-    ].map((colors) => colors.map(hex)),
-  ] as [Rgb, Rgb, Rgb][])
-    expect(contrast(mix(text, bg, Number(dimmed) / 100), surface)).toBeGreaterThanOrEqual(AA);
   // The mark has a ground of its own on the cards, which are as light as the fields in some themes.
   const pill = rule(".pg-pill");
   expect(pill.color).toBe("var(--pg-muted)");

@@ -89,6 +89,7 @@ export function createModel(document: SlideDocument, initialVersion = firstVersi
       void post(panel, { kind: "patch", patch: { baseVersion: version - 1, version, operations, images } });
     }
   });
+  document.onRunEnd = () => session.changes.endRun();
   session.changes.subscribe(({ arrived }) => {
     for (const panel of model.panels) void post(panel, { kind: "changes", ...(arrived ? { arrived } : {}) });
   });

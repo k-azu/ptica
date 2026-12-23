@@ -137,11 +137,11 @@ test("llm-check", async ({ context }) => {
     if (changedFooter.frame.y <= footer.frame.y || changedFooter.frame.y < changedBody.frame.y + changedBody.frame.cy + 20 * 12700)
       throw new Error("本文の追記に後続要素が追従していません");
     const after = JSON.stringify(pg.canvas.editor.deck);
-    pg.tools.changes.revert(changeId);
+    pg.canvas.undo();
     if (JSON.stringify(pg.canvas.editor.deck) !== JSON.stringify(before))
       throw new Error("Taking the change back leaves a trace of the layout");
-    pg.canvas.undo();
-    if (JSON.stringify(pg.canvas.editor.deck) !== after) throw new Error("Undo does not bring the measured layout back");
+    pg.canvas.redo();
+    if (JSON.stringify(pg.canvas.editor.deck) !== after) throw new Error("Redo does not bring the measured layout back");
     const report = await pg.canvas.output.inspectSlide("composed");
     return { description: description.frame, footer: footer.frame, report };
   });
@@ -527,13 +527,10 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   assert.ok((await inside(".pg-compare-bar")).height <= 80, "The bar takes two lines");
   await page.locator(".pg-compare-back").click();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.locator(".pg-compare-card").first().getByRole("button", { name: "このスライドを元に戻す" }).click();
-  await page.locator(".pg-compare-card").first().getByText("元に戻した", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "すべて元に戻す", exact: true }).click();
   await page.getByRole("button", { name: "閉じる", exact: true }).click();
   await page.locator(".pg-compare-pane").waitFor({ state: "hidden" });
   const left = await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck).includes("by-agent"));
-  assert.equal(left, false);
+  assert.equal(left, true);
   await inside(".pg-footer .pg-zoom");
   // The right panel lies over the slide, from the header down to the footer.
   await page.setViewportSize({ width: 420, height: 737 });

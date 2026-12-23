@@ -131,7 +131,7 @@ export function mergeSections(edits: readonly { before: Deck; after: Deck }[], c
 }
 
 /** The section that holds each slide. */
-export const sectionOwners = (deck: Deck) =>
+const sectionOwners = (deck: Deck) =>
   new Map((deck.sections ?? []).flatMap((section) => section.slideIds.map((id) => [id, section.id] as const)));
 
 /** Sections that hold every slide once, in the order of the document. A slide apart from its section joins its neighbor's. */

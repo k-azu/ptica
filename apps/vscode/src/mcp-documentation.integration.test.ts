@@ -56,17 +56,15 @@ function propertyNames(value: unknown, names = new Set<string>()): Set<string> {
 // Fields of results, such as the issues of inspect_slide, the errors and the changes of the deck, that SKILL.md tells
 // agents about. No input schema defines them.
 const RESULT_FIELDS = new Set([
-  "applied",
   "changes",
   "code",
   "conflicts",
   "custom",
-  "editedSince",
   "error",
   "read",
   "slides",
   "suggestions",
-  "takenBack",
+  "undone",
   "withinInsets",
 ]);
 
@@ -81,9 +79,7 @@ describe("the skill that the extension installs for agents", () => {
 
   it("names only the tools that the MCP server lists", () => {
     const tools = [...names].filter((name) => name.includes("_"));
-    expect(tools).toEqual(
-      expect.arrayContaining(["list_documents", "read_deck", "edit_deck", "insert_image", "revert_change", "render_slide"]),
-    );
+    expect(tools).toEqual(expect.arrayContaining(["list_documents", "read_deck", "edit_deck", "insert_image", "render_slide"]));
     expect(tools.filter((name) => !definitions.some((tool) => tool.name === name))).toEqual([]);
   });
 

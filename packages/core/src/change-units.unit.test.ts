@@ -15,7 +15,7 @@ import {
   setPageNumbering,
 } from "@ptica/core/engine";
 import { expect, it } from "vitest";
-import { changeUnits, selectOperations } from "./change-units.ts";
+import { changeUnits } from "./change-units.ts";
 
 const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
 
@@ -27,12 +27,6 @@ function setup(): Deck {
 
 const apply = (deck: Deck, operations: readonly Operation[]): Deck => operations.reduce((d, op) => applyOperation(d, op).deck, deck);
 const keys = (deck: Deck, operations: Operation[]) => changeUnits(deck, operations).map((unit) => unit.key);
-
-/** The operations of the units with the given keys. */
-function select(deck: Deck, operations: Operation[], chosen: readonly string[]) {
-  const picked = new Set(changeUnits(deck, operations).flatMap((unit) => (chosen.includes(unit.key) ? unit.operations : [])));
-  return selectOperations(deck, operations, (i) => picked.has(i));
-}
 
 const notes = (slideId: string, text: string): Operation => ({ type: "setSlideProps", slideId, props: { notes: text } });
 
@@ -92,64 +86,12 @@ it("joins a new image asset to the slide that shows it, without a unit for the d
   expect(changeUnits(deck, operations)).toEqual([{ key: "slide:s1", members: ["slide:s1"], operations: [0, 1] }]);
 });
 
-it("applies the operations of one chosen unit and leaves the other slide alone", () => {
-  const deck = setup();
-  const operations: Operation[] = [notes("s1", "one"), notes("s2", "two")];
-  const chosen = select(deck, operations, ["slide:s2"]);
-  expect(chosen).toEqual({ ok: true, operations: [operations[1]] });
-  const after = apply(deck, chosen.ok ? chosen.operations : []);
-  expect(after.slides.map((slide) => slide.notes ?? "")).toEqual(["", "two"]);
-});
-
-it("keeps every unit when all the keys are chosen and none when none is", () => {
-  const deck = setup();
-  const operations: Operation[] = [notes("s1", "one"), notes("s2", "two")];
-  expect(select(deck, operations, keys(deck, operations))).toEqual({ ok: true, operations });
-  expect(select(deck, operations, [])).toEqual({ ok: true, operations: [] });
-});
-
-/** Three plain slides, to watch where chosen slides land. */
+/** Three plain slides. */
 function threeSlides(): Deck {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s1"), createSlide("s2"), createSlide("s3"));
   return deck;
 }
-
-const order = (deck: Deck, operations: Operation[], chosen: string[]) => {
-  const selected = select(deck, operations, chosen);
-  if (!selected.ok) throw new Error(selected.message);
-  return apply(deck, selected.operations).slides.map((slide) => slide.id);
-};
-
-it("puts a chosen new slide where all the operations together put it, without the new slide before it", () => {
-  const deck = threeSlides();
-  const operations: Operation[] = [
-    { type: "insertSlide", index: 1, slide: createSlide("n1") },
-    { type: "insertSlide", index: 2, slide: createSlide("n2") },
-  ];
-  expect(apply(deck, operations).slides.map((slide) => slide.id)).toEqual(["s1", "n1", "n2", "s2", "s3"]);
-  expect(order(deck, operations, ["slide:n2"])).toEqual(["s1", "n2", "s2", "s3"]);
-});
-
-it("moves a slide among the slides it went between when the new slide beside it is not chosen", () => {
-  const deck = threeSlides();
-  const operations: Operation[] = [
-    { type: "insertSlide", index: 0, slide: createSlide("n1") },
-    { type: "moveSlide", slideId: "s3", index: 1 },
-  ];
-  expect(apply(deck, operations).slides.map((slide) => slide.id)).toEqual(["n1", "s3", "s1", "s2"]);
-  const moved = changeUnits(deck, operations).find((unit) => unit.members.includes("order"))!;
-  expect(order(deck, operations, [moved.key])).toEqual(["s3", "s1", "s2"]);
-});
-
-it("refuses a chosen slide whose place depends on a move that is not chosen", () => {
-  const deck = threeSlides();
-  const operations: Operation[] = [
-    { type: "moveSlide", slideId: "s3", index: 0 },
-    { type: "insertSlide", index: 1, slide: createSlide("n1") },
-  ];
-  expect(select(deck, operations, ["slide:n1"])).toMatchObject({ ok: false });
-});
 
 it("keeps page number slots with the setting that shows them", () => {
   const deck = threeSlides();

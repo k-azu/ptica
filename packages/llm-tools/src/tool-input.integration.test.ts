@@ -44,7 +44,6 @@ it("refuses a change ID that the published schema forbids", () => {
       title: "Add",
       changeId,
     }),
-    revert_change: (changeId: string) => ({ changeId }),
   };
   for (const [name, input] of Object.entries(inputs)) {
     const published = ajv.compile(tools.definitions.find((d) => d.name === name)!.input_schema);

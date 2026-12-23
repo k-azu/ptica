@@ -1,18 +1,13 @@
-// The comparison of the document with what taking a change of an agent back would leave: the center pane with a card for
-// each part of the change, the one-slide view, and the details beside it. It takes the place of the canvas, and the
-// editor locks editing while it shows. The document can still change under it, by an undo or another write of the agent,
-// and it follows.
-
-import type { Deck } from "@ptica/core/app-api";
+// Historical comparison of an uninterrupted run of AI edits. The live editor remains locked while the comparison is open.
+import type { ChangePart, Deck } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
-import { applyOperation, sameJson } from "@ptica/core/engine";
+import { sameJson } from "@ptica/core/engine";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
-import type { EditorChangeComparison, EditorChangePart } from "./change-source.ts";
+import type { EditorChangeComparison } from "./change-source.ts";
 import { CompareDetails } from "./compare-details.ts";
 import {
   type CompareRow,
   changedElements,
-  changesOrderAlone,
   describePart,
   findSlide,
   partLabel,
@@ -28,7 +23,7 @@ import {
   type CompareSlideView,
   SIDE_LABELS,
 } from "./compare-slide.ts";
-import { editedSinceWarning, reconcile, setText, takenBackMark } from "./parts.ts";
+import { reconcile, setText } from "./parts.ts";
 
 /** The width each slide is drawn at before CSS scales it, as the canvas draws it. */
 const SLIDE_WIDTH = 960;
@@ -45,8 +40,6 @@ interface CompareViewOptions {
   /** A document as the renderer draws it. */
   drawn: (deck: Deck) => DrawingDeck;
   renderOptions: () => RenderOptions;
-  /** The person takes back the change that is shown, whole or the parts with the given keys. */
-  takeBack: (id: string, keys?: readonly string[]) => void;
   /** The comparison opened, closed or changed what the editor must lock or show. */
   changed: () => void;
   /** The comparison closed with the keyboard in it, which goes back to the editor so that its keys keep working. */
@@ -63,7 +56,7 @@ interface Frame {
 
 /** A part of the change as its card shows it. */
 interface PartView {
-  part: EditorChangePart;
+  part: ChangePart;
   /** The document without the part. The current document when the part is not in it. */
   before: Deck;
   label: string;
@@ -103,8 +96,6 @@ export class CompareView {
   #frames: Frame[] = [];
   #parts: PartView[] = [];
   #entries: Entry[] = [];
-  /** The names of the parts while they were in the document, which a part that was taken back cannot tell any more. */
-  readonly #labels = new Map<string, string>();
   #comparison: EditorChangeComparison | undefined;
   /** The parts whose change rows the person opened on their card. They start folded under the card's count. */
   #openRows = new Set<string>();
@@ -140,7 +131,7 @@ export class CompareView {
     this.#main.append(this.#list);
     this.#pane.append(this.#bar, this.#main, this.#bottom);
     options.workspace.append(this.#pane);
-    this.#details = new CompareDetails(this.#doc, { takeBack: () => this.#takeBack(), close: () => this.close() });
+    this.#details = new CompareDetails(this.#doc, { close: () => this.close() });
     const Observer = this.#doc.defaultView?.ResizeObserver;
     this.#resize = Observer
       ? new Observer(() => {
@@ -152,6 +143,10 @@ export class CompareView {
   }
 
   /** The change that is shown, or undefined while the editor shows the canvas. */
+  get version(): number | undefined {
+    return this.#comparison?.version;
+  }
+
   get id(): string | undefined {
     return this.#comparison?.id;
   }
@@ -201,7 +196,7 @@ export class CompareView {
     this.#dropOne();
     this.#comparison = comparison;
     this.#openRows = new Set();
-    this.#labels.clear();
+
     this.#details.reset();
     this.#pane.hidden = false;
     this.#options.root.dataset.comparing = comparison.id;
@@ -268,10 +263,6 @@ export class CompareView {
     return true;
   }
 
-  #takeBack(keys?: readonly string[]): void {
-    if (this.#comparison) this.#options.takeBack(this.#comparison.id, keys);
-  }
-
   #partOf(slideId: string): PartView | undefined {
     return this.#parts.find(({ slides }) => slides.includes(slideId));
   }
@@ -308,7 +299,7 @@ export class CompareView {
     this.#releaseSlides();
     this.#cards.clear();
     this.#frames = [];
-    this.#parts = comparison.parts.map((part) => this.#view(comparison.deck, part));
+    this.#parts = comparison.parts.map((part) => partView(comparison.before, comparison.deck, part));
     this.#entries = this.#parts.flatMap((view) => view.slides.map((slideId) => ({ id: `${view.part.key}/${slideId}`, view, slideId })));
     if (!this.#parts.some(({ part }) => part.key === this.#current)) this.#current = this.#parts[0]?.part.key;
     setText(this.#barTitle, comparison.title);
@@ -324,21 +315,12 @@ export class CompareView {
       this.#openOne({ ...one, entry: entry.id });
       if (inOne) this.#one?.focus();
     } else if (control || card) {
-      // The button that took the part back is gone, and the card that now says so takes the focus.
+      // Restore focus after the cards have been redrawn.
       const next = control ? this.#list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(control)}"]`) : undefined;
       (next ?? this.#cards.get(card ?? ""))?.focus({ preventScroll: true });
     }
     if (held && !this.#holds(this.#doc.activeElement)) this.focus();
     this.#options.moved();
-  }
-
-  #view(deck: Deck, part: EditorChangePart): PartView {
-    const view = partView(deck, part);
-    // One slide is named after what it holds now. What a part of several, or of the deck, holds is told by its changes.
-    if (part.members.length === 1 && part.members[0]!.startsWith("slide:")) return view;
-    if (!part.applied) return { ...view, label: this.#labels.get(part.key) ?? view.label };
-    this.#labels.set(part.key, view.label);
-    return view;
   }
 
   #entry(id: string): Entry | undefined {
@@ -389,35 +371,16 @@ export class CompareView {
     card.setAttribute("aria-labelledby", title.id);
     head.append(title);
     // The name of a part of several says itself which slides are new.
-    if (part.applied && part.members.length === 1 && slides.some((id) => !findSlide(view.before, id)))
-      head.append(this.#text("span", "pg-pill", "追加"));
+    if (part.members.length === 1 && slides.some((id) => !findSlide(view.before, id))) head.append(this.#text("span", "pg-pill", "追加"));
     const list = rows.length ? this.#rows(rows) : undefined;
     if (list) head.append(this.#disclosure(part.key, rows.length, list));
-    const end = this.#el("div", "pg-compare-card-end");
-    if (part.applied) {
-      const button = this.#el("button", "pg-compare-take-back");
-      button.type = "button";
-      button.dataset.focus = `take-back:${part.key}`;
-      button.textContent = takeBackLabel(view, this.#comparison!.deck);
-      button.onclick = () => this.#takeBack([part.key]);
-      // The buttons of the cards say the same, so the name of the part describes them.
-      const warning = part.editedSince ? editedSinceWarning(this.#doc) : undefined;
-      button.setAttribute("aria-describedby", [title.id, ...(warning ? [warning.id] : [])].join(" "));
-      end.append(...(warning ? [warning] : []), button);
-    } else {
-      const mark = takenBackMark(this.#doc);
-      mark.id = `${title.id}-mark`;
-      card.setAttribute("aria-labelledby", `${title.id} ${mark.id}`);
-      end.append(mark);
-    }
-    head.append(end);
     card.append(head, ...slides.map((slideId) => this.#columns(view, slideId)));
     if (list) card.append(list);
     this.#cards.set(part.key, card);
     return card;
   }
 
-  /** 変更前 and 今, side by side. */
+  /** 変更前 and 変更後, side by side. */
   #columns(view: PartView, slideId: string): HTMLElement {
     const row = this.#el("div", "pg-compare-columns");
     row.append(this.#figure(view, slideId, "before"), this.#figure(view, slideId, "now"));
@@ -455,7 +418,7 @@ export class CompareView {
   }
 
   /** Draws one side of a slide, with what the part changed outlined on the current side. */
-  #draw({ part, before }: PartView, slideId: string, side: CompareSide): CompareSlideView {
+  #draw({ before }: PartView, slideId: string, side: CompareSide): CompareSlideView {
     const now = this.#comparison!.deck;
     const deck = side === "now" ? now : before;
     const size = { width: SLIDE_WIDTH, height: (SLIDE_WIDTH * deck.slideSize.cy) / deck.slideSize.cx };
@@ -465,7 +428,7 @@ export class CompareView {
     const slide = drawing.slides.find(({ id }) => id === slideId)!;
     const view = renderSlide(drawing, slide, { ...this.#options.renderOptions(), width: SLIDE_WIDTH });
     this.#views.set(view.element, view);
-    if (side === "now" && part.applied)
+    if (side === "now")
       for (const id of changedElements(before, now, slideId))
         for (const node of view.element.querySelectorAll(`[data-element-id="${CSS.escape(id)}"]`)) node.classList.add(CHANGED_CLASS);
     return { content: view.element, size };
@@ -634,27 +597,15 @@ export class CompareView {
   }
 }
 
-function partView(deck: Deck, part: EditorChangePart): PartView {
-  const before = part.operations.reduce((next, op) => applyOperation(next, op).deck, deck);
-  const rows = part.applied ? describePart(before, deck, part) : [];
+function partView(before: Deck, deck: Deck, part: ChangePart): PartView {
+  const rows = describePart(before, deck, part);
   const own = partSlides(before, deck, part).filter((id) => findSlide(deck, id) || findSlide(before, id));
-  const restyled = own.length || !part.applied ? undefined : restyledSlide(before, deck);
+  const restyled = own.length ? undefined : restyledSlide(before, deck);
   return {
     part,
     before,
-    label: partLabel(before, deck, part, rows, part.gone),
+    label: partLabel(before, deck, part, rows),
     rows,
     slides: restyled ? [restyled] : own,
   };
-}
-
-/** What taking a part back does, on its button. */
-function takeBackLabel({ part, before, rows }: PartView, deck: Deck): string {
-  const [member] = part.members;
-  if (changesOrderAlone(part, rows)) return "順序を元に戻す";
-  if (part.members.length > 1) return "まとめて元に戻す";
-  if (!member?.startsWith("slide:")) return "この変更を元に戻す";
-  const id = member.slice("slide:".length);
-  if (!findSlide(before, id)) return "追加を元に戻す";
-  return findSlide(deck, id) ? "このスライドを元に戻す" : "削除を元に戻す";
 }

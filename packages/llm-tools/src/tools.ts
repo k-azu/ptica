@@ -1,5 +1,5 @@
 // Runs the tools. An agent's edits go into the document at once, rebased on what changed since the agent read it, and the
-// change log remembers them, so that the person can look at them and take them back.
+// change log remembers them, so that the person can look at them.
 import {
   type AiChangeStep,
   addConnector,
@@ -87,7 +87,7 @@ import { OPERATIONS } from "@ptica/core/operations";
 import { checkValue, type ModelValidation } from "@ptica/core/validation";
 import type { Static, TSchema } from "typebox";
 import { AgentView, elementTargets } from "./agent-view.ts";
-import { type ChangeLog, unknownChange, type Write, WrittenChanges } from "./change-log.ts";
+import { type ChangeLog, type Run, unknownChange, WrittenChanges } from "./change-log.ts";
 import { colorShorthand, contentColor } from "./content-format.ts";
 import {
   ADVERTISED_EDITS,
@@ -99,7 +99,6 @@ import {
   MAX_READ_ELEMENTS,
   ReadDeckInput,
   type Rect,
-  RevertChangeInput,
   RunExtensionCommandInput,
   toolDefinitions,
 } from "./definitions.ts";
@@ -163,7 +162,7 @@ export interface DeckToolsHost {
 
 export interface DeckTools {
   readonly definitions: ReturnType<typeof toolDefinitions>;
-  /** What agents changed through these tools, which the person can take back. */
+  /** What agents changed through these tools, for the history view. */
   readonly changes: ChangeLog;
   /** Call a tool and return its result or its error as JSON for a language model. */
   execute(name: string, input: unknown): ToolResult;
@@ -317,14 +316,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     return changes
       .list()
       .slice(0, RECENT_CHANGES)
-      .map(({ parts, ...about }) => {
-        const [applied, takenBack] = [true, false].map((is) => parts.filter((part) => part.applied === is));
-        return {
-          ...about,
-          ...(applied!.length ? { applied: describeParts(applied!) } : {}),
-          ...(takenBack!.length ? { takenBack: describeParts(takenBack!) } : {}),
-        };
-      });
+      .map(({ parts, latest: _, undone, ...about }) => ({ ...about, ...(undone ? { undone } : {}), ...describeParts(parts) }));
   }
 
   /** The result of a write that changes nothing names the current version. */
@@ -340,7 +332,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
   function* commit(
     host: DeckToolsHost,
     propose: () => Proposal | undefined,
-    { measured, expect }: { measured: boolean; expect?: (proposal: Proposal) => void },
+    record: (step: AiChangeStep, version: number) => string,
   ): Steps<Landed | { unchanged: true } | DeckToolError> {
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
       const placed = propose();
@@ -348,7 +340,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       const refusal = refusedWrite(placed, editor.deck);
       if (refusal) return refusal;
       let proposal = placed;
-      if (measured && host.measure) {
+      if (host.measure) {
         const extra = yield* wait(() => host.measure!(placed));
         if (editor.version !== placed.version) continue;
         if (extra.length) {
@@ -368,7 +360,8 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       const before = editor.deck;
       const after = proposal.preview!;
       if (sameJson(after, before)) return unchanged();
-      expect?.(proposal);
+
+      changes.expect(proposal);
       let landed: Landed | undefined;
       let current = before;
       // An edit that commits first moves the write to a later version, and the document can change again before the host
@@ -377,9 +370,10 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         const [before, after] = [current, editor.deck];
         current = after;
         if (committed !== proposal) return;
-        landed = { version, step: { before, after, operations }, changes };
-        agentView.wrote(landed.step, version);
+        const step = { before, after, operations };
+        agentView.wrote(step, version);
         agentView.name({ version, deck: after });
+        landed = { version, step, changes, id: record(step, version) };
       });
       try {
         if (host.commit) {
@@ -393,11 +387,11 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       }
       if (landed) return landed;
       // The host has the write from its own document, which the Editor read again.
-      changes.takenBack(proposal);
+
       const step = { before, after, operations: proposal.operations! };
       agentView.wrote(step, editor.version);
       agentView.name();
-      return { version: editor.version, step, changes: proposal.changes };
+      return { version: editor.version, step, changes: proposal.changes, id: record(step, editor.version) };
     }
     return fail("editor-busy", "The user keeps editing the document. Wait a moment and retry.", { version: editor.version });
   }
@@ -467,16 +461,14 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         throw error;
       }
     }
-    const propose = () => editor.propose({ baseVersion, operations, origin: "llm", label: about.title });
+    let run: Run;
+    const propose = () => {
+      run = changes.run(changeId);
+      return editor.propose({ baseVersion, operations, origin: "llm", label: about.title, mergeKey: run.mergeKey });
+    };
     const unseen = agentView.conflicts(start, operations);
     if (unseen.length) return refusedWrite(propose(), editor.deck, unseen)!;
-    let write: Write | undefined;
-    const written = yield* commit(host, propose, {
-      measured: true,
-      expect: (proposal) => {
-        write = changes.expectWrite(proposal, about, write?.id ?? changeId);
-      },
-    });
+    const written = yield* commit(host, propose, (step, version) => changes.written(run, about, step, version));
     if (written instanceof DeckToolError) return written;
     if ("unchanged" in written)
       return {
@@ -484,8 +476,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         changes: { slides: [], elements: [] },
         note: "The deck already has this content, so nothing changed.",
       };
-    const { version, step } = written;
-    changes.written(write!, step);
+    const { version, step, id } = written;
     // Report only the fonts that these edits brought in. read_deck gives the issues that the deck already had.
     const known = new Set(
       fontIssues(step.before).map(
@@ -504,37 +495,10 @@ ${issue.font}`),
       .map((slide) => ({ slideId: slide.id, masterLayoutId: slide.masterLayoutId ?? null }));
     return {
       version,
-      changeId: write!.id,
+      changeId: id,
       ...(addedSlides.length ? { addedSlides } : {}),
       changes: { slides: written.changes.slides, elements: written.changes.elements },
       ...(added.length ? { fontIssues: added } : {}),
-    };
-  }
-
-  function* revertChange({ changeId, slideIds }: Static<typeof RevertChangeInput>, host: DeckToolsHost): Steps<unknown> {
-    if (!changes.get(changeId)) return unknownChange(changeId);
-    const members = slideIds?.map((id) => `slide:${id}` as const);
-    const known = describeParts(changes.parts(changeId)).slides ?? [];
-    const missing = slideIds?.filter((id) => !known.includes(id)) ?? [];
-    if (missing.length) return fail("not-found", `Change ${changeId} has no slide ${missing.join(", ")}.`, { slideIds: known });
-    let parts: ChangePart[] = [];
-    const takeBack = () => {
-      const chosen = changes.parts(changeId).filter((part) => !members || members.some((member) => part.members.includes(member)));
-      parts = chosen.filter((part) => part.applied);
-      return changes.takeBack(changeId, members && chosen.map((part) => part.key), "llm");
-    };
-    // The change was measured when it was made. Measuring again could leave a trace of it.
-    const written = yield* commit(host, takeBack, { measured: false });
-    if (written instanceof DeckToolError) return written;
-    if ("unchanged" in written)
-      return { version: editor.version, changeId, status: "already-taken-back", note: "None of this is in the deck any more." };
-    const edited = parts.filter((part) => part.editedSince);
-    return {
-      version: written.version,
-      changeId,
-      status: "taken-back",
-      takenBack: describeParts(parts),
-      ...(edited.length ? { editedSince: describeParts(edited) } : {}),
     };
   }
 
@@ -561,10 +525,6 @@ ${issue.font}`),
     *edit_deck(input, host) {
       const parsed = parse(EditDeckInput, input);
       return parsed instanceof DeckToolError ? parsed : yield* editDeck(parsed, host);
-    },
-    *revert_change(input, host) {
-      const parsed = parse(RevertChangeInput, input);
-      return parsed instanceof DeckToolError ? parsed : yield* revertChange(parsed, host);
     },
     get_edit_schema(input) {
       const parsed = parse(GetEditSchemaInput, input ?? {});
@@ -662,6 +622,7 @@ ${issue.font}`),
 
 /** A write as the document has it, which is not as it was proposed when another edit came first. */
 interface Landed {
+  readonly id: string;
   readonly version: number;
   readonly step: AiChangeStep;
   readonly changes: Changes;

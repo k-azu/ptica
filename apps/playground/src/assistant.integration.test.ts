@@ -78,7 +78,6 @@ describe("runAssistant", () => {
     expect(send.requests[1]!.tools.map((t) => t.name)).toEqual([
       "read_deck",
       "edit_deck",
-      "revert_change",
       "get_edit_schema",
       "get_extensions",
       "run_extension_command",
@@ -140,7 +139,7 @@ describe("an edit of the AI", () => {
     compose("compositionend");
   });
 
-  it("is taken back after a later edit of the person, and brings the deleted image back", async () => {
+  it("restores the image after undoing the later edit and the deletion", async () => {
     const image = { id: "photo", kind: "image", mimeType: "image/png", uri: "asset:photo", pixelWidth: 8, pixelHeight: 4 } as const;
     const deck = createEmptyDeck();
     deck.assets.push(image);
@@ -152,11 +151,12 @@ describe("an edit of the AI", () => {
       { type: "deleteSlide", slideId: "gone" },
       { type: "deleteAsset", assetId: "photo" },
     ];
-    const { changeId } = toolValue(await pg.callTool("edit_deck", { baseVersion: pg.canvas.editor.version, title: "減らす", edits }));
+    toolValue(await pg.callTool("edit_deck", { baseVersion: pg.canvas.editor.version, title: "減らす", edits }));
     pg.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "keep", props: { notes: "person" } }] });
-    expect(pg.tools.changes.revert(changeId)).toBe(true);
+    pg.canvas.undo();
+    pg.canvas.undo();
     expect(pg.canvas.editor.deck.slides.map((slide) => [slide.id, slide.notes])).toEqual([
-      ["keep", "person"],
+      ["keep", ""],
       ["gone", ""],
     ]);
     expect(pg.canvas.images.bytes("photo")).toEqual(bytes);
@@ -166,9 +166,8 @@ describe("an edit of the AI", () => {
     const shown = () => [...pg.aside.querySelectorAll(".pg-change-title")].map((title) => title.textContent);
     await write("一つ目");
     await vi.waitFor(() => expect(shown()).toHaveLength(1));
-    // The card takes the change back through the tools of the document that is open.
-    [...pg.aside.querySelectorAll<HTMLButtonElement>(".pg-change-card button")].find((b) => b.textContent === "元に戻す")!.click();
-    await vi.waitFor(() => expect(pg.tools.changes.list()).toMatchObject([{ parts: [{ applied: false }] }]));
+    pg.canvas.undo();
+    expect(pg.tools.changes.list()).toMatchObject([{ latest: false }]);
     // The person took back what the agent wrote, so the agent reads the text again before it edits it.
     await pg.callTool("read_deck", { elementIds: ["title"] });
     const saved = pg.save();

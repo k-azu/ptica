@@ -74,7 +74,7 @@ assert.deepEqual(loadDocument(saveDocument(editor.deck, {})).deck, loaded.deck);
 const session = new DocumentSession(sdk, loaded.deck, async () => true);
 assert.ok(hostToolDefinitions(createDeckTools(session.editor)).tools.length > 0);
 
-// An agent's write goes into the document at once, and taking it back keeps the edit that followed it.
+// History retains both snapshots across later edits.
 const written = await session.run(
   "edit_deck",
   {
@@ -87,5 +87,7 @@ const written = await session.run(
 assert.equal(written.ok, true, written.error?.message);
 assert.deepEqual(slideText(session.editor.deck), ["Agent edit", "Human edit"]);
 await session.apply(setPlainText(session.editor.deck, { elementId: "body" }, "Later edit"), session.editor.version);
-assert.equal(await session.revert(session.changes.list()[0].id), true);
-assert.deepEqual(slideText(session.editor.deck), ["Reviewed", "Later edit"]);
+const history = session.changes.compare(session.changes.list()[0].id);
+assert.deepEqual(slideText(history.before), ["Reviewed", "Human edit"]);
+assert.deepEqual(slideText(history.deck), ["Agent edit", "Human edit"]);
+assert.deepEqual(slideText(session.editor.deck), ["Agent edit", "Later edit"]);

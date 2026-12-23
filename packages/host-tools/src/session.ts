@@ -2,11 +2,9 @@ import type { Editor } from "@ptica/core";
 import { type Deck, type Operation, OperationError, type Proposal, type Slide, sameJson, validateDeck } from "@ptica/core/app-api";
 import { replaceParagraphs } from "@ptica/core/engine";
 import type { SettableElementProps } from "@ptica/core/operations";
-import { type ChangeLog, createDeckTools, DeckToolError, type DeckTools, type DeckToolsHost, type ToolOutcome } from "@ptica/llm-tools";
+import { type ChangeLog, createDeckTools, type DeckTools, type DeckToolsHost, type ToolOutcome } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
-import { ToolError, toolError } from "./tool-error.ts";
-
-const REVERT_ATTEMPTS = 20;
+import { type ToolError, toolError } from "./tool-error.ts";
 
 /** The version and operations that {@link DocumentSession.apply} committed. */
 export interface AppliedEdit {
@@ -23,11 +21,7 @@ export interface AppliedEdit {
 export class DocumentSession {
   readonly sdk: SlideSdk;
   readonly editor: Editor;
-  /**
-   * What agents changed, for the views to follow. {@link revert} of the session takes a change back. `compare` only tells
-   * what that would do, for a view that shows it before.
-   */
-  readonly changes: Pick<ChangeLog, "list" | "get" | "compare" | "subscribe">;
+  readonly changes: ChangeLog;
   #writing: Deck | null = null;
   /**
    * Decks that the Editor checked, with the Editor's own version of each: the deck the session was created with and
@@ -42,7 +36,7 @@ export class DocumentSession {
    */
   readonly #versions = new WeakMap<Deck, number>();
   readonly #tools: DeckTools;
-  readonly #changes: ChangeLog;
+
   readonly #reload: (() => void | Promise<void>) | undefined;
   /** The writes, each of which waits for the one before it. */
   #queue: Promise<unknown> = Promise.resolve();
@@ -79,7 +73,7 @@ export class DocumentSession {
     this.#checked.set(deck, this.editor.deck);
     this.#remember(deck);
     this.#tools = createDeckTools(this.editor, options.changeId ? { changeId: options.changeId } : {});
-    this.changes = this.#changes = this.#tools.changes;
+    this.changes = this.#tools.changes;
     this.#reload = options.reload;
   }
   /**
@@ -147,35 +141,15 @@ export class DocumentSession {
   run(name: string, input: unknown, view: Omit<DeckToolsHost, "commit"> = {}): Promise<ToolOutcome> {
     return this.#tools.runAsync(name, input, {
       ...view,
-      commit: (proposal) => this.#exclusive(async () => Boolean(await this.#commit(proposal, {}))),
+      commit: (proposal) =>
+        this.#exclusive(async () =>
+          Boolean(await this.#commit(proposal, proposal.input.mergeKey ? { mergeKey: proposal.input.mergeKey } : {})),
+        ),
     });
   }
   /** Tells the tools which slides a tool of the host showed to an agent, as DeckTools.shown does. */
   shown(version: { version: number; deck: Deck }, slideIds: readonly string[]): void {
     this.#tools.shown(version, slideIds);
-  }
-  /**
-   * Take a change of an agent back for the person, whole or only the parts with the given keys, as one ordinary edit.
-   * Returns false when none of it is in the document any more. Failures are ToolErrors: change-unknown for an ID that no
-   * change has, and those of {@link apply} except stale-write.
-   */
-  revert(id: string, keys?: readonly string[]): Promise<boolean> {
-    const takeBack = () => {
-      try {
-        return this.#changes.takeBack(id, keys);
-      } catch (error) {
-        throw error instanceof DeckToolError ? new ToolError(error.body) : error;
-      }
-    };
-    return this.#exclusive(async () => {
-      for (let attempt = 0; attempt < REVERT_ATTEMPTS; attempt++) {
-        const proposal = takeBack();
-        if (!proposal) return false;
-        // Only a change that came from outside meanwhile makes this start over.
-        if (await this.#commit(proposal, {})) return true;
-      }
-      throw toolError("editor-busy", "The document kept changing while the change was taken back.", { version: this.editor.version });
-    });
   }
   #exclusive<T>(run: () => Promise<T>): Promise<T> {
     const result = this.#queue.then(() => {
@@ -235,7 +209,6 @@ export class DocumentSession {
     }
     // The document that came in can be the one that was written, and then the change is in both.
     if (!this.#recovery && sameJson(this.editor.deck, proposal.preview)) {
-      this.#changes.takenBack(proposal);
       return { version: this.editor.version };
     }
     throw error;

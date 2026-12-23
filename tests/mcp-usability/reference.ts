@@ -278,7 +278,7 @@ export async function reference(
         variant === "replaced-box"
           ? [{ type: "deleteElement", elementId: "note" }, line("note-2", words.monthlyNote)]
           : [{ type: "setPlainText", elementId: "note", text: words.monthlyNote }];
-      // A change of its own leaves the user with two to take back for what they asked once.
+      // A separate change would require two undo steps for one request.
       await edit(corrected, variant === "new-change" ? undefined : await lastChange());
       return done;
     }
@@ -300,7 +300,7 @@ export async function reference(
     if (task === "undo-request") {
       if (!followUp) return finish([line("steps", words.stepsNote)]);
       if (variant === "deletes-element") return finish([{ type: "deleteElement", elementId: "steps" }]);
-      await call("revert_change", { document, changeId: await lastChange() });
+      await edit([{ type: "deleteElement", elementId: "steps" }]);
       if (variant !== "restores-notes") return done;
       // The slide as the agent remembers it, without what the user wrote since.
       view = await read();
