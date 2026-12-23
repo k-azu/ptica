@@ -1,6 +1,5 @@
 // Taking one change of an agent back from a document that was edited since. The named cases say what a person sees; the
 // randomized histories check what holds whatever the agent and the person did.
-import { isDeepStrictEqual } from "node:util";
 import {
   type AiChange,
   type AiChangeStep,
@@ -9,6 +8,7 @@ import {
   addSlide,
   addStandardMaster,
   applyMasterLayout,
+  applyOperation,
   type ChangeState,
   changeState,
   changeTableAxis,
@@ -45,15 +45,19 @@ import {
   setDefaultMasterLayout,
   setHeaderFooter,
   setPageNumbering,
+  setParagraphStyle,
   setPlainText,
+  setTextStyle,
   standingWithout,
   textLength,
+  ungroupElements,
   upsertMasterLayout,
+  upsertSlideMaster,
   validateDeck,
   writtenMembers,
 } from "@ptica/core/engine";
 import { describe, expect, it } from "vitest";
-import { changed, index } from "./rebase/targets.ts";
+import { memoizeOnSnapshot } from "./snapshot.ts";
 
 const text = (value: string) => createTextBody([createParagraph([createTextRun(value)])]);
 const box = (id: string, value: string, y = 0) => createShape(id, "rect", createFrame(0, y, 900000, 300000), { text: text(value) });
@@ -817,8 +821,17 @@ function sampleDeck(): Deck {
   return editor.deck;
 }
 
+/** The cases of randomEdit that meet often. A history keeps to one of the lists, so that its few edits touch each other. */
+const KINDS = {
+  all: Array.from({ length: 35 }, (_, i) => i),
+  slides: [0, 1, 2, 3, 6, 14, 15, 16, 19, 27],
+  layouts: [0, 1, 17, 17, 18, 21, 22, 23, 24, 25, 26],
+  shapes: [0, 1, 4, 5, 6, 6, 10, 13, 32, 33, 34],
+  text: [7, 8, 9, 10, 11, 12, 20, 28, 29, 30, 31],
+};
+
 /** One valid edit of the document as it is, by the agent or by the person: `who` starts the IDs and the texts it makes. */
-function randomEdit(deck: Deck, rand: () => number, who: string): Operation[] {
+function randomEdit(deck: Deck, rand: () => number, who: string, kinds: readonly number[]): Operation[] {
   const pick = <T>(list: readonly T[]): T | undefined => list[Math.floor(rand() * list.length)];
   const id = () => `${who}${Math.floor(rand() * 1e9)}`;
   const elements: SlideElement[] = [];
@@ -838,7 +851,11 @@ function randomEdit(deck: Deck, rand: () => number, who: string): Operation[] {
   const section = pick(deck.sections ?? []);
   const target = pick(texts);
   const table = pick(tables);
-  switch (Math.floor(rand() * 22)) {
+  const layout = pick(layouts);
+  const master = pick(deck.masters ?? []);
+  const group = pick(elements.filter((el) => el.type === "group"));
+  const wide = rand() < 0.5;
+  switch (pick(kinds)) {
     case 0:
       return addSlide(deck, id(), Math.floor(rand() * (deck.slides.length + 1)));
     case 1:
@@ -849,7 +866,6 @@ function randomEdit(deck: Deck, rand: () => number, who: string): Operation[] {
     case 4:
       return element ? [{ type: "deleteElement", elementId: element.id }] : [];
     case 5: {
-      const group = pick(elements.filter((el) => el.type === "group"));
       const parentId = rand() < 0.3 && group ? group.id : null;
       const slideId = parentId ? deck.slides[locateElement(deck, parentId)!.slideIndex]!.id : slide!.id;
       return [{ type: "insertElement", slideId, parentId, index: Math.floor(rand() * 3), element: box(id(), who) }];
@@ -891,19 +907,57 @@ function randomEdit(deck: Deck, rand: () => number, who: string): Operation[] {
       return section ? (rand() < 0.5 ? renameSection(deck, section.id, id()) : moveSection(deck, section.id, 0)) : [];
     case 16:
       return section && deck.sections!.length > 1 && section.slideIds.length < deck.slides.length ? deleteSection(deck, section.id) : [];
-    case 17: {
-      const layout = pick(layouts);
+    case 17:
       return layout && slide ? applyMasterLayout(deck, slide.id, layout.id) : [];
-    }
     case 18: {
-      if (rand() < 0.5 && deck.masters?.length) return createMasterLayout(deck, deck.masters[0]!.id, id(), who);
+      if (wide && master) return createMasterLayout(deck, master.id, id(), who);
       const unused = layouts.filter((l) => l.id !== deck.defaultMasterLayoutId && !deck.slides.some((s) => s.masterLayoutId === l.id));
       return unused.length ? deleteMasterLayout(deck, pick(unused)!.id) : [];
     }
     case 19:
       return setPageNumbering(deck, { enabled: rand() < 0.7, start: Math.floor(rand() * 5) });
     case 20:
-      return slide ? [{ type: "setSlideProps", slideId: slide.id, props: { notes: id() } }] : [];
+      return slide ? [{ type: "setSlideProps", slideId: slide.id, props: wide ? { notes: id() } : { hidden: rand() < 0.5 } }] : [];
+    case 21:
+      return layout ? upsertMasterLayout(deck, { ...layout, name: id() }) : [];
+    case 22: {
+      const lower = layout?.elements.map((el) => ({ ...el, frame: { ...el.frame, y: el.frame.y + 1000 } }));
+      return layout ? upsertMasterLayout(deck, { ...layout, elements: lower! }) : [];
+    }
+    case 23:
+      return master ? upsertSlideMaster(deck, { ...master, name: id() }) : [];
+    case 24:
+      return layout ? setDefaultMasterLayout(deck, layout.id) : [];
+    case 25: {
+      if (!master) return [];
+      const [slideId, layoutId] = [id(), id()];
+      const made = createMasterLayout(deck, master.id, layoutId, who);
+      const next = made.reduce((at, op) => applyOperation(at, op).deck, deck);
+      return [...made, ...addSlide(next, slideId, Math.floor(rand() * (deck.slides.length + 1)), layoutId)];
+    }
+    case 26:
+      return wide ? addStandardMaster(deck, id()) : master ? deleteSlideMaster(deck, master.id) : [];
+    case 27:
+      return setHeaderFooter(deck, { footer: { enabled: rand() < 0.7, text: id() }, date: { enabled: false, mode: "fixed", text: "" } });
+    case 28: {
+      const accent1 = Math.floor(rand() * 0xffffff)
+        .toString(16)
+        .toUpperCase()
+        .padStart(6, "0");
+      return [{ type: "setDeckProps", props: { theme: { ...deck.theme, colors: { ...deck.theme.colors, accent1 } } } }];
+    }
+    case 29:
+      return target ? setTextStyle(deck, { elementId: target.id }, wide ? { bold: true } : { italic: true }) : [];
+    case 30:
+      return target ? setParagraphStyle(deck, { elementId: target.id }, { align: wide ? "center" : "right" }) : [];
+    case 31:
+      return target ? [{ type: "setTextBodyProps", elementId: target.id, props: { anchor: wide ? "middle" : "bottom" } }] : [];
+    case 32: {
+      const [first, second] = slide?.elements ?? [];
+      return first && second ? groupElements(deck, [first.id, second.id], id()) : [];
+    }
+    case 33:
+      return group ? ungroupElements(deck, [group.id]) : [];
     default: {
       const assetId = id();
       return [
@@ -925,10 +979,16 @@ function randomEdit(deck: Deck, rand: () => number, who: string): Operation[] {
 }
 
 /** Edits that the document allows. A command that does not apply here, such as one on a cell that is gone, is skipped. */
-function edit(editor: Editor, rand: () => number, who: string, commit: (operations: Operation[]) => void): void {
+function edit(
+  editor: Editor,
+  rand: () => number,
+  who: string,
+  commit: (operations: Operation[]) => void,
+  kinds: readonly number[] = KINDS.all,
+): void {
   let operations: Operation[];
   try {
-    operations = randomEdit(editor.deck, rand, who);
+    operations = randomEdit(editor.deck, rand, who, kinds);
   } catch (error) {
     if (!(error instanceof OperationError)) throw error;
     return;
@@ -936,8 +996,35 @@ function edit(editor: Editor, rand: () => number, who: string, commit: (operatio
   if (operations.length) commit(operations);
 }
 
-/** The keys of the targets that differ between two documents. */
-const changedTargets = (before: Deck, after: Deck) => new Set<string>(changed(index(before), index(after)));
+/**
+ * Every value of a document by its place, worked out without the code under test. An object with an ID counts wherever it
+ * is, and the runs of a paragraph are one value. The order and the sections of the slides are left out, and so is what the
+ * editor writes by itself: page numbers, footers, and the ends of lines.
+ */
+const values = memoizeOnSnapshot((deck: Deck): Map<string, unknown> => {
+  const found = new Map<string, unknown>();
+  const visit = (key: string, value: unknown) => {
+    if (typeof value !== "object" || value === null || /\.(inlines|connections)$/.test(key)) found.set(key, JSON.stringify(value));
+    else
+      for (const [name, each] of Object.entries(value)) {
+        const id = Array.isArray(value) && each && typeof each === "object" && "id" in each ? String(each.id) : undefined;
+        if (id === undefined) visit(`${key}.${name}`, each);
+        else if (!/-(page-number|footer)(-\d+)?$/.test(id)) {
+          found.set(`${id}.in`, key);
+          visit(id, each);
+        }
+      }
+  };
+  const { sections, ...rest } = deck;
+  visit("deck", { ...rest, sections: sections?.map(({ id, name }) => ({ id, name })) });
+  for (const key of found.keys()) if (key.endsWith(".connections")) found.delete(key);
+  return found;
+});
+/** The places whose values differ between two documents. */
+function changedValues(before: Deck, after: Deck): string[] {
+  const [a, b] = [values(before), values(after)];
+  return [...new Set([...a.keys(), ...b.keys()])].filter((key) => a.get(key) !== b.get(key));
+}
 
 describe("working out a part again after an edit", () => {
   /** Whether the state of the only part is taken over as it was. */
@@ -977,23 +1064,36 @@ describe("working out a part again after an edit", () => {
 
 describe("random histories of an agent and a person", () => {
   const sample = sampleDeck();
-  // Seed 36 has two writes that move one slide, and seed 490 two writes that edit the sections, which few histories have.
-  it.each([1, 2, 3, 4, 5, 6, 7, 8, 36, 490])("stay valid, undo and keep the person's own edits (seed %i)", (seed) => {
+  // Few histories edit a master on both sides, as seeds 13 and 18 do, or cannot put an element back, as seeds 47 and 57.
+  it.each([1, 3, 5, 13, 15, 18, 20, 37, 47, 57])("really go when they are taken back, or stay listed (seed %i)", (seed) => {
     const rand = rng(seed);
     const seen = { clean: 0, edited: 0 };
-    for (let trial = 0; trial < 40; trial++) {
+    for (let trial = 0; trial < 30; trial++) {
       const editor = new Editor(sample);
+      const kinds = Object.values(KINDS)[trial % 5]!;
       const steps: AiChangeStep[] = [];
-      const own = new Set<string>();
+      /** What the person changed last, and what the person changed at all. */
+      const [mine, touched] = [new Set<string>(), new Set<string>()];
       for (let round = 0, rounds = 1 + Math.floor(rand() * 4); round < rounds; round++) {
         if (round === 0 || rand() < 0.4)
-          edit(editor, rand, "ai", (operations) => {
-            const step = write(editor, operations);
-            if (step && step.before !== step.after) steps.push(step);
-          });
+          edit(
+            editor,
+            rand,
+            "ai",
+            (operations) => {
+              const step = write(editor, operations);
+              if (!step || step.before === step.after) return;
+              steps.push(step);
+              for (const key of changedValues(step.before, step.after)) mine.delete(key);
+            },
+            kinds,
+          );
         const before = editor.deck;
-        edit(editor, rand, "me", (operations) => void editor.transact({ operations }));
-        for (const target of changedTargets(before, editor.deck)) own.add(target);
+        edit(editor, rand, "me", (operations) => void editor.transact({ operations }), kinds);
+        for (const key of changedValues(before, editor.deck)) {
+          mine.add(key);
+          touched.add(key);
+        }
       }
       if (!steps.length) continue;
       const taken: AiChange = { id: "c1", title: "Change", steps };
@@ -1003,30 +1103,29 @@ describe("random histories of an agent and a person", () => {
       const context = `seed ${seed}, trial ${trial}`;
 
       // A part alone, and then the rest.
-      const one = parts[Math.floor(rand() * parts.length)]!;
-      for (const keys of [[one.key], undefined]) {
+      const one = parts[Math.floor(rand() * parts.length)]!.key;
+      const applied = (key: string) => state.parts.find((part) => part.key === key)!.applied;
+      let refusals = 0;
+      for (const keys of [[one], undefined]) {
         const at = editor.deck;
-        const applied = state.parts.find((part) => part.key === one.key)!.applied;
         const { operations, refused } = revertOperations(taken, at, keys, state.standing);
-        // What cannot go is still listed.
-        const chosen = state.parts.filter((part) => !keys || keys.includes(part.key));
         if (refused.length) {
-          expect(
-            chosen.some((part) => part.applied),
-            context,
-          ).toBe(true);
+          refusals++;
+          expect((keys ?? parts.map((part) => part.key)).some(applied), context).toBe(true);
           continue;
         }
+        if (keys) expect(operations.length > 0, context).toBe(applied(one));
         const result = editor.transact({ operations });
         expect(result, context).toMatchObject({ ok: true });
         expect(
           validateDeck(editor.deck).filter((d) => d.severity === "error"),
           context,
         ).toEqual([]);
-        if (keys) expect(operations.length > 0, context).toBe(applied);
-        // A layout that a slide of the change uses cannot go before that slide does.
-        if (!keys || applied) state = changeState(taken, editor.deck, standingWithout(taken, state.standing, keys));
-        if (keys) expect(state.parts.find((part) => part.key === one.key)?.applied, context).toBe(false);
+        state = changeState(taken, editor.deck, standingWithout(taken, state.standing, keys));
+        expect(
+          state.parts.filter((part) => part.applied && (!keys || keys.includes(part.key))),
+          context,
+        ).toEqual([]);
         if (editor.deck === at) continue;
         const reverted = editor.deck;
         expect(editor.undo(), context).toMatchObject({ ok: true });
@@ -1034,25 +1133,32 @@ describe("random histories of an agent and a person", () => {
         expect(editor.redo(), context).toMatchObject({ ok: true });
         expect(editor.deck, context).toEqual(reverted);
       }
-      // Nothing is left to take back, also after the next edit of the person.
-      if (parts.length && state.parts.some((part) => part.applied)) continue;
-      const reverted = { deck: editor.deck, state };
-      person(editor, { type: "setSlideProps", slideId: editor.deck.slides[0]!.id, props: { notes: "later" } });
-      const later = changeState(taken, editor.deck, state.standing, reverted);
-      expect(
-        [...state.parts, ...later.parts].filter((part) => part.applied),
-        context,
-      ).toEqual([]);
-      editor.undo();
+      if (refusals) continue;
 
+      const [start, now, end] = [steps[0]!.before, current, editor.deck].map(values);
+      const agent = new Set(steps.flatMap((step) => changedValues(step.before, step.after)));
+      // Neither an ID, a name or a text of the agent is left, nor another value that nobody touched since. An image that the
+      // change placed can stay for another picture, and what it deleted stays away when the person deleted the slide.
+      const { assets, ...rest } = editor.deck;
+      expect(JSON.stringify(rest).match(/\bai\d+/g), context).toBeNull();
+      const kept = (key: string) => end!.has(key) && end!.get(key) === now!.get(key) && end!.get(key) !== start!.get(key);
+      const left = [...agent].filter((key) => !touched.has(key) && kept(key) && !assets.some(({ id }) => key.startsWith(`${id}.`)));
+      expect(left, context).toEqual([]);
       const edited = parts.some((part) => part.editedSince);
       seen[edited ? "edited" : "clean"]++;
-      if (edited) continue;
-      const agent = new Set(steps.flatMap((step) => [...changedTargets(step.before, step.after)]));
-      const lost = [...changedTargets(current, editor.deck)].filter(
-        (target) => own.has(target) && !agent.has(target) && !follows(target, current, editor.deck),
-      );
-      expect(lost, context).toEqual([]);
+      // A layout that the person deleted can come back with the slide that needs it.
+      const lost = [...mine].filter((key) => now!.has(key) && end!.get(key) !== now!.get(key));
+      if (!edited) expect(lost, context).toEqual([]);
+      // Even with a warning, a layout, a master or a section that the change never touched stays as it is.
+      const listed = ({ masters = [], masterLayouts = [], sections = [] }: Deck) => [...masters, ...masterLayouts, ...sections];
+      for (const { id, name } of listed(current))
+        if (!agent.has(`${id}.in`) && !agent.has(`${id}.name`))
+          expect(listed(editor.deck), context).toContainEqual(expect.objectContaining({ id, name }));
+
+      // Nothing is left to take back, also after the next edit of the person.
+      const reverted = { deck: editor.deck, state };
+      person(editor, { type: "setSlideProps", slideId: editor.deck.slides[0]!.id, props: { notes: "later" } });
+      expect(changeState(taken, editor.deck, state.standing, reverted), context).toEqual(state);
     }
     expect(Math.min(seen.clean, seen.edited), "both kinds of history occur").toBeGreaterThan(0);
   });
@@ -1061,19 +1167,26 @@ describe("random histories of an agent and a person", () => {
     const rand = rng(seed);
     for (let trial = 0; trial < 25; trial++) {
       const editor = new Editor(sample);
+      const kinds = Object.values(KINDS)[trial % 5]!;
       const steps: AiChangeStep[] = [];
       for (let i = 0; i < 2; i++)
-        edit(editor, rand, "ai", (operations) => {
-          const step = write(editor, operations);
-          if (step && step.before !== step.after) steps.push(step);
-        });
+        edit(
+          editor,
+          rand,
+          "ai",
+          (operations) => {
+            const step = write(editor, operations);
+            if (step && step.before !== step.after) steps.push(step);
+          },
+          kinds,
+        );
       if (!steps.length) continue;
       const taken: AiChange = { id: "c1", title: "Change", steps };
       let before: { deck: Deck; state: ChangeState } = { deck: editor.deck, state: changeState(taken, editor.deck) };
       for (let i = 0; i < 6; i++) {
         const last = before;
         const edits = [
-          () => edit(editor, rand, "me", (operations) => void editor.transact({ operations })),
+          () => edit(editor, rand, "me", (operations) => void editor.transact({ operations }), kinds),
           () => void editor.undo(),
           () => void editor.redo(),
         ];
@@ -1106,25 +1219,3 @@ describe("random histories of an agent and a person", () => {
     }
   });
 });
-
-/**
- * Whether a target differs only because of others: a line follows its shapes, sections hold the slides there are, a
- * slide changes place when another one passes it, and a layout comes back with the slide that needs it.
- */
-function follows(target: string, before: Deck, after: Deck): boolean {
-  if (target.startsWith("section:")) return true;
-  if (target === "deck:masterLayouts" || target === "deck:masters") {
-    const list = (deck: Deck) => (target === "deck:masters" ? deck.masters : deck.masterLayouts) ?? [];
-    return list(before).every((item) => list(after).some((other) => isDeepStrictEqual(other, item)));
-  }
-  const [kind, id = ""] = target.split(":", 2);
-  if (kind === "slide") {
-    const own = (deck: Deck) => {
-      const slide = deck.slides.find((candidate) => candidate.id === id);
-      return slide && { ...slide, elements: [] };
-    };
-    return isDeepStrictEqual(own(before), own(after));
-  }
-  const element = kind === "element" ? locateElement(before, id)?.element : undefined;
-  return element?.type === "shape" && (!!element.connections || !!element.pageNumber);
-}
