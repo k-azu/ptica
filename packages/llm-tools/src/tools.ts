@@ -353,8 +353,11 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         if (editor.version !== placed.version) continue;
         if (extra.length) {
           const { input, version, operations } = placed;
+          const unseen = agentView
+            .conflicts(placed.preview!, extra)
+            .map((conflict) => ({ ...conflict, index: conflict.index + operations!.length }));
           proposal = editor.propose({ ...input, baseVersion: version, operations: [...operations!, ...extra] });
-          const refused = refusedWrite(proposal, editor.deck);
+          const refused = refusedWrite(proposal, editor.deck, unseen);
           if (refused) return refused;
         }
       }
@@ -390,6 +393,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       }
       if (landed) return landed;
       // The host has the write from its own document, which the Editor read again.
+      changes.takenBack(proposal);
       const step = { before, after, operations: proposal.operations! };
       agentView.wrote(step);
       agentView.name();

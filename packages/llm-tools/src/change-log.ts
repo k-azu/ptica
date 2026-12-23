@@ -82,6 +82,11 @@ export interface ChangeLog {
    * change-unknown for an ID that the log does not have.
    */
   takeBack(id: string, keys?: readonly string[], origin?: string): Proposal | undefined;
+  /**
+   * Records a take-back whose proposal the host landed without calling Editor.accept, such as by reloading its document.
+   * No-op if the log already observed the proposal through Editor.accept.
+   */
+  takenBack(proposal: Proposal): void;
   /** Takes a change back in the Editor, as one step of its undo history. Returns false when none of it is in the document. */
   revert(id: string, keys?: readonly string[]): boolean;
   /** Tells when a change arrives, and when the document changes, which can move what is left of any change. */
@@ -98,7 +103,10 @@ export class WrittenChanges implements ChangeLog {
   #deck: Deck;
   // What each proposal is for. The event of its commit names the proposal, so one that never commits has no effect.
   readonly #writes = new WeakMap<Proposal, Write>();
-  readonly #takeBacks = new WeakMap<Proposal, { readonly id: string; readonly keys: readonly string[] | undefined }>();
+  readonly #takeBacks = new WeakMap<
+    Proposal,
+    { readonly id: string; readonly keys: readonly string[] | undefined; readonly before: Deck }
+  >();
   /** Where the changes stood, from each version on where that changed. Before the first, no change was made. */
   readonly #history: { version: number; standing: ReadonlyMap<string, Standing> }[] = [];
   readonly #listeners = new Set<(event: ChangeLogEvent) => void>();
@@ -140,11 +148,29 @@ export class WrittenChanges implements ChangeLog {
   }
 
   takeBack(id: string, keys?: readonly string[], origin = "user"): Proposal | undefined {
+    const before = this.#editor.deck;
     const { proposal, refused = [] } = this.#takeBack(this.#entry(id), keys, origin) ?? {};
     if (!proposal) return undefined;
     if (refused.length) return { ...proposal, operations: null, preview: null, errors: refused };
-    this.#takeBacks.set(proposal, { id, keys });
+    this.#takeBacks.set(proposal, { id, keys, before });
     return proposal;
+  }
+
+  takenBack(proposal: Proposal): void {
+    const takeBack = this.#takeBacks.get(proposal);
+    if (!takeBack) return;
+    this.#takeBacks.delete(proposal);
+    const deck = this.#editor.deck;
+    this.#deck = deck;
+    for (const [id, { change, state }] of this.#entries) {
+      const next =
+        takeBack.id === id
+          ? changeState(change, deck, standingWithout(change, state.standing, takeBack.keys))
+          : changeState(change, deck, state.standing, { deck: takeBack.before, state, tookBack: true });
+      this.#entries.set(id, { change, state: next });
+    }
+    this.#remember(this.#editor.version);
+    if (this.#entries.size) this.#emit({});
   }
 
   #takeBack({ change, state: { parts, standing } }: Entry, keys: readonly string[] | undefined, origin: string) {
@@ -206,6 +232,7 @@ export class WrittenChanges implements ChangeLog {
     this.#deck = deck;
     const write = proposal && this.#writes.get(proposal);
     const takeBack = proposal && this.#takeBacks.get(proposal);
+    if (proposal && takeBack) this.#takeBacks.delete(proposal);
     const restored = restores === undefined ? undefined : this.#standingAt(restores);
     for (const [id, { change, state }] of this.#entries) {
       const followed = () => {

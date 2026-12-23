@@ -6,6 +6,14 @@ import { type ChangeLog, createDeckTools, DeckToolError, type DeckTools, type De
 import type { SlideSdk } from "@ptica/sdk";
 import { ToolError, toolError } from "./tool-error.ts";
 
+const REVERT_ATTEMPTS = 20;
+
+/** The version and operations that {@link DocumentSession.apply} committed. */
+export interface AppliedEdit {
+  version: number;
+  operations: readonly Operation[];
+}
+
 /**
  * A document that a host keeps, such as the file of an editor, with an Editor and the AI tools of it. The host's
  * document is the original: the session writes each change through the host and takes in each change made outside it. The
@@ -122,20 +130,25 @@ export class DocumentSession {
    * stale-write when the document changed, invalid-document for edits the Editor refuses, write-failed when the host
    * wrote nothing and resync-required as `write` describes.
    */
-  apply(operations: Operation[], baseVersion: number, options: { mergeKey?: string; origin?: string } = {}): Promise<void> {
+  apply(operations: Operation[], baseVersion: number, options: { mergeKey?: string; origin?: string } = {}): Promise<AppliedEdit> {
     return this.#exclusive(async () => {
       const stale = () => toolError("stale-write", "The document changed. Retry with the current view.", { version: this.editor.version });
       if (baseVersion !== this.editor.version) throw stale();
       const change = options.mergeKey ? { mergeKey: options.mergeKey } : {};
       const proposal = this.editor.propose({ baseVersion, operations, origin: options.origin ?? "user" });
       // The host would make a step of undo that does nothing, such as of a character typed and deleted at once.
-      if (proposal.preview && sameJson(proposal.preview, this.editor.deck)) return;
-      if (!(await this.#commit(proposal, change))) throw stale();
+      if (proposal.preview && sameJson(proposal.preview, this.editor.deck)) return { version: baseVersion, operations: [] };
+      const committed = await this.#commit(proposal, change);
+      if (!committed) throw stale();
+      return { version: committed.version, operations: proposal.operations! };
     });
   }
   /** Run a tool for an agent, with what the host's view does for it. A write goes through the host like any other. */
   run(name: string, input: unknown, view: Omit<DeckToolsHost, "commit"> = {}): Promise<ToolOutcome> {
-    return this.#tools.runAsync(name, input, { ...view, commit: (proposal) => this.#exclusive(() => this.#commit(proposal, {})) });
+    return this.#tools.runAsync(name, input, {
+      ...view,
+      commit: (proposal) => this.#exclusive(async () => Boolean(await this.#commit(proposal, {}))),
+    });
   }
   /** Tells the tools which slides a tool of the host showed to an agent, as DeckTools.shown does. */
   shown(version: { version: number; deck: Deck }, slideIds: readonly string[]): void {
@@ -155,12 +168,13 @@ export class DocumentSession {
       }
     };
     return this.#exclusive(async () => {
-      for (;;) {
+      for (let attempt = 0; attempt < REVERT_ATTEMPTS; attempt++) {
         const proposal = takeBack();
         if (!proposal) return false;
         // Only a change that came from outside meanwhile makes this start over.
         if (await this.#commit(proposal, {})) return true;
       }
+      throw toolError("editor-busy", "The document kept changing while the change was taken back.", { version: this.editor.version });
     });
   }
   #exclusive<T>(run: () => Promise<T>): Promise<T> {
@@ -174,18 +188,22 @@ export class DocumentSession {
   #remember(input: Deck): void {
     for (const deck of [input, this.editor.deck]) if (!this.#versions.has(deck)) this.#versions.set(deck, this.editor.version);
   }
-  /** Writes a change through the host and commits it. Returns false when the document changed before the host wrote it. */
-  async #commit(proposal: Proposal, change: { mergeKey?: string }): Promise<boolean> {
+  /** Writes a change through the host and commits it. Returns undefined when the document changed before the host wrote it. */
+  async #commit(proposal: Proposal, change: { mergeKey?: string }): Promise<{ version: number } | undefined> {
     const isCurrent = () => this.editor.version === proposal.version;
-    if (!isCurrent()) return false;
+    if (!isCurrent()) return undefined;
     if (!proposal.preview)
-      throw toolError("invalid-document", [...proposal.errors, ...proposal.conflicts].map((d) => d.message).join(" / "));
+      throw toolError(
+        "invalid-document",
+        [...proposal.errors, ...proposal.conflicts].map((d) => d.message).join(" / ") || "Invalid operation.",
+      );
     this.#writing = proposal.preview;
     this.#checked.set(proposal.preview, proposal.preview);
     let reason: string | undefined;
+    let version: number | undefined;
     try {
       if (!(await this.write(proposal.preview, change, isCurrent))) {
-        if (!isCurrent()) return false;
+        if (!isCurrent()) return undefined;
         throw toolError("write-failed", "Could not write the document.");
       }
       // The host's write cannot be taken back here, so a commit that fails now leaves the Editor behind the host.
@@ -193,24 +211,33 @@ export class DocumentSession {
       else
         try {
           const result = this.editor.accept(proposal);
-          if (result.ok) this.#remember(proposal.preview);
-          else reason = result.errors.map((d) => d.message).join(" / ");
+          if (result.ok) {
+            version = this.editor.version;
+            this.#remember(proposal.preview);
+          } else reason = result.errors.map((d) => d.message).join(" / ");
         } catch (cause) {
           reason = cause instanceof Error ? cause.message : String(cause);
         }
     } finally {
       this.#writing = null;
     }
-    if (reason === undefined) return true;
+    if (reason === undefined) return { version: version! };
     const error = toolError(
       "resync-required",
       "The host wrote the document but the Editor could not commit it. Reload the host document.",
       { reason },
     );
     this.#recovery = error;
-    await this.#reload?.();
+    try {
+      await this.#reload?.();
+    } catch {
+      // Keep the resync-required contract even if the host reload itself fails.
+    }
     // The document that came in can be the one that was written, and then the change is in both.
-    if (!this.#recovery && sameJson(this.editor.deck, proposal.preview)) return true;
+    if (!this.#recovery && sameJson(this.editor.deck, proposal.preview)) {
+      this.#changes.takenBack(proposal);
+      return { version: this.editor.version };
+    }
     throw error;
   }
 }

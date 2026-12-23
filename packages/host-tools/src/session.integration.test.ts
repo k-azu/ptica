@@ -584,6 +584,55 @@ describe("an agent's writes through the host", () => {
     expect(stored).toHaveLength(2);
     expect(session.changes.list()).toMatchObject([{ id: changeId, parts: [{ applied: true }] }]);
   });
+
+  it("updates change standing when revert lands through reload after accept fails", async () => {
+    let saved = notesDeck();
+    let failAcceptOnce = false;
+    const session = new DocumentSession(
+      sdk,
+      saved,
+      async (deck) => {
+        saved = deck;
+        return true;
+      },
+      {
+        reload: () => {
+          session.ingest(saved);
+        },
+      },
+    );
+    const changeId = id(await write(session, [setNotes("A", "agent")]));
+    const accept = session.editor.accept.bind(session.editor);
+    vi.spyOn(session.editor, "accept").mockImplementation((proposal) => {
+      if (failAcceptOnce) {
+        failAcceptOnce = false;
+        throw new Error("simulated accept failure");
+      }
+      return accept(proposal);
+    });
+    failAcceptOnce = true;
+    expect(await session.revert(changeId)).toBe(true);
+    expect(session.changes.list()).toMatchObject([{ id: changeId, parts: [{ applied: false }] }]);
+    // A later edit on the same slide must not resurrect the taken-back change.
+    await session.apply([setNotes("A", "person later")], session.editor.version);
+    expect(session.changes.list()).toMatchObject([{ id: changeId, parts: [{ applied: false, editedSince: false }] }]);
+  });
+
+  it("stops retrying revert with editor-busy when the document keeps changing", async () => {
+    let racing = false;
+    let tick = 0;
+    const raceSession = new DocumentSession(sdk, notesDeck(), async () => {
+      if (!racing) return true;
+      raceSession.ingest({
+        ...raceSession.editor.deck,
+        slides: raceSession.editor.deck.slides.map((s) => (s.id === "B" ? { ...s, notes: `tick-${++tick}` } : s)),
+      });
+      return false;
+    });
+    const racedId = id(await write(raceSession, [setNotes("A", "agent")]));
+    racing = true;
+    await expect(raceSession.revert(racedId)).rejects.toMatchObject({ body: { code: "editor-busy" } });
+  });
 });
 
 describe("errors of a user's edit", () => {
@@ -604,5 +653,14 @@ describe("errors of a user's edit", () => {
       body: { code: "invalid-document" },
     });
     expect(invalid.editor.version).toBe(0);
+  });
+
+  it("returns the committed version and operations from apply, even on no-ops", async () => {
+    const session = new DocumentSession(sdk, sample(), async () => true);
+    const noop = await session.apply([{ type: "setSlideProps", slideId: "s", props: { notes: "" } }], 0);
+    expect(noop).toEqual({ version: 0, operations: [] });
+    const committed = await session.apply(notes("hello"), 0);
+    expect(committed.version).toBe(1);
+    expect(committed.operations).toEqual(notes("hello"));
   });
 });

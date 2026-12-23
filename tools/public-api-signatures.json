@@ -415,9 +415,11 @@
     "export declare const vegaLiteExtension: { id: string; model: ExtensionRegistry }"
   ],
   "@ptica/host-tools": [
+    "export interface AppliedEdit { version: number; operations: readonly Operation[] }",
     "export declare function callHostTool(workspace: HostWorkspace, name: string, args: unknown): Promise<unknown>",
     "export declare class DocumentSession",
     "export interface EditToSend { baseVersion: number; operations: Operation[]; images: Record<string, Uint8Array>; mergeKey?: string }",
+    "export type HostChange = { baseVersion: number; version: number; operations: readonly Operation[] }| { version: number; deck: Deck }",
     "export interface HostDocument { readonly session: DocumentSession; settle(): Promise<void>; inspect(deck: Deck, slideId: string, version: number): Promise< { issues: SlideIssue[] }& Record<string, unknown>>; render(deck: Deck, slideId: string, version: number, width: number): Promise< { mimeType: string; data: string }>; listFonts(families: string[]| undefined): Promise<unknown>; layout(deck: Deck, command: LayoutCommand): Promise< { operations: Operation[]; staged: string[] }>; measure(write: TextMeasurement): Promise<Operation[]>; stageImage(path: string): Promise<ImportedImage>; releaseImage(id: string): void }",
     "export declare function hostToolDefinitions(reference: DeckTools): { tools: McpToolDefinition[] }",
     "export interface HostWorkspace { readonly reference: DeckTools; listDocuments(): Promise<unknown>; createDocument(input: { path: string; workspace?: string; template: \"standard\" | \"empty\" }): Promise<unknown>; openDocument(document: string): Promise<unknown>; document(uri: string): Promise<HostDocument> }",
@@ -439,7 +441,7 @@
     "export type ChangeAbout = Pick<AiChange, \"title\" | \"request\" | \"summary\">",
     "export interface ChangeComparison extends ChangeAbout { id: string; version: number; parts: ComparedPart[] }",
     "export interface ChangeEntry extends ChangeAbout { id: string; parts: ChangePart[] }",
-    "export interface ChangeLog { list(): ChangeEntry[]; get(id: string): AiChange | undefined; parts(id: string): ChangePart[]; compare(id: string): ChangeComparison | undefined; takeBack(id: string, keys?: readonly string[], origin?: string): Proposal | undefined; revert(id: string, keys?: readonly string[]): boolean; subscribe(listener: (event: ChangeLogEvent)=> void): ()=> void }",
+    "export interface ChangeLog { list(): ChangeEntry[]; get(id: string): AiChange | undefined; parts(id: string): ChangePart[]; compare(id: string): ChangeComparison | undefined; takeBack(id: string, keys?: readonly string[], origin?: string): Proposal | undefined; takenBack(proposal: Proposal): void; revert(id: string, keys?: readonly string[]): boolean; subscribe(listener: (event: ChangeLogEvent)=> void): ()=> void }",
     "export interface ChangeLogEvent { arrived?: { id: string; slides: string[] } }",
     "export interface ComparedPart extends ChangePart { operations: readonly Operation[]; gone: Slide[] }",
     "export declare const Content: TypeBox schema f2bac0da206e export type Content = Static<typeof Content>",
@@ -1753,7 +1755,7 @@
     "showSlideSettings(section?: \"page-numbering\"): void"
   ],
   "@ptica/host-tools#DocumentSession": [
-    "apply(operations: Operation[], baseVersion: number, options?: { mergeKey?: string; origin?: string }): Promise<void>",
+    "apply(operations: Operation[], baseVersion: number, options?: { mergeKey?: string; origin?: string }): Promise<AppliedEdit>",
     "constructor(sdk: SlideSdk, deck: Deck, write: DocumentSession[\"write\"], options?: { changeId?: ()=> string; initialVersion?: number; reload?: ()=> void | Promise<void> })",
     "ingest(input: Deck): readonly Operation[]",
     "readonly changes: Pick<ChangeLog, \"list\" | \"get\" | \"compare\" | \"subscribe\">",

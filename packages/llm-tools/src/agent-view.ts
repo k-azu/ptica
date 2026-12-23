@@ -38,9 +38,10 @@ export class AgentView {
   show(shows: (target: string) => boolean, { version, deck }: Version = this.#editor): void {
     this.name({ version, deck });
     this.#follow(this.#editor.deck);
-    // What changed again after that version stays unseen.
+    // What changed again after that version stays unseen, measured from the version this result showed.
     const since = new Set(changedTargets(deck, this.#editor.deck));
     for (const target of this.#unseen.keys()) if (shows(target) && !since.has(target)) this.#unseen.delete(target);
+    for (const target of since) if (shows(target)) this.#unseen.set(target, deck);
   }
 
   /** The document took a write of an agent, which knows what it wrote, on top of what others changed before. */
@@ -53,10 +54,17 @@ export class AgentView {
   conflicts(deck: Deck, operations: readonly Operation[]): Conflict[] {
     this.#follow(this.#editor.deck);
     if (!this.#unseen.size) return [];
+    const differed = new Map<Deck, ReadonlySet<string>>();
     // What the person changed and then changed back is as the agent knows it.
     return unknownConflicts(deck, operations, (target) => {
       const known = this.#unseen.get(target);
-      return !!known && changedTargets(known, this.#editor.deck).includes(target);
+      if (!known) return false;
+      let targets = differed.get(known);
+      if (!targets) {
+        targets = new Set(changedTargets(known, this.#editor.deck));
+        differed.set(known, targets);
+      }
+      return targets.has(target);
     });
   }
 
