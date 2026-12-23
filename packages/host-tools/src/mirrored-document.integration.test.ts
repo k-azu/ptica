@@ -46,6 +46,12 @@ class Pair {
   /** The person composes text or drags, so the view shows nothing new. */
   busy = false;
   lost = 0;
+  /** How often the view heard that the host took an edit while an earlier change of the host waited to be shown. */
+  overtaken = 0;
+  /** The texts that the host refuses, as it does an edit that breaks a rule which the view does not know. */
+  readonly refuses = new Set<string>();
+  /** How often the view heard of a refusal while the person was busy. */
+  refused = 0;
   readonly toHost: EditToSend[] = [];
   readonly toView: (() => void)[] = [];
   #sending = false;
@@ -102,6 +108,15 @@ class Pair {
     const edit = this.toHost.shift();
     if (!edit) return;
     const { editor } = this.session;
+    if ([...this.refuses].some((text) => JSON.stringify(edit.operations).includes(text))) {
+      this.toView.push(() => {
+        this.#sending = false;
+        this.#unsent--;
+        if (this.busy) this.refused++;
+        this.mirror.refused();
+      });
+      return;
+    }
     const planned = editor.propose({ baseVersion: editor.version, operations: edit.operations, origin: "user" }).operations;
     try {
       await this.session.apply(edit.operations, edit.baseVersion);
@@ -109,6 +124,7 @@ class Pair {
       this.toView.push(() => {
         this.#sending = false;
         this.#unsent--;
+        if (this.mirror.version !== this.mirror.latest) this.overtaken++;
         this.mirror.accepted({ version, operations: planned! });
       });
     } catch (error) {
@@ -131,13 +147,17 @@ class Pair {
       this.mirror.opened(this.view.deck);
     }
   }
-  async settle(): Promise<void> {
-    this.busy = false;
-    this.show();
+  /** Takes all messages of both sides. */
+  async exchange(): Promise<void> {
     while (this.toHost.length || this.toView.length) {
       await this.deliver("host");
       while (this.toView.length) await this.deliver("view");
     }
+  }
+  async settle(): Promise<void> {
+    this.busy = false;
+    this.show();
+    await this.exchange();
     this.show();
   }
 }
@@ -243,6 +263,48 @@ describe("the messages of the host", () => {
     expect(mirror.next()).toMatchObject({ baseVersion: 1, operations: second });
   });
 
+  it("keeps an edit of the person that stands on a refused one until the view can show the document", () => {
+    const mirror = new MirroredDocument(1, deck);
+    let shown = deck;
+    const edit = (operations: Operation[]) => {
+      mirror.edited(operations);
+      shown = after(shown, operations);
+    };
+    edit([{ type: "insertElement", slideId: "s1", parentId: null, index: 2, element: box("n", 900000) }]);
+    mirror.next();
+    // The person composes text, so the view still shows the shape that the host refused.
+    mirror.refused();
+    edit([set("n", "typed")]);
+    edit([set("b1", "kept")]);
+    expect(mirror.next()).toBeUndefined();
+    expect(mirror.takeLost()).toBe(true);
+    const update = mirror.catchUp(shown)!;
+    expect(update.deck).toEqual(after(deck, [set("b1", "kept")]));
+    expect(mirror.next()).toMatchObject({ baseVersion: 1, operations: [set("b1", "kept")] });
+  });
+
+  it("shows a change of the host that waited while the host took an edit of the same shape", () => {
+    const mirror = new MirroredDocument(1, deck);
+    // The person drags, so the change waits.
+    const change = [set("a1", "agent"), set("b1", "agent")];
+    mirror.receive({ baseVersion: 1, version: 2, operations: change });
+    const remove: Operation = { type: "deleteElement", elementId: "a1" };
+    mirror.edited([remove]);
+    expect(mirror.next()).toMatchObject({ baseVersion: 2, operations: [remove] });
+    mirror.accepted({ version: 3 });
+    expect(mirror.catchUp(after(deck, [remove]))?.deck).toEqual(after(deck, [...change, remove]));
+  });
+
+  it("shows a change of the host that waited while the host took an edit beside it in the open editor", () => {
+    const mirror = new MirroredDocument(1, deck);
+    mirror.receive({ baseVersion: 1, version: 2, operations: [set("b1", "agent")] });
+    mirror.edited(typed(deck, "x"));
+    mirror.next();
+    mirror.accepted({ version: 3 });
+    // Opening the document again would end the text editing that the person goes on with.
+    expect(mirror.catchUp(after(deck, typed(deck, "x")))?.operations).toEqual([set("b1", "agent")]);
+  });
+
   it("asks for the whole document when a change is missing, and takes it", () => {
     const mirror = new MirroredDocument(1, deck);
     mirror.receive({ baseVersion: 2, version: 3, operations: [set("a1", "later")] });
@@ -276,37 +338,53 @@ function rng(seed: number) {
 }
 
 describe("random interleavings of the person, the agent and their messages", () => {
-  it.each(Array.from({ length: 10 }, (_, i) => i + 1))("end in one document that holds each typed text once (seed %i)", async (seed) => {
+  // Seeds 56 and 88 delete a shape whose change by the agent still waits to be shown, and the host takes the deletion first.
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 56, 88])("end in one document that holds each typed text once (seed %i)", async (seed) => {
     const rand = rng(seed);
     const pick = <T>(list: readonly T[]): T => list[Math.floor(rand() * list.length)]!;
+    let [overtaken, refused] = [0, 0];
     for (let trial = 0; trial < 12; trial++) {
       const pair = new Pair();
       const typed: { token: string; id: string }[] = [];
-      // An agent's text takes the place of what the person typed before it.
+      // An agent's text takes the place of what the person typed before it, and a refusal takes out what stands on it.
       const rewritten = new Set<string>();
       let count = 0;
+      let touched = "";
+      /** What the person edits: often what the agent changed last, which they may not see yet. */
+      const target = () => {
+        const { deck } = pair.view;
+        return rand() < 0.5 && locateElement(deck, touched) ? touched : pick(deck.slides.flatMap((slide) => slide.elements)).id;
+      };
       for (let step = 0; step < 40; step++) {
         const context = `seed ${seed}, trial ${trial}, step ${step}`;
-        switch (Math.floor(rand() * 8)) {
+        switch (Math.floor(rand() * 9)) {
           case 0:
           case 1:
           case 2: {
-            const id = pick(pair.view.deck.slides.flatMap((slide) => slide.elements)).id;
+            const id = target();
             const token = `<${count++}>`;
             const at = textLength(getTextBody(pair.view.deck, id));
             pair.edit(type(pair.view.deck, id, pick([0, at]), token), rand() < 0.7 ? `typing:${id}` : undefined);
             typed.push({ token, id });
+            if (rand() < 0.2) {
+              pair.refuses.add(token);
+              rewritten.add(id);
+            }
             break;
           }
-          case 3:
-            pair.edit(moveBy(pair.view.deck, [pick(pair.view.deck.slides.flatMap((slide) => slide.elements)).id], 1000, 0));
+          case 3: {
+            const { deck } = pair.view;
+            const spare = deck.slides.flatMap((slide) => slide.elements).length > 3;
+            const elementId = target();
+            pair.edit(spare && rand() < 0.5 ? [{ type: "deleteElement", elementId }] : moveBy(deck, [elementId], 1000, 0));
             break;
-          case 4:
-          case 5: {
+          }
+          case 4: {
             const { deck } = pair.session.editor;
             const slide = pick(deck.slides);
             const elements = deck.slides.flatMap((candidate) => candidate.elements);
             const element = pick(elements);
+            touched = element.id;
             const operations: Operation[] = pick<() => Operation[]>([
               () => type(deck, element.id, 0, "agent "),
               () => {
@@ -322,11 +400,16 @@ describe("random interleavings of the person, the agent and their messages", () 
             if (operations.length) await pair.commit(operations, rand() < 0.7 ? "patch" : "document");
             break;
           }
+          case 5:
           case 6:
-            await pair.deliver(rand() < 0.5 ? "host" : "view");
+          case 7: {
+            // One message arrives, or both sides hear of all that the other did, also while the person is busy.
+            if (rand() < 0.5) await pair.exchange();
+            else await pair.deliver(pick(["host", "view"]));
             break;
+          }
           default:
-            pair.busy = !pair.busy;
+            pair.busy = !pair.busy && rand() < 0.8;
             pair.show();
         }
       }
@@ -334,6 +417,8 @@ describe("random interleavings of the person, the agent and their messages", () 
       const context = `seed ${seed}, trial ${trial}`;
       const { deck } = pair.session.editor;
       expect(pair.view.deck, context).toEqual(deck);
+      overtaken += pair.overtaken;
+      refused += pair.refused;
       for (const { token, id } of typed)
         if (locateElement(deck, id)) {
           const times = plain(deck, id).split(token).length - 1;
@@ -341,5 +426,9 @@ describe("random interleavings of the person, the agent and their messages", () 
           else expect(times, `${context}: ${token} in ${id}`).toBe(1);
         }
     }
+    // The histories reach what is hard to meet: a reply to an edit while an earlier change of the host waits to be shown,
+    // and a refusal while the person is busy.
+    expect(overtaken).toBeGreaterThan(10);
+    expect(refused).toBeGreaterThan(3);
   });
 });

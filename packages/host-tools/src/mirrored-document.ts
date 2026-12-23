@@ -40,10 +40,13 @@ export class MirroredDocument {
   #version: number;
   /** The host's document at #version. */
   #host: Deck;
-  /** The document that the view shows without its pending edits. The same object as #host while the view is up to date. */
+  /**
+   * The document that the pending edits were written for, one after the other: with them it is what the view shows. The
+   * same object as #host while the view is up to date.
+   */
   #shown: Deck;
   #shownVersion: number;
-  /** The operations that the host sent since #shown, or undefined when it sent a whole document. catchUp checks them. */
+  /** The operations that lead from #shown to #host, or undefined when only opening #host does. */
   #changes: Operation[] | undefined = [];
   #pending: PendingEdit[] = [];
   #sending: { edit: PendingEdit; operations: Operation[] } | undefined;
@@ -116,15 +119,10 @@ export class MirroredDocument {
    */
   accepted({ version, operations }: { version: number; operations?: readonly Operation[] | undefined }): void {
     const { edit, operations: sent } = this.#sending!;
-    const current = this.#shown === this.#host;
-    this.#take(edit);
-    if (current && (!operations || sameJson(operations, sent))) {
-      this.#host = this.#shown;
-      this.#shownVersion = version;
-    } else {
-      this.#host = apply(this.#host, operations ?? sent);
-    }
+    const same = this.#shown === this.#host && (!operations || sameJson(operations, sent));
+    this.#take(edit, (shown) => (same ? shown : apply(this.#host, operations ?? sent)));
     this.#version = version;
+    if (same) this.#shownVersion = version;
     this.#settle();
   }
   /** The document changed before the edit of {@link next} arrived. It stays pending. */
@@ -133,15 +131,8 @@ export class MirroredDocument {
   }
   /** The host does not take the edit of {@link next} at all. The view shows the document without it. */
   refused(): void {
-    const { edit } = this.#sending!;
-    this.#pending.shift();
-    let [from, to] = [apply(this.#shown, edit.operations), this.#shown];
-    for (const later of this.#pending) {
-      const placed = rebaseOver(from, later.operations, to);
-      from = apply(from, later.operations);
-      to = placed.deck;
-      later.operations = placed.operations;
-    }
+    // The view still shows the edit, and what the person does until catchUp takes it out stands on it.
+    this.#take(this.#sending!.edit);
     this.#settle();
   }
 
@@ -189,10 +180,15 @@ export class MirroredDocument {
     return lost;
   }
 
-  /** The first pending edit is no longer the view's own: the host has it, or nothing of it is left. */
-  #take(edit: PendingEdit): void {
+  /** The first pending edit is no longer the view's own: the host has it in the document given, or nothing of it is left. */
+  #take(edit: PendingEdit, host: (shown: Deck) => Deck = () => this.#host): void {
+    const before = this.#shown;
     this.#pending.shift();
-    this.#shown = apply(this.#shown, edit.operations);
+    this.#shown = apply(before, edit.operations);
+    this.#host = host(this.#shown);
+    // The operations of the host were written for the document without the edit.
+    const changes = this.#changes && rebaseFrom(before, this.#changes, this.#shown);
+    this.#changes = changes?.ok && sameJson(apply(this.#shown, changes.operations), this.#host) ? changes.operations : undefined;
   }
 
   #settle(): void {

@@ -195,6 +195,21 @@ it("holds a change until a composition ends, and then has the composed text and 
   expect([shown("a"), shown("b")]).toEqual(["Hello変換!", "By the agent"]);
 });
 
+it("shows a change that waited for a composition which made the text that it changed shorter", async () => {
+  edit("a");
+  for (let i = 0; i < 5; i++)
+    editable()!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true, cancelable: true }));
+  editable()!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  const { paragraphs } = plain("By the agent");
+  await host.commit([{ type: "replaceText", elementId: "a", from: 0, to: 5, paragraphs }, setText("b", "By the agent")]);
+  await settle();
+  compose("変");
+  await settle();
+  expect([host.text("a"), host.text("b")]).toEqual(["変", "By the agent"]);
+  expect([shown("a"), shown("b")]).toEqual(["変", "By the agent"]);
+  expect(errors()).toBe("");
+});
+
 it("drops an edit that the host does not take, and keeps the one after it", async () => {
   const propose = host.session.editor.propose.bind(host.session.editor);
   vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({ ...propose(input), preview: null, operations: null }));
@@ -261,6 +276,23 @@ it("holds an agent's write until a composition ends, and then refuses it where t
   await same;
   await settle();
   expect([host.text("a"), host.text("b")]).toEqual(["Hello変換", "By the agent"]);
+});
+
+it("shows the document of the host after a refusal that arrives while the person composes text on top of the refused edit", async () => {
+  const propose = host.session.editor.propose.bind(host.session.editor);
+  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({ ...propose(input), preview: null, operations: null }));
+  edit("a");
+  type("1");
+  editable()!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  await settle();
+  compose("変換");
+  await settle();
+  // The person goes on with the text that the view shows, so the words of the refused edit go to the host again.
+  expect(host.text("a")).toBe("Hello1変換");
+  expect(shown("a")).toBe("Hello1変換");
+  await host.commit([setText("b", "By the agent")]);
+  await settle();
+  expect([shown("a"), shown("b")]).toEqual(["Hello1変換", "By the agent"]);
 });
 
 it("takes a change back after the person edited beside it, and tells the view when the changes may have moved", async () => {
