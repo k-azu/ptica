@@ -1,9 +1,10 @@
-// MCPのために拡張ホストが編集画面へ依頼する検査・描画・配置・計測。
-// VSCodeのwebviewと評価の頭なしページが同じ関数を使い、評価が製品と同じ計測・描画の結果を測る。
+// The inspection, drawing, layout and measuring that the extension host asks of the view for MCP.
+// The webview of VS Code and the headless page of the evaluation use the same functions, so the evaluation measures and
+// draws as the product does.
 import type { Deck as StoredDeck } from "@ptica/core";
 import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import { type Deck, inspectSlide, type Operation, slideTheme } from "@ptica/extension-office/model";
-import type { ProposalPreview } from "@ptica/host-tools";
+import type { TextMeasurement } from "@ptica/host-tools";
 import { expandLayout, type LayoutCommand } from "@ptica/llm-tools";
 import { deriveTextLayout, measureTextBody, type RenderOptions, renderSlidePng } from "@ptica/renderer/adapter";
 import type { RenderSdk } from "@ptica/sdk/render";
@@ -31,7 +32,7 @@ export async function renderView(
   return renderSlidePng(sdk.drawingDocument(stored), slideId, sdk.renderOptions({ ...options, document, width }));
 }
 
-/** 配置の命令を計測して展開する。SVGは静的な画像だけを取り込み、そのバイト列を返す。 */
+/** Measure and expand a layout command. Of the SVGs, it takes in only static images, and returns their bytes. */
 export async function layoutView(
   deck: StoredDeck,
   command: LayoutCommand,
@@ -52,9 +53,8 @@ export async function layoutView(
   };
 }
 
-/** 提案の文字量に合わせて自動調整の枠を伸ばす操作。 */
-export async function measureView(proposal: ProposalPreview): Promise<Operation[]> {
-  if (!proposal.preview) throw new Error("The proposal conflicts with a document change.");
+/** The operations that fit the text of a write to its boxes, or the boxes to it. */
+export async function measureView(write: TextMeasurement): Promise<Operation[]> {
   await document.fonts.ready;
-  return deriveTextLayout(proposal.preview, proposal.changes, { document });
+  return deriveTextLayout(write.preview, write.changes, { document });
 }

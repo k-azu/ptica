@@ -1,5 +1,5 @@
 import { reflowSlide } from "@ptica/core/engine";
-// 画像の切り抜き範囲（元画像のpx）と配置枠（pt）を一度に指定し、縦横比を保って配置できることを確かめる。
+// An agent gives the visible region of an image in its own pixels together with the box in points, and the image keeps its proportions.
 import { createEmptyDeck, Editor, type ImageElement, inspectSlide, points } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
 import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
@@ -12,9 +12,9 @@ function setup() {
   const editor = new Editor(deck);
   const tools = createDeckTools(editor);
   const run = (edits: unknown[]) => {
-    const result = toolValue(tools.execute("propose_edits", { baseVersion: editor.version, label: "画像", edits }));
+    const { version } = toolValue(tools.execute("read_deck", { includePt: true }));
+    const result = toolValue(tools.execute("edit_deck", { baseVersion: version, title: "画像", edits }));
     if (result.error) throw new Error(JSON.stringify(result));
-    expect(tools.accept(result.proposalId).ok).toBe(true);
   };
   const image = () => editor.deck.slides[0]!.elements.find((e) => e.id === "img") as ImageElement;
   return { editor, run, image };
@@ -94,7 +94,7 @@ it("updateContentで表示範囲を変えても今の枠に収め、幅だけ変
 it("元画像の外に出る範囲と、画像以外へのcropを拒否する", () => {
   const { editor } = setup();
   const tools = createDeckTools(editor);
-  const error = (edits: unknown[]) => toolError(tools.execute("propose_edits", { baseVersion: 0, label: "x", edits })).error as string;
+  const error = (edits: unknown[]) => toolError(tools.execute("edit_deck", { baseVersion: 0, title: "x", edits })).error as string;
   expect(
     error([
       { type: "addSlide", id: "s" },
@@ -107,7 +107,7 @@ it("元画像の外に出る範囲と、画像以外へのcropを拒否する", 
   ).toContain("400×300px");
 });
 
-it("縦横比が崩れた画像の検査結果の編集をそのまま渡すと、崩れが直る", () => {
+it("straightens a stretched image with the edit that the inspection suggests, passed on as it is", () => {
   const { editor, run, image } = setup();
   run([
     { type: "addSlide", id: "s" },

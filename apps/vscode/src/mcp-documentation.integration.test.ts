@@ -53,17 +53,20 @@ function propertyNames(value: unknown, names = new Set<string>()): Set<string> {
   return names;
 }
 
-// Fields of results, such as the issues of inspect_slide, the errors and the state of a proposal, that SKILL.md tells
+// Fields of results, such as the issues of inspect_slide, the errors and the changes of the deck, that SKILL.md tells
 // agents about. No input schema defines them.
 const RESULT_FIELDS = new Set([
+  "applied",
+  "changes",
   "code",
+  "conflicts",
   "custom",
+  "editedSince",
   "error",
-  "nextBaseVersion",
-  "replacedBy",
+  "read",
   "slides",
-  "status",
   "suggestions",
+  "takenBack",
   "withinInsets",
 ]);
 
@@ -78,7 +81,9 @@ describe("the skill that the extension installs for agents", () => {
 
   it("names only the tools that the MCP server lists", () => {
     const tools = [...names].filter((name) => name.includes("_"));
-    expect(tools).toEqual(expect.arrayContaining(["list_documents", "read_deck", "propose_edits", "propose_image", "render_slide"]));
+    expect(tools).toEqual(
+      expect.arrayContaining(["list_documents", "read_deck", "edit_deck", "insert_image", "revert_change", "render_slide"]),
+    );
     expect(tools.filter((name) => !definitions.some((tool) => tool.name === name))).toEqual([]);
   });
 
@@ -88,7 +93,7 @@ describe("the skill that the extension installs for agents", () => {
     const others = [...names].filter((name) => !name.includes("_"));
     expect(others.filter((name) => edits.has(name))).toEqual(expect.arrayContaining(["replaceAllText", "addTable", "annotateImage"]));
     expect(others.filter((name) => !edits.has(name) && !fields.has(name) && !RESULT_FIELDS.has(name))).toEqual([]);
-    // Each working example is one edit of propose_edits.
+    // Each working example is one edit of edit_deck.
     const examples = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map(([, json]) => (JSON.parse(json!) as { type: string }).type);
     expect(examples.length).toBeGreaterThan(0);
     expect(examples.filter((type) => !edits.has(type))).toEqual([]);

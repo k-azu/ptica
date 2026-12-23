@@ -23,20 +23,18 @@ const table = {
 function setup(edit: unknown) {
   const editor = new Editor(createEmptyDeck());
   const tools = createDeckTools(editor);
-  const result = tools.execute("propose_edits", {
+  const result = tools.execute("edit_deck", {
     baseVersion: editor.version,
-    label: "標準表",
+    title: "標準表",
     edits: [{ type: "addSlide", id: "s" }, edit],
   });
   return { editor, tools, result };
 }
 
-it("値・列幅・テーマ書式を一括指定して標準表を提案し、承認・Undo/Redoできる", () => {
+it("creates a table with its values, column widths and theme formats at once, and undoes and redoes it", () => {
   const { editor, tools, result } = setup(table);
   expect(result.isError, result.content).toBe(false);
-  const before = editor.deck;
-  const id = toolValue(result).proposalId;
-  const read = toolValue(tools.execute("read_deck", { includeModel: true, slideId: "s", proposalId: id }));
+  const read = toolValue(tools.execute("read_deck", { includeModel: true, slideId: "s" }));
   const el = read.slide.elements[0];
   expect(el.type).toBe("table");
   expect(el.columns.map((c: { width: number }) => c.width)).toEqual(table.columnWidths.map(points));
@@ -52,18 +50,16 @@ it("値・列幅・テーマ書式を一括指定して標準表を提案し、�
       endStyle: { size: 1700, bold: header, fonts: { eastAsian: { kind: "theme", value: "minor" } } },
     });
   }
-  expect(editor.deck).toBe(before);
-  expect(tools.accept(id).ok).toBe(true);
-  const accepted = editor.deck;
+  const after = editor.deck;
   editor.undo();
-  expect(editor.deck).toEqual(before);
+  expect(editor.deck).toEqual(createEmptyDeck());
   editor.redo();
-  expect(editor.deck).toEqual(accepted);
+  expect(editor.deck).toEqual(after);
 });
 
 it("既存のrows・columns指定ではCoreと同じ表を作る", () => {
   const frame = createFrame(0, 0, points(200), points(80));
-  const { tools, result } = setup({
+  const { editor, result } = setup({
     type: "addTable",
     slideId: "s",
     id: "table",
@@ -72,12 +68,11 @@ it("既存のrows・columns指定ではCoreと同じ表を作る", () => {
     columns: 3,
   });
   expect(result.isError, result.content).toBe(false);
-  const preview = tools.pending()[0]!.proposal.preview;
-  expect(preview!.slides[0]!.elements[0]).toEqual(createTable("table", frame, 2, 3));
+  expect(editor.deck.slides[0]!.elements[0]).toEqual(createTable("table", frame, 2, 3));
 });
 
 it("空セル・ゼロ・改行・タブを値として保ち、列幅の丸めを枠に合わせる", () => {
-  const { tools, result } = setup({
+  const { editor, result } = setup({
     type: "addTable",
     slideId: "s",
     id: "table",
@@ -87,7 +82,7 @@ it("空セル・ゼロ・改行・タブを値として保ち、列幅の丸め�
     preset: "plain",
   });
   expect(result.isError, result.content).toBe(false);
-  const el = tools.pending()[0]!.proposal.preview!.slides[0]!.elements[0]!;
+  const el = editor.deck.slides[0]!.elements[0]!;
   if (el.type !== "table") throw new Error("標準表ではありません");
   expect(el.columns.reduce((sum, c) => sum + c.width, 0)).toBe(el.frame.cx);
   expect(
@@ -108,15 +103,15 @@ it.each([
   { insets: { top: -1 } },
   { fontSize: 0 },
   { verticalAlign: "center" },
-])("不正な表指定は提案・文書を残さない: %j", (patch) => {
+])("leaves the document as it was for a table that is not valid: %j", (patch) => {
   const { editor, tools, result } = setup({ ...table, ...patch });
   expect(result.isError).toBe(true);
-  expect(tools.pending()).toHaveLength(0);
+  expect(tools.changes.list()).toHaveLength(0);
   expect(editor.deck.slides).toHaveLength(0);
 });
 
 it("formats all paragraphs in a rectangular range without changing the header, adjacent cells or values", () => {
-  const { tools, result } = setup({
+  const { editor, tools, result } = setup({
     ...table,
     values: [
       ["Item", "Count"],
@@ -126,12 +121,11 @@ it("formats all paragraphs in a rectangular range without changing the header, a
     columnWidths: undefined,
   });
   expect(result.isError, result.content).toBe(false);
-  const before = tools.pending()[0]!,
+  const before = editor.deck,
     style = (rowSpan: number) =>
-      tools.execute("propose_edits", {
-        proposalId: before.id,
-        baseVersion: 0,
-        label: "Align values",
+      tools.execute("edit_deck", {
+        baseVersion: editor.version,
+        title: "Align values",
         edits: [
           {
             type: "setParagraphStyle",
@@ -143,8 +137,8 @@ it("formats all paragraphs in a rectangular range without changing the header, a
   expect(style(3).isError).toBe(true);
   const response = style(2);
   expect(response.isError, response.content).toBe(false);
-  const tableAfter = tools.pending()[0]!.proposal.preview!.slides[0]!.elements[0]!;
-  const tableBefore = before.proposal.preview!.slides[0]!.elements[0]!;
+  const tableAfter = editor.deck.slides[0]!.elements[0]!;
+  const tableBefore = before.slides[0]!.elements[0]!;
   if (tableAfter.type !== "table" || tableBefore.type !== "table") throw new Error("Expected an editable table.");
   for (const [i, cell] of tableAfter.cells.entries()) {
     const original = structuredClone(tableBefore.cells[i]!);
@@ -154,7 +148,7 @@ it("formats all paragraphs in a rectangular range without changing the header, a
 });
 
 it.each(["plain", "header", "banded"] as const)("applies requested column styles only to data rows of a %s table", (preset) => {
-  const { tools, result } = setup({
+  const { editor, result } = setup({
     ...table,
     preset,
     columnWidths: undefined,
@@ -169,7 +163,7 @@ it.each(["plain", "header", "banded"] as const)("applies requested column styles
     columnStyles: [null, { align: "right", groupThousands: true }, null],
   });
   expect(result.isError, result.content).toBe(false);
-  const el = tools.pending()[0]!.proposal.preview!.slides[0]!.elements[0]!;
+  const el = editor.deck.slides[0]!.elements[0]!;
   if (el.type !== "table") throw new Error("Expected a native table.");
   const cells = el.cells.map((c) => ({
     value: c.text.paragraphs[0]!.inlines.map((i) => (i.type === "text" ? i.text : "")).join(""),
@@ -186,5 +180,5 @@ it("rejects column styles with the wrong column count without staging a partial 
   const { result, tools } = setup({ ...table, columnStyles: [{ align: "right" }] });
   expect(result.isError).toBe(true);
   expect(result.content).toContain("columnStyles");
-  expect(tools.pending()).toHaveLength(0);
+  expect(tools.changes.list()).toHaveLength(0);
 });

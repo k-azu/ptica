@@ -1,4 +1,4 @@
-// Inspect the actual proposal rendering in Chromium using slide-local geometry.
+// Inspect the actual rendering of a document in Chromium using slide-local geometry.
 
 import type { Deck as StoredDeck } from "@ptica/core";
 import { isChartElement } from "@ptica/extension-chart";

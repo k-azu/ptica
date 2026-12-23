@@ -2,7 +2,6 @@ import { applyOperation, moveSlides, slideDropOrder } from "@ptica/core/engine";
 // @vitest-environment happy-dom
 
 import { addSlide, createDeck, createEmptyDeck, createSlide, Editor, setPlainText } from "@ptica/extension-office/model";
-import { createProposalSession, type ProposalSession } from "@ptica/llm-tools";
 import { afterEach, expect, it, vi } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
 
@@ -11,15 +10,12 @@ afterEach(() => {
   ui?.dispose();
   document.body.replaceChildren();
 });
-let proposals: ProposalSession;
 function setup() {
   const deck = createEmptyDeck();
   deck.slides = Array.from({ length: 6 }, (_, i) => ({ ...createSlide(`s${i}`), notes: `本文${i}` }));
   const root = document.createElement("div");
   document.body.append(root);
-  proposals = createProposalSession();
-  ui = new StandardEditor(root, { deck, createEditor: proposals.createEditor });
-  proposals.attach(ui.canvas);
+  ui = new StandardEditor(root, { deck });
   return deck;
 }
 const thumb = (id: string) => document.querySelector<HTMLButtonElement>(`.pg-thumb[data-slide-id="${id}"]`)!;
@@ -86,7 +82,7 @@ it("複数選択のEnterは選択の末尾に1枚だけ追加し、既定より�
   expect(ui.canvas.editor.deck).toEqual(editor.deck);
 });
 
-it("修飾キー付きEnter・IME変換中・選択なし・提案プレビュー中はスライドを追加しない", () => {
+it("adds no slide with a modified Enter, during a composition, without a selection or while editing is locked", () => {
   const before = setup();
   for (const init of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }, { keyCode: 229 }])
     key("s0", "Enter", init);
@@ -95,14 +91,7 @@ it("修飾キー付きEnter・IME変換中・選択なし・提案プレビュ�
   key("s0", "Enter");
   expect(ui.canvas.editor.version).toBe(0);
   click("s0");
-  proposals.tools.execute("read_deck", {});
-  const proposal = proposals.tools.execute("propose_edits", {
-    baseVersion: ui.canvas.editor.version,
-    label: "プレビュー",
-    edits: [{ type: "addSlide", id: "preview" }],
-  });
-  expect(proposal.isError).toBe(false);
-  expect(ui.canvas.previewId).not.toBeNull();
+  ui.canvas.lockEditing(true);
   key("s0", "Enter");
   expect(ui.canvas.editor.deck).toEqual(before);
   expect(ui.canvas.editor.version).toBe(0);

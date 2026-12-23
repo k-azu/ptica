@@ -15,6 +15,12 @@ export const phrases = {
     briefingRight: "Deadline\nFriday",
     heading: "Support outlook",
     reviewHeading: "Support review",
+    closingThanks: "Thank you.",
+    closingQuestions: "Any questions?",
+    weeklyNote: "Updated weekly.",
+    monthlyNote: "Updated monthly.",
+    bothSlidesNote: "Reviewed 2026-12",
+    stepsNote: "Next steps",
   },
   ja: {
     chartTitle: "月別の問い合わせ",
@@ -27,6 +33,12 @@ export const phrases = {
     briefingRight: "期限\n金曜日",
     heading: "サポートの見通し",
     reviewHeading: "サポートの振り返り",
+    closingThanks: "ありがとうございました。",
+    closingQuestions: "ご質問はありますか。",
+    weeklyNote: "毎週更新します。",
+    monthlyNote: "毎月更新します。",
+    bothSlidesNote: "2026-12 確認済み",
+    stepsNote: "次のステップ",
   },
 } as const satisfies Record<Language, Record<string, string | readonly string[]>>;
 export type Phrases = (typeof phrases)[Language];

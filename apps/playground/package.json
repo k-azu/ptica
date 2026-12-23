@@ -9,6 +9,7 @@
     "dev": "node server.ts"
   },
   "dependencies": {
+    "@ptica/canvas": "workspace:*",
     "@ptica/core": "workspace:*",
     "@ptica/llm-tools": "workspace:*",
     "@ptica/editor-ui": "workspace:*",

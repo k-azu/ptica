@@ -47,7 +47,7 @@ export interface ChangePart {
  * For each write of a change, the slides, the order and the deck where it stands: from its commit on, until it is taken
  * back or undone there. Taking a part back undoes only the writes that stand.
  */
-type Standing = readonly ReadonlySet<UnitMember>[];
+export type Standing = readonly ReadonlySet<UnitMember>[];
 
 /** What is left of a change in a document. */
 export interface ChangeState {

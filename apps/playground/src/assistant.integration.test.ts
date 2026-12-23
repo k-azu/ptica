@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-// LLM の応答を偽物にして、tool use のループと、提案のプレビュー・承認の流れを確かめる。
-// API ごとの変換（src/server/）は server/*.test.ts で確かめる。
+// Checks the tool use loop and how the AI's writes meet the person's work, with scripted replies in place of the LLM.
+// server/*.test.ts checks the conversion for each API (src/server/).
 
 import { locateElement } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
   createFrame,
+  createImage,
   createParagraph,
   createSlide,
   createTextBody,
@@ -14,7 +15,7 @@ import {
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { toolValue } from "../../../tests/fixtures/tool-results.ts";
+import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { runAssistant, type SendTurn } from "./assistant.ts";
 import { AssistantPanel } from "./assistant-panel.ts";
 import { createPlayground, type Playground } from "./playground.ts";
@@ -22,7 +23,7 @@ import type { Turn, TurnRequest } from "./server/types.ts";
 
 type Reply = Omit<Turn, "history">;
 
-/** 決められた応答を順に返し、受け取ったリクエストを記録する。履歴には受け取った入力と応答の印を積む。 */
+/** Returns the given replies in turn and records the requests. The history gains each input and a mark for the reply. */
 function scripted(...replies: ((request: TurnRequest) => Reply)[]): SendTurn & { requests: TurnRequest[] } {
   const requests: TurnRequest[] = [];
   const send: SendTurn = async (request) => {
@@ -52,207 +53,154 @@ const titleText = () =>
   ((locateElement(pg.canvas.editor.deck, "title")!.element as ShapeElement).text!.paragraphs[0]!.inlines[0] as { text: string }).text;
 
 const toolResults = (request: TurnRequest) => {
-  if (request.input.kind !== "toolResults") throw new Error("tool の結果ではありません");
+  if (request.input.kind !== "toolResults") throw new Error("The input is not a tool result.");
   return request.input.results;
 };
 
+const agent = () => ({ definitions: pg.tools.definitions, execute: pg.callTool });
+
 describe("runAssistant", () => {
-  it("runs read and propose tools against the editor, and leaves the document unchanged until accepted", async () => {
+  it("reads and edits the document at once, as one undo step", async () => {
     const send = scripted(
       () => ({ ...call("t1", "read_deck", {}), texts: ["読みます"] }),
       (request) => {
         const version = toolValue(toolResults(request)[0]!).version;
         const edits = [{ type: "setPlainText", elementId: "title", text: "新しい" }];
-        return call("t2", "propose_edits", { baseVersion: version, label: "変更", edits });
+        return call("t2", "edit_deck", { baseVersion: version, title: "変更", edits });
       },
-      () => ({ texts: ["提案しました"], toolCalls: [], stop: "end" }),
+      () => ({ texts: ["変えました"], toolCalls: [], stop: "end" }),
     );
     const events: string[] = [];
-    const history = await runAssistant("タイトルを変えて", [], pg.proposals.tools, send, (e) =>
-      events.push(e.kind === "text" ? e.text : e.kind),
-    );
+    const history = await runAssistant("タイトルを変えて", [], agent(), send, (e) => events.push(e.kind === "text" ? e.text : e.kind));
 
-    expect(events).toEqual(["読みます", "tool", "tool", "提案しました"]);
+    expect(events).toEqual(["読みます", "tool", "tool", "変えました"]);
     expect(send.requests[0]!.input).toEqual({ kind: "user", text: "タイトルを変えて" });
     expect(send.requests[1]!.tools.map((t) => t.name)).toEqual([
       "read_deck",
-      "propose_edits",
+      "edit_deck",
+      "revert_change",
       "get_edit_schema",
       "get_extensions",
-      "propose_extension",
+      "run_extension_command",
     ]);
     expect(toolResults(send.requests[1]!)[0]).toMatchObject({ id: "t1", isError: false });
-    // 会話の履歴は、開発サーバーが返したものをそのまま次に渡す。
+    // The history the development server returned goes to the next request as it is.
     expect(send.requests[2]!.history).toEqual(send.requests[1]!.history.concat([send.requests[1]!.input, "assistant"]));
     expect(history).toHaveLength(6);
-    expect(titleText()).toBe("古い");
-    expect(pg.canvas.previewId).toBe("p1");
-
-    pg.proposals.accept("p1");
     expect(titleText()).toBe("新しい");
-    expect(pg.canvas.previewId).toBeNull();
+    pg.canvas.undo();
+    expect(titleText()).toBe("古い");
+    expect(pg.canvas.editor.canUndo).toBe(false);
   });
 
   it("returns tool errors to the model and stops on refusals", async () => {
     const send = scripted(
-      () => call("t1", "propose_edits", { baseVersion: 0, label: "x", edits: [] }),
+      () => call("t1", "edit_deck", { baseVersion: 0, title: "x", edits: [] }),
       () => ({ texts: [], toolCalls: [], stop: "refusal" }),
     );
     const events: string[] = [];
-    await runAssistant("x", [], pg.proposals.tools, send, (e) => events.push(e.kind));
+    await runAssistant("x", [], agent(), send, (e) => events.push(e.kind));
     expect(toolResults(send.requests[1]!)[0]!.isError).toBe(true);
     expect(events).toEqual(["tool", "error"]);
   });
 });
 
-describe("proposal preview", () => {
-  function propose() {
-    pg.proposals.tools.execute("read_deck", {});
-    const r = pg.proposals.tools.execute("propose_edits", {
+describe("an edit of the AI", () => {
+  const write = (text: string, baseVersion = pg.canvas.editor.version) =>
+    pg.callTool("edit_deck", { baseVersion, title: "見出し", edits: [{ type: "setPlainText", elementId: "title", text }] });
+  const editable = () => document.querySelector<HTMLElement>('.pg-canvas [contenteditable="true"]')!;
+  const compose = (type: string, data = "") =>
+    editable().dispatchEvent(Object.defineProperty(new CompositionEvent(type, { bubbles: true }), "data", { value: data }));
+
+  it("waits while the person composes text, and gives way to what they wrote", async () => {
+    pg.canvas.startEditing("title");
+    compose("compositionstart");
+    let done = false;
+    const written = write("AI").then((result) => {
+      done = true;
+      return result;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect([done, titleText()]).toEqual([false, "古い"]);
+    compose("compositionend", "変換");
+    expect(toolError(await written).code).toBe("edit-conflict");
+    expect(titleText()).toContain("変換");
+  });
+
+  it("tells the AI that the person is busy when they do not finish", async () => {
+    pg.canvas.startEditing("title");
+    compose("compositionstart");
+    const now = performance.now.bind(performance);
+    let skipped = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now() + skipped);
+    const written = write("AI");
+    skipped = 60_000;
+    expect(toolError(await written).code).toBe("editor-busy");
+    vi.restoreAllMocks();
+    compose("compositionend");
+  });
+
+  it("is taken back after a later edit of the person, and brings the deleted image back", async () => {
+    const image = { id: "photo", kind: "image", mimeType: "image/png", uri: "asset:photo", pixelWidth: 8, pixelHeight: 4 } as const;
+    const deck = createEmptyDeck();
+    deck.assets.push(image);
+    deck.slides.push(createSlide("keep"), createSlide("gone", [createImage("picture", "photo", createFrame(0, 0, 1000, 500))]));
+    const bytes = new Uint8Array([1, 2, 3]);
+    pg.dispose();
+    pg = createPlayground(document.body.appendChild(document.createElement("div")), { deck, images: { photo: bytes }, width: 960 });
+    const edits = [
+      { type: "deleteSlide", slideId: "gone" },
+      { type: "deleteAsset", assetId: "photo" },
+    ];
+    const { changeId } = toolValue(await pg.callTool("edit_deck", { baseVersion: pg.canvas.editor.version, title: "減らす", edits }));
+    pg.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "keep", props: { notes: "person" } }] });
+    expect(pg.tools.changes.revert(changeId)).toBe(true);
+    expect(pg.canvas.editor.deck.slides.map((slide) => [slide.id, slide.notes])).toEqual([
+      ["keep", "person"],
+      ["gone", ""],
+    ]);
+    expect(pg.canvas.images.bytes("photo")).toEqual(bytes);
+  });
+
+  it("shows in the AI tab, also in a document that opens later, and never lands in the one before", async () => {
+    const shown = () => [...pg.aside.querySelectorAll(".pg-change-title")].map((title) => title.textContent);
+    await write("一つ目");
+    await vi.waitFor(() => expect(shown()).toHaveLength(1));
+    // The card takes the change back through the tools of the document that is open.
+    [...pg.aside.querySelectorAll<HTMLButtonElement>(".pg-change-card button")].find((b) => b.textContent === "元に戻す")!.click();
+    await vi.waitFor(() => expect(pg.tools.changes.list()).toMatchObject([{ parts: [{ applied: false }] }]));
+    // The person took back what the agent wrote, so the agent reads the text again before it edits it.
+    await pg.callTool("read_deck", { elementIds: ["title"] });
+    const saved = pg.save();
+    const busy = vi.spyOn(pg, "personBusy", "get").mockReturnValue(true);
+    const late = write("遅い");
+    await pg.open(saved);
+    busy.mockRestore();
+    expect(toolError(await late).code).toBe("base-unavailable");
+    expect(pg.tools.changes.list()).toEqual([]);
+    await vi.waitFor(() => expect(shown()).toEqual([]));
+    // The agent read this version of the document before, and the new one starts at another.
+    expect(toolError(await write("古い版", 0)).code).toBe("base-unavailable");
+    await write("二つ目");
+    await vi.waitFor(() => expect(shown()).toHaveLength(1));
+    expect(titleText()).toBe("二つ目");
+  });
+
+  it("can be tried from the panel without an API", async () => {
+    const panel = new AssistantPanel(pg, async () => {
+      throw new Error("No request goes out.");
+    });
+    const input = document.querySelector<HTMLTextAreaElement>(".pg-json")!;
+    input.value = JSON.stringify({
       baseVersion: 0,
-      label: "変更",
+      title: "見出し",
       edits: [{ type: "setPlainText", elementId: "title", text: "新しい" }],
     });
-    expect(r.isError, r.content).toBe(false);
-  }
-
-  it("shows the proposed document with changed elements outlined, and blocks editing while previewing", () => {
-    new AssistantPanel(pg, scripted());
-    propose();
-    expect(document.querySelector(".pg-canvas .cx-run")?.textContent).toBe("新しい");
-    expect(document.querySelectorAll(".pg-changed")).toHaveLength(1);
-    expect(document.querySelector(".pg-proposal")?.hasAttribute("data-active")).toBe(true);
-    // Esc でプレビューを閉じると、元の文書に戻る。
-    document.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    expect(pg.canvas.previewId).toBeNull();
-    expect(document.querySelector(".pg-canvas .cx-run")?.textContent).toBe("古い");
-  });
-
-  it("rejects a proposal without changing the document", () => {
-    new AssistantPanel(pg, scripted());
-    propose();
-    const reject = [...document.querySelectorAll<HTMLButtonElement>(".pg-proposal button")].find((b) => b.textContent === "破棄")!;
-    reject.click();
-    expect(pg.proposals.tools.pending()).toEqual([]);
-    expect(titleText()).toBe("古い");
-    expect(document.querySelector(".pg-proposals")?.textContent).toContain("ありません");
-  });
-
-  it("keeps a proposal that arrives while the person edits text in the list and tells about it", () => {
-    new AssistantPanel(pg, scripted());
-    pg.canvas.startEditing("title");
-    propose();
-    expect(pg.canvas.previewId).toBeNull();
-    expect(pg.canvas.state.mode.kind).toBe("text");
-    expect(document.querySelector(".pg-proposal-notice")?.textContent).toContain("1 件");
-    expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(true);
-    pg.canvas.exitMode("text");
-    const preview = [...document.querySelectorAll<HTMLButtonElement>(".pg-proposal button")].find((b) => b.textContent === "プレビュー")!;
-    preview.click();
-    expect(pg.canvas.previewId).not.toBeNull();
-    expect(document.querySelector(".pg-proposal-notice")).toBeNull();
-    expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(false);
-  });
-
-  it("previews the proposal that a request from the prompt produces while the prompt has the focus", async () => {
-    const edit = { baseVersion: 0, label: "変更", edits: [{ type: "setPlainText", elementId: "title", text: "新しい" }] };
-    const panel = new AssistantPanel(
-      pg,
-      scripted(
-        () => call("t1", "read_deck", {}),
-        () => call("t2", "propose_edits", edit),
-        () => ({ texts: ["提案しました"], toolCalls: [], stop: "end" }),
-      ),
-    );
-    const prompt = document.querySelector<HTMLTextAreaElement>(".pg-prompt")!;
-    prompt.focus();
-    prompt.value = "タイトルを変えて";
-    await panel.ask();
-    expect(pg.canvas.previewId).not.toBeNull();
-    expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(false);
-  });
-
-  it("recognizes only its own tool calls even when a manual proposal overlaps a request", async () => {
-    const panel = new AssistantPanel(
-      pg,
-      scripted(
-        () => {
-          propose();
-          expect(pg.canvas.previewId).toBeNull();
-          document.querySelector<HTMLTextAreaElement>(".pg-json")!.value = "{}";
-          panel.proposeJson();
-          return call("own", "propose_edits", {
-            baseVersion: 0,
-            label: "依頼",
-            edits: [{ type: "setPlainText", elementId: "title", text: "回答" }],
-          });
-        },
-        () => ({ texts: [], toolCalls: [], stop: "end" }),
-      ),
-    );
-    const prompt = document.querySelector<HTMLTextAreaElement>(".pg-prompt")!;
-    prompt.focus();
-    prompt.value = "依頼";
-    await panel.ask();
-    expect(pg.canvas.state.proposal?.label).toBe("依頼");
-    expect(document.querySelector(".pg-proposal[data-new]")?.textContent).toContain("変更");
-  });
-
-  it("keeps the proposal of its own request in the list when the person works on the canvas meanwhile", async () => {
-    const edit = { baseVersion: 0, label: "変更", edits: [{ type: "setPlainText", elementId: "title", text: "新しい" }] };
-    const panel = new AssistantPanel(
-      pg,
-      scripted(
-        () => {
-          pg.canvas.startEditing("title");
-          return call("t1", "propose_edits", edit);
-        },
-        () => ({ texts: ["提案しました"], toolCalls: [], stop: "end" }),
-      ),
-    );
-    document.querySelector<HTMLTextAreaElement>(".pg-prompt")!.value = "タイトルを変えて";
-    await panel.ask();
-    expect(pg.canvas.previewId).toBeNull();
-    expect(pg.canvas.state.mode.kind).toBe("text");
-    expect(document.querySelector(".pg-proposal")?.hasAttribute("data-new")).toBe(true);
-  });
-
-  it("does not rebase the pending proposals or rebuild their list when only the view changes", () => {
-    new AssistantPanel(pg, scripted());
-    pg.canvas.startEditing("title");
-    for (const text of ["一", "二", "三"])
-      pg.proposals.tools.execute("propose_edits", {
-        baseVersion: 0,
-        label: text,
-        edits: [{ type: "setPlainText", elementId: "title", text }],
-      });
-    pg.canvas.exitMode("text");
-    pg.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s1", props: { notes: "メモ" } }] });
-    const list = document.querySelector(".pg-proposal");
-    const rebase = vi.spyOn(pg.canvas.editor, "propose");
-    pg.canvas.select(["title"]);
-    pg.canvas.select([]);
-    pg.canvas.view.setZoom(1.5);
-    expect(rebase).not.toHaveBeenCalled();
-    expect(document.querySelector(".pg-proposal")).toBe(list);
-  });
-
-  it("previews a proposal on the current document, and tells why one no longer applies", () => {
-    new AssistantPanel(pg, scripted());
-    pg.canvas.startEditing("title");
-    propose();
-    pg.canvas.exitMode("text");
-    // The person edits the same text after the proposal was made.
-    pg.canvas.editor.transact({ operations: [{ type: "deleteElement", elementId: "title" }] });
-    const buttons = () => [...document.querySelectorAll<HTMLButtonElement>(".pg-proposal button")];
-    expect(document.querySelector(".pg-proposal-conflict")?.textContent).toContain("反映できません");
-    expect(
-      buttons()
-        .filter((b) => b.disabled)
-        .map((b) => b.textContent),
-    ).toEqual(["プレビュー", "承認"]);
-    expect(pg.proposals.preview(pg.proposals.tools.pending()[0]!.id)).toBe(false);
-    expect(pg.canvas.previewId).toBeNull();
+    await panel.editJson();
+    expect(titleText()).toBe("新しい");
+    input.value = "{";
+    await panel.editJson();
+    expect(document.querySelector(".pg-log")!.textContent).toContain("JSON として読めません");
   });
 });
 

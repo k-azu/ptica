@@ -10,7 +10,6 @@ import {
   createTextBox,
   createTextRun,
 } from "@ptica/extension-office/model";
-import { createProposalSession } from "@ptica/llm-tools";
 import { afterEach, expect, it } from "vitest";
 
 const editors: SlideCanvas[] = [];
@@ -31,12 +30,10 @@ function setup() {
       ]),
     ],
   };
-  const proposals = createProposalSession();
-  const ui = new SlideCanvas(root, { editor: createDocumentEditor(deck, { document, createEditor: proposals.createEditor }) });
-  proposals.attach(ui);
+  const ui = new SlideCanvas(root, { editor: createDocumentEditor(deck, { document }) });
   editors.push(ui);
   ui.select(["t"]);
-  return { ui, root, deck, proposals };
+  return { ui, root, deck };
 }
 function clipboard(type: string, data = new DataTransfer(), target: Element = document.body) {
   const event = new ClipboardEvent(type, { bubbles: true, cancelable: true, clipboardData: data });
@@ -98,7 +95,7 @@ it("入力欄・エディタ外・フォーカスを失ったキャンバスの�
   expect(clipboard("paste", data).event.defaultPrevented).toBe(false);
   expect(ui.editor.deck).toBe(before);
 });
-it("文字編集中・IME変換中・提案プレビューではbody宛の操作を横取りしない", () => {
+it("leaves the clipboard events of the page alone while text is edited or composed", () => {
   const { ui, root } = setup();
   ui.focus();
   const data = clipboard("copy").data;
@@ -111,16 +108,4 @@ it("文字編集中・IME変換中・提案プレビューではbody宛の操作
   ui.focus();
   for (const type of ["copy", "cut", "paste"]) expect(clipboard(type, data).event.defaultPrevented).toBe(false);
   expect(ui.editor.deck).toBe(before);
-  const preview = setup();
-  preview.proposals.tools.execute("read_deck", {});
-  preview.proposals.tools.execute("propose_edits", {
-    baseVersion: preview.ui.editor.version,
-    label: "提案",
-    edits: [{ type: "addSlide", id: "preview" }],
-  });
-  expect(preview.ui.previewId).not.toBeNull();
-  preview.ui.focus();
-  const snapshot = preview.ui.editor.deck;
-  for (const type of ["copy", "cut", "paste"]) expect(clipboard(type, data).event.defaultPrevented).toBe(false);
-  expect(preview.ui.editor.deck).toBe(snapshot);
 });

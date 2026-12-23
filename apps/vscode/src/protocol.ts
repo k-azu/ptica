@@ -5,8 +5,8 @@
 import type { FontChoice } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
 import type { Deck, Diagnostic, ImageAsset, Operation } from "@ptica/extension-office/model";
-import type { HostDocument, ProposalPreview } from "@ptica/host-tools";
-import type { LayoutCommand } from "@ptica/llm-tools";
+import { type HostDocument, type TextMeasurement, ToolError } from "@ptica/host-tools";
+import type { ChangeComparison, ChangeEntry, LayoutCommand } from "@ptica/llm-tools";
 import Type, { type Static, type TSchema } from "typebox";
 import Value from "typebox/value";
 
@@ -30,13 +30,9 @@ const method = <A extends TSchema, R extends TSchema>(args: A, result: R) => ({ 
 const DocumentState = { deck: Opaque<StoredDeck>(), version: Type.Number(), images: Images };
 const Snapshot = Type.Object({
   ...DocumentState,
-  /** The proposal that the extension is accepting, if any. */
-  accepting: Type.Union([Type.String(), Type.Null()]),
   extensions: Capabilities,
   title: Type.String(),
   dirty: Type.Boolean(),
-  /** The pending proposals, so that a view that opens again can review, accept and discard them. */
-  proposals: Type.Array(Type.Object({ id: Type.String(), label: Type.String() })),
 });
 export type Snapshot = Static<typeof Snapshot>;
 const DocumentPatch = Type.Object({
@@ -46,16 +42,14 @@ const DocumentPatch = Type.Object({
   images: Images,
 });
 export type DocumentPatch = Static<typeof DocumentPatch>;
-const Decision = Type.Object({ id: Type.String(), reviewedVersion: Type.Optional(Type.Number()) });
-
 /** The requests that the view sends and the extension host handles. */
 export const hostMethods = {
   state: method(None, Snapshot),
   ready: method(None, Done),
-  showProposal: method(Type.Object({ id: Type.String() }), Done),
   transact: method(
     Type.Object({ baseVersion: Type.Number(), operations: Operations, images: Images, mergeKey: Type.Optional(Type.String()) }),
-    Type.Object({ version: Type.Number() }),
+    /** The operations that the host committed, when its rules made something else of the edit. */
+    Type.Object({ version: Type.Number(), operations: Type.Optional(Type.Immutable(Operations)) }),
   ),
   undo: method(None, Done),
   redo: method(None, Done),
@@ -67,8 +61,15 @@ export const hostMethods = {
   importPptx: method(None, Done),
   open: method(None, Done),
   exportPptx: method(None, Done),
-  accept: method(Decision, Done),
-  reject: method(Decision, Done),
+  /** What agents changed, the change written last first, with what the document says about each part. */
+  changes: method(None, Type.Array(Opaque<ChangeEntry>())),
+  /** A change with the operations that take each part back from the document at its version. Null when there is none. */
+  compareChange: method(Type.Object({ id: Type.String() }), Type.Union([Opaque<ChangeComparison>(), Type.Null()])),
+  /**
+   * Takes a change back, whole or only the parts with the given keys. The document arrives as any other change. False
+   * when none of it was in the document any more.
+   */
+  revertChange: method(Type.Object({ id: Type.String(), keys: Type.Optional(Type.Array(Type.String())) }), Type.Boolean()),
 };
 
 const ImageInfo = { mimeType: Type.Unsafe<ImageAsset["mimeType"]>(Type.String()), pixelWidth: Type.Number(), pixelHeight: Type.Number() };
@@ -98,27 +99,24 @@ export const viewMethods = {
     Type.Object({ deck: Opaque<StoredDeck>(), command: Opaque<LayoutCommand>() }),
     Type.Object({ images: Images, operations: Operations }),
   ),
-  measure: method(Opaque<ProposalPreview>(), Operations),
+  measure: method(Opaque<TextMeasurement>(), Operations),
   prepare_imported_tables: method(Opaque<StoredDeck>(), Operations),
 };
 
 /** The messages that the extension host sends to the view on its own. */
 const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("state"), state: Snapshot }),
-  Type.Object({ kind: Type.Literal("accepting"), id: Type.Union([Type.String(), Type.Null()]) }),
   Type.Object({ kind: Type.Literal("patch"), patch: DocumentPatch }),
   Type.Object({ kind: Type.Literal("file_state"), title: Type.String(), dirty: Type.Boolean() }),
   Type.Object({ kind: Type.Literal("focus_canvas") }),
   Type.Object({ kind: Type.Literal("release_image"), id: Type.String() }),
+  /**
+   * An agent wrote to `slides` for the change `arrived`, or the document changed in a way that can move what is left of
+   * the changes. The view asks for `changes`, once for the messages that come while it waits for the answer.
+   */
   Type.Object({
-    kind: Type.Literal("proposal"),
-    id: Type.String(),
-    /** The proposal that this one revises, which the view replaces in its review and list. */
-    replaces: Type.Optional(Type.String()),
-    label: Type.String(),
-    version: Type.Number(),
-    proposal: Opaque<ProposalPreview>(),
-    images: Images,
+    kind: Type.Literal("changes"),
+    arrived: Type.Optional(Type.Object({ id: Type.String(), slides: Type.Array(Type.String()) })),
   }),
 ]);
 export type HostEvent = Static<typeof HostEvent>;
@@ -212,6 +210,6 @@ export function viewError(code: string, message: string): Error & { code: string
 /** The error part of a reply: the message without the error type, such as "Error:", and the code if the error has one. */
 export function replyError(error: unknown): Pick<Reply, "error" | "code"> {
   if (!(error instanceof Error)) return { error: String(error) };
-  const { code } = error as Error & { code?: unknown };
+  const { code } = error instanceof ToolError ? error.body : (error as Error & { code?: unknown });
   return { error: error.message, ...(typeof code === "string" ? { code } : {}) };
 }

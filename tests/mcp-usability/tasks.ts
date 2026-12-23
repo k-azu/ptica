@@ -13,6 +13,7 @@ import {
   points,
 } from "@ptica/extension-office/model";
 
+import { changeRequests, isChangeTask } from "./changes.ts";
 import { documentRequests, gradeDocumentTask, isDocumentTask } from "./documents.ts";
 import { type Language, phrases } from "./language.ts";
 import { gradeOverflow, overflowRequest } from "./overflow.ts";
@@ -28,6 +29,7 @@ export const requests = {
     "repair-overflow": overflowRequest.en,
     ...workflowRequests.en,
     ...documentRequests.en,
+    ...changeRequests.en,
   },
   ja: {
     "native-chart":
@@ -37,6 +39,7 @@ export const requests = {
     "repair-overflow": overflowRequest.ja,
     ...workflowRequests.ja,
     ...documentRequests.ja,
+    ...changeRequests.ja,
   },
 } as const satisfies Record<Language, Record<string, string>>;
 export type Task = keyof (typeof requests)["en"];
@@ -66,6 +69,8 @@ export function grade(task: Task, before: Deck, after: Deck, language: Language 
   const words = phrases[language];
   if (task === "repair-overflow") return gradeOverflow(before, after);
   if (isDocumentTask(task)) return gradeDocumentTask(task, before, after, language);
+  // A task about the changes is graded on the changes that the document lists too, which run.ts reads from the page.
+  if (isChangeTask(task)) return ["Grade this task with gradeChange."];
   if (task !== "native-chart" && task !== "concurrent-notes") return gradeWorkflow(task, before, after, language);
   const slide = after.slides.find((s) => s.id === "support");
   if (!slide) return ["The target slide is missing."];
@@ -104,11 +109,4 @@ export function grade(task: Task, before: Deck, after: Deck, language: Language 
     expected.slides[0]!.elements.splice(slide.elements.indexOf(chart), 0, chart);
   }
   return isDeepStrictEqual(expected, after) ? [] : ["Unrequested changes elsewhere in the deck."];
-}
-
-/** Record whether the final line names an issued proposal. The review queue separately determines which document can be graded. */
-export function reportedProposal(answer: string, issued: readonly string[]): string | undefined {
-  const last = answer.trim().split(/\r?\n/).at(-1)?.trim() ?? "";
-  const id = last.replace(/^(`|\*\*)(.+)\1$/, "$2");
-  return issued.includes(id) ? id : undefined;
 }

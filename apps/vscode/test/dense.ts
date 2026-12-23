@@ -57,7 +57,7 @@ async function measureInput(root: vscode.Uri, browser: Browser, name: string, co
             "フレーム",
             f.url(),
             await f
-              .locator("#error")
+              .locator("#error, .pg-notice")
               .textContent({ timeout: 100 })
               .catch(() => "なし"),
           );

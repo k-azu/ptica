@@ -1,6 +1,5 @@
-// The text that an agent receives from propose_edits, read_deck, inspect_slide and render_slide, through the conversion
-// of the shipped MCP server. The tools state the version and the proposal in the same order, so that an agent finds them
-// in the same place, and status is always the state of the proposal.
+// The text that an agent receives from edit_deck, read_deck, inspect_slide and render_slide, through the conversion of the
+// shipped MCP server. Every result starts with the version, so that an agent finds it in the same place.
 import { Editor } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { callHostTool, DocumentSession, type HostDocument, type HostWorkspace } from "@ptica/host-tools";
@@ -16,10 +15,9 @@ function setup() {
   deck.slides.push(createSlide("s1"), createSlide("s2"));
   const session = new DocumentSession(documentSdk(), deck, async () => true);
   const host: HostDocument = {
-    editor: session.editor,
-    tools: session.tools,
-    proposal: (id) => session.proposal(id),
-    prepareProposal: (id) => session.prepareProposal(id),
+    session,
+    settle: async () => {},
+    measure: async () => [],
     // Hosts repeat the version that they were given, which the result states once.
     inspect: async (_deck, _slideId, version) => ({ version, issues: [], textMeasured: true }),
     render: async (_deck, slideId, version) => ({ version, mimeType: "image/png", data: slideId }),
@@ -29,7 +27,6 @@ function setup() {
       throw new Error("No images in this test.");
     },
     releaseImage: () => {},
-    proposed: async () => {},
   };
   const workspace: HostWorkspace = {
     reference: createDeckTools(new Editor(createEmptyDeck(), { extensions: documentExtensions() })),
@@ -37,12 +34,11 @@ function setup() {
     createDocument: async (input) => input,
     openDocument: async (document) => ({ document }),
     document: async () => host,
-    proposalDocument: () => DOCUMENT,
   };
   /** The content that the agent receives for a call. */
   const call = async (name: string, args: Record<string, unknown>) =>
     toolContent(name, await callHostTool(workspace, name, { document: DOCUMENT, ...args })).content;
-  return { session, call };
+  return { call };
 }
 
 const text = (content: McpContent[], index = 0) => {
@@ -52,45 +48,22 @@ const text = (content: McpContent[], index = 0) => {
 };
 const edit = (id: string) => ({ type: "addTextBox", slideId: "s1", id, rect: { x: 10, y: 10, width: 200, height: 40 }, text: id });
 
-it("states the version and the proposal first, in the same order, in propose_edits, read_deck, inspect_slide and render_slide", async () => {
-  const { session, call } = setup();
-  const first = text(await call("propose_edits", { baseVersion: 0, label: "First", edits: [edit("a")] }));
-  const pending = { version: 0, proposalId: first.proposalId, status: "pending" };
-  expect(Object.entries(first).slice(0, 3)).toEqual(Object.entries(pending));
+it("states the version first in edit_deck, revert_change, read_deck, inspect_slide and render_slide", async () => {
+  const { call } = setup();
+  const edited = text(await call("edit_deck", { baseVersion: 0, title: "First", edits: [edit("a")] }));
+  expect(Object.entries(edited).slice(0, 2)).toEqual([
+    ["version", 1],
+    ["changeId", expect.any(String)],
+  ]);
   for (const [name, args] of [
     ["read_deck", { slideId: "s1" }],
     ["inspect_slide", { slideId: "s1" }],
     ["render_slide", { slideId: "s1" }],
     ["inspect_slide", {}],
     ["render_slide", { slideIds: ["s1", "s2"] }],
-  ] as const) {
-    const head = text(await call(name, { ...args, proposalId: first.proposalId }));
-    expect(Object.entries(head).slice(0, 3), name).toEqual(Object.entries(pending));
-  }
-
-  const revised = text(await call("propose_edits", { baseVersion: 0, proposalId: first.proposalId, label: "Revised", edits: [edit("b")] }));
-  await session.accept(revised.proposalId as string);
-  const later = text(await call("propose_edits", { baseVersion: 1, label: "Later", edits: [edit("c")] }));
-  await session.accept(later.proposalId as string);
-  // The accepted revision, read by the ID that it replaced, after the document moved on to version 2.
-  const accepted = {
-    proposalId: revised.proposalId,
-    status: "accepted",
-    followedFrom: first.proposalId,
-    acceptedVersion: 1,
-    nextBaseVersion: 2,
-  };
-  const read = text(await call("read_deck", { slideId: "s1", proposalId: first.proposalId }));
-  expect(Object.entries(read).slice(0, 6)).toEqual(Object.entries({ version: 2, ...accepted }));
-  for (const [name, args] of [
-    ["inspect_slide", { slideId: "s1" }],
-    ["render_slide", { slideId: "s1" }],
-    ["render_slide", { slideIds: ["s1", "s2"] }],
-  ] as const) {
-    const head = text(await call(name, { ...args, proposalId: first.proposalId }));
-    // inspect_slide and render_slide show the accepted version and name the current one.
-    expect(Object.entries(head).slice(0, 7), name).toEqual(Object.entries({ version: 1, latestVersion: 2, ...accepted }));
-  }
+  ] as const)
+    expect(Object.entries(text(await call(name, args)))[0], name).toEqual(["version", 1]);
+  expect(Object.entries(text(await call("revert_change", { changeId: edited.changeId })))[0]).toEqual(["version", 2]);
 });
 
 it("gives each image of render_slide the text of its slide, without the image data", async () => {

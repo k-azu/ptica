@@ -100,6 +100,32 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
   return rebaseFrom(start, proposal, current);
 }
 
+/** The targets that an edit of `after` could write over: those that differ from `before`, without the deleted ones. */
+export function changedTargets(before: Deck, after: Deck): string[] {
+  if (before === after) return [];
+  const [from, to] = [index(before), index(after)];
+  return [...changed(from, to)].filter((target) => target.startsWith("deck:") || to.holders.has(target) || to.orders.has(target));
+}
+
+/**
+ * The conflicts of operations with changes that `deck` holds already, but that the author of the operations does not know
+ * of. `unknown` tells whether a target, as {@link changedTargets} names it, has such a change.
+ */
+export function unknownConflicts(deck: Deck, operations: readonly Operation[], unknown: (target: string) => boolean): Conflict[] {
+  const steps = [deck];
+  for (const op of operations) steps.push(applyOperation(steps.at(-1)!, op).deck);
+  const { at, changedBy } = trace(steps);
+  return [...changed(at(0), at(operations.length))]
+    .filter(unknown)
+    .map((target) => ({
+      index: changedBy(target),
+      code: "concurrent-edit" as const,
+      target,
+      message: `${sentence(describe(target, at(0)))} was changed concurrently.`,
+    }))
+    .sort((x, y) => x.index - y.index);
+}
+
 /**
  * Rebases operations written for `start` onto `current`, whatever made the difference between them. Only the two
  * documents count, as in rebase. `start` can be a document that no version had, such as that of a view with edits of

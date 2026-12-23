@@ -3,26 +3,23 @@ import { expect, it } from "vitest";
 import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
-it("スキーマと例から番号を提案でき、未承認の設定・番号を読み、承認とUndoできる", () => {
+it("numbers the pages with the example of the schema, reads the numbers back, and one undo removes them", () => {
   const deck = createEmptyDeck();
   deck.slides = [createSlide("cover"), createSlide("body")];
   const e = new Editor(deck),
     tools = createDeckTools(e);
   const help = toolValue(tools.execute("get_edit_schema", { type: "setPageNumbering" }));
   expect(help.example).toMatchObject({ enabled: true, start: 0, hideFirst: true });
-  const proposal = tools.execute("propose_edits", {
+  const result = tools.execute("edit_deck", {
     baseVersion: 0,
-    label: "番号",
+    title: "番号",
     edits: [help.example, { type: "addSlide", id: "end" }],
   });
-  expect(proposal.isError, proposal.content).toBe(false);
-  const proposalId = toolValue(proposal).proposalId;
-  const preview = toolValue(tools.execute("read_deck", { proposalId, includeElements: true }));
+  expect(result.isError, result.content).toBe(false);
+  const preview = toolValue(tools.execute("read_deck", { includeElements: true }));
   expect(preview.pageNumbering).toEqual({ enabled: true, start: 0 });
   expect(preview.slides[0].elements[0].pageNumber).toEqual({ visible: false });
   expect(preview.slides[2].elements[0].text).toBe("2");
-  expect(e.deck).toEqual(deck);
-  expect(tools.accept(proposalId).ok).toBe(true);
   expect(pageNumberElement(e.deck.slides[1]!)!.pageNumber!.visible).toBe(true);
   expect(e.undo()?.ok).toBe(true);
   expect(e.deck).toEqual(deck);

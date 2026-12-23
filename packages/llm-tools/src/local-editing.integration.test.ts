@@ -1,6 +1,5 @@
 import { createEmptyDeck, createSlide, Editor } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { toolValue } from "../../../tests/fixtures/tool-results.ts";
 import { createDeckTools } from "./index.ts";
 
 function setup() {
@@ -8,17 +7,16 @@ function setup() {
   deck.slides.push({ ...createSlide("source"), notes: "元のノート" }, createSlide("blank"));
   const editor = new Editor(deck);
   const tools = createDeckTools(editor);
-  const propose = (edits: unknown[]) => tools.execute("propose_edits", { baseVersion: editor.version, label: "局所編集", edits });
+  const editDeck = (edits: unknown[]) => tools.execute("edit_deck", { baseVersion: editor.version, title: "局所編集", edits });
   const apply = (...edits: unknown[]) => {
-    const result = propose(edits);
+    const result = editDeck(edits);
     expect(result.isError, result.content).toBe(false);
-    expect(tools.accept(toolValue(result).proposalId).ok).toBe(true);
   };
-  return { editor, tools, propose, apply };
+  return { editor, tools, editDeck, apply };
 }
 
 it("表の末尾にセルIDを指定せず、行の追加と数値の入力を同時にできる", () => {
-  const { editor, apply, propose } = setup();
+  const { editor, apply, editDeck } = setup();
   apply({
     type: "addTable",
     slideId: "source",
@@ -34,7 +32,7 @@ it("表の末尾にセルIDを指定せず、行の追加と数値の入力を�
   const before = editor.deck;
   const original = before.slides[0]!.elements[0]!;
   if (original.type !== "table") throw new Error("Table not found.");
-  expect(propose([{ type: "insertTableRow", elementId: "table", values: ["項目", 12, 20] }]).isError).toBe(true);
+  expect(editDeck([{ type: "insertTableRow", elementId: "table", values: ["項目", 12, 20] }]).isError).toBe(true);
   expect(editor.deck).toBe(before);
   apply({ type: "insertTableRow", elementId: "table", height: 28, values: ["資料", 0] });
   const table = editor.deck.slides[0]!.elements[0]!;
@@ -58,7 +56,7 @@ it("表の末尾にセルIDを指定せず、行の追加と数値の入力を�
 });
 
 it("指定セルの一致した数字だけを置換し、段落・書式・隣の値を保つ", () => {
-  const { editor, propose, apply } = setup();
+  const { editor, editDeck, apply } = setup();
   apply({
     type: "addTable",
     slideId: "source",
@@ -70,7 +68,7 @@ it("指定セルの一致した数字だけを置換し、段落・書式・隣�
   const before = editor.deck.slides[0]!.elements[0]!;
   if (before.type !== "table") throw new Error("Table not found.");
   const edit = { type: "replaceAllText", slideId: "source", elementId: "table", cellId: "table.r0c0", query: "~32%", replacement: "~35%" };
-  expect(propose([{ ...edit, query: "~99%" }]).isError).toBe(true);
+  expect(editDeck([{ ...edit, query: "~99%" }]).isError).toBe(true);
   apply(edit);
   const after = editor.deck.slides[0]!.elements[0]!;
   if (after.type !== "table") throw new Error("Table not found.");
@@ -82,14 +80,14 @@ it("指定セルの一致した数字だけを置換し、段落・書式・隣�
 });
 
 it("元のタイトル要素IDを使って、名前を変えた複製だけを作る", () => {
-  const { editor, apply, propose } = setup();
+  const { editor, apply, editDeck } = setup();
   apply({
     type: "addContent",
     slideId: "source",
     content: { type: "text", id: "heading", text: "元の見出し", width: 200, height: 32, bold: true },
   });
   const before = editor.deck.slides[0]!;
-  expect(propose([{ type: "duplicateSlide", slideId: "blank", title: { elementId: "heading", text: "新版" } }]).isError).toBe(true);
+  expect(editDeck([{ type: "duplicateSlide", slideId: "blank", title: { elementId: "heading", text: "新版" } }]).isError).toBe(true);
   apply({ type: "duplicateSlide", slideId: "source", id: "copy", title: { elementId: "heading", text: "新版" } });
   expect(editor.deck.slides.map(({ id }) => id)).toEqual(["source", "copy", "blank"]);
   expect(editor.deck.slides[0]).toEqual(before);
@@ -100,7 +98,7 @@ it("元のタイトル要素IDを使って、名前を変えた複製だけを�
 });
 
 it("既存の白紙に構造付きで配置してノートを保持し、要素の入ったページへの上書きは拒否する", () => {
-  const { editor, apply, propose } = setup();
+  const { editor, apply, editDeck } = setup();
   const layout = {
     type: "absolute",
     x: 0,
@@ -108,17 +106,17 @@ it("既存の白紙に構造付きで配置してノートを保持し、要素�
     children: [{ type: "text", id: "card", text: "指標", x: 90, y: 90, width: 110, height: 45 }],
   };
   const edit = { type: "composeSlide", slideId: "source", layout };
-  expect(propose([{ ...edit, id: "new" }]).isError).toBe(true);
+  expect(editDeck([{ ...edit, id: "new" }]).isError).toBe(true);
   apply(edit);
   expect(editor.deck.slides.map(({ id }) => id)).toEqual(["source", "blank"]);
   expect(editor.deck.slides[0]).toMatchObject({ notes: "元のノート", layout: { type: "absolute" }, elements: [{ id: "card" }] });
-  expect(propose([{ ...edit, layout: { ...layout, children: [{ ...layout.children[0], id: "card2" }] } }]).isError).toBe(true);
+  expect(editDeck([{ ...edit, layout: { ...layout, children: [{ ...layout.children[0], id: "card2" }] } }]).isError).toBe(true);
   expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck.slides[0]).toMatchObject({ notes: "元のノート", elements: [] });
 });
 
 it("同じ図形内の段落に異なる文字サイズを設定できる", () => {
-  const { editor, apply, propose } = setup();
+  const { editor, apply, editDeck } = setup();
   const content = {
     type: "shape",
     id: "badge",
@@ -129,7 +127,7 @@ it("同じ図形内の段落に異なる文字サイズを設定できる", () =
     fill: "accent1",
     paragraphs: [{ text: "参加人数" }, { text: "50人", fontSize: 36, bold: true }],
   };
-  expect(propose([{ type: "addContent", slideId: "blank", content: { ...content, text: "重複" } }]).isError).toBe(true);
+  expect(editDeck([{ type: "addContent", slideId: "blank", content: { ...content, text: "重複" } }]).isError).toBe(true);
   apply({ type: "addContent", slideId: "blank", content });
   expect(editor.deck.slides[1]!.elements[0]).toMatchObject({
     text: {

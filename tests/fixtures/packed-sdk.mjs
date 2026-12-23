@@ -72,4 +72,20 @@ const loaded = sdk.loadDocument(saved);
 assert.equal(loaded.deck.slides.length, 1);
 assert.deepEqual(loadDocument(saveDocument(editor.deck, {})).deck, loaded.deck);
 const session = new DocumentSession(sdk, loaded.deck, async () => true);
-assert.ok(hostToolDefinitions(session.tools).tools.length > 0);
+assert.ok(hostToolDefinitions(createDeckTools(session.editor)).tools.length > 0);
+
+// An agent's write goes into the document at once, and taking it back keeps the edit that followed it.
+const written = await session.run(
+  "edit_deck",
+  {
+    baseVersion: session.editor.version,
+    title: "Title",
+    edits: [{ type: "setPlainText", elementId: "title", text: "Agent edit" }],
+  },
+  {},
+);
+assert.equal(written.ok, true, written.error?.message);
+assert.deepEqual(slideText(session.editor.deck), ["Agent edit", "Human edit"]);
+await session.apply(setPlainText(session.editor.deck, { elementId: "body" }, "Later edit"), session.editor.version);
+assert.equal(await session.revert(session.changes.list()[0].id), true);
+assert.deepEqual(slideText(session.editor.deck), ["Reviewed", "Later edit"]);

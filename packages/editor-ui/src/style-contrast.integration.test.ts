@@ -85,7 +85,7 @@ it("keeps white text on the accent at 4.5:1 on the primary button", () => {
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(
     ([, , body]) => body!.includes("color: #fff;") && /background: [^;]*var\(--pg-accent\)/.test(body!),
   );
-  expect(rules.map(([, selector]) => selector!.trim())).toEqual([".ptica-editor .pg-primary,\n.pg-review .pg-primary"]);
+  expect(rules.map(([, selector]) => selector!.trim())).toEqual([".ptica-editor .pg-primary"]);
   for (const [, selector, body] of rules) {
     const match = /background: color-mix\(in srgb, var\(--pg-accent\) (\d+)%, (#[0-9a-f]{3,6})\);/.exec(body!);
     const background = match ? mix(fallback("pg-accent"), hex(match[2]!), Number(match[1]) / 100) : fallback("pg-accent");

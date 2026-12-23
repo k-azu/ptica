@@ -1,50 +1,47 @@
 // The definitions and calls of the tools that a host offers to AI over MCP. The VS Code extension and the headless page
 // of the evaluation use this same layer, so the evaluation measures the interface that ships: the definitions, the
-// checks of input, the targets of proposals and the shape of errors.
+// checks of input, how an agent's edit reaches the document and the shape of errors.
 // The host implements listing, rendering, measuring and importing images as HostWorkspace and HostDocument. This layer
 // uses no API of VS Code, of Node.js or of the DOM.
-import type { Editor } from "@ptica/core";
-import type { Deck, Operation, Proposal, SlideIssue } from "@ptica/core/app-api";
+import type { Deck, Operation, SlideIssue } from "@ptica/core/app-api";
 import {
-  DeckToolError,
+  type DeckToolError,
   type DeckTools,
   type LayoutCommand,
-  proposalMetadata,
   type ToolDefinition,
   type ToolOutcome,
   withEditSuggestions,
 } from "@ptica/llm-tools";
 import { type Static, type TSchema, Type } from "typebox";
-import { type ImportedImage, imagePaths, originalEditPositions, withImportedImages } from "./image-paths.ts";
-import { type ImageProposalInput, imageProposalRect, ProposeImageInput } from "./image-proposal.ts";
+import { type ImportedImage, imagePaths, withAssetIds } from "./image-paths.ts";
+import { type InsertImage, InsertImageInput, imageRect } from "./insert-image.ts";
+import type { DocumentSession } from "./session.ts";
 import { ToolError, toolError } from "./tool-error.ts";
 import { checkInput, publicSchema } from "./tool-input.ts";
 import { uniqueId } from "./unique-id.ts";
-import { layoutDeck, viewDeck } from "./view-data.ts";
+import { layoutDeck, type TextMeasurement, textMeasurement, viewDeck } from "./view-data.ts";
 
 export const MAX_BATCH_SLIDES = 30;
 
-/** One open document. Before returning it, the host commits pending input on screen and makes sure the document is in sync. */
+/** One open document, with what the host does on its screen for a call. */
 export interface HostDocument {
-  readonly editor: Editor;
-  readonly tools: DeckTools;
-  /** The pending proposal rebased onto the current version, before measurement. Throws a ToolError with the reason when it cannot be used. */
-  proposal(id: string): Proposal;
-  /** The pending proposal rebased onto the current version and measured against its text. */
-  prepareProposal(id: string): Promise<Proposal>;
+  readonly session: DocumentSession;
+  /**
+   * Waits until the person neither composes text nor drags, and what they entered is in the session. Throws editor-busy
+   * when that takes too long. A call waits before it reads the document and again before it writes.
+   */
+  settle(): Promise<void>;
   inspect(deck: Deck, slideId: string, version: number): Promise<{ issues: SlideIssue[] } & Record<string, unknown>>;
   render(deck: Deck, slideId: string, version: number, width: number): Promise<{ mimeType: string; data: string }>;
   listFonts(families: string[] | undefined): Promise<unknown>;
-  /** Measures and expands a layout command. Keeps imported images until approval and returns the IDs used to discard them. */
+  /** Measures and expands a layout command. Keeps the images that it makes until releaseImage, and returns their IDs. */
   layout(deck: Deck, command: LayoutCommand): Promise<{ operations: Operation[]; staged: string[] }>;
-  /** Reads a workspace image and keeps it outside the document until approval. */
-  stageImage(path: string, baseVersion: number): Promise<ImportedImage>;
+  /** The operations that fit the text of a write to its box, or the box to it. */
+  measure(write: TextMeasurement): Promise<Operation[]>;
+  /** Reads a workspace image and keeps it until releaseImage. The session's write gives the document those that it uses. */
+  stageImage(path: string): Promise<ImportedImage>;
+  /** The call that read the image has ended, whether the document uses the image by now or not. */
   releaseImage(id: string): void;
-  /**
-   * Tells the user on screen that a proposal is ready. replaced is the proposal it revises, if any, so that a view
-   * showing that one can show the revision in its place.
-   */
-  proposed(proposalId: string, replaced?: string): Promise<void>;
 }
 
 export interface HostWorkspace {
@@ -56,8 +53,6 @@ export interface HostWorkspace {
   openDocument(document: string): Promise<unknown>;
   /** The open document. Throws a document-not-open error when it is not open. */
   document(uri: string): Promise<HostDocument>;
-  /** The URI of the document that holds the proposal ID, or undefined. Proposal IDs are unique across documents. */
-  proposalDocument(id: string): string | undefined;
 }
 
 export type McpToolDefinition = { name: string; description: string; inputSchema: Record<string, unknown> };
@@ -67,8 +62,7 @@ const slideView = {
   document: DocumentUri,
   slideId: Type.Optional(Type.String()),
   slideIds: Type.Optional(Type.Array(Type.String(), { minItems: 1, maxItems: MAX_BATCH_SLIDES, uniqueItems: true })),
-  proposalId: Type.Optional(Type.String()),
-  version: Type.Optional(Type.Integer({ minimum: 0, description: "Expected document version returned by read_deck or propose_edits" })),
+  version: Type.Optional(Type.Integer({ minimum: 0, description: "Expected document version returned by read_deck or edit_deck" })),
 };
 const InspectSlideInput = Type.Object(slideView, { additionalProperties: false });
 const RenderSlideInput = Type.Object(
@@ -78,8 +72,8 @@ const RenderSlideInput = Type.Object(
 const viewDescription = (render: boolean) =>
   `${
     render
-      ? "Return a slide PNG and inspection issues from the same version. Use proposalId to preview edits. Superseded proposals follow the latest replacement, and accepted proposals show the document immediately after acceptance."
-      : "Inspect slide bounds, text overflow, overlapping lines within a text frame, and stretched images. Dimensions and overflow use points. proposalId also works after acceptance. Pass suggestions[].edit directly to propose_edits when present."
+      ? "Return a slide PNG and inspection issues from the same version. Check your edits with it."
+      : "Inspect slide bounds, text overflow, overlapping lines within a text frame, and stretched images. Dimensions and overflow use points. Pass suggestions[].edit directly to edit_deck when present."
   } Use slideId for one slide, slideIds for several, or omit both to ${
     render ? "render" : "inspect"
   } all slides (up to ${MAX_BATCH_SLIDES}) at the same version. Supply version to reject a stale request.`;
@@ -105,12 +99,12 @@ function hostTool<T extends TSchema>(
 }
 
 const HOST_TOOLS: HostTool[] = [
-  hostTool("propose_image", {
+  hostTool("insert_image", {
     description:
-      "Propose inserting a workspace PNG, JPEG, GIF, or SVG. path is relative to the document workspace or absolute within it. Maximum 20 MiB. frame is a box in points that the image fits in proportionally: mode contain (default) centers the whole image in it, and cover crops the image to fill it. Without frame, the image is centered and scaled to fit 70% of the slide's width and height. crop selects a region in original pixels. To give the image other proportions, pass both width and height to updateContent for the placed image. Supply proposalId to revise a pending proposal. Files are saved on approval.",
-    input: ProposeImageInput,
-    message: "Supply baseVersion, slideId, path, and valid image insertion options.",
-    run: (workspace, input) => inDocument(workspace, input, (host) => propose(host, { image: input })),
+      "Insert a workspace PNG, JPEG, GIF, or SVG, as edit_deck does with edits. path is relative to the document workspace or absolute within it. Maximum 20 MiB. frame is a box in points that the image fits in proportionally: mode contain (default) centers the whole image in it, and cover crops the image to fill it. Without frame, the image is centered and scaled to fit 70% of the slide's width and height. crop selects a region in original pixels. To give the image other proportions, pass both width and height to updateContent for the placed image.",
+    input: InsertImageInput,
+    message: "Supply baseVersion, slideId, path, title, and valid image insertion options.",
+    run: (workspace, input) => inDocument(workspace, input.document, (host) => insertImage(host, input)),
   }),
   hostTool("list_documents", {
     description:
@@ -121,7 +115,7 @@ const HOST_TOOLS: HostTool[] = [
   }),
   hostTool("create_document", {
     description:
-      "Create and open a .ptica slide document at a new workspace path, e.g. slides/report.ptica. Use propose_edits to change its content.",
+      "Create and open a .ptica slide document at a new workspace path, e.g. slides/report.ptica. Use edit_deck to change its content.",
     input: Type.Object(
       {
         path: Type.String(),
@@ -160,20 +154,20 @@ const HOST_TOOLS: HostTool[] = [
       { additionalProperties: false },
     ),
     message: "Supply up to 100 font family names of at most 200 characters each.",
-    run: (workspace, input) => inDocument(workspace, input, (host) => host.listFonts(input.families)),
+    run: (workspace, input) => inDocument(workspace, input.document, (host) => host.listFonts(input.families)),
   }),
   hostTool("inspect_slide", {
     description: viewDescription(false),
     input: InspectSlideInput,
     message: "Use slideId for one slide or slideIds for distinct slide IDs. See diagnostics for the input location.",
-    run: (workspace, input) => inDocument(workspace, input, (host) => viewSlides(host, "inspect_slide", input)),
+    run: (workspace, input) => inDocument(workspace, input.document, (host) => viewSlides(host, "inspect_slide", input)),
   }),
   hostTool("render_slide", {
     description: viewDescription(true),
     input: RenderSlideInput,
     message:
       "Use slideId for one slide or slideIds for distinct slide IDs. Render width must be 64–2048. See diagnostics for the input location.",
-    run: (workspace, input) => inDocument(workspace, input, (host) => viewSlides(host, "render_slide", input)),
+    run: (workspace, input) => inDocument(workspace, input.document, (host) => viewSlides(host, "render_slide", input)),
   }),
 ];
 
@@ -227,63 +221,24 @@ async function onDocument(workspace: HostWorkspace, name: string, args: unknown)
   if (!args || typeof args !== "object" || !("document" in args) || typeof args.document !== "string")
     throw invalid("Specify the target document.");
   const { document, ...input } = args as Record<string, unknown> & { document: string };
-  return inDocument(workspace, { document, proposalId: input.proposalId }, (host) => propose(host, { name, input }));
+  return inDocument(workspace, document, (host) => (name === "edit_deck" ? editDeck(host, input) : callDeckTool(host, name, input)));
 }
 
-/** Runs a call on the open document. A proposal that the document lacks may belong to another one, which the error names. */
-async function inDocument<T>(
-  workspace: HostWorkspace,
-  { document, proposalId }: { document: string; proposalId?: unknown },
-  run: (host: HostDocument) => Promise<T>,
-): Promise<T> {
+/** Runs a call on the open document, once the person's input is in it. */
+async function inDocument<T>(workspace: HostWorkspace, document: string, run: (host: HostDocument) => Promise<T>): Promise<T> {
   const host = await workspace.document(document);
-  try {
-    return await run(host);
-  } catch (error) {
-    throw otherDocumentProposal(workspace, document, proposalId, error);
-  }
-}
-
-/** When the proposal ID belongs to another document, names that document instead of only reporting a missing proposal. */
-function otherDocumentProposal(workspace: HostWorkspace, document: string, proposalId: unknown, error: unknown): unknown {
-  if (typeof proposalId !== "string" || !(error instanceof ToolError) || error.body.code !== "proposal-unknown") return error;
-  const owner = workspace.proposalDocument(proposalId);
-  if (owner === undefined || owner === document) return error;
-  return toolError("proposal-other-document", `Proposal ${proposalId} belongs to another document. Set document to ${owner}.`, {
-    document: owner,
-    proposalId,
-  });
+  await host.settle();
+  return run(host);
 }
 
 async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_slide", input: SlideViewParams) {
   const params = slideViewInput(input);
-  const { editor, tools } = host;
-  let deck: Deck = editor.deck;
-  // With a partial revision, the target is the replacing proposal; when the user approved first, it is the document right
-  // after the approval. Whichever comes first, the AI checks the same content by proposal ID.
-  const target = params.proposalId === undefined ? undefined : tools.proposalTarget(params.proposalId);
-  if (target instanceof DeckToolError) throw hostError(target);
-  const proposalId = target?.proposalId;
-  const version = target?.status === "accepted" ? target.version : editor.version;
+  // The document of one version, which the results share even if the document changes meanwhile.
+  const { deck, version } = host.session.editor;
   if (params.version !== undefined && params.version !== version)
-    throw toolError(
-      "stale-version",
-      target?.status === "accepted"
-        ? // An approved proposal is matched at the version of its approval. This tells the AI that it differs from the version of read_deck (the current one).
-          `Proposal ${target.proposalId} was accepted at version ${version}. Omit version or specify ${version} to inspect it. The live document is at version ${editor.version}.`
-        : `Expected version ${params.version}, found ${version}. Read the latest version with read_deck.`,
-      { version, ...(target?.status === "accepted" ? { latestVersion: editor.version } : {}) },
-    );
-  if (target?.status === "accepted") {
-    deck = target.deck;
-  } else {
-    if (proposalId !== undefined) {
-      const proposal = await host.prepareProposal(proposalId);
-      if (!proposal.preview || proposal.version !== editor.version) throw hostError(tools.proposalError(proposalId));
-      deck = proposal.preview;
-    }
-    if (editor.version !== version) throw toolError("stale-measurement", "The document changed during measurement. Request it again.");
-  }
+    throw toolError("stale-version", `Expected version ${params.version}, found ${version}. Read the latest version with read_deck.`, {
+      version,
+    });
   const ids = params.slideIds ?? deck.slides.map((s) => s.id).slice(0, MAX_BATCH_SLIDES);
   const missing = ids.filter((id) => !deck.slides.some((s) => s.id === id));
   if (missing.length) throw toolError("not-found", `Slides not found: ${missing.join(", ")}`, { slideIds: missing });
@@ -295,7 +250,6 @@ async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_sl
         version,
       },
     );
-  // Renders every slide from the document of one version, so the results share a version even if the document changes meanwhile.
   const results: Record<string, unknown>[] = [];
   for (const slideId of ids) {
     const view = viewDeck(deck, [deck.slides.find((s) => s.id === slideId)!]);
@@ -309,14 +263,10 @@ async function viewSlides(host: HostDocument, name: "render_slide" | "inspect_sl
       results.push({ slideId, mimeType, data, issues });
     }
   }
-  // The result starts with the version that it shows, the current version when the document moved on, and the state of
-  // the proposal, in the order of read_deck.
-  const latest = editor.version;
-  const head = {
-    version,
-    ...(latest !== version ? { latestVersion: latest } : {}),
-    ...(target === undefined ? {} : proposalMetadata(target, latest)),
-  };
+  // Only a picture shows what the slides hold. The issues of inspect_slide name elements without their content.
+  host.session.shown({ deck, version }, name === "render_slide" ? ids : []);
+  const latest = host.session.editor.version;
+  const head = { version, ...(latest !== version ? { latestVersion: latest } : {}) };
   return params.single ? { ...head, ...results[0] } : { ...head, slides: results };
 }
 
@@ -328,136 +278,103 @@ function slideViewInput(params: SlideViewParams) {
   return {
     single: params.slideId !== undefined,
     ...(params.slideId !== undefined ? { slideIds: [params.slideId] } : params.slideIds ? { slideIds: params.slideIds } : {}),
-    ...(params.proposalId !== undefined ? { proposalId: params.proposalId } : {}),
     ...(params.version !== undefined ? { version: params.version } : {}),
     ...(params.width !== undefined ? { width: params.width } : {}),
   };
 }
 
-/** The document of a pending proposal. Throws an error with the reason when the proposal was replaced or expired. */
-function proposalDeck(host: HostDocument, proposalId: string | undefined): Deck {
-  if (proposalId === undefined) return host.editor.deck;
-  const preview = host.proposal(proposalId).preview;
-  if (!preview) throw hostError(host.tools.proposalError(proposalId));
-  return preview;
+/** Runs edit_deck. The images that its edits name by path are read first and go into the document with the edits. */
+async function editDeck(host: HostDocument, input: Record<string, unknown>): Promise<unknown> {
+  const { edits } = input;
+  const paths = Array.isArray(edits) ? imagePaths(edits) : [];
+  return withImages(host, paths, (images) => {
+    const placed = paths.length ? { ...input, edits: withAssetIds(edits as unknown[], images) } : input;
+    return callDeckTool(host, "edit_deck", placed, [...images.values()]);
+  });
 }
 
-/**
- * Runs a tool of llm-tools as the AI called it, or propose_image, whose checked input the host turns into propose_edits.
- */
-async function propose(host: HostDocument, call: { name: string; input: Record<string, unknown> } | { image: ImageProposalInput }) {
-  const name = "image" in call ? "propose_edits" : call.name;
-  let input: unknown = "image" in call ? undefined : call.input;
-  const staged: string[] = [];
-  const release = () => {
-    for (const id of staged) host.releaseImage(id);
-  };
-  let importedImage: { assetId: string; elementId: string } | undefined;
-  let value: unknown;
-  // Importing an image by path adds its registration edit at the start, and propose_image builds all of its edits. Error
-  // positions are mapped back to the edits that the AI sent, and an error in an edit that the host added names that edit.
-  let hostEdits: { count: number; name?: (index: number) => string } = { count: 0 };
+/** insert_image, as an edit of edit_deck. The agent sent no edits, so an error speaks of the image rather than of an edit. */
+async function insertImage(host: HostDocument, input: InsertImage): Promise<unknown> {
+  const { document: _, slideId, path, id, mode = "contain", crop, frame, ...write } = input;
+  const elementId = id ?? `picture-${uniqueId()}`;
+  return withImages(host, [path], async (images) => {
+    const image = images.get(path)!;
+    const { raster, vector } = image;
+    const size = crop ? { pixelWidth: crop.width, pixelHeight: crop.height } : (vector ?? raster);
+    const rect = imageRect(host.session.editor.deck, size, frame);
+    const edit =
+      crop || vector
+        ? {
+            type: "addContent",
+            slideId,
+            content: {
+              type: "image",
+              id: elementId,
+              assetId: raster.id,
+              ...(vector ? { vectorAssetId: vector.id } : {}),
+              ...(crop ? { crop } : { mode }),
+              ...rect,
+            },
+          }
+        : { type: "addImage", slideId, id: elementId, assetId: raster.id, rect, mode };
+    try {
+      const result = await callDeckTool(host, "edit_deck", { ...write, edits: [edit] }, [image]);
+      return { ...(result as object), assetId: raster.id, elementId };
+    } catch (error) {
+      if (!(error instanceof ToolError) || error.body.index === undefined) throw error;
+      const { index: __, ...body } = error.body;
+      throw new ToolError({ ...body, error: body.error.replace("edits[0]", "the image") });
+    }
+  });
+}
+
+/** Reads the images for one call and lets go of them when it ends. */
+async function withImages<T>(
+  host: HostDocument,
+  paths: readonly string[],
+  run: (images: ReadonlyMap<string, ImportedImage>) => Promise<T>,
+): Promise<T> {
+  const images = new Map<string, ImportedImage>();
   try {
-    if ("image" in call) {
-      const params = call.image;
-      if (params.baseVersion !== host.editor.version)
-        throw toolError("stale-base", "The document changed. Read the latest version with read_deck.", { version: host.editor.version });
-      const deck = proposalDeck(host, params.proposalId);
-      if (!deck.slides.some((slide) => slide.id === params.slideId))
-        throw toolError("not-found", "Target slide not found.", { slideId: params.slideId });
-      const elementId = params.id ?? `picture-${uniqueId()}`;
-      const { raster: asset, vector } = await host.stageImage(params.path, params.baseVersion);
-      staged.push(asset.id);
-      if (vector) staged.push(vector.id);
-      const assetId = asset.id;
-      importedImage = { assetId, elementId };
-      const size = params.crop ? { pixelWidth: params.crop.width, pixelHeight: params.crop.height } : (vector ?? asset);
-      const rect = imageProposalRect(deck, size, params.frame);
-      input = {
-        baseVersion: params.baseVersion,
-        label: params.label ?? "Insert image",
-        ...(params.proposalId ? { proposalId: params.proposalId } : {}),
-        edits: [
-          { type: "insertAsset", index: deck.assets.length, asset },
-          ...(vector ? [{ type: "insertAsset", index: deck.assets.length + 1, asset: vector }] : []),
-          params.crop || vector
-            ? {
-                type: "addContent",
-                slideId: params.slideId,
-                content: {
-                  type: "image",
-                  id: elementId,
-                  assetId,
-                  ...(vector ? { vectorAssetId: vector.id } : {}),
-                  ...(params.crop ? { crop: params.crop } : { mode: params.mode ?? "contain" }),
-                  ...rect,
-                },
-              }
-            : {
-                type: "addImage",
-                slideId: params.slideId,
-                id: elementId,
-                assetId,
-                rect,
-                mode: params.mode ?? "contain",
-              },
-        ],
-      };
-      // The AI sent no edits, so an error in the built edits is reported as the registration or the placement, not by number.
-      const assetEdits = vector ? 2 : 1;
-      hostEdits = { count: assetEdits + 1, name: (index) => (index < assetEdits ? "Register image" : "Place image") };
-    }
-    // Image paths are imported here, and the import, placement and deletion form one proposal (no intermediate state to approve).
-    if (name === "propose_edits" && input && typeof input === "object" && Array.isArray((input as { edits?: unknown }).edits)) {
-      const request = input as { baseVersion: number; label?: unknown; proposalId?: string; edits: unknown[] };
-      const paths = imagePaths(request.edits);
-      if (paths.length) {
-        // Check what reading the images depends on first. The host compares baseVersion with the document while it reads
-        // them, so an invalid one would otherwise be reported as a changed document.
-        if (!Number.isInteger(request.baseVersion) || request.baseVersion < 0) throw invalid("Supply a non-negative integer baseVersion.");
-        if (typeof request.label !== "string") throw invalid("Supply a proposal label.");
-        if (request.proposalId !== undefined && typeof request.proposalId !== "string") throw invalid("Supply proposalId as a string.");
-        const base = proposalDeck(host, request.proposalId);
-        const assets = new Map<string, ImportedImage>();
-        for (const path of paths) {
-          const asset = await host.stageImage(path, request.baseVersion);
-          staged.push(asset.raster.id);
-          if (asset.vector) staged.push(asset.vector.id);
-          assets.set(path, asset);
-        }
-        const edits = withImportedImages(request.edits, assets, base.assets.length);
-        hostEdits = { count: edits.length - request.edits.length };
-        input = { ...request, edits };
-      }
-    }
-    const outcome = await host.tools.runAsync(
-      name,
-      input,
-      async (deck, command) => {
-        const layout = await host.layout(layoutDeck(deck, command), command);
-        staged.push(...layout.staged);
-        // A new placement sends no existing content, and a re-placement sends only the target slide. The host resolves the insertion position.
-        return layout.operations.map((op) =>
-          op.type === "insertSlide" && command.type === "composeSlide"
-            ? { ...op, index: command.index ?? deck.slides.length }
-            : op.type === "insertElement" && command.type === "addContent"
-              ? { ...op, index: deck.slides.find((s) => s.id === op.slideId)?.elements.length ?? 0 }
-              : op,
-        );
-      },
-      (id) => host.prepareProposal(id),
+    for (const path of paths) images.set(path, await host.stageImage(path));
+    return await run(images);
+  } finally {
+    for (const { raster, vector } of images.values()) for (const asset of vector ? [vector, raster] : [raster]) host.releaseImage(asset.id);
+  }
+}
+
+/** Runs a tool of llm-tools on the session, with what the host's screen does for it. */
+async function callDeckTool(
+  { session, ...host }: HostDocument,
+  name: string,
+  input: unknown,
+  images: readonly ImportedImage[] = [],
+): Promise<unknown> {
+  const staged: string[] = [];
+  try {
+    return resultOf(
+      await session.run(name, input, {
+        assets: images.flatMap(({ raster, vector }) => (vector ? [vector, raster] : [raster])),
+        settle: () => host.settle(),
+        measure: async (proposal) => {
+          const write = textMeasurement(proposal);
+          return write ? host.measure(write) : [];
+        },
+        layout: async (deck, command) => {
+          const layout = await host.layout(layoutDeck(deck, command), command);
+          staged.push(...layout.staged);
+          // A new placement sends no existing content, and a re-placement sends only the target slide. The insertion position comes from the deck here.
+          return layout.operations.map((op) =>
+            op.type === "insertSlide" && command.type === "composeSlide"
+              ? { ...op, index: command.index ?? deck.slides.length }
+              : op.type === "insertElement" && command.type === "addContent"
+                ? { ...op, index: deck.slides.find((s) => s.id === op.slideId)?.elements.length ?? 0 }
+                : op,
+          );
+        },
+      }),
     );
-    if (!outcome.ok) throw new ToolError(originalEditPositions(outcome.error.body, hostEdits.count, hostEdits.name));
-    value = outcome.value;
-  } catch (error) {
-    release();
-    throw error;
+  } finally {
+    for (const id of staged) host.releaseImage(id);
   }
-  // The proposal exists, so the imported images are kept even if notifying the screen fails.
-  const proposalId = (value as { proposalId?: unknown }).proposalId;
-  if ((name === "propose_edits" || name === "propose_extension") && typeof proposalId === "string") {
-    const replaced = (input as { proposalId?: unknown } | null)?.proposalId;
-    await host.proposed(proposalId, typeof replaced === "string" ? replaced : undefined);
-  }
-  return importedImage ? { ...(value as object), ...importedImage } : value;
 }
