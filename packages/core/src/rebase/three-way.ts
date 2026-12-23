@@ -41,9 +41,20 @@ export function overwrites(start: Deck, current: Deck, next: Deck): boolean {
 export function keepsValue(before: Deck, after: Deck, now: Deck, since?: Deck): boolean {
   const [a, b, c] = [index(before), index(after), index(now)];
   const d = since && index(since);
-  return [...targetsOf(a, b)].some(
-    (target) =>
-      !unchanged(target, a, b) && !(d && unchanged(target, c, d)) && kept(contentOf(a, target), contentOf(b, target), contentOf(c, target)),
+  if (
+    [...targetsOf(a, b)].some(
+      (target) =>
+        !unchanged(target, a, b) &&
+        !(d && unchanged(target, c, d)) &&
+        kept(contentOf(a, target), contentOf(b, target), contentOf(c, target)),
+    )
+  )
+    return true;
+  for (const [target, order] of a.orders)
+    if (keptOrder(order, b.orders.get(target), c.orders.get(target), d?.orders.get(target))) return true;
+  const [was, is, will, prev] = [before, after, now, since].map((deck) => (deck ? sectionOwners(deck) : undefined));
+  return [...was!.keys()].some(
+    (id) => was!.get(id) !== is!.get(id) && !(prev && will!.get(id) === prev.get(id)) && kept(was!.get(id), is!.get(id), will!.get(id)),
   );
 }
 
@@ -138,4 +149,19 @@ function reordered(was: Order, is: Order, will: Order): boolean {
   return shared.some((id, i) =>
     shared.slice(i + 1).some((later) => before!.get(id)! > before!.get(later)! && after!.get(id)! > after!.get(later)!),
   );
+}
+
+/** Whether two shared members that changed order from `before` to `after` hold the `before` order in `now` (and changed since `since`). */
+function keptOrder(before: Order, after: Order, now: Order, since?: Order): boolean {
+  if (!before || !after || !now) return false;
+  const [afterAt, nowAt, sinceAt] = [after, now, since].map((order) => order && new Map(order.map((id, i) => [id, i])));
+  const shared = before.filter((id) => afterAt!.has(id) && nowAt!.has(id));
+  for (let i = 0; i < shared.length; i++)
+    for (let j = i + 1; j < shared.length; j++) {
+      const [x, y] = [shared[i]!, shared[j]!];
+      if (afterAt!.get(x)! <= afterAt!.get(y)! || nowAt!.get(x)! >= nowAt!.get(y)!) continue;
+      if (sinceAt?.has(x) && sinceAt.has(y) && sinceAt.get(x)! < sinceAt.get(y)!) continue;
+      return true;
+    }
+  return false;
 }

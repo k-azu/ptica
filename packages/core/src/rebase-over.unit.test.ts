@@ -255,3 +255,17 @@ it("refuses operations that do not apply to the document they were written for",
     expect.objectContaining({ code: "not-found" }),
   );
 });
+
+it("inserts an element into a group that moved to another slide", () => {
+  const group = createGroup("g", [box("g1")]);
+  const start = sample(() => [{ type: "insertElement", slideId: "s1", parentId: null, index: 0, element: group }]);
+  const { deck, dropped, refused } = over(
+    start,
+    () => [{ type: "insertElement", slideId: "s1", parentId: "g", index: 1, element: box("g2") }],
+    () => [{ type: "moveElement", elementId: "g", slideId: "s2", parentId: null, index: 0 }],
+  );
+  expect([dropped, refused]).toEqual([[], []]);
+  const found = locateElement(deck, "g2");
+  expect(found?.parentId).toBe("g");
+  expect(deck.slides[found!.slideIndex]!.id).toBe("s2");
+});

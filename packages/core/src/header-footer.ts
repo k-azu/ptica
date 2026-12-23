@@ -126,7 +126,7 @@ export function followHeaderFooter(start: Deck, current: Deck, deck: Deck): Oper
   const known = new Set(start.slides.map((slide) => slide.id));
   const newer = new Set(current.slides.flatMap((slide) => (known.has(slide.id) ? [] : [slide.id])));
   const text = (slot: ShapeElement) =>
-    slot.text?.paragraphs.flatMap((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n"))).join("");
+    slot.text?.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n");
   return slotOperations(
     deck,
     deck.headerFooter ?? EMPTY_HEADER_FOOTER,

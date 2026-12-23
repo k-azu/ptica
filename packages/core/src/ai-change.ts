@@ -6,6 +6,7 @@
 import { applyOperation, locateElement, OperationError } from "./apply.ts";
 import { surfaceAssetIds } from "./asset-references.ts";
 import { type ChangeUnit, changeUnits, joinUnits, type UnitMember } from "./change-units.ts";
+import { coreValidation } from "./check-schemas.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, MasterLayout, Slide, SlideMaster } from "./drawing-view.ts";
 import { elementIds, elementReferences, walkElements } from "./element-traits.ts";
@@ -13,8 +14,12 @@ import { withoutNumber } from "./page-numbering.ts";
 import { keepsValue, overwrites } from "./rebase/three-way.ts";
 import { type Refusal, rebaseOver } from "./rebase-over.ts";
 import { mergeSections } from "./sections.ts";
+import { semanticChecks } from "./semantics.ts";
 import { memoizeOnSnapshot, sameJson } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
+
+/** The editor checks what only some models allow, such as that of Office. */
+const ANY_MODEL = { ...coreValidation, acceptsFocusArea: true };
 
 /** One write of an agent. The operations are those that the editor committed, so they lead from `before` to `after`. */
 export interface AiChangeStep {
@@ -282,12 +287,15 @@ function takeBack(steps: readonly Undoing[], deck: Deck, part: readonly Undoing[
         const result = rebaseOver(start, step.operations, base, step.picked, unplaced?.[i]);
         return { ...result, start, base, operations: [...first, ...result.operations] };
       };
-      let result = undo(missing);
-      if (missing.size) {
-        // An operation whose own target is gone needs nothing any more.
+      let currentMissing: ReadonlySet<Need> = missing;
+      let result = undo(currentMissing);
+      while (currentMissing.size) {
+        // An operation whose own target is gone needs nothing any more; drop transitive dependencies until stable.
         const used = new Set([...surfaces(result.deck).flatMap((surface) => [...needsOf(surface)]), ...defaultLayout(result.deck)]);
-        const needed = new Set([...missing].filter((need) => used.has(need)));
-        if (needed.size < missing.size) result = undo(needed);
+        const needed = new Set([...currentMissing].filter((need) => used.has(need)));
+        if (needed.size === currentMissing.size) break;
+        currentMissing = needed;
+        result = undo(currentMissing);
       }
       if (!edited) {
         const own = part === steps ? result : rebaseOver(result.start, step.operations, result.base, part[i]!.picked);
@@ -316,8 +324,13 @@ function takeBack(steps: readonly Undoing[], deck: Deck, part: readonly Undoing[
   const sectioned = steps.filter((step) => step.operations.some((op, at) => step.picked(at) && setsSections(op)));
   if (sectioned.length < 2) return forced;
   const edits = sectioned.toReversed().map(({ before, after }) => ({ before: after, after: before }));
-  const op: Operation = { type: "setDeckProps", props: { sections: mergeSections(edits, deck, forced.deck) } };
-  return { ...forced, operations: [...forced.operations, op], deck: applyOperation(forced.deck, op).deck };
+  const wanted = mergeSections(edits, deck, forced.deck);
+  if (sameJson(wanted ?? undefined, forced.deck.sections)) return forced;
+  const op: Operation = { type: "setDeckProps", props: { sections: wanted } };
+  const next = applyOperation(forced.deck, op).deck;
+  const errors = [...semanticChecks(next, undefined, ANY_MODEL)].flat().filter(({ severity }) => severity === "error");
+  if (errors.length) return { ...forced, refused: [...new Set([...forced.refused, ...errors])] };
+  return { ...forced, operations: [...forced.operations, op], deck: next };
 }
 
 /** Where the writes of a change stand when none of it was taken back. */
@@ -445,15 +458,18 @@ function untouched(steps: readonly Undoing[], members: readonly UnitMember[], on
   // The person can have moved an element of the part to another slide, and a custom element can name one on another.
   const holder = (at: Deck, id: string) => at.slides[locateElement(at, id)?.slideIndex ?? -1];
   if (picks(steps, ({ elements }) => elements).some((ids) => ids.some((id) => holder(before, id) !== holder(deck, id)))) return false;
-  if (own.some((id) => is.has(id) && refersToOthers(is.get(id)!))) return false;
+  if (before.slides.some(refersToOthers) || deck.slides.some(refersToOthers)) return false;
   if (onlyContent) return true;
   // The rest depends on the order of the slides and on the layouts and images that they use. Footers follow their text too.
-  if (picks(steps, ({ operations }) => operations).some((op) => op.type === "setDeckProps" && "headerFooter" in op.props)) return false;
+  const ops = picks(steps, ({ operations }) => operations);
+  if (ops.some((op) => op.type === "setDeckProps" && "headerFooter" in op.props)) return false;
+  const touchesMasters = ops.some((op) => op.type === "setDeckProps" && ("masters" in op.props || "masterLayouts" in op.props));
   return (
     before.slides.length === deck.slides.length &&
     deck.slides.every((slide, i) => {
       const old = before.slides[i]!;
       if (old === slide) return true;
+      if (touchesMasters && (old.masterLayoutId || slide.masterLayoutId)) return false;
       const [needed, needs] = [needsOf(old), needsOf(slide)];
       return old.id === slide.id && needed.size === needs.size && [...needs].every((need) => needed.has(need));
     })
