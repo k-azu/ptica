@@ -846,6 +846,8 @@ export async function run(): Promise<void> {
     await frame.getByRole("menuitem", { name: "追加時の既定に設定", exact: true }).click();
     await frame.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
     await until(() => parseDeck(doc.getText()).masters?.length, "The saved masters reach the document");
+    // The dialog closes at once, but goes with its own editor on the close event, which can come after the document.
+    await frame.locator(".pg-master-editor").waitFor({ state: "detached" });
     assert.equal(parseDeck(doc.getText()).masterLayouts?.length, 1);
     const withMaster = doc.getText();
     assert.equal(parseDeck(withMaster).defaultMasterLayoutId, parseDeck(withMaster).masterLayouts![0]!.id);
