@@ -667,6 +667,17 @@ describe("taking a change back", () => {
       ).toBe("applied");
     });
 
+    it("but not for the other parts of one write, also when they cannot be taken back apart", () => {
+      const editor = open(4);
+      const taken = change(editor, [
+        { type: "deleteSlide", slideId: "s2" },
+        { type: "moveSlide", slideId: "s4", index: 0 },
+        set("t1", "AI"),
+      ]);
+      person(editor, set("t1", "mine"));
+      expect(states(editor, taken)).toEqual({ "slide:s4+order": "applied", "slide:s2": "applied", "slide:s1": "edited" });
+    });
+
     it("for the same property, the same cell, and the other axis of a move", () => {
       expect(
         after(
