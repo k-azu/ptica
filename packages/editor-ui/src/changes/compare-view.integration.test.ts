@@ -648,3 +648,40 @@ it("gives the editor back when the host connects the changes again while it show
   expect(canvas().canExecute("edit")).toBe(true);
   expect(root.querySelectorAll(".pg-compare-pane, .pg-compare-details")).toHaveLength(1);
 });
+
+it("lays the cards out again and counts them as seen when the one-slide view closes", async () => {
+  setup();
+  let width = 1000;
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+    // The cards have no size while one slide takes their place.
+    return this.closest(".pg-compare-list") && pane().dataset.mode === "one" ? 0 : width;
+  });
+  const id = await look([notes("s1", "一つ目"), notes("s2", "二つ目")]);
+  const slide = () => Number.parseFloat(root.querySelector<HTMLElement>(".pg-compare-slide")!.style.width);
+  const list = root.querySelector<HTMLElement>(".pg-compare-list")!;
+  const rect = { top: 0, bottom: 800 } as DOMRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this === list || this.matches(".pg-compare-card") ? rect : ({ ...rect, width: 1200 } as DOMRect);
+  });
+  const before = slide();
+  root.querySelector<HTMLButtonElement>(".pg-compare-open")!.click();
+  await app.write([notes("s2", "書き足した")], { changeId: id });
+  expect(root.querySelector('.pg-thumb[data-slide-id="s2"]')!.hasAttribute("data-unseen")).toBe(true);
+  width = 800;
+  press("Escape");
+  expect(before - slide()).toBe(100);
+  expect(root.querySelector(".pg-thumb[data-unseen]")).toBeNull();
+});
+
+it("leaves the focus in the slide list when the person presses a slide there while one slide shows", async () => {
+  setup();
+  await look([notes("s1", "一つ目"), notes("s2", "二つ目")]);
+  root.querySelector<HTMLButtonElement>(".pg-compare-open")!.click();
+  const focused: (Element | null)[] = [];
+  root.addEventListener("focusin", () => focused.push(document.activeElement));
+  const thumb = root.querySelector<HTMLButtonElement>('.pg-thumb[data-slide-id="s2"]')!;
+  thumb.focus();
+  thumb.click();
+  expect(pane().dataset.mode).toBeUndefined();
+  expect(focused).toEqual([thumb]);
+});

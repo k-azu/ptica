@@ -530,7 +530,7 @@ export class CompareView {
           this.#views.get(element)?.dispose();
           this.#views.delete(element);
         },
-        close: () => this.#closeOne(),
+        close: () => this.#backToCards(),
         shown: (id) => {
           const { view, slideId } = this.#entry(id)!;
           this.#oneSlide = slideId;
@@ -561,12 +561,20 @@ export class CompareView {
 
   #closeOne(): void {
     if (!this.#one) return;
-    const { entry } = this.#one.state;
     this.#dropOne();
+    // The cards, and the details that sit above them, had no size while the slide covered them.
+    this.#layout();
     this.#list.scrollTop = this.#listScroll;
-    // The details that sit above the cards had no size while the slide covered them.
     this.#details.measure();
+  }
+
+  /** The person goes from one slide back to the cards, to the card of that slide. */
+  #backToCards(): void {
+    const { entry } = this.#one!.state;
+    this.#closeOne();
     this.#list.querySelector<HTMLElement>(`[data-focus^="open:${CSS.escape(entry)}:"]:not(:disabled)`)?.focus({ preventScroll: true });
+    this.#asked = this.#current;
+    this.#followScroll();
   }
 
   // Layout.
