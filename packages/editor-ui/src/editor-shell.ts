@@ -39,6 +39,12 @@ export function decorateButton(button: HTMLButtonElement, name: IconName, label?
   if (label === undefined) button.classList.add("pg-icon-button");
 }
 
+/** The name of a slide in the list and in the markers, with what its look says. */
+export function slideName(index: number, hidden: boolean | undefined, unseen: boolean): string {
+  const said = [...(hidden ? ["非表示"] : []), ...(unseen ? ["AI が変更"] : [])];
+  return `スライド ${index + 1}${said.length ? `（${said.join("、")}）` : ""}`;
+}
+
 /** ホストや文書の操作を持たず、メニュー・パネル・フォーカスだけを管理する。 */
 export class EditorShell {
   readonly header: HTMLElement;
@@ -77,6 +83,10 @@ export class EditorShell {
   #peekHovered = false;
   #peekSuppressed = false;
   #draggingSlides = false;
+  /** The only tab the inspector may show, while a comparison holds it. */
+  #lockedTab: string | undefined;
+  /** The tab and whether the inspector was closed when a lock took it, which releasing the lock gives back. */
+  #beforeLock: { tab: string; collapsed: boolean } | undefined;
   readonly #designOnly: boolean;
   /** Matches where style.css lays a pinned list over the slide and the menus. */
   readonly #narrow: MediaQueryList | undefined;
@@ -216,7 +226,11 @@ export class EditorShell {
           } else {
             if (first && entry.contentRect.width > 0) {
               first = false;
-              if (entry.contentRect.width < 640) root.dataset.inspectorCollapsed = "true";
+              if (entry.contentRect.width < 640) {
+                root.dataset.inspectorCollapsed = "true";
+                // A lock taken before the first layout gives back the panel as a narrow editor starts, closed.
+                if (this.#beforeLock) this.#beforeLock.collapsed = true;
+              }
               this.syncToggles();
             }
             this.#scrollCurrentMarker();
@@ -275,7 +289,12 @@ export class EditorShell {
     this.#slidesToggle.setAttribute("aria-label", this.#slidesToggle.title);
     this.slideMarkers.setAttribute("aria-expanded", String(expanded));
   }
-  updateSlideMarkers(slides: readonly { id: string; hidden?: boolean }[], current: number, select: (index: number) => void): void {
+  updateSlideMarkers(
+    slides: readonly { id: string; hidden?: boolean }[],
+    current: number,
+    select: (index: number) => void,
+    unseen?: ReadonlySet<string>,
+  ): void {
     this.#selectSlide = select;
     const ids = new Set(slides.map((slide) => slide.id));
     let restoreFocus = false;
@@ -299,15 +318,17 @@ export class EditorShell {
         this.#markers.set(slide.id, marker);
       }
       const { button } = marker;
-      const state = `${index}|${index === current}|${!!slide.hidden}`;
+      const marked = unseen?.has(slide.id) === true;
+      const state = `${index}|${index === current}|${!!slide.hidden}|${marked}`;
       if (state !== marker.state) {
         marker.state = state;
         button.dataset.index = String(index);
         button.tabIndex = index === current ? 0 : -1;
         button.setAttribute("aria-current", String(index === current));
-        button.setAttribute("aria-label", `スライド ${index + 1}${slide.hidden ? "（非表示）" : ""}`);
+        button.setAttribute("aria-label", slideName(index, slide.hidden, marked));
         button.title = button.getAttribute("aria-label")!;
         button.toggleAttribute("data-hidden", !!slide.hidden);
+        button.toggleAttribute("data-unseen", marked);
         changed = true;
       }
       if (this.slideMarkers.children[index] !== button) this.slideMarkers.insertBefore(button, this.slideMarkers.children[index] ?? null);
@@ -476,9 +497,52 @@ export class EditorShell {
     });
     return panel;
   }
+  /** The tab the inspector shows. */
+  get tab(): string {
+    for (const [name, { button }] of this.#tabs) if (button.getAttribute("aria-selected") === "true") return name;
+    return "design";
+  }
+  /**
+   * Keeps the inspector on one tab, as while the person compares a change of an agent with the document. The other tabs
+   * say why they cannot be used. Pass null to release them, which shows the tab from before the lock and opens or
+   * closes the inspector as it was then. With open false the inspector closes instead, for a comparison narrow enough to
+   * carry its own controls, and a release with open false leaves it closed, so that it never covers the slide after it.
+   */
+  lockTab(key: string | null, reason = "", { open = true }: { open?: boolean } = {}): void {
+    if (key !== null) this.#beforeLock ??= { tab: this.tab, collapsed: this.#root.dataset.inspectorCollapsed === "true" };
+    this.#lockedTab = key ?? undefined;
+    if (key !== null && open) this.showTab(key);
+    if (key !== null && !open) {
+      this.#root.dataset.inspectorCollapsed = "true";
+      this.syncToggles();
+    }
+    const before = key === null ? this.#beforeLock : undefined;
+    if (before) {
+      this.#beforeLock = undefined;
+      this.#selectTab(before.tab);
+      this.#root.dataset.inspectorCollapsed = String(before.collapsed || !open);
+      this.syncToggles();
+    }
+    for (const [name, { button }] of this.#tabs) {
+      const disabled = key !== null && name !== key;
+      button.disabled = disabled;
+      if (disabled) button.title = reason;
+      else button.removeAttribute("title");
+    }
+    for (const button of this.header.querySelectorAll<HTMLButtonElement>('[data-panel-toggle="inspectorCollapsed"]')) {
+      button.disabled = key !== null;
+      // The toggle's own tooltip names it, as decorateButton gave it.
+      button.title = key !== null ? reason : (button.getAttribute("aria-label") ?? "");
+    }
+  }
   showTab(key: string): void {
+    if (this.#lockedTab !== undefined && key !== this.#lockedTab) return;
     this.#root.dataset.inspectorCollapsed = "false";
     this.syncToggles();
+    this.#selectTab(key);
+  }
+  /** Shows a tab's panel without opening or closing the inspector. */
+  #selectTab(key: string): void {
     for (const [name, { button, panel }] of this.#tabs) {
       const active = name === key;
       button.setAttribute("aria-selected", String(active));

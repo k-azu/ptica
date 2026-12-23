@@ -1,7 +1,14 @@
-// The zoom of a slide on screen: its levels, its keys and the control at the right end of the footer.
+// The zoom of a slide on screen: its levels, its keys and the control at the right end of the footer. The editor and the
+// one-slide view of a comparison show the same control in the same place.
 
+export const MIN_ZOOM = 0.1;
+export const MAX_ZOOM = 4;
 /** The zoom levels that the control and the keys step through. */
 const ZOOM_STEPS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+
+export function clampZoom(zoom: number): number {
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+}
 
 /** The next zoom level above or below `zoom`, or `zoom` itself past the last level. */
 export function stepZoom(zoom: number, direction: 1 | -1): number {

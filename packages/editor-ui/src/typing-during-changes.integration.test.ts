@@ -197,3 +197,18 @@ it.each([
   expect(element.type === "shape" && element.text!.paragraphs[0]!.bullet.kind).toBe(kind);
   vi.restoreAllMocks();
 });
+
+it("tells that the person is busy while they compose text in a field or drag a slide", () => {
+  const busy = () => ui.personBusy;
+  expect(busy()).toBe(false);
+  notesField().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  expect(busy()).toBe(true);
+  notesField().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  expect(busy()).toBe(false);
+  const slide = root.querySelector('.pg-thumb[data-slide-id="s1"]')!;
+  // happy-dom's DragEvent has no dataTransfer.
+  slide.dispatchEvent(Object.assign(new Event("dragstart", { bubbles: true, cancelable: true }), { dataTransfer: new DataTransfer() }));
+  expect(busy()).toBe(true);
+  document.dispatchEvent(new Event("dragend", { bubbles: true }));
+  expect(busy()).toBe(false);
+});

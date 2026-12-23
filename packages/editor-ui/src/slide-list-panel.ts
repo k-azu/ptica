@@ -21,7 +21,7 @@ import { ContextMenu, type MenuItem, type SlideCanvas } from "@ptica/canvas";
 import { addSlide, type Deck, type Operation } from "@ptica/core/app-api";
 import { createSlideView, type SlideView } from "@ptica/renderer";
 import { onFontsChange } from "@ptica/renderer/engine";
-import type { EditorShell } from "./editor-shell.ts";
+import { type EditorShell, slideName } from "./editor-shell.ts";
 import { SlideReorder } from "./slide-reorder.ts";
 
 import type { StandardEditorOptions } from "./standard-editor.ts";
@@ -38,6 +38,13 @@ interface SlideListPanelHost {
   readonly options: StandardEditorOptions;
   readonly root: HTMLElement;
   readonly shell: EditorShell;
+  /**
+   * While a change is compared with the document: the slide that the comparison shows, which the list selects in place of
+   * the canvas's selection, and how to show another one.
+   */
+  comparison?(): { current: string | undefined; show(slideId: string): void } | undefined;
+  /** The slides that an agent changed and the person has not looked at since, which get a dot. */
+  unseen?(): ReadonlySet<string> | undefined;
   showSlideSettings(section?: "page-numbering"): void;
   openSlideLayout(index: number): void;
   openLayoutChange(): void;
@@ -110,6 +117,11 @@ export class SlideListPanel {
       }
       this._scheduleThumbnails();
     });
+  }
+
+  /** Whether a slide or a section is being dragged. */
+  get dragging(): boolean {
+    return this._slideReorder.dragging;
   }
 
   /** 進行中のドラッグを止める。 */
@@ -347,7 +359,16 @@ export class SlideListPanel {
     if (!this.element) return;
     // Read the state once: the loop below visits every slide.
     const shown = this.canvas.state;
-    this._host.shell.updateSlideMarkers(deck.slides, shown.slideIndex, (index) => this.canvas.selectSlide(index));
+    // While a change is compared, the slide the comparison shows is the current one, without changing the canvas's.
+    const comparison = this._host.comparison?.();
+    const unseen = this._host.unseen?.();
+    const currentId = comparison ? comparison.current : deck.slides[shown.slideIndex]?.id;
+    this._host.shell.updateSlideMarkers(
+      deck.slides,
+      deck.slides.findIndex((slide) => slide.id === currentId),
+      (index) => this.canvas.selectSlide(index),
+      unseen,
+    );
     const sequence: HTMLElement[] = [];
     const sections = deck.sections ?? [];
     const memberships = new Map(sections.flatMap((s) => s.slideIds.map((id) => [id, s.id] as const)));
@@ -389,14 +410,17 @@ export class SlideListPanel {
         this._sectionHeaders.set(section.id, node);
       }
       const collapsed = this._collapsedSections.has(section.id);
-      node.draggable = this.canvas.previewId === null;
+      node.draggable = !comparison && this.canvas.previewId === null;
       const toggle = node.querySelector<HTMLButtonElement>(".pg-section-toggle")!,
         title = node.querySelector<HTMLButtonElement>(".pg-section-title")!;
       toggle.textContent = collapsed ? "▸" : "▾";
       toggle.setAttribute("aria-expanded", String(!collapsed));
       toggle.setAttribute("aria-label", `${collapsed ? "展開" : "折りたたむ"}: ${section.name}`);
       title.textContent = `${section.name}（${section.slideIds.length}）`;
-      title.setAttribute("aria-label", `セクション: ${section.name}`);
+      // The dots of the slides that a collapsed section hides show on its header.
+      const marked = collapsed && section.slideIds.some((id) => unseen?.has(id));
+      node.toggleAttribute("data-unseen", marked);
+      title.setAttribute("aria-label", `セクション: ${section.name}${marked ? "（AI が変更）" : ""}`);
       title.setAttribute("aria-pressed", String(section.slideIds.length > 0 && section.slideIds.every((id) => selected.has(id))));
       return node;
     };
@@ -429,28 +453,37 @@ export class SlideListPanel {
         button.append(this._el("span", "pg-thumb-number"), frame);
         this._undrawn.add(s.id);
         this._watchVisibility(button);
-        button.addEventListener("click", (event) =>
+        button.addEventListener("click", (event) => {
+          // While a change is compared, a slide shows its card in the comparison instead of taking the selection.
+          const comparison = this._host.comparison?.();
+          if (comparison) {
+            comparison.show(s.id);
+            return;
+          }
           this.canvas.selectSlide(
             this.canvas.shownDeck().slides.findIndex((x) => x.id === s.id),
             { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey },
-          ),
-        );
+          );
+        });
         thumb = { button, view };
         this._thumbs.set(s.id, thumb);
         this._thumbQueue.add(s.id);
       }
-      const draggable = this.canvas.previewId === null,
-        current = i === shown.slideIndex,
-        pressed = this.canvas.previewId === null ? selected.has(s.id) : i === shown.slideIndex,
+      const marked = unseen?.has(s.id) === true,
+        draggable = !comparison && this.canvas.previewId === null,
+        current = s.id === currentId,
+        pressed = comparison || this.canvas.previewId !== null ? current : selected.has(s.id),
         section = memberships.get(s.id) ?? "",
         hidden = this._collapsedSections.has(section);
       // 本文の入力でも呼ばれる。同じ値を書くと文字のノードが置き換わり、全サムネイルのレイアウトをやり直す。
-      const state = `${i}|${draggable}|${current}|${pressed}|${hidden}|${section}|${!!s.hidden}`;
+      const state = `${i}|${draggable}|${current}|${pressed}|${hidden}|${section}|${!!s.hidden}|${marked}`;
       if (thumb.state === state) continue;
       thumb.state = state;
       thumb.button.draggable = draggable;
-      thumb.button.firstChild!.textContent = String(i + 1);
-      thumb.button.setAttribute("aria-label", `スライド ${i + 1}${s.hidden ? "（非表示）" : ""}`);
+      const number = thumb.button.firstChild as HTMLElement;
+      number.textContent = String(i + 1);
+      thumb.button.toggleAttribute("data-unseen", marked);
+      thumb.button.setAttribute("aria-label", slideName(i, s.hidden, marked));
       thumb.button.setAttribute("aria-current", String(current));
       thumb.button.toggleAttribute("data-hidden", !!s.hidden);
       thumb.button.setAttribute("aria-pressed", String(pressed));
@@ -467,9 +500,8 @@ export class SlideListPanel {
     if (updateContent) for (const id of this._thumbs.keys()) this._thumbQueue.add(id);
     this._scheduleThumbnails();
     this._scheduleFirstDraws();
-    const current = deck.slides[shown.slideIndex]?.id;
-    if (current !== this._current) {
-      this._current = current;
+    if (currentId !== this._current) {
+      this._current = currentId;
       this._scheduleReveal();
     }
   }
@@ -484,7 +516,7 @@ export class SlideListPanel {
     this._revealFrame = view.requestAnimationFrame(() => {
       this._revealFrame = undefined;
       // Dragging selects the dragged slide. The list keeps its place under the pointer.
-      if (!this._slideReorder.dragging) this._revealCurrent();
+      if (!this.dragging) this._revealCurrent();
     });
   }
 
@@ -600,6 +632,12 @@ export class SlideListPanel {
     if (this.canvas.previewId || this.canvas.state.busy) return;
     const section = this.canvas.editor.deck.sections?.find((s) => s.id === id);
     if (!section) return;
+    // While a change is compared, a section shows its first slide there, as a slide of the list does.
+    const comparison = this._host.comparison?.();
+    if (comparison) {
+      if (section.slideIds[0]) comparison.show(section.slideIds[0]);
+      return;
+    }
     this.canvas.exitMode("text");
     if (section.slideIds.length && !section.slideIds.includes(this.canvas.editor.deck.slides[this.canvas.state.slideIndex]?.id ?? ""))
       this.canvas.selectSlide(this.canvas.editor.deck.slides.findIndex((s) => s.id === section.slideIds[0]));

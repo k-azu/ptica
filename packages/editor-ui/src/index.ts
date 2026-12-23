@@ -1,4 +1,13 @@
 // The SDK of the standard editor, which registers the bundles of the extensions with their parts of the UI.
+
+// What a host tells the editor of the changes that agents made in the document.
+export type {
+  EditorChange,
+  EditorChangeComparison,
+  EditorChangeEvent,
+  EditorChangePart,
+  EditorChangeSource,
+} from "./changes/change-source.ts";
 export { createEditorSdk, type EditorExtension, type EditorSdk } from "./editor-sdk.ts";
 export type {
   EditorUiContext,
@@ -21,5 +30,7 @@ export {
   type InspectorTab,
   InspectorTabs,
 } from "./inspector-parts.ts";
+// What a host tells the person at the foot of the editing area, in place of a notification of its own application.
+export type { EditorNotice, EditorNoticeAction } from "./notices.ts";
 export { detailsBlock, type FieldOptions, PropertyFields } from "./property-fields.ts";
 export { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";

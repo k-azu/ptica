@@ -734,10 +734,15 @@ export class SlideCanvas {
     return last && (Object.keys(view) as (keyof StateView)[]).every((key) => view[key] === last[key]) ? last : view;
   }
   /**
-   * The document can be edited from the canvas: it is not disposed, shows no proposal, and no text is being composed.
-   * A method that edits or enters a mode does nothing while it is false, and returns false when it returns a value.
+   * The document can be edited from the canvas: it is not disposed, shows no proposal, no text is being composed, and no
+   * host locked editing. A method that edits or enters a mode does nothing while it is false, and returns false when it
+   * returns a value.
    */
   private _editable(): boolean {
+    return this._steppable() && !this._editingLocked;
+  }
+  /** Undo and redo can run: as {@link _editable}, except that a host's lock does not stop them. */
+  private _steppable(): boolean {
     return !this._disposed && !this._busy && this._previewId === null;
   }
   /**
@@ -748,9 +753,9 @@ export class SlideCanvas {
     return !this._disposed && !this._busy;
   }
   canExecute(command: "undo" | "redo" | "delete" | "format" | "edit"): boolean {
+    if (command === "undo") return this._steppable() && this.editor.canUndo;
+    if (command === "redo") return this._steppable() && this.editor.canRedo;
     if (!this._editable()) return false;
-    if (command === "undo") return this.editor.canUndo;
-    if (command === "redo") return this.editor.canRedo;
     return command === "edit" || this._selection.length > 0;
   }
   executeCommand(name: string, input: unknown, label = "拡張の編集"): boolean {
@@ -1215,6 +1220,27 @@ export class SlideCanvas {
       if (proposal?.proposal.preview) this._round.changes.push({ kind: "proposal", id: proposal.id });
     });
     return true;
+  }
+
+  /**
+   * Stops editing from the canvas, or with false allows it again, as while a host shows something else in place of the
+   * canvas: every method that edits does nothing, and so the slide list and the menus that edit through the canvas change
+   * nothing. Undo and redo still run, for a host that offers them while the lock holds.
+   */
+  lockEditing(locked: boolean): void {
+    if (this._editingLocked === locked) return;
+    this._editingLocked = locked;
+    this._round.state = true;
+    this._store.invalidate();
+  }
+  private _editingLocked = false;
+
+  /**
+   * The person composes text or holds a pointer operation, such as a drag, which a change of the document would cut
+   * short. A host that takes in changes of others, such as an agent's, waits until this ends.
+   */
+  get personBusy(): boolean {
+    return this._busy || this._pointer.gesture !== null;
   }
 
   /**

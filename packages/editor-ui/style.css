@@ -19,6 +19,7 @@ body {
   --pg-accent: #7861e9;
   --pg-accent-text: #5b45cf;
   --pg-danger: #c23d4c;
+  --pg-warning: #8a4b00;
   --pg-selected: color-mix(in srgb, var(--pg-accent) 12%, var(--pg-bg));
   color: var(--pg-text);
   background: var(--pg-bg);
@@ -81,6 +82,11 @@ body {
 .pg-review button:disabled {
   opacity: 0.35;
   cursor: default;
+}
+/* The commands that a comparison holds still show, dimmed as a disabled button is. */
+.ptica-editor .pg-slide-actions[inert],
+.ptica-editor .pg-menu-group[inert] > :not(.pg-menu-heading) {
+  opacity: 0.35;
 }
 .ptica-editor :is(button, summary, input, select, textarea):focus-visible,
 .pg-review button:focus-visible {
@@ -513,6 +519,7 @@ body {
   mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 40px), transparent);
 }
 .ptica-editor .pg-slide-marker {
+  position: relative;
   flex: 0 0 12px;
   width: 32px;
   height: 12px;
@@ -540,6 +547,32 @@ body {
 }
 .pg-slide-marker[data-hidden]::before {
   opacity: 0.45;
+}
+/* An agent changed the slide, and the person has not looked at it since. */
+.pg-slide-marker[data-unseen]::before {
+  background: var(--pg-accent);
+}
+.pg-slide-marker[data-unseen]::after,
+.pg-section-header[data-unseen]::before,
+.pg-thumb[data-unseen]::before {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pg-accent);
+}
+.pg-slide-marker[data-unseen]::after {
+  left: 1px;
+  width: 5px;
+  height: 5px;
+}
+.pg-thumb[data-unseen]::before {
+  left: -12px;
+  top: 26px;
+}
+.pg-section-header[data-unseen]::before {
+  left: -12px;
 }
 .ptica-editor .pg-slide-marker:focus-visible {
   outline-offset: -2px;
@@ -2861,11 +2894,12 @@ input[data-color-alpha]::-moz-color-swatch {
   background: var(--pg-accent);
 }
 
-/* In VS Code's dark themes, darken the native parts too (checkboxes, select lists, scroll bars), and lighten the accent and error text so they keep 4.5:1 on a dark background. */
+/* In VS Code's dark themes, darken the native parts too (checkboxes, select lists, scroll bars), and lighten the accent, error and warning text so they keep 4.5:1 on a dark background. */
 body.vscode-dark :is(.ptica-editor, .pg-review),
 body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .pg-review) {
   --pg-accent-text: color-mix(in srgb, var(--pg-accent) 60%, #fff);
   --pg-danger: color-mix(in srgb, #d74455 75%, #fff);
+  --pg-warning: color-mix(in srgb, #f59e0b 70%, #fff);
   color-scheme: dark;
 }
 
@@ -2938,4 +2972,641 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
 .ptica-editor .pg-footer-end .pg-zoom select {
   max-width: 118px;
   padding-inline: 4px;
+}
+
+/* What agents changed, in the AI tab, below the host's own parts such as the playground's request field. */
+.pg-changes-empty {
+  margin: 0;
+  color: var(--pg-muted);
+}
+.pg-change-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pg-change-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--pg-border);
+  border-radius: 8px;
+  background: var(--pg-surface);
+}
+.pg-change-card:focus-visible {
+  outline: 2px solid var(--pg-accent);
+  outline-offset: 2px;
+}
+.pg-change-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.pg-change-title {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+/* Dimmed by as much as keeps the title readable. The muted color is no paler than the text in some themes. */
+.pg-change-card[data-taken-back] .pg-change-title {
+  color: color-mix(in srgb, var(--pg-text) 75%, var(--pg-bg));
+}
+.pg-change-request {
+  color: var(--pg-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pg-change-actions {
+  display: flex;
+  gap: 6px;
+}
+.ptica-editor .pg-change-actions button {
+  min-height: 28px;
+  padding: 3px 10px;
+}
+.ptica-editor .pg-change-actions button:first-child {
+  border-color: var(--pg-border);
+  background: var(--pg-bg);
+}
+.pg-pill {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--pg-muted) 10%, transparent);
+  color: var(--pg-muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.pg-pill-accent {
+  background: var(--pg-selected);
+  color: var(--pg-accent-text);
+}
+
+/*
+ * The comparison of a change with the document lies over the canvas and the footer, and its details sit in the AI tab.
+ * Only below 640px wide do they move into the comparison.
+ */
+.ptica-editor[data-comparing] :is(.pg-canvas-area, .pg-dock, .pg-slide-markers, .pg-footer) {
+  visibility: hidden;
+}
+.ptica-editor[data-comparing] > .pg-workspace {
+  grid-row: workspace / footer;
+}
+.pg-compare-pane {
+  container: comparison / inline-size;
+  grid-area: 1 / 1;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--pg-field);
+}
+.pg-compare-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 48px;
+  padding: 7px 16px;
+  border-bottom: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+}
+.pg-compare-bar-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.ptica-editor .pg-compare-bar h3 {
+  flex: none;
+  margin: 0;
+  font-size: 13px;
+}
+.ptica-editor .pg-compare-bar button {
+  flex: none;
+  min-height: 28px;
+  padding: 3px 8px;
+}
+.ptica-editor .pg-compare-bar .pg-compare-back {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 60px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.pg-compare-moves {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.pg-compare-position {
+  margin-right: 4px;
+  color: var(--pg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.pg-compare-sides {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--pg-border);
+  border-radius: 9px;
+}
+.ptica-editor .pg-compare-sides button {
+  min-height: 24px;
+}
+.ptica-editor .pg-compare-sides button[aria-pressed="true"] {
+  background: var(--pg-selected);
+  color: var(--pg-accent-text);
+}
+.ptica-editor .pg-compare-bar .pg-compare-switch {
+  gap: 6px;
+  margin-left: auto;
+  font-size: 11px;
+}
+.pg-compare-track {
+  position: relative;
+  flex-shrink: 0;
+  width: 26px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--pg-accent);
+}
+.pg-compare-knob {
+  position: absolute;
+  top: 2px;
+  left: 14px;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 0 1px 2px #0003;
+}
+.pg-compare-switch[aria-checked="false"] .pg-compare-track {
+  background: var(--pg-muted);
+}
+.pg-compare-switch[aria-checked="false"] .pg-compare-knob {
+  left: 2px;
+}
+/* The cards, or the one slide in their place. */
+.pg-compare-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.pg-compare-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 24px;
+}
+.pg-compare-pane[data-mode="one"] .pg-compare-list {
+  display: none;
+}
+.pg-compare-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--pg-border);
+  border-radius: 12px;
+  background: var(--pg-bg);
+}
+.pg-compare-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.pg-compare-card-title {
+  font-size: 13px;
+}
+.pg-compare-card-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  margin-left: auto;
+}
+.pg-compare-card:focus-visible {
+  outline: 2px solid var(--pg-accent);
+  outline-offset: 2px;
+}
+/* The count opens and folds the card's change rows, which start folded. */
+.ptica-editor .pg-compare-disclosure {
+  min-height: 0;
+  padding: 2px 6px;
+  gap: 4px;
+  color: var(--pg-muted);
+  font-size: 11px;
+}
+.ptica-editor .pg-compare-take-back {
+  min-height: 26px;
+  padding: 2px 10px;
+  border-color: var(--pg-border);
+}
+.pg-compare-warning {
+  color: var(--pg-warning);
+  font-size: 11px;
+}
+.pg-compare-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  justify-items: center;
+}
+.pg-compare-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  color: var(--pg-muted);
+  font-size: 11px;
+}
+.ptica-editor .pg-compare-open {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.ptica-editor .pg-compare-open:hover:not(:disabled) {
+  background: none;
+}
+.ptica-editor .pg-compare-open:disabled {
+  opacity: 1;
+}
+.pg-compare-slide {
+  overflow: hidden;
+  background: var(--pg-bg);
+  box-shadow: 0 8px 24px #0002;
+}
+.pg-compare-open:hover .pg-compare-slide {
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--pg-accent) 40%, transparent),
+    0 8px 24px #0002;
+}
+.pg-compare-empty {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--pg-border);
+  color: var(--pg-muted);
+  font-size: 12px;
+}
+/*
+ * CSS scales the slides, and dividing by --pg-compare-zoom keeps the ring 2px wide on screen at every scale. The ring is
+ * a box-shadow because Chromium rounds an outline width up to 1px, which a slide scaled up 4 times would show as 4px.
+ */
+.pg-compare-changed {
+  box-shadow: 0 0 0 calc(2px / var(--pg-compare-zoom, 1)) var(--pg-accent);
+}
+.pg-compare-pane[data-outlines="hidden"] .pg-compare-changed {
+  box-shadow: none;
+}
+.pg-compare-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pg-compare-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.pg-compare-on {
+  flex: none;
+  font-weight: 600;
+}
+.pg-compare-what {
+  flex: none;
+  min-width: 96px;
+  color: var(--pg-muted);
+}
+.pg-compare-to {
+  font-weight: 600;
+}
+.pg-compare-muted {
+  color: var(--pg-muted);
+}
+/* The one-slide view fills the comparison below its bar. */
+.pg-compare-one {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.pg-compare-viewport {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+:is(.pg-compare-viewport, .pg-compare-details):focus-visible {
+  outline: 2px solid var(--pg-accent);
+  outline-offset: -2px;
+}
+.pg-compare-viewport[data-fit] {
+  overflow: hidden;
+}
+.pg-compare-viewport.pg-panning {
+  cursor: grabbing;
+}
+/* margin: auto centers a small slide and still lets a large one scroll to every edge. */
+.pg-compare-stage {
+  flex: none;
+  margin: auto;
+  padding: 24px;
+}
+.pg-compare-page {
+  position: relative;
+  box-shadow: 0 8px 24px #0002;
+}
+.pg-compare-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+}
+.pg-compare-layer:not([data-active]) {
+  visibility: hidden;
+}
+/* The change rows of the slide on screen. Long ones scroll within a third of the view. */
+.pg-compare-one-rows {
+  flex: none;
+  max-height: 33%;
+  overflow: auto;
+  margin: 0 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--pg-border);
+}
+/* As the footer of the editor, which the comparison covers. */
+.pg-compare-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  height: 28px;
+  padding: 0 16px;
+  border-top: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+  color: var(--pg-muted);
+}
+/* While a comparison holds the AI tab, its details are the only thing the tab shows. */
+.pg-aside[data-comparing] > :not(.pg-compare-details) {
+  display: none;
+}
+.pg-compare-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 0;
+}
+/* The details fill the tab, so that a press below them gives them the focus, and the keys of the comparison keep working. */
+.pg-aside[data-comparing] {
+  padding: 0;
+}
+.pg-aside[data-comparing] > .pg-compare-details {
+  min-height: 100%;
+  padding: 30px 16px;
+}
+.pg-compare-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.pg-compare-name {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pg-compare-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.pg-compare-label {
+  font-size: 11px;
+}
+/* A long request or explanation shows three lines until 続きを読む opens it. */
+.pg-compare-clamp:not([data-expanded]) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.ptica-editor .pg-compare-link {
+  min-height: 0;
+  padding: 0;
+  color: var(--pg-accent-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.pg-compare-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ptica-editor .pg-compare-actions button {
+  min-height: 32px;
+}
+.pg-compare-actions > .pg-compare-warning {
+  grid-column: 1 / -1;
+}
+/* What the change is for, above the cards of a narrow comparison. It is empty, and gone, in a wide one. */
+.pg-compare-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--pg-border);
+  border-radius: 12px;
+  background: var(--pg-bg);
+}
+.pg-compare-head:empty {
+  display: none;
+}
+.pg-compare-bottom {
+  display: none;
+}
+.pg-compare-pane[data-narrow] .pg-compare-bottom {
+  display: block;
+  flex: none;
+  padding: 0 16px;
+  border-top: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+}
+.pg-compare-pane[data-narrow] .pg-compare-details {
+  padding: 10px 0;
+}
+.pg-compare-pane[data-narrow] .pg-compare-list {
+  padding: 12px;
+}
+/* The bar of the one-slide view does not fit in one line here. */
+@container comparison (max-width: 600px) {
+  .pg-compare-pane[data-mode="one"] .pg-compare-bar {
+    flex-wrap: wrap;
+  }
+  .pg-compare-pane[data-mode="one"] .pg-compare-bar .pg-pill {
+    display: none;
+  }
+  .ptica-editor .pg-compare-bar .pg-compare-back {
+    max-width: 8.5em;
+  }
+  .pg-compare-footer .pg-slide-position {
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* These say something with a background or a shadow alone, which the colors that the person chose for the system replace. */
+@media (forced-colors: active) {
+  .pg-slide-marker::before,
+  .pg-slide-marker[data-unseen]::after,
+  .pg-section-header[data-unseen]::before,
+  .pg-thumb[data-unseen]::before,
+  .pg-compare-track,
+  .pg-compare-knob,
+  .ptica-editor .pg-compare-sides button[aria-pressed="true"] {
+    forced-color-adjust: none;
+  }
+  .pg-slide-marker::before {
+    background: CanvasText;
+  }
+  .pg-slide-marker[aria-current="true"]::before,
+  .pg-slide-marker[data-unseen]::before,
+  .pg-slide-marker[data-unseen]::after,
+  .pg-section-header[data-unseen]::before,
+  .pg-thumb[data-unseen]::before {
+    background: Highlight;
+  }
+  .pg-compare-track {
+    outline: 1px solid ButtonText;
+    background: Highlight;
+  }
+  .pg-compare-knob {
+    background: HighlightText;
+  }
+  .pg-compare-switch[aria-checked="false"] .pg-compare-track {
+    background: ButtonFace;
+  }
+  .pg-compare-switch[aria-checked="false"] .pg-compare-knob {
+    background: ButtonText;
+  }
+  .ptica-editor .pg-compare-sides button[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+  .pg-compare-changed {
+    outline: calc(2px / var(--pg-compare-zoom, 1)) solid Highlight;
+  }
+  .pg-compare-pane[data-outlines="hidden"] .pg-compare-changed {
+    outline: none;
+  }
+  .pg-notice {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* A notice: one at a time, centered below the editing area, 16px above the toolbar. */
+.pg-notices {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: center;
+  margin-bottom: calc(var(--pg-dock-height, 0px) + 16px);
+  max-width: min(560px, calc(100% - 32px));
+  z-index: 40;
+  pointer-events: none;
+}
+.pg-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 8px;
+  background: #262834;
+  color: #fff;
+  font-size: 12px;
+  box-shadow: 0 8px 24px #0000004d;
+  pointer-events: auto;
+}
+.pg-notice-error {
+  background: #a12835;
+}
+.pg-notice-text {
+  flex: 1;
+  min-width: 0;
+}
+.ptica-editor .pg-notice button {
+  flex: none;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 7px;
+  color: inherit;
+  background: transparent;
+}
+.ptica-editor .pg-notice button:hover {
+  background: rgb(255 255 255 / 15%);
+}
+.ptica-editor .pg-notice .pg-notice-action {
+  font-weight: 700;
+  color: #d9d2ff;
+}
+.ptica-editor .pg-notice-error .pg-notice-action {
+  color: #fff;
+}
+.ptica-editor .pg-notice .pg-notice-close {
+  border: 1px solid rgb(255 255 255 / 35%);
+}
+
+#error:not(:empty) {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 85%;
+  padding: 10px 16px;
+  background: #a12835;
+  color: #fff;
+  border-radius: 8px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#error button {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px solid rgb(255 255 255 / 60%);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
