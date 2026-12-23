@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The right end of the footer: the view menu and the zoom.
+// The right end of the footer: the view menu and the zoom, whose keys are those of the one-slide view of a comparison.
 import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/extension-office/model";
 import { afterEach, expect, it } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";

@@ -36,6 +36,9 @@ import {
 } from "@ptica/core/app-api";
 import { resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
 import { createImageStore, saveDocument } from "@ptica/document";
+import { AiChanges } from "./changes/ai-changes.ts";
+import type { EditorChangeSource } from "./changes/change-source.ts";
+import { CompareView } from "./changes/compare-view.ts";
 import { ColorPicker } from "./color-picker.ts";
 import type { DocumentData } from "./document-data.ts";
 import { DocumentTitle } from "./document-title.ts";
@@ -43,6 +46,7 @@ import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { decorateButton, EditorShell } from "./editor-shell.ts";
 import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
+import { type EditorNotice, Notices } from "./notices.ts";
 import { present } from "./presentation.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
 import { SlideImport } from "./slide-import.ts";
@@ -145,6 +149,15 @@ export class StandardEditor {
 
   /** 編集領域。選択・書式・履歴などの操作はここから行う。 */
   readonly canvas: SlideCanvas;
+  /** As {@link SlideCanvas.personBusy}, also in the fields around the canvas and in the list of slides. */
+  get personBusy(): boolean {
+    return this.canvas.personBusy || this._list.dragging || this._composing?.isConnected === true;
+  }
+  /** The field where text is being composed. */
+  private _composing: Element | undefined;
+  private readonly _onComposition = (event: Event): void => {
+    this._composing = event.type === "compositionstart" ? (event.target as Element) : undefined;
+  };
   private readonly _root: HTMLElement;
   /** The options other than the fonts, which setFonts replaces. */
   private readonly _options: Omit<StandardEditorOptions, "fonts">;
@@ -163,13 +176,22 @@ export class StandardEditor {
   private _slideImport!: SlideImport;
   private _openSlideLayout?: (index: number) => void;
   private _openLayoutChange?: () => void;
+  private _notices!: Notices;
+  /** The changes of agents, once the host connected them, and the comparison that shows one of them. */
+  private _changes: AiChanges | undefined;
+  private _compare: CompareView | undefined;
   private _zoom!: ZoomControl;
   private _buttons!: Record<"undo" | "redo" | "delete", HTMLButtonElement>;
+  /** The edit group of the main menu, which a comparison takes out of use with the slide actions. */
+  private _editMenu!: HTMLElement;
+  /** The document menu's commands that change the document, which wait while a comparison shows. */
+  private readonly _documentEdits: HTMLButtonElement[] = [];
 
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
     this._root.removeEventListener(PROPERTY_EDIT_END, this._propertySettled);
+    for (const type of ["compositionstart", "compositionend"]) this._root.removeEventListener(type, this._onComposition);
     this._doc.removeEventListener("keydown", this._onKeyDown);
     this._doc.removeEventListener("copy", this._onSlideCopy);
     this._doc.removeEventListener("cut", this._onSlideCopy);
@@ -192,6 +214,9 @@ export class StandardEditor {
         }
       }
       this._format?.releaseExtension();
+      this._notices?.dispose();
+      this._changes?.dispose();
+      this._compare?.dispose();
     } finally {
       this.canvas.dispose();
       // Canvasの破棄の途中で予約された処理も残さない。
@@ -240,6 +265,8 @@ export class StandardEditor {
       this._resetShapeMenu();
     this._showToolbarItems();
     if (!options.preserveView) this._title?.reset();
+    // Another document has changes of its own, which also closes a comparison of the one before.
+    void this._changes?.refresh();
   }
 
   private _showToolbarItems(): void {
@@ -282,6 +309,15 @@ export class StandardEditor {
       if (this._canvasArea.contains(event.target as Node)) this._zoomByKey(event);
       return;
     }
+    // While a comparison takes the place of the canvas, only its own keys act: the editing shortcuts would change what
+    // the person cannot see.
+    if (this._compare?.showing) {
+      if (this._compare.handleKey(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     if (this.canvas.handleStateKey(event) || this._zoomByKey(event)) return;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (this._list?.handleKey(event, key, event.ctrlKey || event.metaKey)) return;
@@ -289,7 +325,7 @@ export class StandardEditor {
   };
 
   /**
-   * The keys of the zoom, where nothing else takes them: the canvas has seen
+   * The keys of the zoom, as in the one-slide view of a comparison, where nothing else takes them: the canvas has seen
    * the key before, and a character pressed on a selected shape starts its text.
    */
   private _zoomByKey(event: KeyboardEvent): boolean {
@@ -324,6 +360,7 @@ export class StandardEditor {
 
   /** The slide list owns a clipboard event when it has the focus, or else when it is the target. */
   private _slideClipboardEvent(event: ClipboardEvent): boolean {
+    if (this._compare?.showing) return false;
     const area = (node: Element | null) => node?.closest?.(".pg-thumb") ?? (node?.matches?.(".pg-slides") ? node : null);
     // VS Code sends execCommand events to the remaining DOM selection, so the focus comes first.
     const owner = area(this._doc.activeElement) ?? area(event.target as Element | null);
@@ -374,9 +411,11 @@ export class StandardEditor {
     menu.querySelector<HTMLInputElement>("input")?.focus();
   }
 
-  /** The dock covers the bottom of the canvas surface. */
+  /** The dock covers the bottom of the canvas surface, and a notice sits just above it. */
   private _applyViewportInsets(): void {
-    this.canvas.view.setInsets({ bottom: this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0) });
+    const dock = this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0);
+    this.canvas.view.setInsets({ bottom: dock });
+    this._root.style.setProperty("--pg-dock-height", `${dock}px`);
   }
 
   readonly aside: HTMLElement;
@@ -502,6 +541,7 @@ export class StandardEditor {
     };
     const fileMenu = group("文書");
     const editMenu = group("編集");
+    this._editMenu = editMenu;
     const slideMenu = shell.menu(shell.slideActions, "スライド操作", "more", true);
     const shapeMenu = shell.menu(toolbar, "図形", "shape");
     this._shapeMenu = shapeMenu;
@@ -753,6 +793,11 @@ export class StandardEditor {
       options,
       root,
       shell,
+      comparison: () => {
+        const compare = this._compare;
+        return compare?.showing ? { current: compare.shownSlide, show: (id: string) => compare.showSlide(id) } : undefined;
+      },
+      unseen: () => this._changes?.unseen,
       showSlideSettings: (section) => this.showSlideSettings(section),
       openSlideLayout: (index) => this._openSlideLayout?.(index),
       openLayoutChange: () => this._openLayoutChange?.(),
@@ -776,12 +821,14 @@ export class StandardEditor {
     shell.design.append(this._format.element);
     shell.slidePanel.append(this._list.element);
     shell.workspace.prepend(this._canvasArea);
-    shell.workspace.append(this._bubble);
+    this._notices = new Notices(this._doc);
+    shell.workspace.append(this._bubble, this._notices.element);
     const footer = this._el("footer", "pg-footer");
     footer.append(shell.position, this.canvas.view.layout.status, footerEnd);
     this.canvas.view.layout.status.setAttribute("role", "status");
     root.replaceChildren(shell.header, shell.slidePanel, shell.workspace, shell.inspector, footer);
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
+    for (const type of ["compositionstart", "compositionend"]) root.addEventListener(type, this._onComposition);
     this._colorPicker = new ColorPicker(root, () => themedDeck(this.canvas.editor.deck, this.canvas.state.slideId).theme, {
       mergeEdits: (key, run) => this.canvas.batch(run, { mergeKey: key }),
       subject: () => JSON.stringify([this.canvas.state.slideId, this.canvas.state.selection]),
@@ -800,7 +847,12 @@ export class StandardEditor {
       insert: (source, ids) => this.canvas.insertSlides(source, ids),
     });
     if (!options.designMode)
-      this._button(fileMenu, "別の資料からスライドを追加", "元の見た目を保ってスライドをコピー", () => this._slideImport.open());
+      this._documentEdits.push(
+        this._button(fileMenu, "別の資料からスライドを追加", "元の見た目を保ってスライドをコピー", () => {
+          if (this._compare?.showing) return;
+          this._slideImport.open();
+        }),
+      );
 
     if (!options.designMode) {
       const designOptions = {
@@ -838,20 +890,22 @@ export class StandardEditor {
           }),
       };
       this._openSlideLayout = (index) => {
-        if (this.canvas.previewId || this.canvas.state.busy) return;
+        if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions, index);
       };
       this._openLayoutChange = () => {
-        if (this.canvas.previewId || this.canvas.state.busy) return;
+        if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions);
       };
-      this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
-        if (this.canvas.previewId || this.canvas.state.busy) return;
-        this.canvas.exitMode("text");
-        openMasterLibrary(root, designOptions);
-      });
+      this._documentEdits.push(
+        this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
+          if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
+          this.canvas.exitMode("text");
+          openMasterLibrary(root, designOptions);
+        }),
+      );
     }
     this._button(slideMenu, "スライドの設定", "レイアウト・背景・配色・ページ番号", () => this.showSlideSettings());
     this._button(slideMenu, "ページ番号", "表示・1枚目の番号・このスライドの表示", () => this.showSlideSettings("page-numbering"));
@@ -986,13 +1040,89 @@ export class StandardEditor {
 
   /** 要素の選択を外し、スライドの設定を出す。ページ番号は文書の範囲の設定へ移る。 */
   showSlideSettings(section?: "page-numbering"): void {
-    if (this.canvas.previewId || this.canvas.state.busy) return;
+    if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
     this._shell.showTab("design");
     this._format.showScope(section === "page-numbering" ? "document" : "slide");
     const target = section && this._format.element.querySelector<HTMLElement>(`[data-section="${section}"]`);
     if (!target) return;
     target.scrollIntoView({ block: "start" });
     target.querySelector<HTMLElement>("input:not(:disabled),select,button")?.focus({ preventScroll: true });
+  }
+
+  /**
+   * Show what agents changed in the document: the list in the AI tab, below whatever the host put there, a dot at each
+   * slide that the person has not looked at since, a notice when a change arrives, and the comparison that takes a
+   * change back. The host keeps the changes, and gives those of the document that is open.
+   */
+  followChanges(source: EditorChangeSource): void {
+    this._changes?.dispose();
+    this._changes?.element.remove();
+    this._compare?.dispose();
+    const compare = new CompareView({
+      root: this._root,
+      workspace: this._shell.workspace,
+      aside: this.aside,
+      drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
+      renderOptions: () => this.canvas.view.renderOptions(),
+      takeBack: (id, keys) => void this._changes?.takeBack(id, keys),
+      changed: () => this._comparisonChanged(),
+      leave: () => this.canvas.focus(),
+      moved: () => this._slideShown(),
+    });
+    this._compare = compare;
+    this._changes = new AiChanges(this._doc, {
+      source,
+      notices: this._notices,
+      compare,
+      slides: () => this.canvas.editor.deck.slides,
+      shownSlides: () => (compare.showing ? compare.visibleSlides : [this.canvas.state.slideId ?? ""]),
+      marked: () => this._list.update(this.canvas.shownDeck(), false),
+      leave: () => {
+        if (this._doc.activeElement !== this._doc.body) return;
+        if (compare.showing) compare.focus();
+        else this.canvas.focus();
+      },
+    });
+    this.aside.append(this._changes.element);
+  }
+
+  /**
+   * Tell the person what happened, at the foot of the editing area. One notice shows at a time, and a new one takes
+   * the place of the one before it. A host uses this instead of a notification of its own application.
+   */
+  notify(notice: EditorNotice): void {
+    this._notices.show(notice);
+  }
+
+  /** Take the notice on screen away, such as when the next action succeeds. */
+  dismissNotice(): void {
+    this._notices.clear();
+  }
+
+  /** The notice on screen, or undefined when there is none. */
+  get notice(): { kind: "info" | "error"; text: string } | undefined {
+    return this._notices.shown;
+  }
+
+  private _comparisonChanged(): void {
+    const comparing = this._compare?.showing === true;
+    if (comparing && !this.canvas.state.busy) this.canvas.exitMode("text");
+    // Nothing the person does may change the document that the comparison hides, whichever menu or list they reach for.
+    // The canvas refuses the edits itself, so every way to edit through it stops at once.
+    this.canvas.lockEditing(comparing);
+    this._shell.lockTab(comparing ? "ai" : null, "AI の変更を確認している間は使えません", { open: this._compare?.narrow !== true });
+    // The AI tab shows only the details of the comparison while it holds them. A narrow comparison carries them itself,
+    // and the tab keeps showing what the host put there.
+    this.aside.toggleAttribute("data-comparing", comparing && this._compare?.narrow !== true);
+    if (comparing) this._bubble.hidden = true;
+    this._slideShown();
+    this._updateCommands();
+  }
+
+  /** The person looks at another slide, on the canvas or in the comparison. */
+  private _slideShown(): void {
+    this._changes?.seen();
+    this._list?.update(this.canvas.shownDeck(), false);
   }
 
   save(): Uint8Array {
@@ -1075,6 +1205,7 @@ export class StandardEditor {
         this._colorPicker?.update();
         const deck = this.canvas.shownDeck();
         this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
+        this._changes?.seen();
         this._list?.update(deck, !change.orderOnly);
         if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
         this._positionBubble();
@@ -1119,9 +1250,13 @@ export class StandardEditor {
 
   private _updateCommands(): void {
     if (!this._buttons) return;
-    setDisabled(this._buttons.undo, !this.canvas.canExecute("undo"));
-    setDisabled(this._buttons.redo, !this.canvas.canExecute("redo"));
-    setDisabled(this._buttons.delete, !this.canvas.canExecute("delete"));
+    const comparing = this._compare?.showing === true;
+    this._shell.slideActions.inert = comparing;
+    this._editMenu.inert = comparing;
+    for (const button of this._documentEdits) setDisabled(button, comparing);
+    setDisabled(this._buttons.undo, comparing || !this.canvas.canExecute("undo"));
+    setDisabled(this._buttons.redo, comparing || !this.canvas.canExecute("redo"));
+    setDisabled(this._buttons.delete, comparing || !this.canvas.canExecute("delete"));
   }
 }
 
