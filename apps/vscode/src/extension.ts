@@ -53,6 +53,8 @@ export interface PticaTestApi {
   document(uri: vscode.Uri): { text: string; dirty: boolean; reloads: number } | undefined;
   /** Replace the content of an open document with one edit that undo reverses. Its images must be in the document already. */
   replaceDocument(uri: vscode.Uri, deck: Deck): void;
+  /** What the extension holds of an open document, weakly, to check that nothing keeps it once its editor is closed. */
+  held(uri: vscode.Uri): WeakRef<object> | undefined;
   /** The error messages that the extension has shown. */
   errors(): string[];
   /** Send a request from the slide editor of an open document, as its view does. The request is checked as one from the view. */
@@ -227,39 +229,36 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     const nonce = randomBytes(16).toString("hex");
     const editorLayout = vscode.workspace.getConfiguration("ptica").get("editorLayout") === "canvas" ? "canvas" : "standard";
     panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-layout="${editorLayout}"><div id="app" class="ptica-editor"></div><div id="error" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
-    panel.webview.onDidReceiveMessage(
-      async (received: unknown) => {
-        let message: ReturnType<typeof hostReceives>;
-        try {
-          message = hostReceives(received);
-        } catch (error) {
-          showError(error);
-          return;
+    // VS Code drops the listener with the panel. A subscription of the extension would keep the document until VS Code ends.
+    panel.webview.onDidReceiveMessage(async (received: unknown) => {
+      let message: ReturnType<typeof hostReceives>;
+      try {
+        message = hostReceives(received);
+      } catch (error) {
+        showError(error);
+        return;
+      }
+      if (message.kind === "reply") {
+        const p = model.requests.get(message.id);
+        model.requests.delete(message.id);
+        if (message.error !== undefined) p?.reject(message.code ? toolError(message.code, message.error) : new Error(message.error));
+        else p?.resolve(message.value);
+        return;
+      }
+      try {
+        const request = hostCall(message);
+        if (request.method !== "state") model.session.editor.extensions.assertCapabilities(message.extensions);
+        const value = await dispatch(model, request, panel);
+        if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, value });
+        if (request.method === "ready") {
+          ready.resolve();
+          focusActiveCanvas();
         }
-        if (message.kind === "reply") {
-          const p = model.requests.get(message.id);
-          model.requests.delete(message.id);
-          if (message.error !== undefined) p?.reject(message.code ? toolError(message.code, message.error) : new Error(message.error));
-          else p?.resolve(message.value);
-          return;
-        }
-        try {
-          const request = hostCall(message);
-          if (request.method !== "state") model.session.editor.extensions.assertCapabilities(message.extensions);
-          const value = await dispatch(model, request, panel);
-          if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, value });
-          if (request.method === "ready") {
-            ready.resolve();
-            focusActiveCanvas();
-          }
-        } catch (error) {
-          // The message only, without "Error:", which the view would show twice when it wraps the message again.
-          if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, ...replyError(error) });
-        }
-      },
-      undefined,
-      context.subscriptions,
-    );
+      } catch (error) {
+        // The message only, without "Error:", which the view would show twice when it wraps the message again.
+        if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, ...replyError(error) });
+      }
+    });
     panel.onDidDispose(() => {
       model.panels.delete(panel);
       if (!model.panels.size) {
@@ -415,6 +414,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           reloads: reloadCount(model.document),
         }
       );
+    },
+    held(uri) {
+      const model = documents.get(uri.toString());
+      return model && new WeakRef(model);
     },
     async viewRequest(uri, method, args) {
       const model = documents.get(uri.toString());

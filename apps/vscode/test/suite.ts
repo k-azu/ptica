@@ -34,6 +34,7 @@ import { checkDocuments } from "./documents.ts";
 import { checkExtensions } from "./extensions.ts";
 import { checkImages } from "./images.ts";
 import { checkMoves } from "./moves.ts";
+import { checkRelease } from "./release.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
@@ -565,6 +566,10 @@ export async function run(): Promise<void> {
       await checkRename(root, browser);
       await checkMoves(root);
       await checkSavePoint(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "release") {
+      await checkRelease(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "archive") {
@@ -1795,6 +1800,7 @@ export async function run(): Promise<void> {
     await checkRename(root, browser);
     await checkMoves(root);
     await checkSavePoint(root, browser);
+    await checkRelease(root, browser);
   } finally {
     await browser.close();
   }
