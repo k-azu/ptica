@@ -41,6 +41,7 @@ import {
   moveBy,
   moveLineEnd,
   type Operation,
+  type Proposal,
   pasteTableTsv,
   reflowSlide,
   reorderElements,
@@ -165,6 +166,47 @@ describe("undo / redo", () => {
     editor.undo(); // 入力3文字
     expect(text(editor)).toBe("Hello world");
     expect(editor.canUndo).toBe(false);
+  });
+
+  it("tells subscribers which version an undo, a redo or a host brings back", () => {
+    const editor = new Editor(sampleDeck(), { initialVersion: 10 });
+    const seen: (number | undefined)[] = [];
+    editor.subscribe((event) => seen.push(event.restores));
+    const insert = (at: number, mergeKey?: string) =>
+      editor.transact({ operations: insertText(editor.deck, { elementId: "title" }, at, "a"), ...(mergeKey ? { mergeKey } : {}) });
+    insert(0);
+    insert(1, "typing");
+    insert(2, "typing");
+    expect([editor.version, ...seen]).toEqual([13, undefined, undefined, undefined]);
+    seen.length = 0;
+    editor.undo();
+    editor.undo();
+    editor.redo();
+    editor.redo();
+    editor.transact({ operations: insertText(editor.deck, { elementId: "title" }, 0, "a"), restores: 12 });
+    expect(seen).toEqual([11, 10, 11, 13, 12]);
+    // A version from before the first one is too old, as one that the log no longer has.
+    expect(editor.propose({ baseVersion: 0, operations: insertText(editor.deck, { elementId: "title" }, 0, "a") }).errors).toMatchObject([
+      { code: "base-too-old" },
+    ]);
+  });
+
+  it("names the proposal of a commit to subscribers, also of one that is rebased first", () => {
+    const editor = new Editor(sampleDeck());
+    const seen: (Proposal | undefined)[] = [];
+    editor.subscribe((event) => seen.push(event.proposal));
+    const move = (x: number) => editor.propose({ baseVersion: editor.version, operations: moveBy(editor.deck, ["a"], x, 0) });
+    const [first, equal] = [move(1), move(1)];
+    editor.transact({ operations: moveBy(editor.deck, ["b"], 1, 0) });
+    expect(editor.accept(equal).ok).toBe(true);
+    editor.undo();
+    expect(editor.accept(first).ok).toBe(true);
+    expect(seen.map((proposal) => [proposal === equal, proposal === first])).toEqual([
+      [false, false],
+      [true, false],
+      [false, false],
+      [false, true],
+    ]);
   });
 
   it("reports the mergeKey of a transaction to subscribers, with or without history", () => {
