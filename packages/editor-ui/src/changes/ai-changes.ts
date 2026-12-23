@@ -70,6 +70,8 @@ export class AiChanges {
   dispose(): void {
     this.#disposed = true;
     this.#stop();
+    // Its buttons speak of the changes of this source.
+    if (this.#notice) this.#options.notices.dismiss(this.#notice.notice);
   }
 
   /** Shows the changes as the host has them now. The events that come during a read share the one after it. */
@@ -160,7 +162,8 @@ export class AiChanges {
       this.#options.compare.open(comparison);
       this.#succeeded();
     } catch (error) {
-      this.#fail(COMPARE_FAILED, error);
+      console.error("The change of the AI could not be compared:", error);
+      this.#fail(COMPARE_FAILED);
     }
   }
 
@@ -170,7 +173,8 @@ export class AiChanges {
       await this.#options.source.takeBack(id, keys);
       this.#succeeded();
     } catch (error) {
-      this.#fail(TAKE_BACK_FAILED, error);
+      console.error("The change of the AI could not be taken back:", error);
+      this.#fail(TAKE_BACK_FAILED);
     }
     await this.refresh();
   }
@@ -181,8 +185,7 @@ export class AiChanges {
   }
 
   /** What went wrong is written for developers, so the person reads what failed and the console keeps the reason. */
-  #fail(text: string, error: unknown): void {
-    console.error(text, error);
+  #fail(text: string): void {
     if (this.#disposed) return;
     this.#failure = { kind: "error", text };
     this.#options.notices.show(this.#failure);

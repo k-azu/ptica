@@ -139,6 +139,13 @@ it("tells of a change that arrives with its two buttons, and keeps the notice th
   expect(document.activeElement).toBe(root.querySelector(".pg-canvas"));
 });
 
+it("takes the notice of a change away when the host connects the changes again, as its buttons speak of the ones before", async () => {
+  await app.write([notes("s1", "一")]);
+  expect(app.ui.notice).toBeDefined();
+  app.ui.followChanges({ subscribe: () => () => {}, list: () => [], compare: () => undefined, takeBack: () => {} });
+  expect(app.ui.notice).toBeUndefined();
+});
+
 it("opens the comparison from the notice, which then goes", async () => {
   const id = await app.write([notes("s2", "二")]);
   toastButton("確認する").click();
@@ -167,7 +174,7 @@ it("says in the editor's words that a change could not be taken back, until it c
   cardButton("ノートを書く", "元に戻す").click();
   await app.settle();
   expect(app.ui.notice).toEqual({ kind: "error", text: "元に戻せませんでした。もう一度お試しください。" });
-  expect(error).toHaveBeenCalled();
+  expect(error).toHaveBeenCalledWith("The change of the AI could not be taken back:", expect.any(Error));
   expect(cards()).toMatchObject([{ said: [], buttons: BOTH }]);
   cardButton("ノートを書く", "元に戻す").click();
   await app.settle();
