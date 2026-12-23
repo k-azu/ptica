@@ -20,7 +20,8 @@ interface AiChangesOptions {
   leave: () => void;
 }
 
-const TAKE_BACK_FAILED = "元に戻せませんでした。もう一度お試しください。";
+// Trying again does not help where the person uses what the change made, which is the usual reason.
+const TAKE_BACK_FAILED = "元に戻せませんでした。AI が追加したレイアウトを使っているスライドがあれば、先に別のレイアウトに変えてください。";
 const COMPARE_FAILED = "変更を表示できませんでした。もう一度お試しください。";
 
 export class AiChanges {

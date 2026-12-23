@@ -173,12 +173,34 @@ it("says in the editor's words that a change could not be taken back, until it c
   });
   cardButton("ノートを書く", "元に戻す").click();
   await app.settle();
-  expect(app.ui.notice).toEqual({ kind: "error", text: "元に戻せませんでした。もう一度お試しください。" });
+  expect(app.ui.notice).toEqual({ kind: "error", text: expect.stringContaining("元に戻せませんでした。") });
   expect(error).toHaveBeenCalledWith("The change of the AI could not be taken back:", expect.any(Error));
   expect(cards()).toMatchObject([{ said: [], buttons: BOTH }]);
   cardButton("ノートを書く", "元に戻す").click();
   await app.settle();
   expect([notesOf(1), app.ui.notice]).toEqual(["", undefined]);
+});
+
+it("keeps the card of a layout that a slide of the person uses, says what to do, and takes it back after that", async () => {
+  await app.write([{ type: "addStandardMaster", id: "m" }], { title: "デザインを追加" });
+  const { editor } = app.ui.canvas;
+  const masterLayoutId = editor.deck.masterLayouts!.at(-1)!.id;
+  const layoutOf = (id: string | null) =>
+    expect(editor.transact({ operations: [{ type: "setSlideProps", slideId: "s1", props: { masterLayoutId: id } }] }).ok).toBe(true);
+  const before = editor.deck.slides[0]!.masterLayoutId ?? null;
+  layoutOf(masterLayoutId);
+  await app.settle();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  cardButton("デザインを追加", "元に戻す").click();
+  await app.settle();
+  expect(app.ui.notice).toMatchObject({ kind: "error", text: expect.stringContaining("先に別のレイアウトに変えてください") });
+  expect(cards()).toMatchObject([{ title: "デザインを追加", buttons: BOTH }]);
+  layoutOf(before);
+  await app.settle();
+  cardButton("デザインを追加", "元に戻す").click();
+  await app.settle();
+  expect(app.ui.notice).toBeUndefined();
+  expect(editor.deck.masterLayouts?.some(({ id }) => id === masterLayoutId) ?? false).toBe(false);
 });
 
 it("shows the changes of the document that is open", async () => {
