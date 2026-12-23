@@ -56,6 +56,12 @@ function onto<T extends { id: string }>(opened: readonly T[] = [], edited: reado
   return [...kept, ...current.filter((item) => !was!.has(item.id) && !kept.some((other) => other.id === item.id))];
 }
 
+/** The list with the items that the document uses and the list lacks, each as it is first in `sources`. */
+function withUsed<T extends { id: string }>(list: T[], used: readonly (string | undefined)[], sources: readonly T[]): T[] {
+  const missing = new Set(used.filter((id) => !list.some((item) => item.id === id)));
+  return [...list, ...sources.filter((item) => missing.delete(item.id))];
+}
+
 /** 編集用の1ページ。親の共通図形は通常スライドと同じ描画経路で選択不可にする。 */
 function sourceDeck(deck: Deck, source: Source): Deck {
   const master = "masterId" in source ? deck.masters?.find((m) => m.id === source.masterId) : source;
@@ -549,11 +555,21 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
       const now = options.current().deck;
       const assets = draft.deck.assets.filter((a) => ![...initial.deck.assets, ...now.assets].some((old) => old.id === a.id));
       const operations: Operation[] = assets.map((asset) => ({ type: "insertAsset", index: Number.MAX_SAFE_INTEGER, asset }));
+      const { defaultMasterLayoutId } = draft.deck.defaultMasterLayoutId === initial.deck.defaultMasterLayoutId ? now : draft.deck;
+      // One side can have deleted what the other uses, as a layout that an agent made a slide with. What is in use stays.
+      const layouts = withUsed(
+        onto(initial.deck.masterLayouts, masterLayouts, now.masterLayouts),
+        [defaultMasterLayoutId, ...now.slides.map((slide) => slide.masterLayoutId)],
+        [...(now.masterLayouts ?? []), ...(masterLayouts ?? [])],
+      );
       const props = {
-        masters: onto(initial.deck.masters, masters, now.masters),
-        masterLayouts: onto(initial.deck.masterLayouts, masterLayouts, now.masterLayouts),
-        defaultMasterLayoutId:
-          (draft.deck.defaultMasterLayoutId === initial.deck.defaultMasterLayoutId ? now : draft.deck).defaultMasterLayoutId ?? null,
+        masters: withUsed(
+          onto(initial.deck.masters, masters, now.masters),
+          layouts.map((layout) => layout.masterId),
+          [...(now.masters ?? []), ...(masters ?? [])],
+        ),
+        masterLayouts: layouts,
+        defaultMasterLayoutId: defaultMasterLayoutId ?? null,
       };
       if (
         !sameJson(props.masters, now.masters ?? []) ||
