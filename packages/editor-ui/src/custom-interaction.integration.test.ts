@@ -114,7 +114,7 @@ it("表示状態を明示的に保存し、一度のUndo/Redoで戻せる", asyn
   canvas.redo();
   expect((locateElement(canvas.editor.deck, "custom")!.element as CustomElement).data).toEqual({ minimum: 30 });
 });
-it("状態取得中に文書が更新された場合は古い状態を書き込まない", async () => {
+it("saves a state beside what others changed while it was read, and not over a change of the element itself", async () => {
   let resolve!: (value: JsonValue) => void;
   const { canvas } = sample(
     () =>
@@ -122,12 +122,17 @@ it("状態取得中に文書が更新された場合は古い状態を書き込�
         resolve = done;
       }),
   );
-  const pending = canvas.saveCustomState("custom");
+  const saved = canvas.saveCustomState("custom");
   expect(canvas.execute([{ type: "setSlideProps", slideId: "s", props: { notes: "更新" } }])).toBe(true);
-  const moved = canvas.editor.deck;
   resolve({ minimum: 30 });
-  expect(await pending).toBe(false);
-  expect(canvas.editor.deck).toBe(moved);
+  expect(await saved).toBe(true);
+  expect(canvas.editor.deck.slides[0]!.notes).toBe("更新");
+  const refused = canvas.saveCustomState("custom");
+  expect(canvas.execute([{ type: "setCustomData", elementId: "custom", dataVersion: 1, data: { minimum: 50 } }])).toBe(true);
+  const changed = canvas.editor.deck;
+  resolve({ minimum: 40 });
+  expect(await refused).toBe(false);
+  expect(canvas.editor.deck).toBe(changed);
 });
 
 it("does not write a capture into a document opened while it was pending", async () => {

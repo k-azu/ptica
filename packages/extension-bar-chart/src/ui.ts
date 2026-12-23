@@ -1,3 +1,4 @@
+import { locateElement } from "@ptica/core/app-api";
 import { type EditorExtension, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
 import { BAR_CHART_ID, barChartData } from "./model.ts";
 import { barChartRenderExtension } from "./renderer.ts";
@@ -33,12 +34,11 @@ const barChartUi: EditorUiExtension = {
         return input;
       });
       fields.onChange(() => {
-        if (inputs.every((input) => Number.isFinite(input.valueAsNumber)))
-          canvas.executeCommand(
-            "barChart.setValues",
-            { elementId: element.id, values: inputs.map((input) => input.valueAsNumber) },
-            "棒グラフの値を変更",
-          );
+        const current = locateElement(canvas.editor.deck, element.id)?.element;
+        if (current?.type !== "custom") return;
+        // The other values stay as the chart has them by now, which can be newer than what their fields show.
+        const values = barChartData(current).points.map(({ value }, i) => (fields.dirty.has(String(i)) ? inputs[i]!.valueAsNumber : value));
+        canvas.executeCommand("barChart.setValues", { elementId: element.id, values }, "棒グラフの値を変更");
       });
     },
   },

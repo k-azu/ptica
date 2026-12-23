@@ -1,9 +1,18 @@
-import { themedDeck } from "@ptica/core/app-api";
+import { type Deck, locateElement, type Operation, themedDeck } from "@ptica/core/app-api";
 import { chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
 import { type EditorExtension, type EditorUiContext, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
 import { chartRenderExtension } from "./chart.ts";
 import { CHART_KIND_OPTIONS, chartFields, chartWithData, selectedOption } from "./chart-fields.ts";
 import { CHART_ID, type ChartElement } from "./index.ts";
+
+/** An edit of the chart that has the ID, made from its data as it is when the edit applies. */
+const editChart =
+  (id: string, edit: (chart: ChartElement["data"]) => ChartElement["data"]) =>
+  (deck: Deck): Operation[] => {
+    const element = locateElement(deck, id)?.element;
+    if (element?.type !== "custom" || element.extension !== CHART_ID) return [];
+    return [{ type: "setCustomData", elementId: id, dataVersion: 1, data: edit((element as ChartElement).data) }];
+  };
 
 function chartData(parent: HTMLElement, el: ChartElement, ui: EditorUiContext): void {
   const doc = parent.ownerDocument;
@@ -35,10 +44,10 @@ function chartData(parent: HTMLElement, el: ChartElement, ui: EditorUiContext): 
     } else escaped = false;
   });
   input.addEventListener("change", () =>
-    ui.edit(() => {
-      const chart = chartWithData(el.data, chartFromTsv(input.value, el.data.kind, el.data.title));
-      return [{ type: "setCustomData", elementId: el.id, dataVersion: 1, data: chart }];
-    }, "グラフの更新"),
+    ui.edit(
+      editChart(el.id, (chart) => chartWithData(chart, chartFromTsv(input.value, el.data.kind, chart.title))),
+      "グラフの更新",
+    ),
   );
   fields.parent.append(input, help);
 }
@@ -54,8 +63,8 @@ const chartUi: EditorUiExtension = {
       { id: "data", label: "データ" },
     ],
     properties(host, el: ChartElement, ui, tabs) {
-      chartFields(host, el, themedDeck(ui.canvas.editor.drawingDeck(), ui.canvas.state.slideId), (chart) =>
-        ui.edit(() => [{ type: "setCustomData", elementId: el.id, dataVersion: 1, data: chart }], "グラフの更新"),
+      chartFields(host, el, themedDeck(ui.canvas.editor.drawingDeck(), ui.canvas.state.slideId), (edit) =>
+        ui.edit(editChart(el.id, edit), "グラフの更新"),
       );
       if (tabs.data) chartData(tabs.data, el, ui);
     },

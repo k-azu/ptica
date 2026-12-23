@@ -1,7 +1,7 @@
 import type { Deck, DrawingCapabilities, Fill } from "@ptica/core/app-api";
 import { applyColorEdit, type ColorEdit, normalizeAngle, resolveColor } from "@ptica/core/engine";
 import { colorEdit, enableColorAlpha } from "./color-picker.ts";
-import { CENTER_FOCUS, convertFill, type FillKindChoice } from "./fill-kinds.ts";
+import { CENTER_FOCUS } from "./fill-kinds.ts";
 import { insertStop, moveStop, reverseStops, type StopEdit, stopCss, stopsCss, widestGapCenter } from "./gradient-stops.ts";
 import { type PropertyIconName, propertyIcon, shortLabel } from "./icon-controls.ts";
 import { PropertyEditSession } from "./property-edit.ts";
@@ -9,18 +9,18 @@ import { detailsBlock, type PropertyFields } from "./property-fields.ts";
 
 type Gradient = Extract<Fill, { kind: "gradient" }>;
 type GradientPath = NonNullable<Gradient["path"]>;
-/** 適用の関数。mergeKey が同じ連続した変更は、1回のUndoにまとまる。 */
-export type ApplyFill = (fill: Fill, mergeKey?: string) => void;
-/** グラデーションへの変更。複数選択では要素ごとのグラデーションへ同じ変更を適用する。 */
-export type GradientEdit = (gradient: Gradient) => Gradient;
-export type ApplyGradient = (edit: GradientEdit, mergeKey?: string) => void;
+/**
+ * A change of a gradient, made from the gradient as it is when the change applies. id names the element or the slide that
+ * has it, since one change can apply to each of several elements.
+ */
+export type GradientEdit = (gradient: Gradient, id: string) => Gradient;
+/** Changes in a row with the same mergeKey are one step of undo. */
+type ApplyGradient = (edit: GradientEdit, mergeKey?: string) => void;
 /** 描き直しをまたいで覚える、選択中の分岐点。編集画面が持ち、対象が変わると0に戻す。 */
 export interface GradientStopState {
   index: number;
   /** 描き直した後に選択中の分岐点へフォーカスを戻す。 */
   refocus?: boolean;
-  /** 変更された欄を読む変更。複数選択のときに要素ごとへ適用する。 */
-  edit?: GradientEdit;
 }
 
 const MAX_STOPS = 256;
@@ -153,25 +153,21 @@ function focusPicker(fields: PropertyFields, path: GradientPath, apply: ApplyGra
   fields.parent.append(wrap);
 }
 
+/** The fields of a gradient. The bar and the buttons apply their edits themselves. Returns the edit that a change of a field makes. */
 export function gradientFields(
   fields: PropertyFields,
   fill: Gradient,
   deck: Deck,
   gradients: DrawingCapabilities["gradients"],
-  apply?: ApplyFill,
+  run: ApplyGradient,
   state: GradientStopState = { index: 0 },
-  /** 指定すると、帯やボタンの変更を要素ごとに適用する。 */
-  applyEdit?: ApplyGradient,
-): (event?: Event) => Fill {
+): (event?: Event) => GradientEdit {
   const doc = fields.parent.ownerDocument;
   const theme = deck.theme;
-  let current = fill;
-  let stopEdit: ColorEdit | undefined;
   const stops = fill.stops.toSorted((a, b) => a.position - b.position);
   let selected = Math.min(state.index, stops.length - 1);
   state.index = selected;
   const sorted = (gradient: Gradient) => gradient.stops.toSorted((a, b) => a.position - b.position);
-  const run: ApplyGradient | undefined = apply && (applyEdit ?? ((edit, mergeKey) => apply(edit(fill), mergeKey)));
 
   fields
     .select(
@@ -189,9 +185,9 @@ export function gradientFields(
     const label = angle.closest("label")!;
     label.style.flex = "1";
     row.append(label);
-    if (run) row.append(angleDial(fields, fill, run));
+    row.append(angleDial(fields, fill, run));
     fields.parent.append(row);
-  } else if (run) focusPicker(fields, fill.path, run);
+  } else focusPicker(fields, fill.path, run);
 
   const editor = doc.createElement("div");
   editor.className = "pg-gradient-editor";
@@ -210,12 +206,12 @@ export function gradientFields(
 
   const add = (position: number) => {
     state.index = insertStop(stops, position, theme).index;
-    run?.((gradient) => ({ ...gradient, stops: insertStop(sorted(gradient), position, theme).stops }));
+    run((gradient) => ({ ...gradient, stops: insertStop(sorted(gradient), position, theme).stops }));
   };
   const remove = () => {
     const index = selected;
     state.index = Math.min(selected, stops.length - 2);
-    run?.((gradient) => {
+    run((gradient) => {
       const own = sorted(gradient);
       return own.length > 2 && index < own.length ? { ...gradient, stops: own.toSpliced(index, 1) } : gradient;
     });
@@ -294,28 +290,31 @@ export function gradientFields(
     handle.style.left = percent(stop.position);
     handle.style.setProperty("--pg-stop-color", `#${resolveColor(stop.color, theme)}`);
     handle.addEventListener("focus", () => select(handles.indexOf(handle)));
-    if (run) handle.addEventListener("keydown", keys);
+    handle.addEventListener("keydown", keys);
     handle.addEventListener("pointerdown", (start) => {
-      if (!run || start.button !== 0) return;
+      if (start.button !== 0) return;
       select(handles.indexOf(handle));
       const from = selected;
       let current: StopEdit = { stops, index: selected };
+      /** Where each gradient has the dragged stop, which passes the others as it moves. The shown gradient comes first. */
+      const at = new Map<string, number>();
       dragFill(handle, start, run, (event) => {
         const position = positionAt(event.clientX);
         if (position === undefined || position === current.stops[current.index]!.position) return undefined;
         current = moveStop(current.stops, current.index, position);
-        state.index = current.index;
         state.refocus = true;
         handle.style.left = percent(position);
         handle.setAttribute("aria-valuenow", String(position / 1000));
         track.style.setProperty("--pg-gradient", stopsCss(current.stops, theme));
         positionInput().value = String(position / 1000);
-        const moved = current.stops;
-        // 他の要素は、描いた時点の分岐点から同じ順番の分岐点を動かす。
-        return (gradient) => {
-          if (gradient === fill) return { ...gradient, stops: moved };
+        return (gradient, id) => {
           const own = sorted(gradient);
-          return from < own.length ? { ...gradient, stops: moveStop(own, from, position).stops } : gradient;
+          const index = at.get(id) ?? from;
+          if (index >= own.length) return gradient;
+          const moved = moveStop(own, index, position);
+          at.set(id, moved.index);
+          if (at.keys().next().value === id) state.index = moved.index;
+          return { ...gradient, stops: moved.stops };
         };
       });
     });
@@ -324,25 +323,23 @@ export function gradientFields(
     mark(handle, index);
     handle.title = `${stop.position / 1000}%・${stopCss(stop.color, theme).toUpperCase()}`;
   }
-  if (run && stops.length < MAX_STOPS)
+  if (stops.length < MAX_STOPS)
     track.addEventListener("click", (event) => {
       const position = positionAt(event.clientX);
       if (position !== undefined) add(position);
     });
 
-  if (run) {
-    const actions = doc.createElement("div");
-    actions.className = "pg-gradient-actions";
-    if (stops.length < MAX_STOPS) actions.append(iconButton(doc, "分岐点を追加", "plus", () => add(widestGapCenter(stops))));
-    actions.append(
-      iconButton(doc, "色の順序を反転", "reverse", () => {
-        state.index = stops.length - 1 - selected;
-        run((gradient) => ({ ...gradient, stops: reverseStops(sorted(gradient)) }));
-      }),
-    );
-    if (stops.length > 2) actions.append(iconButton(doc, "分岐点を削除", "trash", remove));
-    fields.parent.append(actions);
-  }
+  const actions = doc.createElement("div");
+  actions.className = "pg-gradient-actions";
+  if (stops.length < MAX_STOPS) actions.append(iconButton(doc, "分岐点を追加", "plus", () => add(widestGapCenter(stops))));
+  actions.append(
+    iconButton(doc, "色の順序を反転", "reverse", () => {
+      state.index = stops.length - 1 - selected;
+      run((gradient) => ({ ...gradient, stops: reverseStops(sorted(gradient)) }));
+    }),
+  );
+  if (stops.length > 2) actions.append(iconButton(doc, "分岐点を削除", "trash", remove));
+  fields.parent.append(actions);
   fields.parent.append(box);
   renderStop();
   if (!fill.path)
@@ -386,49 +383,36 @@ export function gradientFields(
     doc.defaultView!.requestAnimationFrame(() => handles[selected]?.focus({ preventScroll: true }));
   }
 
-  /** 変更された欄だけを重ねる。選択中の分岐点は同じ順番の分岐点として扱い、ない要素では分岐点を変えない。 */
-  const edit: GradientEdit = (gradient) => {
-    const own = sorted(gradient);
-    const stop = own[selected];
-    let moved: StopEdit = { stops: own, index: selected };
-    if (stop) {
-      const color = stopEdit ? applyColorEdit(stop.color, stopEdit) : stop.color;
-      const edited = own.with(selected, { position: stop.position, color });
-      moved = fields.dirty.has("stopPosition")
-        ? moveStop(edited, selected, Math.round(fields.number("stopPosition") * 1000))
-        : { stops: edited, index: selected };
-    }
-    if (gradient === fill || gradient === current) state.index = moved.index;
-    const { path, ...linear } = gradient;
-    const shape = fields.value("gradientPath") as "linear" | GradientPath["kind"];
-    const nextPath = !fields.dirty.has("gradientPath")
-      ? path
-      : shape === "linear"
-        ? undefined
-        : { focus: path?.focus ?? { ...CENTER_FOCUS }, kind: shape };
-    const tileRect = { left: 0, top: 0, right: 0, bottom: 0, ...gradient.tileRect };
-    const changedRect = ["left", "top", "right", "bottom"].some((side) => fields.dirty.has(`gradientTile-${side}`));
-    if (changedRect)
-      for (const side of ["left", "top", "right", "bottom"] as const) {
-        if (fields.dirty.has(`gradientTile-${side}`)) tileRect[side] = Math.round(fields.number(`gradientTile-${side}`) * 1000);
-      }
-    return {
-      ...linear,
-      ...(nextPath ? { path: nextPath } : {}),
-      ...(changedRect ? { tileRect } : {}),
-      ...(fields.dirty.has("gradientFlip") ? { flip: fields.value("gradientFlip") as NonNullable<Gradient["flip"]> } : {}),
-      angle: fields.dirty.has("gradientAngle") ? normalizeAngle(Math.round(fields.number("gradientAngle") * 60000)) : gradient.angle,
-      scaled: fields.dirty.has("gradientScaled") ? fields.checked("gradientScaled") : gradient.scaled,
-      stops: moved.stops,
-    };
-  };
-  state.edit = edit;
+  // Only the changed fields apply. The selected stop is the one at the same place in the order, and a gradient without one
+  // keeps its stops.
   return (event) => {
     const paint = colorEdit(event, fields.fields.get("stopColor") as HTMLInputElement);
-    stopEdit = paint?.kind === "none" ? undefined : paint;
-    const kind = fields.value("fillKind") as FillKindChoice;
-    if (kind !== "gradient") return convertFill(current, kind);
-    current = edit(current);
-    return current;
+    const colored: ColorEdit | undefined = paint?.kind === "none" ? undefined : paint;
+    const position = fields.dirty.has("stopPosition") ? Math.round(fields.number("stopPosition") * 1000) : undefined;
+    if (position !== undefined) state.index = moveStop(stops, selected, position).index;
+    return (gradient) => {
+      const own = sorted(gradient);
+      const stop = own[selected];
+      if (stop && colored) own[selected] = { ...stop, color: applyColorEdit(stop.color, colored) };
+      const { path, ...linear } = gradient;
+      const shape = fields.value("gradientPath") as "linear" | GradientPath["kind"];
+      const nextPath = !fields.dirty.has("gradientPath")
+        ? path
+        : shape === "linear"
+          ? undefined
+          : { focus: path?.focus ?? { ...CENTER_FOCUS }, kind: shape };
+      const sides = (["left", "top", "right", "bottom"] as const).filter((side) => fields.dirty.has(`gradientTile-${side}`));
+      const tileRect = { left: 0, top: 0, right: 0, bottom: 0, ...gradient.tileRect };
+      for (const side of sides) tileRect[side] = Math.round(fields.number(`gradientTile-${side}`) * 1000);
+      return {
+        ...linear,
+        ...(nextPath ? { path: nextPath } : {}),
+        ...(sides.length ? { tileRect } : {}),
+        ...(fields.dirty.has("gradientFlip") ? { flip: fields.value("gradientFlip") as NonNullable<Gradient["flip"]> } : {}),
+        angle: fields.dirty.has("gradientAngle") ? normalizeAngle(Math.round(fields.number("gradientAngle") * 60000)) : gradient.angle,
+        scaled: fields.dirty.has("gradientScaled") ? fields.checked("gradientScaled") : gradient.scaled,
+        stops: stop && position !== undefined ? moveStop(own, selected, position).stops : own,
+      };
+    };
   };
 }

@@ -113,8 +113,8 @@ const PATTERN_LABELS: Record<PatternPreset, string> = {
 
 type Pattern = Extract<Fill, { kind: "pattern" }>;
 
-/** 変更された欄だけを柄に重ねる。複数選択では要素ごとの柄へ適用し、変えていない項目と不透明度は要素のまま保つ。 */
-export function patternEdit(fields: PropertyFields, fill: Pattern, deck: Deck): (pattern: Pattern) => Pattern {
+/** Changes only what the person changed. The rest, such as the opacity of the colors, stays as each pattern has it. */
+function patternEdit(fields: PropertyFields, fill: Pattern, deck: Deck): (pattern: Pattern) => Pattern {
   const color = (key: string, first: Color, own: Color) => {
     if (!fields.dirty.has(key)) return own;
     const input = fields.fields.get(key) as HTMLInputElement;
@@ -128,7 +128,13 @@ export function patternEdit(fields: PropertyFields, fill: Pattern, deck: Deck): 
   });
 }
 
-export function patternFields(fields: PropertyFields, fill: Pattern, deck: Deck, rgb: (color: Color) => string): (event?: Event) => Fill {
+/** The fields of a pattern. Returns the edit that their changes make. */
+export function patternFields(
+  fields: PropertyFields,
+  fill: Pattern,
+  deck: Deck,
+  rgb: (color: Color) => string,
+): () => (pattern: Pattern) => Pattern {
   fields.select(
     "patternPreset",
     "柄",
@@ -137,8 +143,5 @@ export function patternFields(fields: PropertyFields, fill: Pattern, deck: Deck,
   );
   fields.input("patternForeground", "前景の色", rgb(fill.foreground), "color");
   fields.input("patternBackground", "背景の色", rgb(fill.background), "color");
-  return () => {
-    const kind = fields.value("fillKind") as FillKindChoice;
-    return kind === "pattern" ? patternEdit(fields, fill, deck)(fill) : convertFill(fill, kind);
-  };
+  return () => patternEdit(fields, fill, deck);
 }

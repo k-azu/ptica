@@ -17,9 +17,14 @@ it("記号・番号の色とフォントを本文と同じ設定へ戻せる。�
   });
   const render = () => {
     root.replaceChildren();
-    bulletProperties(root, p, createTextStyle(), theme, (props) => {
-      p = { ...p, ...props };
-    });
+    bulletProperties(
+      root,
+      () => ({ paragraph: p, style: createTextStyle() }),
+      theme,
+      (props) => {
+        p = { ...p, ...props };
+      },
+    );
   };
   const change = (label: string, value: string) => {
     render();
@@ -41,9 +46,14 @@ it("サイズ単位の変更は本文に対する実サイズを保つ", () => {
     theme = createEmptyDeck().theme;
   let props: Partial<Paragraph> = {};
   const p = createParagraph([], { bullet: { kind: "char", char: "•", size: 75000 } });
-  bulletProperties(root, p, createTextStyle({ size: 2000 }), theme, (patch) => {
-    props = patch;
-  });
+  bulletProperties(
+    root,
+    () => ({ paragraph: p, style: createTextStyle({ size: 2000 }) }),
+    theme,
+    (patch) => {
+      props = patch;
+    },
+  );
   const field = root.querySelector<HTMLSelectElement>('[aria-label="記号・番号のサイズ単位"]')!;
   field.value = "points";
   field.dispatchEvent(new Event("change", { bubbles: true }));
@@ -54,9 +64,14 @@ it("大きい黒丸を候補から選べ、既存のサイズと本文位置を�
   const root = document.createElement("div");
   const p = createParagraph([], { bullet: { kind: "char", char: "•", size: 125000 }, marginLeft: 400000, indent: -200000 });
   let props: Partial<Paragraph> = {};
-  bulletProperties(root, p, createTextStyle(), createEmptyDeck().theme, (patch) => {
-    props = patch;
-  });
+  bulletProperties(
+    root,
+    () => ({ paragraph: p, style: createTextStyle() }),
+    createEmptyDeck().theme,
+    (patch) => {
+      props = patch;
+    },
+  );
   const field = root.querySelector<HTMLSelectElement>('[aria-label="記号の候補"]')!;
   expect([...field.options].find((o) => o.value === "●")?.textContent).toContain("大きい黒丸");
   field.value = "●";
@@ -84,9 +99,14 @@ it("PowerPointの黒丸を候補として識別し、別の記号や本文フォ
   ]) {
     root.replaceChildren();
     let props: Partial<Paragraph> = {};
-    bulletProperties(root, p, createTextStyle(), theme, (patch) => {
-      props = patch;
-    });
+    bulletProperties(
+      root,
+      () => ({ paragraph: p, style: createTextStyle() }),
+      theme,
+      (patch) => {
+        props = patch;
+      },
+    );
     expect(root.querySelector<HTMLSelectElement>('[aria-label="記号の候補"]')!.value).toBe("●");
     const field = root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
     field.value = value!;
@@ -106,9 +126,14 @@ it("既存のUnicode黒丸を読み込むだけではPowerPoint用の設定へ�
   const root = document.createElement("div");
   const p = createParagraph([], { bullet: { kind: "char", char: "●", size: 100000 } });
   let props: Partial<Paragraph> = {};
-  bulletProperties(root, p, createTextStyle(), createEmptyDeck().theme, (patch) => {
-    props = patch;
-  });
+  bulletProperties(
+    root,
+    () => ({ paragraph: p, style: createTextStyle() }),
+    createEmptyDeck().theme,
+    (patch) => {
+      props = patch;
+    },
+  );
   expect(root.querySelector<HTMLSelectElement>('[aria-label="記号の候補"]')!.value).toBe("custom");
   const field = root.querySelector<HTMLInputElement>('[aria-label="記号・番号のサイズ"]')!;
   field.value = "150";
@@ -121,9 +146,14 @@ it("小さい黒丸の候補はArialにし、別の候補へ切り替えると�
   let p = createParagraph([], { bullet: { kind: "char", char: "●", size: 125000 } });
   for (const symbol of ["•", "◆"]) {
     root.replaceChildren();
-    bulletProperties(root, p, createTextStyle(), createEmptyDeck().theme, (props) => {
-      p = { ...p, ...props };
-    });
+    bulletProperties(
+      root,
+      () => ({ paragraph: p, style: createTextStyle() }),
+      createEmptyDeck().theme,
+      (props) => {
+        p = { ...p, ...props };
+      },
+    );
     const field = root.querySelector<HTMLSelectElement>('[aria-label="記号の候補"]')!;
     field.value = symbol;
     field.dispatchEvent(new Event("change", { bubbles: true }));

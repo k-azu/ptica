@@ -178,3 +178,45 @@ it("keeps the focus on the field of the axis that changed, and names the fields 
   );
   expect(new Set(names).size).toBe(names.length);
 });
+
+it("changes only the settings that the person touched when an agent changed the chart since the panel was drawn", async () => {
+  const deck = createEmptyDeck();
+  const color = { kind: "theme", value: "accent1" } as const;
+  const red = { kind: "rgb", value: "FF0000" } as const;
+  deck.slides.push(
+    createSlide("s", [
+      createChart("c", createFrame(0, 0, 4000000, 3000000), {
+        kind: "bar",
+        title: "Old",
+        categories: ["A"],
+        dataLabels: { value: true, category: false, percent: false },
+        series: [{ name: "a", values: [1], color, dataLabels: { value: true, category: false, percent: false } }],
+      }),
+    ]),
+  );
+  const root = document.body.appendChild(document.createElement("div"));
+  ui = new StandardEditor(root, { deck, sdk: createEditorSdk(officeEditorExtension) });
+  ui.canvas.select(["c"]);
+  await frame();
+  const chart = () => (ui.canvas.editor.deck.slides[0]!.elements[0] as ChartElement).data;
+  /** The agent writes data while the person has typed into the field and not applied it. */
+  const apply = async (label: string, value: string | boolean, data: ChartElement["data"]) => {
+    const node = root.querySelector<HTMLInputElement>(`.pg-inspector [aria-label="${label}"]`)!;
+    node.focus();
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+    const operations = [{ type: "setCustomData" as const, elementId: "c", dataVersion: 1, data }];
+    expect(ui.canvas.editor.transact({ operations, origin: "external" })).toMatchObject({ ok: true });
+    await change(root, label, value);
+  };
+  await apply("グラフのタイトル", "Mine", { ...chart(), series: [{ ...chart().series[0]!, values: [9], color: red }] });
+  expect(chart()).toMatchObject({ title: "Mine", series: [{ values: [9], color: red }] });
+  await apply("系列名を表示", true, { ...chart(), dataLabels: { value: true, category: true, percent: false } });
+  expect(chart().dataLabels).toMatchObject({ category: true, seriesName: true });
+  await apply("aの系列名を表示", true, {
+    ...chart(),
+    series: [{ ...chart().series[0]!, dataLabels: { value: true, category: true, percent: false } }],
+  });
+  expect(chart().series[0]!.dataLabels).toMatchObject({ category: true, seriesName: true });
+  await apply("スタイル番号を指定", true, { ...chart(), style: { legacy: 7 } });
+  expect(chart().style).toEqual({ legacy: 7 });
+});

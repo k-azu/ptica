@@ -15,7 +15,7 @@ let dispose: (() => void) | undefined;
 /** The editing context that StandardEditor gives the properties of a UI extension. */
 const uiOf = (canvas: SlideCanvas): EditorUiContext => ({
   canvas,
-  edit: (run, label) => canvas.editStructure(() => canvas.editor.storeDrawingOperations(run()), { label }),
+  edit: (run, label) => canvas.editStructure(() => canvas.editor.storeDrawingOperations(run(canvas.editor.drawingDeck())), { label }),
   selectTab: () => {},
 });
 afterEach(() => {

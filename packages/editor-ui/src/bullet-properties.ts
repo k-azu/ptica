@@ -13,8 +13,12 @@ import {
 import { colorValue } from "./color-picker.ts";
 import { glyph, iconSegments, propertyIcon } from "./icon-controls.ts";
 import { detailsBlock, PropertyFields } from "./property-fields.ts";
+import { SPACING_UNITS } from "./units.ts";
 
-type Props = Partial<Omit<Paragraph, "inlines" | "endStyle">>;
+export type ParagraphProps = Partial<Omit<Paragraph, "inlines" | "endStyle">>;
+
+const fontNameOf = (font: Extract<Bullet, { kind: "char" }>["font"], theme: Theme): string =>
+  font ? (font.kind === "name" ? font.value : theme.fonts[font.value].latin) : "";
 
 /**
  * 箇条書きと段落配置は文字の書式とは独立して変更する。普段使う種類・記号・階層だけを見せ、
@@ -22,22 +26,24 @@ type Props = Partial<Omit<Paragraph, "inlines" | "endStyle">>;
  */
 export function bulletProperties(
   parent: HTMLElement,
-  p: Paragraph,
-  style: TextStyle,
+  /** The format of the text as it is at that moment, which can be newer than the one the fields show. */
+  format: () => { paragraph: Paragraph; style: TextStyle } | null,
   theme: Theme,
-  apply: (props: Props) => void,
+  apply: (props: ParagraphProps) => void,
   images: readonly ImageAsset[] = [],
   importImage?: () => void,
   changeLevel?: (direction: -1 | 1) => void,
   fonts: FontChoiceOptions = {},
 ): void {
+  const drawn = format();
+  if (!drawn) return;
+  const { paragraph: p, style } = drawn;
   const doc = parent.ownerDocument;
   const fields = new PropertyFields(parent, "箇条書き", fonts);
   const b = p.bullet;
-  const bulletFont = (b.kind === "char" || b.kind === "number") && b.font;
-  const fontName = bulletFont ? (bulletFont.kind === "name" ? bulletFont.value : theme.fonts[bulletFont.value].latin) : "";
-  const wingdingsCircle = b.kind === "char" && fontName.toLowerCase() === "wingdings" && ["\uf06c", "l"].includes(b.char);
-  const presetFont = wingdingsCircle || (b.kind === "char" && b.char === "•" && fontName.toLowerCase() === "arial");
+  const isWingdingsCircle = (bullet: Bullet) =>
+    bullet.kind === "char" && fontNameOf(bullet.font, theme).toLowerCase() === "wingdings" && ["\uf06c", "l"].includes(bullet.char);
+  const wingdingsCircle = isWingdingsCircle(b);
   const numeric = (key: string, label: string, value: number, min: number, max: number, step = "any", owner = fields) => {
     const field = owner.input(key, label, value, "number");
     field.min = String(min);
@@ -206,8 +212,13 @@ export function bulletProperties(
     );
   }
   fields.onChange(() => {
+    const own = format();
+    if (!own) return;
+    const { style } = own;
+    const b = own.paragraph.bullet;
+    const wingdingsCircle = isWingdingsCircle(b);
+    const presetFont = wingdingsCircle || (b.kind === "char" && b.char === "•" && fontNameOf(b.font, theme).toLowerCase() === "arial");
     const dirty = fields.dirty;
-    const props: Props = {};
     let bullet: Bullet = { ...b };
     if (dirty.has("bullet")) {
       const kind = fields.value("bullet");
@@ -274,29 +285,30 @@ export function bulletProperties(
       else if (dirty.has("fontMode") || dirty.has("bulletFont")) bullet.font = { kind: "name", value: fields.value("bulletFont") };
       // 記号フォント専用コードを通常のフォントへ持ち出すと、丸ではなく文字化けになる。
       if (wingdingsCircle && bullet.kind === "char" && (dirty.has("fontMode") || dirty.has("bulletFont"))) {
-        const font = bullet.font;
-        const name = font ? (font.kind === "name" ? font.value : theme.fonts[font.value].latin) : "";
-        if (name.toLowerCase() !== "wingdings") bullet.char = "●";
+        if (fontNameOf(bullet.font, theme).toLowerCase() !== "wingdings") bullet.char = "●";
       }
     }
-    if (!sameJson(bullet, b)) props.bullet = bullet;
-    if (Object.keys(props).length) apply(props);
+    if (!sameJson(bullet, b)) apply({ bullet });
     dirty.clear();
   });
   paragraphs.onChange(() => {
+    const own = format()?.paragraph;
+    if (!own) return;
     const dirty = paragraphs.dirty;
-    const props: Props = {};
-    if (dirty.has("marginLeft")) {
-      props.marginLeft = points(paragraphs.number("marginLeft"));
-      props.indent = points(paragraphs.number("marker")) - props.marginLeft;
+    const props: ParagraphProps = {};
+    if (dirty.has("marginLeft") || dirty.has("marker")) {
+      // The indent is the place of the marker from the text, and moving one of them leaves the other where it is.
+      const marginLeft = dirty.has("marginLeft") ? points(paragraphs.number("marginLeft")) : own.marginLeft;
+      if (dirty.has("marginLeft")) props.marginLeft = marginLeft;
+      props.indent = (dirty.has("marker") ? points(paragraphs.number("marker")) : own.marginLeft + own.indent) - marginLeft;
     }
-    if (dirty.has("marker")) props.indent = points(paragraphs.number("marker")) - (props.marginLeft ?? p.marginLeft);
-    for (const key of ["spaceBefore", "spaceAfter"] as const)
-      if (dirty.has(key) || dirty.has(`${key}Kind`))
-        props[key] = {
-          kind: paragraphs.value(`${key}Kind`) as "points" | "percent",
-          value: Math.round(paragraphs.number(key) * (paragraphs.value(`${key}Kind`) === "points" ? 100 : 1000)),
-        };
+    for (const key of ["spaceBefore", "spaceAfter"] as const) {
+      const kind = paragraphs.value(`${key}Kind`) as "points" | "percent";
+      // A new unit keeps the number, of the paragraph as it is by now unless the person typed another.
+      if (dirty.has(key)) props[key] = { kind, value: Math.round(paragraphs.number(key) * SPACING_UNITS[kind]) };
+      else if (dirty.has(`${key}Kind`))
+        props[key] = { kind, value: Math.round((own[key].value / SPACING_UNITS[own[key].kind]) * SPACING_UNITS[kind]) };
+    }
     if (Object.keys(props).length) apply(props);
     dirty.clear();
   });
@@ -321,22 +333,28 @@ export function bulletProperties(
       ],
       tab.align,
     );
-    tabs.button(`タブ${i + 1}を削除`, () => apply({ tabs: p.tabs!.filter((_, index) => index !== i) }));
+    tabs.button(`タブ${i + 1}を削除`, () => {
+      const own = format()?.paragraph.tabs;
+      if (own?.[i]) apply({ tabs: own.filter((_, index) => index !== i) });
+    });
   }
   tabs.button("タブ位置を追加", () => {
-    if ((p.tabs?.length ?? 0) >= 32) return;
-    const position = Math.min(points(4032), Math.max(0, ...(p.tabs ?? []).map((t) => t.position)) + (p.defaultTabSize ?? points(36)));
-    apply({ tabs: [...(p.tabs ?? []), { position, align: "left" }] });
+    const own = format()?.paragraph;
+    if (!own || (own.tabs?.length ?? 0) >= 32) return;
+    const position = Math.min(points(4032), Math.max(0, ...(own.tabs ?? []).map((t) => t.position)) + (own.defaultTabSize ?? points(36)));
+    apply({ tabs: [...(own.tabs ?? []), { position, align: "left" }] });
   });
-  tabs.onChange(() =>
+  tabs.onChange(() => {
+    const own = format()?.paragraph;
+    if (!own) return;
+    const { dirty } = tabs;
+    const changed = (own.tabs ?? []).map((tab, i) => ({
+      position: dirty.has(`pos${i}`) ? points(tabs.number(`pos${i}`)) : tab.position,
+      align: dirty.has(`align${i}`) ? (tabs.value(`align${i}`) as typeof tab.align) : tab.align,
+    }));
     apply({
-      defaultTabSize: points(tabs.number("step")),
-      tabs: (p.tabs ?? [])
-        .map((_, i) => ({
-          position: points(tabs.number(`pos${i}`)),
-          align: tabs.value(`align${i}`) as "left" | "center" | "right" | "decimal",
-        }))
-        .sort((a, b) => a.position - b.position),
-    }),
-  );
+      ...(dirty.has("step") && { defaultTabSize: points(tabs.number("step")) }),
+      ...(own.tabs && { tabs: changed.sort((a, b) => a.position - b.position) }),
+    });
+  });
 }

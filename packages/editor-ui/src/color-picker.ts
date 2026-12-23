@@ -79,6 +79,8 @@ export function markColorMixed(input: HTMLInputElement): void {
 interface ColorPickerOptions {
   /** 不透明度の変更を同じ key で実行する。パネルを開いている間の変更を1回のUndoにまとめるために使う。 */
   mergeEdits?(key: string, run: () => void): void;
+  /** What the colors are chosen for, such as the selected elements. The picker closes once it is something else. */
+  subject?(): string;
 }
 
 /** 既存のcolor入力に、共通のテーマ色・履歴・任意色の選択を接続する。 */
@@ -90,6 +92,7 @@ export class ColorPicker {
   #choosing = false;
   #recent: Color[] = [];
   #session: PropertyEditSession | undefined;
+  #subject: string | undefined;
   readonly #options: ColorPickerOptions;
   constructor(root: HTMLElement, theme: () => Theme, options: ColorPickerOptions = {}) {
     this.#root = root;
@@ -204,6 +207,9 @@ export class ColorPicker {
     });
     this.#target = target;
     this.#panel = panel;
+    this.#subject = this.#options.subject?.();
+    const session = new PropertyEditSession(target);
+    this.#session = session;
     target.setAttribute("aria-expanded", "true");
     target.setAttribute("aria-haspopup", "dialog");
     const choose = (color: Color) => {
@@ -279,18 +285,16 @@ export class ColorPicker {
     custom.addEventListener("change", () => choose({ kind: "rgb", value: custom.value.slice(1).toUpperCase() }));
     label.append(custom);
     panel.append(label);
-    if (target.dataset.colorAlpha !== undefined) panel.append(this.#alphaRow(target));
+    if (target.dataset.colorAlpha !== undefined) panel.append(this.#alphaRow(target, session));
     this.#root.append(panel);
     this.#position();
     panel.querySelector("button")?.focus({ preventScroll: true });
   }
   /** 不透明度の欄。色の選択と違い、続けて調整できるよう変更してもパネルを閉じない。 */
-  #alphaRow(target: HTMLInputElement): HTMLElement {
+  #alphaRow(target: HTMLInputElement, session: PropertyEditSession): HTMLElement {
     const doc = this.#root.ownerDocument,
       view = doc.defaultView!,
       percent = String(Number(target.dataset.colorAlpha) / 1000);
-    const session = new PropertyEditSession(target);
-    this.#session = session;
     const row = doc.createElement("div");
     row.className = "pg-color-alpha";
     const title = doc.createElement("span");
@@ -360,6 +364,10 @@ export class ColorPicker {
     } finally {
       this.#choosing = false;
     }
+  }
+  /** The view changed. The picker stays open through a change of the document, such as one that others made. */
+  update(): void {
+    if (this.#panel && this.#subject !== this.#options.subject?.()) this.close();
   }
   close(focus = false): void {
     this.#panel?.remove();

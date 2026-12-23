@@ -111,7 +111,7 @@ type FileState =
 export class StandardEditor {
   private _disposed = false;
   private _propertySettled = () => {
-    if (!this._disposed) this._format?.renderPanels();
+    if (!this._disposed) this._format?.propertyEditEnded();
   };
   private _format!: FormatPanel;
   private _list!: SlideListPanel;
@@ -428,7 +428,8 @@ export class StandardEditor {
     });
     this._ui = {
       canvas: this.canvas,
-      edit: (run, label) => this.canvas.editStructure(() => this.canvas.editor.storeDrawingOperations(run()), { label }),
+      edit: (run, label) =>
+        this.canvas.editStructure(() => this.canvas.editor.storeDrawingOperations(run(this.canvas.editor.drawingDeck())), { label }),
       selectTab: (id, tab) => this._format.selectElementTab(id, tab),
     };
     this.canvas.subscribe((change) => this._canvasChanged(change));
@@ -783,6 +784,7 @@ export class StandardEditor {
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
     this._colorPicker = new ColorPicker(root, () => themedDeck(this.canvas.editor.deck, this.canvas.state.slideId).theme, {
       mergeEdits: (key, run) => this.canvas.batch(run, { mergeKey: key }),
+      subject: () => JSON.stringify([this.canvas.state.slideId, this.canvas.state.selection]),
     });
     const loadSource = options.files?.loadDocumentSource?.bind(options.files);
     const loadDocumentSource =
@@ -889,7 +891,7 @@ export class StandardEditor {
         element: el,
         deck: themedDeck(this.canvas.editor.deck, this.canvas.state.slideId),
         text,
-        apply: (run, label) => this.canvas.editStructure(run, { label }),
+        apply: (run, label) => this.canvas.editStructure(() => run(this.canvas.editor.deck), { label }),
         ...(el?.type === "table" ? { tableActions: this._format.tableActions(el), tableCells: this._format.tableCellControls(el) } : {}),
         formatTextColor: (map) => this.canvas.text.formatColor(map),
         formatText: (style, paragraph, anchor) => {
@@ -1069,8 +1071,7 @@ export class StandardEditor {
   private _canvasChanged(change: CanvasChange): void {
     switch (change.kind) {
       case "view": {
-        // A continuous change from the color picker is drawn while the picker stays open.
-        if (!propertyEditing(this._root)) this._colorPicker?.close();
+        this._colorPicker?.update();
         const deck = this.canvas.shownDeck();
         this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
         this._list?.update(deck, !change.orderOnly);
@@ -1086,7 +1087,8 @@ export class StandardEditor {
         this._positionBubble();
         return;
       case "replace":
-        this._slideImport?.close();
+        // A dialog works on the document it opened on, and stays through an update of it by the host.
+        if (!change.preserveView) for (const dialog of this._root.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
         this._list?.cancelInteractions();
         this._list?.reset(change);
         return;
