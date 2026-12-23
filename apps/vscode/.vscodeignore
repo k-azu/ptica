@@ -2,6 +2,8 @@
 !package.json
 !README.md
 !LICENSE
+!icons/ptica.png
+!icons/ptica-file.svg
 !dist/extension.cjs
 !dist/webview.js
 !dist/editor.css

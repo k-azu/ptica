@@ -4,6 +4,7 @@
   "description": "A slide editor for people and AI assistants",
   "version": "0.0.1",
   "publisher": "ptica",
+  "icon": "icons/ptica.png",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -70,6 +71,21 @@
         "command": "ptica.exportWith",
         "title": "Choose Export Format",
         "category": "Ptica"
+      }
+    ],
+    "languages": [
+      {
+        "id": "ptica",
+        "aliases": [
+          "Ptica"
+        ],
+        "extensions": [
+          ".ptica"
+        ],
+        "icon": {
+          "light": "./icons/ptica-file.svg",
+          "dark": "./icons/ptica-file.svg"
+        }
       }
     ],
     "customEditors": [

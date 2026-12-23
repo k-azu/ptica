@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<title>Ptica</title>
+<rect width="256" height="256" rx="48" fill="#e8452c"/>
+<path d="M100 176V226M156 176V226" stroke="#241f3d" stroke-width="24"/>
+<path d="M194 88 250 122 194 156Z" fill="#ffc93c"/>
+<rect x="18" y="70" width="140" height="100" rx="10" fill="#ffc93c" transform="rotate(24 158 134)"/>
+<rect x="24" y="80" width="176" height="104" rx="12" fill="#ffffff"/>
+<circle cx="158" cy="118" r="20" fill="#241f3d"/>
+</svg>
