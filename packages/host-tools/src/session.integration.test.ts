@@ -6,6 +6,7 @@ import { officeExtension } from "@ptica/extension-office";
 import {
   addStandardMaster,
   addTextBox,
+  applyMasterLayout,
   createEmptyDeck,
   createFrame,
   createShape,
@@ -572,6 +573,16 @@ describe("an agent's writes through the host", () => {
     expect(await session.revert(changeId)).toBe(false);
     expect(stored).toHaveLength(3);
     await expect(session.revert("missing")).rejects.toMatchObject({ body: { code: "change-unknown" } });
+  });
+
+  it("says that a change cannot be taken back, and writes nothing", async () => {
+    const stored: unknown[] = [];
+    const session = new DocumentSession(sdk, notesDeck(), async (deck) => stored.push(deck) > 0);
+    const changeId = id(await write(session, [{ type: "addStandardMaster", id: "m" }]));
+    await session.apply(applyMasterLayout(session.editor.deck, "A", "m.layout1"), session.editor.version);
+    await expect(session.revert(changeId)).rejects.toMatchObject({ body: { code: "invalid-document" } });
+    expect(stored).toHaveLength(2);
+    expect(session.changes.list()).toMatchObject([{ id: changeId, parts: [{ applied: true }] }]);
   });
 });
 

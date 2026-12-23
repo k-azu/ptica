@@ -2,6 +2,7 @@
 // change log, from which the person and the agent take them back.
 import { applyOperation } from "@ptica/core/app-api";
 import {
+  applyMasterLayout,
   createDeck,
   createFrame,
   createImage,
@@ -205,6 +206,28 @@ describe("changes", () => {
     toolValue(edit(tools, version, [{ type: "applyMasterLayout", slideId: "s1", layoutId }], { changeId }));
     expect(tools.changes.revert(changeId)).toBe(true);
     expect(editor.deck).toEqual(start);
+  });
+
+  it("refuses to take back a layout that the person uses by now, changes nothing, and still lists the change", () => {
+    const { editor, tools } = setup();
+    const { changeId } = toolValue(edit(tools, 0, [{ type: "addStandardMaster", id: "m" }]));
+    const layoutId = editor.deck.masterLayouts!.at(-1)!.id;
+    editor.transact({ operations: applyMasterLayout(editor.deck, "s1", layoutId) });
+    const { deck, version } = editor;
+    const missing = expect.arrayContaining([expect.objectContaining({ severity: "error", code: "missing-layout" })]);
+    expect(toolError(tools.execute("revert_change", { changeId }))).toMatchObject({
+      code: "invalid-document",
+      diagnostics: missing,
+    });
+    expect(() => tools.changes.revert(changeId)).toThrow("The change could not be taken back.");
+    expect(tools.changes.takeBack(changeId)).toMatchObject({ operations: null, errors: missing });
+    expect([editor.deck, editor.version]).toEqual([deck, version]);
+    expect(tools.changes.parts(changeId)).toMatchObject([{ key: "deck", applied: true }]);
+    // The view can still compare it, and once the slide has another layout, the change goes.
+    expect(tools.changes.compare(changeId)?.parts).toMatchObject([{ key: "deck", applied: true }]);
+    editor.transact({ operations: [{ type: "setSlideProps", slideId: "s1", props: { masterLayoutId: null } }] });
+    expect(toolValue(tools.execute("revert_change", { changeId }))).toMatchObject({ status: "taken-back" });
+    expect(tools.changes.parts(changeId)).toMatchObject([{ key: "deck", applied: false }]);
   });
 
   it("brings back an image whose slide the change deleted", () => {

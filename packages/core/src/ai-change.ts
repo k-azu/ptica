@@ -11,9 +11,10 @@ import type { Deck, MasterLayout, Slide, SlideMaster } from "./drawing-view.ts";
 import { elementIds, elementReferences, walkElements } from "./element-traits.ts";
 import { withoutNumber } from "./page-numbering.ts";
 import { keepsValue, overwrites } from "./rebase/three-way.ts";
-import { rebaseOver } from "./rebase-over.ts";
+import { type Refusal, rebaseOver } from "./rebase-over.ts";
 import { mergeSections } from "./sections.ts";
 import { memoizeOnSnapshot, sameJson } from "./snapshot.ts";
+import type { Diagnostic } from "./validate.ts";
 
 /** One write of an agent. The operations are those that the editor committed, so they lead from `before` to `after`. */
 export interface AiChangeStep {
@@ -253,6 +254,8 @@ interface TakenBack {
   conflict: boolean;
   /** Something that others changed goes too. */
   edited: boolean;
+  /** Why something of the steps stays in the document. Empty when all of it goes. */
+  refused: Diagnostic[];
 }
 
 /**
@@ -265,6 +268,7 @@ function takeBack(steps: readonly Undoing[], deck: Deck, part: readonly Undoing[
     let latest = deck;
     let conflict = false;
     let edited = false;
+    const refused: Refusal[] = [];
     for (const [i, step] of [...steps.entries()].reverse()) {
       if (!step.operations.some((_, at) => step.picked(at))) continue;
       const on = latest;
@@ -289,11 +293,14 @@ function takeBack(steps: readonly Undoing[], deck: Deck, part: readonly Undoing[
         const own = part === steps ? result : rebaseOver(result.start, step.operations, result.base, part[i]!.picked);
         edited = overwrites(result.start, result.base, own.deck);
       }
+      refused.push(...result.refused);
       operations.push(...result.operations);
       latest = result.deck;
       conflict ||= result.conflict;
     }
-    return { operations, deck: latest, conflict, edited };
+    // An earlier step can remove what a later one had to leave.
+    const left = refused.filter(({ before, after }) => keepsValue(before, after, latest));
+    return { operations, deck: latest, conflict, edited, refused: [...new Set(left.flatMap(({ errors }) => errors))] };
   };
   const plain = run();
   if (!plain.conflict || steps.length < 2) return plain;
@@ -349,20 +356,31 @@ function undoing(change: AiChange, standing: Standing, own?: ReadonlySet<UnitMem
   });
 }
 
+/** The edit that takes a change back. */
+export interface Reversal {
+  /** None when nothing of the change is left, or nothing of it can go. */
+  operations: Operation[];
+  /**
+   * Why some of the change would stay in the document, such as a layout that slides of the person use by now. Do not take
+   * the change back then, unless a part of it is enough. Empty when all of it goes.
+   */
+  refused: Diagnostic[];
+}
+
 /**
  * The operations that take a change back from the document where it stands, whole or only the parts with the given keys,
  * for one ordinary edit. They keep what others changed since, except where they changed the same content, which returns
  * to what it was before the change. What is gone from the document stays gone, but an image or a layout that nothing
- * used any more comes back with the content that needs it. None when nothing of the change is left.
+ * used any more comes back with the content that needs it. An image that other content shows by now stays.
  */
 export function revertOperations(
   change: AiChange,
   deck: Deck,
   keys?: readonly string[],
   standing: Standing = everyWrite(change),
-): Operation[] {
+): Reversal {
   const result = takeBack(undoing(change, standing, membersOf(change, keys)), deck);
-  return sameJson(result.deck, deck) ? [] : result.operations;
+  return { operations: sameJson(result.deck, deck) ? [] : result.operations, refused: result.refused };
 }
 
 /** The document before the last edit, with the state of the change there. */
@@ -397,12 +415,14 @@ export function changeState(change: AiChange, deck: Deck, standing: Standing = e
     const {
       deck: without,
       edited,
+      refused,
       from,
     } = (content && takeSlidesBack(steps, content, deck, members)) ?? {
       ...takeBack(steps, deck),
       from: deck,
     };
-    if (sameJson(without, from)) return gone;
+    // What cannot go is still there.
+    if (!refused.length && sameJson(without, from)) return gone;
     // Another part of the change can have written over this one, which does not make it an edit of others.
     const editedSince = edited && (!!content || takeBack(undoing(change, stands), deck, steps).edited);
     return { key, members, applied: true, editedSince };

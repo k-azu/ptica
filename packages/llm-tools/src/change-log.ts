@@ -29,7 +29,7 @@ export interface ChangeEntry extends ChangeAbout {
 
 /** A part of a change with the edit that takes it back, to compare the document with what it would be without the part. */
 export interface ComparedPart extends ChangePart {
-  /** What {@link ChangeLog.revert} would commit for this part. Empty when the part is not in the document. */
+  /** The edit that takes this part back, as far as the document allows. Empty when the part is not in the document. */
   operations: readonly Operation[];
   /** The slides of a part that is no longer in the document which the document does not have, as the agent left or found them. */
   gone: Slide[];
@@ -77,8 +77,9 @@ export interface ChangeLog {
   compare(id: string): ChangeComparison | undefined;
   /**
    * The edit that takes a change back, whole or only the parts with the given keys, for a host that writes the document
-   * itself. The host passes this same proposal to Editor.accept, which is how the log knows the take-back. Undefined when
-   * none of it is in the document. Throws change-unknown for an ID that the log does not have.
+   * itself. The host passes this same proposal to Editor.accept, which is how the log knows the take-back. The proposal has
+   * errors and no operations when some of the change would stay in the document. Undefined when none of it is there. Throws
+   * change-unknown for an ID that the log does not have.
    */
   takeBack(id: string, keys?: readonly string[], origin?: string): Proposal | undefined;
   /** Takes a change back in the Editor, as one step of its undo history. Returns false when none of it is in the document. */
@@ -130,7 +131,7 @@ export class WrittenChanges implements ChangeLog {
     // Each slide of the change by its ID, as its last write left it, or as the change found it before deleting it.
     const slides = new Map(steps.flatMap(({ before, after }) => [...before.slides, ...after.slides]).map((slide) => [slide.id, slide]));
     const parts = entry.state.parts.map((part): ComparedPart => {
-      const proposal = this.#takeBack(entry, [part.key], "user");
+      const { proposal } = this.#takeBack(entry, [part.key], "user") ?? {};
       if (proposal && !proposal.operations) throw notTakenBack(proposal);
       const ids = part.applied ? [] : part.members.flatMap((member) => slideIdOf(member) ?? []);
       return { ...part, operations: proposal?.operations ?? [], gone: ids.filter((id) => !present.has(id)).map((id) => slides.get(id)!) };
@@ -139,21 +140,24 @@ export class WrittenChanges implements ChangeLog {
   }
 
   takeBack(id: string, keys?: readonly string[], origin = "user"): Proposal | undefined {
-    const proposal = this.#takeBack(this.#entry(id), keys, origin);
-    if (proposal) this.#takeBacks.set(proposal, { id, keys });
+    const { proposal, refused = [] } = this.#takeBack(this.#entry(id), keys, origin) ?? {};
+    if (!proposal) return undefined;
+    if (refused.length) return { ...proposal, operations: null, preview: null, errors: refused };
+    this.#takeBacks.set(proposal, { id, keys });
     return proposal;
   }
 
-  #takeBack({ change, state: { parts, standing } }: Entry, keys: readonly string[] | undefined, origin: string): Proposal | undefined {
+  #takeBack({ change, state: { parts, standing } }: Entry, keys: readonly string[] | undefined, origin: string) {
     if (!parts.some((part) => part.applied && (!keys || keys.includes(part.key)))) return undefined;
     const { deck, version } = this.#editor;
-    const operations = revertOperations(change, deck, keys, standing);
-    return this.#editor.propose({ baseVersion: version, operations, origin, label: change.title });
+    const { operations, refused } = revertOperations(change, deck, keys, standing);
+    return { proposal: this.#editor.propose({ baseVersion: version, operations, origin, label: change.title }), refused };
   }
 
   revert(id: string, keys?: readonly string[]): boolean {
     const proposal = this.takeBack(id, keys);
     if (!proposal) return false;
+    if (!proposal.operations) throw notTakenBack(proposal);
     const result = this.#editor.accept(proposal);
     if (!result.ok) throw notTakenBack(result);
     return true;

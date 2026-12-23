@@ -84,7 +84,9 @@ function person(editor: Editor, ...operations: Operation[]): void {
   expect(editor.transact({ operations })).toMatchObject({ ok: true });
 }
 function revert(editor: Editor, taken: AiChange, keys?: string[]): void {
-  person(editor, ...revertOperations(taken, editor.deck, keys));
+  const { operations, refused } = revertOperations(taken, editor.deck, keys);
+  expect(refused).toEqual([]);
+  person(editor, ...operations);
 }
 const plain = (deck: Deck, id: string, cellId?: string) =>
   getTextBody(deck, id, cellId)
@@ -226,7 +228,7 @@ describe("taking a change back", () => {
     const taken = change(editor, [set("t1", "AI")]);
     editor.undo();
     expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
-    expect(revertOperations(taken, editor.deck)).toEqual([]);
+    expect(revertOperations(taken, editor.deck)).toEqual({ operations: [], refused: [] });
     editor.redo();
     expect(states(editor, taken)).toEqual({ "slide:s1": "applied" });
     revert(editor, taken);
@@ -244,7 +246,7 @@ describe("taking a change back", () => {
     const takenBack = { deck: editor.deck, state: changeState(taken, editor.deck, standing) };
     person(editor, set("t1", "mine"));
     expect(changeState(taken, editor.deck, standing, takenBack).parts).toMatchObject([{ applied: false, editedSince: false }]);
-    expect(revertOperations(taken, editor.deck, undefined, standing)).toEqual([]);
+    expect(revertOperations(taken, editor.deck, undefined, standing)).toEqual({ operations: [], refused: [] });
     expect(changeState(taken, editor.deck, applied.state.standing, applied).parts).toMatchObject([{ applied: true, editedSince: true }]);
     // What the person writes is theirs, also when it is the same.
     person(editor, set("t1", "AI"));
@@ -265,7 +267,7 @@ describe("taking a change back", () => {
     expect(show(editor)).toBe("s1[A@5|A]");
     const again = changeState(older, editor.deck, standing, { ...before, tookBack: true });
     expect(again.parts).toMatchObject([{ applied: true }]);
-    person(editor, ...revertOperations(older, editor.deck, undefined, again.standing));
+    person(editor, ...revertOperations(older, editor.deck, undefined, again.standing).operations);
     expect(show(editor)).toBe("s1[title 1@5|body 1]");
   });
 
@@ -278,7 +280,7 @@ describe("taking a change back", () => {
     const taken: AiChange = { id: "c1", title: "Change", steps: [first, second] };
     const standing = [new Set<never>(), writtenMembers(second)];
     expect(changeState(taken, editor.deck, standing).parts).toMatchObject([{ applied: true, editedSince: false }]);
-    person(editor, ...revertOperations(taken, editor.deck, undefined, standing));
+    person(editor, ...revertOperations(taken, editor.deck, undefined, standing).operations);
     expect(show(editor)).toBe("s1[mine|body 1]");
   });
 
@@ -349,7 +351,7 @@ describe("taking a change back", () => {
       const taken = change(editor, [{ type: "setElementProps", elementId: "p", props: { assetId: "other" } }]);
       person(editor, { type: "deleteElement", elementId: "p" }, cleanup);
       expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
-      expect(revertOperations(taken, editor.deck)).toEqual([]);
+      expect(revertOperations(taken, editor.deck)).toEqual({ operations: [], refused: [] });
     });
   });
 
@@ -409,6 +411,22 @@ describe("taking a change back", () => {
       expect(editor.deck.slides[0]).toEqual(start);
       expect([locateElement(editor.deck, "mine")?.slideIndex, editor.deck.assets]).toEqual([1, [asset]]);
       expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
+    });
+
+    it("refuses to take back a layout that the person uses by now, and still lists it", () => {
+      const editor = withMaster();
+      const taken = change(editor, [...createMasterLayout(editor.deck, "m", "made", "AI"), set("t1", "AI")]);
+      person(editor, ...applyMasterLayout(editor.deck, "s2", "made"));
+      expect(states(editor, taken)).toEqual({ deck: "applied", "slide:s1": "applied" });
+      const { refused } = revertOperations(taken, editor.deck);
+      expect(refused).toContainEqual(expect.objectContaining({ severity: "error", code: "missing-layout" }));
+      // The rest of the change can go alone, and the layout once nothing else uses it.
+      revert(editor, taken, ["slide:s1"]);
+      expect(states(editor, taken)).toEqual({ deck: "applied", "slide:s1": "taken back" });
+      person(editor, ...applyMasterLayout(editor.deck, "s2", "m.layout1"));
+      revert(editor, taken);
+      expect(layoutNames(editor)).not.toContain("AI");
+      expect(states(editor, taken)).toEqual({ deck: "taken back", "slide:s1": "taken back" });
     });
 
     it("takes a layout and a later write that uses it back together", () => {
@@ -480,6 +498,24 @@ describe("taking a change back", () => {
     revert(editor, taken);
     expect(show(editor)).toBe("s1[title 1|body 1] s2[title 2|body 2]");
     expect(states(editor, taken)).toEqual({ "slide:n": "taken back" });
+  });
+
+  it("refuses to move a shape back into a group that is gone, unless the shape goes with an earlier write", () => {
+    const grouped = createGroup("g", [box("x", "x"), box("y", "y", 400000)]);
+    const out: Operation = { type: "moveElement", elementId: "x", slideId: "s1", parentId: null, index: 2 };
+    const gone: Operation = { type: "deleteElement", elementId: "g" };
+    const moved = open(2);
+    person(moved, { type: "insertElement", slideId: "s2", parentId: null, index: 2, element: grouped });
+    const moves = change(moved, [out]);
+    person(moved, gone);
+    expect(revertOperations(moves, moved.deck)).toMatchObject({ operations: [], refused: [{ code: "not-found" }] });
+    expect(Object.values(states(moved, moves))).toEqual(["applied"]);
+
+    const added = open(2);
+    const adds = change(added, [{ type: "insertSlide", index: 1, slide: createSlide("n", [grouped]) }], [out]);
+    person(added, gone);
+    revert(added, adds);
+    expect(show(added)).toBe("s1[title 1|body 1] s2[title 2|body 2]");
   });
 
   it("keeps the shapes of a group that the change made, on whatever slide they are", () => {
@@ -919,7 +955,16 @@ describe("random histories of an agent and a person", () => {
       for (const keys of [[one.key], undefined]) {
         const at = editor.deck;
         const applied = state.parts.find((part) => part.key === one.key)!.applied;
-        const operations = revertOperations(taken, at, keys, state.standing);
+        const { operations, refused } = revertOperations(taken, at, keys, state.standing);
+        // What cannot go is still listed.
+        const chosen = state.parts.filter((part) => !keys || keys.includes(part.key));
+        if (refused.length) {
+          expect(
+            chosen.some((part) => part.applied),
+            context,
+          ).toBe(true);
+          continue;
+        }
         const result = editor.transact({ operations });
         expect(result, context).toMatchObject({ ok: true });
         expect(
@@ -938,6 +983,7 @@ describe("random histories of an agent and a person", () => {
         expect(editor.deck, context).toEqual(reverted);
       }
       // Nothing is left to take back, also after the next edit of the person.
+      if (parts.length && state.parts.some((part) => part.applied)) continue;
       const reverted = { deck: editor.deck, state };
       person(editor, { type: "setSlideProps", slideId: editor.deck.slides[0]!.id, props: { notes: "later" } });
       const later = changeState(taken, editor.deck, state.standing, reverted);

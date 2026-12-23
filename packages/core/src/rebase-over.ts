@@ -18,6 +18,14 @@ import { mergeSections } from "./sections.ts";
 import { semanticChecks } from "./semantics.ts";
 import { sameJson } from "./snapshot.ts";
 import { replaceParagraphs } from "./text-format.ts";
+import type { Diagnostic } from "./validate.ts";
+
+/** An operation that was left out though its target is there, with the document that it was written for before and after it. */
+export interface Refusal {
+  before: Deck;
+  after: Deck;
+  errors: readonly Diagnostic[];
+}
 
 interface RebasedOver {
   /** The operations for the current document, with those that the rules of the editor derive from them, except page numbers. */
@@ -26,6 +34,8 @@ interface RebasedOver {
   deck: Deck;
   /** The indexes of the operations that were left out: their target is gone, or the document would not allow them. */
   dropped: number[];
+  /** The ones of them that the document would not allow. */
+  refused: Refusal[];
   /** Whether both sides changed the same content, so that something of the other side gave way. */
   conflict: boolean;
 }
@@ -55,24 +65,25 @@ export function rebaseOver(
   const all = operations.every((_, i) => picked(i));
   if (all && start === current) {
     const deck = operations.reduce((next, op) => applyOperation(next, op).deck, current);
-    return { operations: [...operations], deck, dropped: [], conflict: false };
+    return { operations: [...operations], deck, dropped: [], refused: [], conflict: false };
   }
   const selected = all ? { ok: true as const, operations } : selectOperations(start, operations, picked);
   if (selected.ok) {
     const rebased = rebaseFrom(start, selected.operations, current);
     if (rebased.ok) {
       const { operations: taken, deck, wrong } = check(start, current, () => rebased.operations);
-      if (!wrong) return { operations: taken, deck, dropped: [], conflict: false };
+      if (!wrong) return { operations: taken, deck, dropped: [], refused: [], conflict: false };
     }
   }
   const end = operations.reduce((deck, op) => applyOperation(deck, op).deck, start);
   const placed: Step[] = [];
   const dropped: number[] = [];
+  const refused: Refusal[] = [];
   let intended = start;
   let latest = current;
   for (const [index, op] of operations.entries()) {
     const next = applyOperation(intended, op).deck;
-    const step = { index, sections: op.type === "setDeckProps" && "sections" in op.props };
+    const step = { index, before: intended, after: next, sections: op.type === "setDeckProps" && "sections" in op.props };
     // A redundant operation must not write over what the other side made of its target.
     if (picked(index) && !sameJson(intended, next))
       try {
@@ -85,34 +96,64 @@ export function rebaseOver(
           latest = result;
         }
       } catch (error) {
-        if (!(error instanceof OperationError)) throw error;
         dropped.push(index);
+        const errors = [diagnosticOf(error)];
+        if (!homeless(op, next, latest)) refused.push({ ...step, errors });
       }
     intended = next;
   }
   const kept = allowed(start, current, placed, (deck) => mergeSections([{ before: start, after: end }], current, deck));
-  for (const step of placed) if (!kept.steps.includes(step)) dropped.push(step.index);
+  for (const step of placed)
+    if (!kept.steps.includes(step)) {
+      dropped.push(step.index);
+      refused.push({ ...step, errors: kept.errors });
+    }
   // The picked operations can fail to stand apart from the others on a document that nobody else changed.
   const conflict = selected.ok || !rebaseFrom(start, operations, current).ok;
-  return { operations: kept.operations, deck: kept.deck, dropped: dropped.sort((a, b) => a - b), conflict };
+  return {
+    operations: kept.operations,
+    deck: kept.deck,
+    dropped: dropped.sort((a, b) => a - b),
+    refused,
+    conflict,
+  };
 }
 
-/** An operation as the current document takes it. */
+/** An operation as the current document takes it, with its own document before and after it. */
 interface Step {
   index: number;
+  before: Deck;
+  after: Deck;
   operations: Operation[];
   /** It also sets the sections, which hold the slides of the whole edit. So they are worked out at the end. */
   sections: boolean;
 }
-/** What the editor makes of operations. */
+/** What the editor makes of operations, and the errors for which it would refuse them. */
 interface Checked {
   operations: Operation[];
   deck: Deck;
-  /** The number of errors for which the editor would refuse them, infinite when an operation does not apply. */
+  errors: Diagnostic[];
+  /** The number of errors, infinite when an operation does not apply. */
   wrong: number;
 }
 
-/** The steps that the editor takes on the document, with the operations that settle what they leave behind. */
+/** The error of an operation that does not apply. Anything else is a fault. */
+function diagnosticOf(error: unknown): Diagnostic {
+  if (!(error instanceof OperationError)) throw error;
+  return { severity: "error", code: error.code, message: error.message, path: [] };
+}
+
+/** Whether an element has nowhere to come back to: its slide is gone, or its group with everything else that was in it. */
+function homeless(op: Operation, next: Deck, latest: Deck): boolean {
+  if (op.type !== "insertElement") return false;
+  if (op.parentId === null) return !latest.slides.some((slide) => slide.id === op.slideId);
+  return !childrenOf(next, op).some((sibling) => sibling !== op.element.id && locateElement(latest, sibling));
+}
+
+/**
+ * The steps that the editor takes on the document, with the operations that settle what they leave behind, and the errors
+ * of all the steps together, for which it would refuse the others.
+ */
 function allowed(
   start: Deck,
   current: Deck,
@@ -125,7 +166,8 @@ function allowed(
     const wanted = candidate.some((step) => step.sections) ? sections : undefined;
     return { ...check(start, current, () => settled(current, operations, wanted)), steps: candidate };
   };
-  let best = attempt(steps);
+  const whole = attempt(steps);
+  let best = whole;
   // Leave out the step without which the fewest errors stay, so that steps that only work together stay together. The
   // later steps come first: an edit usually makes a layout before the slides that use it, and undoes that in reverse.
   while (best.wrong && best.steps.length) {
@@ -138,13 +180,13 @@ function allowed(
     best = fewest!;
   }
   // A step left out on the way can work beside those that stay.
-  if (steps.length - best.steps.length > 1)
+  if (whole.steps.length - best.steps.length > 1)
     for (const step of steps) {
       if (best.steps.includes(step)) continue;
       const more = attempt(steps.filter((other) => other === step || best.steps.includes(other)));
       if (!more.wrong) best = more;
     }
-  return best;
+  return { ...best, errors: whole.errors };
 }
 
 /** The editor checks what only some models allow, such as that of Office. */
@@ -155,10 +197,9 @@ function check(start: Deck, current: Deck, operations: () => readonly Operation[
   try {
     const completed = complete(start, current, operations());
     const errors = [...semanticChecks(completed.deck, undefined, ANY_MODEL)].flat().filter(({ severity }) => severity === "error");
-    return { ...completed, wrong: errors.length };
+    return { ...completed, errors, wrong: errors.length };
   } catch (error) {
-    if (!(error instanceof OperationError)) throw error;
-    return { operations: [], deck: current, wrong: Number.POSITIVE_INFINITY };
+    return { operations: [], deck: current, errors: [diagnosticOf(error)], wrong: Number.POSITIVE_INFINITY };
   }
 }
 
