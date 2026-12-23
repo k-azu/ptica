@@ -21,6 +21,7 @@ import { createSlideSdk } from "@ptica/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { importPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { DocumentSession } from "./session.ts";
+import { toolErrorBody } from "./tool-error.ts";
 
 const sdk = createSlideSdk(officeExtension, kpiExtension, textCardExtension);
 
@@ -499,6 +500,15 @@ describe("an agent's writes through the host", () => {
     expect(await session.revert(changeId)).toBe(true);
     expect(notes(session)).toEqual(["", ""]);
     expect(stored).toEqual(session.editor.deck);
+  });
+
+  it("tells the person's host with a code that it does not know a change", async () => {
+    const session = new DocumentSession(sdk, notesDeck(), async () => true);
+    const error = await session.revert("missing").catch((error: unknown) => error);
+    expect(toolErrorBody(error)).toEqual({
+      code: "change-unknown",
+      error: "This document has no change missing. read_deck lists the recent changes with their IDs.",
+    });
   });
 
   it("records one change for one write when the agent sends the same call twice", async () => {

@@ -2,9 +2,9 @@ import type { Editor } from "@ptica/core";
 import { type Deck, type Operation, OperationError, type Proposal, type Slide, sameJson, validateDeck } from "@ptica/core/app-api";
 import { replaceParagraphs } from "@ptica/core/engine";
 import type { SettableElementProps } from "@ptica/core/operations";
-import { type ChangeLog, createDeckTools, type DeckTools, type DeckToolsHost, type ToolOutcome } from "@ptica/llm-tools";
+import { type ChangeLog, createDeckTools, DeckToolError, type DeckTools, type DeckToolsHost, type ToolOutcome } from "@ptica/llm-tools";
 import type { SlideSdk } from "@ptica/sdk";
-import { type ToolError, toolError } from "./tool-error.ts";
+import { ToolError, toolError } from "./tool-error.ts";
 
 /**
  * A document that a host keeps, such as the file of an editor, with an Editor and the AI tools of it. The host's
@@ -141,12 +141,20 @@ export class DocumentSession {
   }
   /**
    * Take a change of an agent back for the person, whole or only the parts with the given keys, as one ordinary edit.
-   * Returns false when none of it is in the document any more.
+   * Returns false when none of it is in the document any more. Failures are ToolErrors: change-unknown for an ID that no
+   * change has, and those of {@link apply} except stale-write.
    */
   revert(id: string, keys?: readonly string[]): Promise<boolean> {
+    const takeBack = () => {
+      try {
+        return this.#changes.takeBack(id, keys);
+      } catch (error) {
+        throw error instanceof DeckToolError ? new ToolError(error.body) : error;
+      }
+    };
     return this.#exclusive(async () => {
       for (;;) {
-        const proposal = this.#changes.takeBack(id, keys);
+        const proposal = takeBack();
         if (!proposal) return false;
         // Only a change that came from outside meanwhile makes this start over.
         if (await this.#commit(proposal, {})) return true;
