@@ -243,7 +243,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         themes.set(summary.id, summary);
         slideTheme.set(surface.id, summary.id);
       }
-      const view = readPoints(deck, surfaces, includeDesigns, { fullData: true });
+      const view = readPoints(deck, surfaces, includeDesigns, "elements");
       show(elementTargets(found.map(({ at }) => at!.element)));
       const parents = found.filter(({ at }) => at!.parentId).map(({ id, at }) => ({ elementId: id, parentId: at!.parentId }));
       return {
@@ -262,7 +262,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         slide = found && deck.slides[found.slideIndex];
       if (!found || !slide || (slideId !== undefined && slideId !== slide.id)) return fail("not-found", `Element not found: ${elementId}`);
       const { layout: _layout, ...surface } = slide;
-      const view = readPoints(deck, [{ ...surface, elements: [found.element] }], includeDesigns, { fullData: true });
+      const view = readPoints(deck, [{ ...surface, elements: [found.element] }], includeDesigns, "elements");
       show(elementTargets([found.element]));
       return {
         ...head,
@@ -294,7 +294,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         ...(issues.length ? { fontIssues: issues } : {}),
         ...designs,
         ...(recent.length ? { changes: recent } : {}),
-        ...(includePt ? { pt: readPoints(deck, deck.slides, includeDesigns, { cells: false }) } : {}),
+        ...(includePt ? { pt: readPoints(deck, deck.slides, includeDesigns, "deck") } : {}),
       };
     }
     const slide = deck.slides.find((s) => s.id === slideId);
@@ -308,7 +308,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       // Colors come as references to the theme, so add the colors that they resolve to, and the shades with includePalette.
       theme: slideThemeSummary(deck, slide, !!includePalette),
       ...designs,
-      ...(includeModel && !includePt ? {} : { pt: readPoints(deck, [slide], includeDesigns) }),
+      ...(includeModel && !includePt ? {} : { pt: readPoints(deck, [slide], includeDesigns, "slide") }),
     };
   }
 

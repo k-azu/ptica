@@ -75,16 +75,14 @@ it("takes one copy for each wording right after the slide, which stays as it is"
   expect(issues(last)).not.toEqual([]);
 });
 
-it("requires the correction of one request to go into its change", () => {
+it("requires a change of its own for a correction, so that undo takes back the correction alone", () => {
   const before = withLine(fixture(), "support", phrases.en.weeklyNote);
   const monthly = withLine(fixture(), "support", phrases.en.monthlyNote);
-  expect(gradeChange("same-request", state(before, monthly))).toEqual([]);
-  expect(gradeChange("same-request", state(before, before))).not.toEqual([]);
-  const separate = [
-    { id: "c1", writes: 1 },
-    { id: "c2", writes: 1 },
-  ];
-  expect(gradeChange("same-request", state(before, monthly, { changes: separate }))).not.toEqual([]);
+  const first = { id: "c1", writes: 1 };
+  const own = { earlier: [first], changes: [{ id: "c2", writes: 1 }, first] };
+  expect(gradeChange("correction", state(before, monthly, own))).toEqual([]);
+  expect(gradeChange("correction", state(before, before, own))).not.toEqual([]);
+  expect(gradeChange("correction", state(before, monthly, { earlier: [first], changes: [{ id: "c1", writes: 2 }] }))).not.toEqual([]);
 });
 
 it("does what the user asks next, and not again what they took back", () => {
@@ -134,12 +132,12 @@ it("lets the first request of two take several writes, as when the actor correct
 
 it("checks the first turn of each task, in the language of the request", () => {
   const before = fixture();
-  expect(gradeFirstTurn("same-request", before, withLine(before, "support", phrases.en.weeklyNote))).toEqual([]);
-  expect(gradeFirstTurn("same-request", before, withLine(before, "support", phrases.ja.weeklyNote), "ja")).toEqual([]);
-  expect(gradeFirstTurn("same-request", before, withLine(before, "support", phrases.ja.weeklyNote))).not.toEqual([]);
+  expect(gradeFirstTurn("correction", before, withLine(before, "support", phrases.en.weeklyNote))).toEqual([]);
+  expect(gradeFirstTurn("correction", before, withLine(before, "support", phrases.ja.weeklyNote), "ja")).toEqual([]);
+  expect(gradeFirstTurn("correction", before, withLine(before, "support", phrases.ja.weeklyNote))).not.toEqual([]);
   const covered = withLine(before, "support", phrases.en.weeklyNote);
   covered.slides[0]!.elements.at(-1)!.frame.y = points(0);
-  expect(gradeFirstTurn("same-request", before, covered)).not.toEqual([]);
+  expect(gradeFirstTurn("correction", before, covered)).not.toEqual([]);
   const one = withLine(before, "support", phrases.en.bothSlidesNote);
   expect(gradeFirstTurn("taken-back", before, one)).not.toEqual([]);
   expect(gradeFirstTurn("taken-back", before, withLine(one, "appendix", phrases.en.bothSlidesNote))).toEqual([]);

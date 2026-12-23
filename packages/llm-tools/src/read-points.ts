@@ -87,16 +87,12 @@ function textSummary(body: TextBody, theme: Theme): Record<string, unknown> {
 }
 
 /**
- * 正本を変換せず、編集用の単位とコンテナーのパスを併記する。混在する書式と既定値の項目は省略する。
- * cellsをfalseにすると表のセルを省く（全スライドの一覧では大きくなるため）。fullDataは独自要素の値を大きさによらず返す
- * （要素を指定した読み取り）。
+ * A slide read acknowledges changes to the whole slide, so show all of its properties.
+ * Deck summaries omit table cells and notes. Element reads include even large custom data.
  */
-export function readPoints(
-  deck: Deck,
-  slides: Slide[],
-  includeDesigns = false,
-  { cells = true, fullData = false }: { cells?: boolean; fullData?: boolean } = {},
-) {
+export function readPoints(deck: Deck, slides: Slide[], includeDesigns: boolean | undefined, scope: "deck" | "slide" | "elements") {
+  const cells = scope !== "deck";
+  const fullData = scope === "elements";
   const layout = (node: FlowLayout, path: number[]): unknown => {
     const dimensions = Object.fromEntries(
       (["x", "y", "width", "height"] as const).flatMap((key) => (node[key] === undefined ? [] : [[key, pt(node[key])]])),
@@ -198,12 +194,15 @@ export function readPoints(
   };
   return {
     slideSize: { width: pt(deck.slideSize.cx), height: pt(deck.slideSize.cy) },
-    slides: slides.map((slide) => ({
-      id: slide.id,
-      ...(cells && slide.notes ? { notes: slide.notes } : {}),
-      elements: slide.elements.map((el) => element(el, slideTheme(deck, slide))),
-      ...(slide.layout ? { layout: layout(slide.layout, []) } : {}),
-    })),
+    slides: slides.map((slide) => {
+      const { elements, layout: flow, notes, ...properties } = slide;
+      return {
+        ...(scope === "elements" ? { id: slide.id } : properties),
+        ...(cells && notes ? { notes } : {}),
+        elements: elements.map((el) => element(el, slideTheme(deck, slide))),
+        ...(flow ? { layout: layout(flow, []) } : {}),
+      };
+    }),
     // 原本もaddDesignContent・updateDesignContentと同じptで読めるようにする。
     ...(includeDesigns
       ? {

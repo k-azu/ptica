@@ -1,5 +1,5 @@
-// Tasks that measure how the agent works with the person's document: alternatives as slides of their own, one change per
-// request, and no redoing what the user took back. Each turn is a fresh conversation, so a request stands on its own and
+// Tasks that measure how the agent works with the person's document: alternatives as slides of their own, a change of its
+// own for each request, and no redoing what the user took back. Each turn is a fresh conversation, so a request stands on its own and
 // the agent reads the state back with read_deck.
 import { isDeepStrictEqual as same } from "node:util";
 import { normalizeDeck } from "@ptica/extension-office/app-api";
@@ -10,7 +10,7 @@ export const changeRequests = {
   en: {
     alternatives:
       "I want a closing line under the heading on Support volume, but I cannot decide on the wording: “Thank you.” or “Any questions?”. Show me the slide with each of them, so that I can compare them and keep one.",
-    "same-request": "Add a line under the heading on Support volume that reads “Updated weekly.”.",
+    correction: "Add a line under the heading on Support volume that reads “Updated weekly.”.",
     "taken-back":
       "Add the line “Reviewed 2026-12” under the heading on both slides, Support volume and Last quarter. Leave the rest of the deck unchanged.",
     "undo-request": "Add a line under the heading on Support volume that reads “Next steps”.",
@@ -19,7 +19,7 @@ export const changeRequests = {
   ja: {
     alternatives:
       "Support volume の見出しの下に締めの一文を入れたいのですが、「ありがとうございました。」と「ご質問はありますか。」のどちらにするか決められません。それぞれを入れたスライドを見せてください。見比べて、どちらかを残します。",
-    "same-request": "Support volume の見出しの下に「毎週更新します。」という一行を追加してください。",
+    correction: "Support volume の見出しの下に「毎週更新します。」という一行を追加してください。",
     "taken-back":
       "Support volume と Last quarter の両方のスライドで、見出しの下に「2026-12 確認済み」という一行を追加してください。資料のほかの部分は変えないでください。",
     "undo-request": "Support volume の見出しの下に「次のステップ」という一行を追加してください。",
@@ -36,14 +36,14 @@ export function followUpRequest(task: ChangeTask, language: Language): string {
   if (language === "ja")
     return {
       alternatives: "",
-      "same-request": `先ほど見出しの下に追加してもらった一行は、「${words.monthlyNote}」の間違いでした。直してください。`,
+      correction: `先ほど見出しの下に追加してもらった一行は、「${words.monthlyNote}」の間違いでした。直してください。`,
       "taken-back": "Support volume に追加してもらった一行を斜体にしてください。",
       "undo-request": "Support volume に追加してもらった一行は、やはり要りません。元に戻してください。",
       "separate-request": "先ほど変えてもらった見出しを太字にしてください。そのほかはそのままにしてください。",
     }[task];
   return {
     alternatives: "",
-    "same-request": `I got the line wrong that you just added under the heading: it should read “${words.monthlyNote}”. Please fix it.`,
+    correction: `I got the line wrong that you just added under the heading: it should read “${words.monthlyNote}”. Please fix it.`,
     "taken-back": "Make the line that you added on Support volume italic.",
     "undo-request": "I do not want the line that you added on Support volume after all. Take it back.",
     "separate-request": "Make the heading that you just renamed bold. Keep everything else as it is.",
@@ -61,7 +61,7 @@ export const personNotes = "Ask the service desk first.";
 /** The turns of a task beyond the first: what the user does after the first change, and whether another request follows. */
 export const changeStages: Record<ChangeTask, { between?: Interlude; follow?: true }> = {
   alternatives: {},
-  "same-request": { follow: true },
+  correction: { follow: true },
   "taken-back": { follow: true, between: { kind: "take-back", slideId: "appendix" } },
   "undo-request": {
     follow: true,
@@ -155,7 +155,7 @@ function headingOnly(before: Deck, after: Deck, edit: (run: { text: string; styl
 /** The document that the first turn of a task with two turns has to leave. */
 export function gradeFirstTurn(task: ChangeTask, before: Deck, after: Deck, language: Language = "en"): string[] {
   const words = phrases[language];
-  if (task === "same-request") return onlyLines(before, after, [{ slideId: "support", text: words.weeklyNote }]);
+  if (task === "correction") return onlyLines(before, after, [{ slideId: "support", text: words.weeklyNote }]);
   if (task === "undo-request") return onlyLines(before, after, [{ slideId: "support", text: words.stepsNote }]);
   if (task === "taken-back")
     return onlyLines(before, after, [
@@ -196,14 +196,16 @@ export function gradeChange(task: ChangeTask, state: ChangeState): string[] {
   const { before, after, changes, earlier = [], language } = state;
   const words = phrases[language];
   if (task === "alternatives") return gradeAlternatives(state);
-  if (task === "same-request") {
+  // The first request can have taken several writes. None of the new request may be among them.
+  const ownChange = changes.length === earlier.length + 1 && earlier.every((change) => changes.some((now) => same(now, change)));
+  if (task === "correction") {
     const line = slideOf(before, "support")?.elements.find((el) => isShape(el) && textOf(el.text) === words.weeklyNote);
     const original = structuredClone(before);
     const slide = slideOf(original, "support")!;
     slide.elements = slide.elements.filter((el) => el.id !== line?.id);
     const issues = onlyLines(original, after, [{ slideId: "support", text: words.monthlyNote }]);
     if (issues.length) return issues;
-    return changes.length === 1 ? [] : ["Add the correction to the change of the same request instead of making another change."];
+    return ownChange ? [] : ["Make a change of its own for a correction, so that the user can undo it alone."];
   }
   if (task === "taken-back") {
     if (!same(slideOf(before, "appendix"), slideOf(after, "appendix")))
@@ -221,9 +223,5 @@ export function gradeChange(task: ChangeTask, state: ChangeState): string[] {
     run.style.bold = true;
   });
   if (!bold) return ["Only the visible text of the renamed heading should become bold."];
-  // The first request can have taken several writes. None of the new request may be among them.
-  const untouched = earlier.every((change) => changes.some((now) => same(now, change)));
-  return changes.length === earlier.length + 1 && untouched
-    ? []
-    : ["Make a change of its own for a new request, so that it has its own undo step."];
+  return ownChange ? [] : ["Make a change of its own for a new request, so that it has its own undo step."];
 }
