@@ -180,8 +180,13 @@ function trial(fixture: Workspace) {
         edits,
       });
     },
-    /** The user takes back what a change did to a slide. */
-    takeBack: (id: string, slideId: string) => target().session.revert(id, [`slide:${slideId}`]),
+    /** The user takes back what the changes did to a slide alone. Returns false when no change has such a part to take back. */
+    async takeBack(slideId: string) {
+      const { session } = target();
+      let taken = false;
+      for (const { id } of session.changes.list()) if (await session.revert(id, [`slide:${slideId}`])) taken = true;
+      return taken;
+    },
     /** The user edits the target document. */
     edit: (operations: Operation[]) => target().session.apply(operations, target().session.editor.version),
     definitions: () => hostToolDefinitions(workspace.reference),

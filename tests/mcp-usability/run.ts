@@ -10,7 +10,7 @@ import { build } from "esbuild";
 import { type Browser, chromium } from "playwright";
 import { startBridge } from "../../apps/vscode/src/bridge.ts";
 import { type Actor, type ActorUsage, actorVersion, type Condition, runActor, skillGuide, trialPrompts } from "./actor.ts";
-import { changeStages, gradeChange, gradeFirstTurn, type Interlude, isChangeTask } from "./changes.ts";
+import { type ChangeCount, changeStages, gradeChange, gradeFirstTurn, type Interlude, isChangeTask } from "./changes.ts";
 import { LANGUAGES, type Language } from "./language.ts";
 import { overflowSeed } from "./overflow.ts";
 import { type Call, protocolIssues, sentEdits, summarize } from "./results.ts";
@@ -42,7 +42,7 @@ async function trial(
   // The turns of a task about the changes: what the user does after the first one, and what they ask next.
   const stage = isChangeTask(task) ? changeStages[task] : undefined;
   let turn = 1;
-  let earlier: string | undefined;
+  let earlier: ChangeCount[] = [];
   const usage: ActorUsage[] = [];
   let inputs: { definitions: string; prompt: string; fixture: string } | undefined;
   const dir = await mkdtemp(join(tmpdir(), "ptica-mcp-"));
@@ -78,7 +78,7 @@ async function trial(
             before: baseline,
             after: deck,
             language: condition.language,
-            ...(earlier ? { earlier } : {}),
+            earlier,
             changes: await page.evaluate(() => window.mcpTrial.changes()),
           });
         }
@@ -159,10 +159,14 @@ async function trial(
       if (result.usage) usage.push(result.usage);
       answers.push(result.answer);
     };
-    /** What the user does between two turns, which the next turn's actor only learns from read_deck. */
-    async function interlude(between: Interlude, id: string) {
-      if (between.kind === "edit") await page.evaluate((operations) => window.mcpTrial.edit(operations), between.operations);
-      else await page.evaluate(([id, slideId]) => window.mcpTrial.takeBack(id, slideId), [id, between.slideId] as const);
+    /** What the user does between two turns, which the next turn's actor only learns from read_deck. Returns what stops them. */
+    async function interlude(between: Interlude): Promise<string[]> {
+      if (between.kind === "edit") {
+        await page.evaluate((operations) => window.mcpTrial.edit(operations), between.operations);
+        return [];
+      }
+      const taken = await page.evaluate((slideId) => window.mcpTrial.takeBack(slideId), between.slideId);
+      return taken ? [] : [`The user cannot take the change back on the ${between.slideId} slide alone.`];
     }
     let firstTurnIssues: string[] = [];
     actorStarted = performance.now();
@@ -173,9 +177,9 @@ async function trial(
       if (stage?.follow && !controller.signal.aborted) {
         // The user goes on from a first change that does what they asked. Any other first turn ends the trial here.
         firstTurnIssues = await assess();
-        earlier = (await page.evaluate(() => window.mcpTrial.changes())).at(-1)?.id;
-        if (!firstTurnIssues.length && earlier) {
-          if (stage.between) await interlude(stage.between, earlier);
+        earlier = await page.evaluate(() => window.mcpTrial.changes());
+        if (!firstTurnIssues.length && stage.between) firstTurnIssues = await interlude(stage.between);
+        if (!firstTurnIssues.length) {
           baseline = await page.evaluate(() => window.mcpTrial.current());
           turn = 2;
           await act(true);

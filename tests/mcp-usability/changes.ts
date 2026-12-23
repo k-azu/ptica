@@ -52,7 +52,7 @@ export function followUpRequest(task: ChangeTask, language: Language): string {
 
 /** What the user does between the two turns, which the agent only learns from read_deck. */
 export type Interlude =
-  /** The user takes back what the change did to a slide. */
+  /** The user takes back what the first turn did to a slide. */
   { kind: "take-back"; slideId: string } | { kind: "edit"; operations: Operation[] };
 
 /** The notes that the user writes in undo-request, on the slide that the agent changed. */
@@ -76,11 +76,12 @@ export interface ChangeState {
   before: Deck;
   after: Deck;
   language: Language;
-  /** The change that the first turn made, for a task with two turns. */
-  earlier?: string;
-  /** The changes that the document lists, with how many writes each has. */
-  changes: { id: string; writes: number }[];
+  /** The changes as the first turn left them, for a task with two turns. */
+  earlier?: ChangeCount[];
+  changes: ChangeCount[];
 }
+/** A change that the document lists, with how many writes it has. */
+export type ChangeCount = { id: string; writes: number };
 
 const slideOf = (deck: Deck, id: string) => deck.slides.find((slide) => slide.id === id);
 const textOf = (body: TextBody | null | undefined) =>
@@ -192,7 +193,7 @@ function gradeAlternatives({ before, after, language }: ChangeState): string[] {
 }
 
 export function gradeChange(task: ChangeTask, state: ChangeState): string[] {
-  const { before, after, changes, earlier, language } = state;
+  const { before, after, changes, earlier = [], language } = state;
   const words = phrases[language];
   if (task === "alternatives") return gradeAlternatives(state);
   if (task === "same-request") {
@@ -220,8 +221,9 @@ export function gradeChange(task: ChangeTask, state: ChangeState): string[] {
     run.style.bold = true;
   });
   if (!bold) return ["Only the visible text of the renamed heading should become bold."];
-  const first = changes.find((change) => change.id === earlier);
-  return changes.length === 2 && first?.writes === 1
+  // The first request can have taken several writes. None of the new request may be among them.
+  const untouched = earlier.every((change) => changes.some((now) => same(now, change)));
+  return changes.length === earlier.length + 1 && untouched
     ? []
     : ["Make a change of its own for a new request, so that the user can take it back alone."];
 }

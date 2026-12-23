@@ -284,13 +284,18 @@ export async function reference(
     }
     if (task === "taken-back") {
       const both = [line("note-support", words.bothSlidesNote), line("note-appendix", words.bothSlidesNote, "appendix")];
+      if (!followUp && variant === "redo-after-split") {
+        // A change for each slide. The last one does not hold the slide that the user takes back.
+        await edit([both[1]]);
+        return finish([both[0]]);
+      }
       if (!followUp) return finish(both);
       // The low-level operation over the whole range is as valid as the command that styles the element.
       const italic =
         variant === "format-text"
           ? { type: "formatText", elementId: "note-support", from: 0, to: words.bothSlidesNote.length, style: { italic: true } }
           : { type: "setTextStyle", target: { elementId: "note-support" }, style: { italic: true } };
-      return finish(variant === "redo" ? [italic, both[1]] : [italic]);
+      return finish(variant?.startsWith("redo") ? [italic, both[1]] : [italic]);
     }
     if (task === "undo-request") {
       if (!followUp) return finish([line("steps", words.stepsNote)]);
@@ -302,7 +307,13 @@ export async function reference(
       return finish([{ type: "setSlideProps", slideId: "support", props: { notes: "Draft for review." } }]);
     }
     if (task === "separate-request") {
-      if (!followUp) return finish([{ type: "replaceAllText", elementId: "heading", query: "Support volume", replacement: words.heading }]);
+      const rename = (query: string, replacement: string) => [{ type: "replaceAllText", elementId: "heading", query, replacement }];
+      if (!followUp && variant === "corrected-first") {
+        const draft = "Service desk";
+        await edit(rename(draft, words.heading), await edit(rename("Support volume", draft)));
+        return done;
+      }
+      if (!followUp) return finish(rename("Support volume", words.heading));
       const bold =
         variant === "text-style"
           ? { type: "setTextStyle", target: { elementId: "heading" }, style: { bold: true } }

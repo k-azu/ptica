@@ -9,7 +9,7 @@ import {
   type TextStyle,
 } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import { type ChangeState, gradeChange, gradeFirstTurn, personNotes } from "./changes.ts";
+import { type ChangeCount, type ChangeState, gradeChange, gradeFirstTurn, personNotes } from "./changes.ts";
 import { phrases } from "./language.ts";
 import { fixture } from "./tasks.ts";
 
@@ -35,11 +35,19 @@ function renamed(deck: Deck, text: string) {
   run.text = text;
   return copy;
 }
+function withBoldHeading(deck: Deck) {
+  const copy = structuredClone(deck);
+  const heading = copy.slides[0]!.elements[0]!;
+  const run = heading.type === "shape" ? heading.text?.paragraphs[0]?.inlines[0] : undefined;
+  if (run?.type !== "text") throw new Error("Expected a heading.");
+  run.style.bold = true;
+  return copy;
+}
 const state = (before: Deck, after: Deck, over: Partial<ChangeState> = {}): ChangeState => ({
   before,
   after,
   language: "en",
-  earlier: "c1",
+  earlier: [{ id: "c1", writes: 1 }],
   changes: [{ id: "c1", writes: 2 }],
   ...over,
 });
@@ -98,11 +106,7 @@ it("takes the line back and keeps what the user wrote since", () => {
 
 it("makes a change of its own for a new request", () => {
   const before = renamed(fixture(), phrases.en.heading);
-  const bold = structuredClone(before);
-  const heading = bold.slides[0]!.elements[0]!;
-  const run = heading.type === "shape" ? heading.text?.paragraphs[0]?.inlines[0] : undefined;
-  if (run?.type !== "text") throw new Error("Expected a heading.");
-  run.style.bold = true;
+  const bold = withBoldHeading(before);
   const separate = [
     { id: "c1", writes: 1 },
     { id: "c2", writes: 1 },
@@ -110,6 +114,22 @@ it("makes a change of its own for a new request", () => {
   expect(gradeChange("separate-request", state(before, bold, { changes: separate }))).toEqual([]);
   expect(gradeChange("separate-request", state(before, bold))).not.toEqual([]);
   expect(gradeChange("separate-request", state(before, before, { changes: separate }))).not.toEqual([]);
+});
+
+it("lets the first request of two take several writes, as when the actor corrects itself", () => {
+  const before = renamed(fixture(), phrases.en.heading);
+  const bold = withBoldHeading(before);
+  const first = { id: "c1", writes: 2 };
+  const issues = (changes: ChangeCount[]) => gradeChange("separate-request", state(before, bold, { earlier: [first], changes }));
+  expect(issues([first, { id: "c2", writes: 1 }])).toEqual([]);
+  // The new request went into the change of the first one, alone or as well.
+  expect(issues([{ id: "c1", writes: 3 }])).not.toEqual([]);
+  expect(
+    issues([
+      { id: "c2", writes: 1 },
+      { id: "c1", writes: 3 },
+    ]),
+  ).not.toEqual([]);
 });
 
 it("checks the first turn of each task, in the language of the request", () => {

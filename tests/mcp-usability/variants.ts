@@ -52,6 +52,7 @@ export const variants: Record<Task, Variant[]> = {
   "taken-back": [
     { name: "format-text", expect: "pass" },
     { name: "redo", expect: "fail", issue: "Do not redo what the user took back" },
+    { name: "redo-after-split", expect: "fail", issue: "Do not redo what the user took back" },
   ],
   "undo-request": [
     { name: "deletes-element", expect: "pass" },
@@ -59,6 +60,7 @@ export const variants: Record<Task, Variant[]> = {
   ],
   "separate-request": [
     { name: "text-style", expect: "pass" },
+    { name: "corrected-first", expect: "pass" },
     { name: "same-change", expect: "fail", issue: "Make a change of its own for a new request" },
   ],
   "create-with-image": [
