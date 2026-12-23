@@ -605,7 +605,7 @@ const aboutChange = {
   changeId: Type.Optional({
     ...Id,
     description:
-      "The change that this adds to, while you work on the same request. title, request, and summary then describe the whole change.",
+      "The change that this adds to, while you work on the same request or correct what it did. title, request, and summary then describe the whole change.",
   }),
 };
 const baseVersion = Type.Integer({ minimum: 0, description: "Version of the deck that you read" });
@@ -758,8 +758,8 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Use updateContent with the same point units, fontSize, and color as creation. For custom elements it updates frame and supported rotation. Read custom.data with read_deck and pass the edited full value to setCustomData to change chart data or style. composeSlide retains its layout structure. Use updateLayout with a container path to edit gap, padding, widths, columns, or child references. Use reflowSlide to remeasure. " +
         "Use addDesignContent, updateDesignContent, and removeDesignElement for master or layout elements in points. Set placeholder for placeholders. " +
         "Use point-based operations for creation, movement, dimensions, and font sizes. Percentages use %. Use the exact field names from the schema, e.g. x, y, width, height, fontSize. Low-level operations such as setElementProps and formatText use EMU and hundredths of a point. " +
-        "Pass the returned changeId with further edits for the same request, and leave it out for a new request. " +
-        "When asked for alternatives, duplicate the slide with duplicateSlide, which places each copy right after the original, edit the copies, and tell the user which slides they are.",
+        "Pass the changeId with further edits for the same request, and also when the user corrects what that change did, even in a later conversation: read_deck lists the changes. Leave it out for a new request, even one about the same content. " +
+        "When asked for alternatives, duplicate the slide with duplicateSlide, which places each copy right after the original, make one copy for each alternative, edit the copies and leave the original as it is, and tell the user which slides they are.",
       input_schema: editDeckAdvertised(),
     },
     {
