@@ -156,3 +156,24 @@ it("画像欠落や存在しないスライドを拒否し、途中まで文書�
   expect(() => ui.canvas.insertSlides(data, ["missing"])).toThrow("The slides to insert must be slides of the source, each once: missing");
   expect(ui.canvas.editor.deck).toBe(before);
 });
+
+it("stays open while others change the document, and closes when another document opens", async () => {
+  const root = setup(async () => source());
+  button(root, "別の資料からスライドを追加").click();
+  const dialog = root.querySelector<HTMLDialogElement>("dialog[open]")!;
+  button(dialog, "資料ファイルを選ぶ").click();
+  await vi.waitFor(() => expect(dialog.querySelectorAll('input[type="checkbox"]')).toHaveLength(3));
+  dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+  // The host shows an update of the same document, as VS Code does for an image that the agent added.
+  const { deck } = ui.canvas.editor;
+  ui.replaceDocument({ ...deck, slides: [...deck.slides, createSlide("by-the-agent")] }, {}, { preserveView: true });
+  expect(dialog.open).toBe(true);
+  button(dialog, "選択した1枚を追加").click();
+  expect(dialog.open).toBe(false);
+  expect(ui.canvas.editor.deck.slides.map((slide) => slide.notes || slide.id)).toEqual(["before", "ノート1", "after", "by-the-agent"]);
+
+  button(root, "別の資料からスライドを追加").click();
+  expect(dialog.open).toBe(true);
+  ui.replaceDocument(createEmptyDeck(), {});
+  expect(dialog.open).toBe(false);
+});

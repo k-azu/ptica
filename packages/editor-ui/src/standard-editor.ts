@@ -1218,7 +1218,8 @@ export class StandardEditor {
         this._positionBubble();
         return;
       case "replace":
-        this._slideImport?.close();
+        // A dialog works on the document it opened on, and stays through an update of it by the host.
+        if (!change.preserveView) for (const dialog of this._root.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
         this._list?.cancelInteractions();
         this._list?.reset(change);
         return;

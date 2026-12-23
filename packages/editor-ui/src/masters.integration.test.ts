@@ -574,3 +574,28 @@ it("applies a layout chosen from a list opened before others changed the documen
   expect(second.querySelector('[role="status"]')!.textContent).toBe("文書が更新されました。レイアウトの一覧を開き直してください。");
   expect(ui.canvas.editor.deck).toBe(before);
 });
+
+it("leaves every dialog when another document opens, so that nothing goes into that document", () => {
+  const root = setup();
+  const other = () => {
+    const deck = createDeck();
+    deck.masters![0]!.name = "Other";
+    return deck;
+  };
+  for (const open of ["マスター編集", "レイアウトから追加"]) {
+    button(root, open).click();
+    const dialog = root.querySelector<HTMLDialogElement>(`dialog[open][aria-label="${open}"]`)!;
+    if (open === "マスター編集") button(dialog, "マスターを追加").click();
+    ui.replaceDocument(other(), {});
+    expect(root.querySelector("dialog[open]"), open).toBeNull();
+  }
+  expect(ui.canvas.editor.deck.masters!.map((master) => master.name)).toEqual(["Other"]);
+
+  // An update of the same document leaves the person's work in the dialog.
+  button(root, "マスター編集").click();
+  const dialog = root.querySelector<HTMLDialogElement>('dialog[open][aria-label="マスター編集"]')!;
+  button(dialog, "マスターを追加").click();
+  ui.replaceDocument(ui.canvas.editor.deck, {}, { preserveView: true });
+  button(dialog, "変更を保存して終了").click();
+  expect(ui.canvas.editor.deck.masters!.map((master) => master.name)).toEqual(["Other", "新しいマスター"]);
+});

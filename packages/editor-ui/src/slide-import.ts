@@ -51,11 +51,6 @@ export class SlideImport {
     this.#dialog.remove();
   }
 
-  close(): void {
-    this.#dialog.close();
-    this.#clear();
-  }
-
   open(): void {
     this.#clear();
     const generation = this.#generation;
