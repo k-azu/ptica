@@ -25,13 +25,13 @@ import {
 
 export interface TransactionInput {
   operations: Operation[];
-  /** 変更の出どころ。例: "user"、"llm"。履歴と通知に記録する。 */
+  /** Where the change comes from, such as "user" or "llm". The history and the notifications record it. */
   origin?: string;
-  /** Undo の表示などに使う説明。 */
+  /** A description, for example to show with the undo. */
   label?: string;
   /**
-   * 直前の履歴と同じキーなら、Undo の単位を1つにまとめる。
-   * 例: 同じ図形への連続した文字入力に "typing:<要素ID>" を指定する。
+   * With the same key as the last history entry, both become one step of the undo. For example, pass
+   * "typing:<element ID>" for continuous typing in one shape.
    */
   mergeKey?: string;
   /**
@@ -46,7 +46,7 @@ export type TransactionResult =
   | { ok: false; errors: Diagnostic[] };
 
 export interface ChangeEvent {
-  /** 導出した操作を含む確定済みの操作列。外部ホストへの同期に使う。 */
+  /** The committed operations with the derived ones. They keep an external host in step. */
   operations: readonly Operation[];
   version: number;
   kind: "transact" | "undo" | "redo";
@@ -95,7 +95,7 @@ interface HistoryEntry {
   origin: string;
   label?: string;
   mergeKey?: string;
-  /** この履歴を最後に更新した版。 */
+  /** The version that last updated this entry. */
   version: number;
   /** The versions whose documents undo and redo return to. */
   before: number;
@@ -175,27 +175,31 @@ export interface EditorDrawing {
 export interface EditorOptions {
   drawing?: EditorDrawing;
   extensions?: ExtensionRegistry;
-  /** 検証済みの変更結果から追加操作を導出する。1回だけ実行し、同じUndo単位に含める。
-   * 再適用時に追加変更を生まない純粋な関数にする。Undo/Redoでは呼ばない。
-   * deckは採番済み。changesにはCoreが導出した番号更新の範囲を含めず、本文の再配置を元の操作範囲に限定する。
-   * previousは変更前の文書。変わっていない部分の計算を省くのに使う。 */
+  /**
+   * Derives more operations from the checked result of a change. It runs once, and its operations join the same step of
+   * the undo. Use a pure function that adds nothing when it is applied again. Undo and redo do not call it.
+   * `deck` has its page numbers. `changes` leaves out the numbers that the core updated by itself, so that a new layout
+   * of the text stays within what the operations changed. `previous` is the document before the change, to skip the work
+   * for what did not change.
+   */
   deriveOperations?: (deck: Deck, changes: Changes, previous: Deck) => Operation[];
   /**
-   * 購読者が例外を投げたときに呼ぶ。購読者の失敗でドキュメントや履歴が食い違わないよう、
-   * 例外は編集の処理から切り離す。既定では console.error に報告する。
-   * このコールバック自体が例外を投げた場合もログに報告し、残りの購読者への通知を続ける。
+   * Called when a listener throws. The error stays apart from the edit, so that a failing listener does not bring the
+   * document and the history out of step. By default it goes to console.error. When this callback throws too, that is
+   * logged as well, and the other listeners are still notified.
    */
   onListenerError?: (error: unknown, event: ChangeEvent) => void;
   /**
-   * 変更を確定する前に検査する（権限の確認、利用側の規則の強制など）。severity が error の診断を返すと、
-   * 変更は何も適用されずに失敗し、その診断が結果のエラーになる。warning は結果の diagnostics に加わる。
-   * 文書の検証と deriveOperations の後に1回呼ぶ。提案（propose）でも呼び、承認時の transact でも改めて呼ぶ。
-   * Undo/Redo では呼ばない（検査を通った状態へ戻すだけのため）。例外は error の診断として扱う。
+   * Checks a change before it is committed, such as for permissions or the rules of the host. When it returns a
+   * diagnostic with the severity "error", nothing is applied, and the diagnostic becomes an error of the result. A
+   * warning joins the diagnostics of the result. It is called once, after the validation and deriveOperations: for a
+   * proposal (propose), and again for the transact that accepts it. Undo and redo do not call it, since they only return
+   * to a state that passed. An exception counts as an error diagnostic.
    */
   checkTransaction?: (check: TransactionCheck) => Diagnostic[];
-  /** 保持する Undo の数。 */
+  /** How many steps of the undo are kept. */
   historyLimit?: number;
-  /** 提案の載せ直しのために保持する版の数。これより古い版をもとにした提案は受け付けない。 */
+  /** How many versions are kept to rebase proposals. A proposal for an older version is refused. */
   logLimit?: number;
   /**
    * The version that the document starts at, 0 unless given. A host whose agents outlive an Editor passes one that the
@@ -205,7 +209,7 @@ export interface EditorOptions {
 }
 
 export interface EditorCreateOptions extends EditorOptions {
-  /** ホストへ制御を返す。キャンセル時はrejectする。Promise.resolveだけではブラウザの描画を挟めない。 */
+  /** Returns control to the host, and rejects on a cancel. Promise.resolve alone does not let a browser paint. */
   yieldControl: () => Promise<void>;
 }
 
