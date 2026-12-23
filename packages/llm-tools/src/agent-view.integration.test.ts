@@ -221,3 +221,16 @@ it("tracks unseen changes from the version an async read actually showed when th
   expect(result.isError).toBe(true);
   expect(toolError(result).code).toBe("edit-conflict");
 });
+
+it("does not take the agent's own write for an unseen change when an older picture arrives after it", () => {
+  const { editor, tools, type, write } = setup();
+  const drawn = { version: editor.version, deck: editor.deck };
+  expect(write(drawn.version, "a", "agent").isError).toBe(false);
+  tools.shown(drawn, ["s0"]);
+  expect(write(editor.version, "a", "agent again").isError).toBe(false);
+  // What the person makes of it after the write is unseen all the same.
+  type("a", "person");
+  tools.shown(drawn, ["s0"]);
+  expect(toolError(write(editor.version, "a", "agent once more")).code).toBe("edit-conflict");
+  expect(text(editor, "a")).toBe("person");
+});
