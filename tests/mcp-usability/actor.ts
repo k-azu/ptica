@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { followUpRequest, isChangeTask } from "./changes.ts";
+import { changeStages, followUpRequest, isChangeTask } from "./changes.ts";
 import type { Language } from "./language.ts";
 import { reference } from "./reference.ts";
 import { requests, type Task } from "./tasks.ts";
@@ -44,6 +44,12 @@ export type ActorTurn = { answer: string; usage: ActorUsage | null };
 /** The user request of one turn: the task, or what the user asks next. */
 export function actorRequest(task: Task, followUp: boolean, language: Language = "en") {
   return followUp && isChangeTask(task) ? followUpRequest(task, language) : requests[language][task];
+}
+
+/** What the actor is told in each turn of a task, also in one that a trial ends before. */
+export function trialPrompts(task: Task, { language, skill }: Condition) {
+  const turns = isChangeTask(task) && changeStages[task].follow ? [false, true] : [false];
+  return turns.map((followUp) => ({ instructions: instructionsFor(skill), request: actorRequest(task, followUp, language) }));
 }
 
 /** The CLI's own version line, recorded with each report. */

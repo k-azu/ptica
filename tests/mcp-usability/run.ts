@@ -9,7 +9,7 @@ import { ToolError } from "@ptica/host-tools";
 import { build } from "esbuild";
 import { type Browser, chromium } from "playwright";
 import { startBridge } from "../../apps/vscode/src/bridge.ts";
-import { type Actor, type ActorUsage, actorRequest, actorVersion, type Condition, instructionsFor, runActor, skillGuide } from "./actor.ts";
+import { type Actor, type ActorUsage, actorVersion, type Condition, runActor, skillGuide, trialPrompts } from "./actor.ts";
 import { changeStages, gradeChange, gradeFirstTurn, type Interlude, isChangeTask } from "./changes.ts";
 import { LANGUAGES, type Language } from "./language.ts";
 import { overflowSeed } from "./overflow.ts";
@@ -32,7 +32,6 @@ async function trial(
   condition: Condition,
   variant?: string,
 ) {
-  const instructions = instructionsFor(condition.skill);
   const calls: Call[] = [];
   let actorStarted = 0;
   let firstCallMs: number | null = null;
@@ -94,9 +93,7 @@ async function trial(
     }
     const definitions = await page.evaluate(() => window.mcpTrial.definitions());
     // Runs at different revisions are comparable when the model saw the same tools, prompt and documents.
-    // The prompt covers every turn's request.
-    const prompts = [{ instructions, request: actorRequest(task, false, condition.language) }];
-    inputs = { definitions: sha256(definitions), prompt: sha256(prompts), fixture: sha256(workspace) };
+    inputs = { definitions: sha256(definitions), prompt: sha256(trialPrompts(task, condition)), fixture: sha256(workspace) };
     // Serialize simultaneous actor calls so the injected edit and call numbers have a defined order.
     let ready = Promise.resolve();
     let infrastructureError = false;
@@ -158,10 +155,6 @@ async function trial(
     const server = { command: process.execPath, args: [join(root, "apps/vscode/src/mcp.ts"), "--workspace", dir] };
     const answers: string[] = [];
     const act = async (followUp: boolean) => {
-      if (followUp) {
-        prompts.push({ instructions, request: actorRequest(task, followUp, condition.language) });
-        inputs!.prompt = sha256(prompts);
-      }
       const result = await runActor(actor, model, task, dir, server, controller.signal, followUp, condition, variant);
       if (result.usage) usage.push(result.usage);
       answers.push(result.answer);
