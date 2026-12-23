@@ -129,7 +129,7 @@ it("空セクションも文書順に表示し、折りたたんだセクショ�
   expect(ui.canvas.editor.deck.slides).toEqual(before.slides);
 });
 
-it("入力キャンセルは変更せず、外部更新後の名前確定を拒否する", () => {
+it("changes nothing on cancel, and names a section on what others changed while the dialog was open", () => {
   const root = setup();
   const before = ui.canvas.editor.deck;
   context(slide(root, "s0"));
@@ -138,10 +138,17 @@ it("入力キャンセルは変更せず、外部更新後の名前確定を拒�
   expect(ui.canvas.editor.deck).toEqual(before);
   context(slide(root, "s0"));
   button(root, "このスライドからセクションを追加").click();
-  ui.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s0", props: { notes: "外部更新" } }] });
+  ui.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s0", props: { notes: "By others" } }] });
   name(root, "章");
+  expect(ui.canvas.editor.deck.sections).toMatchObject([{ name: "章" }]);
+  expect(ui.canvas.editor.deck.slides[0]!.notes).toBe("By others");
+  // A section whose first slide is gone has no place to go.
+  context(slide(root, "s1"));
+  button(root, "このスライドからセクションを追加").click();
+  ui.canvas.editor.transact({ operations: [{ type: "deleteSlide", slideId: "s1" }] });
+  name(root, "次の章");
   expect(root.querySelector('dialog.pg-section-name [role="status"]')!.textContent).toContain("文書が更新");
-  expect(ui.canvas.editor.deck.sections).toBeUndefined();
+  expect(ui.canvas.editor.deck.sections).toHaveLength(1);
 });
 
 it("asks for a section name without closing the dialog, then adds the section", () => {
