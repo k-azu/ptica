@@ -378,7 +378,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         current = after;
         if (committed !== proposal) return;
         landed = { version, step: { before, after, operations }, changes };
-        agentView.wrote(landed.step);
+        agentView.wrote(landed.step, version);
         agentView.name({ version, deck: after });
       });
       try {
@@ -395,7 +395,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       // The host has the write from its own document, which the Editor read again.
       changes.takenBack(proposal);
       const step = { before, after, operations: proposal.operations! };
-      agentView.wrote(step);
+      agentView.wrote(step, editor.version);
       agentView.name();
       return { version: editor.version, step, changes: proposal.changes };
     }
