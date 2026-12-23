@@ -118,7 +118,7 @@ export class DocumentSession {
   /**
    * Apply a user's edit, such as from a view of the document. `mergeKey` is the key of the transaction that made the
    * edit, as `ChangeEvent.mergeKey` reports it, and goes to the host with the write. The Editor tells its listeners the
-   * `origin`, "user" unless given. Failures are ToolErrors:
+   * `origin`, "user" unless given. An edit that changes nothing is not written. Failures are ToolErrors:
    * stale-write when the document changed, invalid-document for edits the Editor refuses, write-failed when the host
    * wrote nothing and resync-required as `write` describes.
    */
@@ -128,6 +128,8 @@ export class DocumentSession {
       if (baseVersion !== this.editor.version) throw stale();
       const change = options.mergeKey ? { mergeKey: options.mergeKey } : {};
       const proposal = this.editor.propose({ baseVersion, operations, origin: options.origin ?? "user" });
+      // The host would make a step of undo that does nothing, such as of a character typed and deleted at once.
+      if (proposal.preview && sameJson(proposal.preview, this.editor.deck)) return;
       if (!(await this.#commit(proposal, change))) throw stale();
     });
   }

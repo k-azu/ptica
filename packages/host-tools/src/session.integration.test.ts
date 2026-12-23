@@ -502,6 +502,13 @@ describe("an agent's writes through the host", () => {
     expect(stored).toEqual(session.editor.deck);
   });
 
+  it("writes nothing for an edit that leaves the document as it was", async () => {
+    const write = vi.fn(async () => true);
+    const session = new DocumentSession(sdk, notesDeck(), write);
+    await session.apply([setNotes("A", "typed"), setNotes("A", "")], 0);
+    expect([write.mock.calls.length, session.editor.version]).toEqual([0, 0]);
+  });
+
   it("tells the person's host with a code that it does not know a change", async () => {
     const session = new DocumentSession(sdk, notesDeck(), async () => true);
     const error = await session.revert("missing").catch((error: unknown) => error);
