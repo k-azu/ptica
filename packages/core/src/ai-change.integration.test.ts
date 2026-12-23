@@ -27,6 +27,7 @@ import {
   deleteMasterLayout,
   deleteSection,
   deleteSlideMaster,
+  duplicateElements,
   Editor,
   getTextBody,
   groupElements,
@@ -450,6 +451,21 @@ describe("taking a change back", () => {
     expect(states(editor, taken)).toEqual({ "slide:s1+slide:s2": "applied" });
     revert(editor, taken);
     expect(show(editor)).toBe("s1[title 1|body 1] s2[title 2|body 2]");
+  });
+
+  it("leaves a new copy alone after the person deleted the one that the change wrote in", () => {
+    const editor = open(1);
+    const copy = () => {
+      person(editor, ...duplicateElements(editor.deck, ["t1"]));
+      return editor.deck.slides[0]!.elements.at(-1)!.id;
+    };
+    const first = copy();
+    const taken = change(editor, [set(first, "AI")]);
+    person(editor, { type: "deleteElement", elementId: first });
+    person(editor, set(copy(), "mine"));
+    expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
+    revert(editor, taken);
+    expect(show(editor)).toContain("|mine");
   });
 
   it("does nothing where the person removed what the change wrote", () => {

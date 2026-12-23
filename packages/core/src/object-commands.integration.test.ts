@@ -200,7 +200,7 @@ it("グループ化と回転後の解除は見た目を保ち、Undo/Redoで構�
   e.redo();
   expect(e.deck).toEqual(after);
 });
-it("他文書の画像・表セルIDを更新し、異なるテーマでは元の色を保持する", () => {
+it("gives an image and the cells of a table from another document new IDs, and keeps their colors under another theme", () => {
   const source = createEmptyDeck();
   source.assets.push({ id: "asset", kind: "image", uri: "asset:asset", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
   source.slides.push(
@@ -222,32 +222,28 @@ it("他文書の画像・表セルIDを更新し、異なるテーマでは元�
   expect(e.deck.slides[0]!.elements[1]).toMatchObject({
     fill: { kind: "solid", color: { kind: "rgb", value: source.theme.colors.accent1 } },
   });
-  expect(e.deck.slides[0]!.elements[3]).toMatchObject({
-    cells: [{ id: "t.r0c0-copy-1" }, { id: "t.r0c1-copy-1" }, { id: "t.r1c0-copy-1" }, { id: "t.r1c1-copy-1" }],
-  });
+  const table = e.deck.slides[0]!.elements[3];
+  expect(table?.type === "table" && table.cells.map(({ id }) => id.replace(/-copy-\w+$/, "-copy"))).toEqual([
+    "t.r0c0-copy",
+    "t.r0c1-copy",
+    "t.r1c0-copy",
+    "t.r1c1-copy",
+  ]);
   e.undo();
   expect(e.deck).toEqual(before);
 });
 
-it("gives a copy the first suffix that no document ID has, even when extension data holds that string", () => {
+it("never gives a copy the ID of an element that was deleted", () => {
   const deck = createEmptyDeck();
-  deck.slides.push(
-    createSlide("s", [
-      createShape("a", "rect", createFrame(0, 0, 1000, 1000)),
-      createShape("a-copy-1", "rect", createFrame(0, 0, 1000, 1000)),
-      {
-        type: "custom",
-        id: "card",
-        name: "Card",
-        role: "none",
-        description: "",
-        frame: createFrame(0, 0, 1000, 1000),
-        extension: "test:card",
-        dataVersion: 1,
-        data: { item: { id: "a-copy-2" } },
-        references: { assets: {}, elements: {} },
-      },
-    ]),
-  );
-  expect(duplicateElements(deck, ["a"])).toMatchObject([{ type: "insertElement", element: { id: "a-copy-2" } }]);
+  deck.slides.push(createSlide("s", [createShape("a", "rect", createFrame(0, 0, 1000, 1000))]));
+  const e = new Editor(deck);
+  const duplicate = () => {
+    expect(e.transact({ operations: duplicateElements(e.deck, ["a"]) }).ok).toBe(true);
+    return e.deck.slides[0]!.elements.at(-1)!.id;
+  };
+  const first = duplicate();
+  expect(e.transact({ operations: [{ type: "deleteElement", elementId: first }] }).ok).toBe(true);
+  const second = duplicate();
+  expect(second).not.toBe(first);
+  expect(duplicate()).not.toBe(second);
 });
