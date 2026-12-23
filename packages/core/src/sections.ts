@@ -1,6 +1,7 @@
 import { OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, Section } from "./drawing-view.ts";
+import { mergeById } from "./rebase/merge-by-id.ts";
 import { sameJson } from "./snapshot.ts";
 
 const set = (sections: Section[] | null): Operation[] => [{ type: "setDeckProps", props: { sections } }];
@@ -114,7 +115,9 @@ export function mergeSections(edits: readonly { before: Deck; after: Deck }[], c
   let merged = current.sections ?? [];
   const owners = sectionOwners(current);
   for (const { before, after } of edits) {
-    merged = mergeEdit(before.sections ?? [], after.sections ?? [], merged);
+    // The slides of a section are those of its owners below.
+    const named = ({ sections }: Deck) => (sections ?? []).map((section) => ({ ...section, slideIds: [] }));
+    merged = mergeById(named(before), named(after), merged);
     const from = sectionOwners(before);
     for (const [slideId, section] of sectionOwners(after))
       if (from.get(slideId) !== section || !owners.has(slideId)) owners.set(slideId, section);
@@ -127,24 +130,7 @@ export function mergeSections(edits: readonly { before: Deck; after: Deck }[], c
   );
 }
 
-/** Removes, changes and adds the sections that differ between `before` and `after`, whatever slides they hold. */
-function mergeEdit(before: readonly Section[], after: readonly Section[], current: readonly Section[]): Section[] {
-  const known = new Map(before.map((section) => [section.id, section]));
-  const wanted = new Map(after.map((section) => [section.id, section]));
-  const merged = current
-    .filter((section) => !known.has(section.id) || wanted.has(section.id))
-    .map((section) => {
-      const own = wanted.get(section.id);
-      return own && !sameJson({ ...known.get(section.id), slideIds: [] }, { ...own, slideIds: [] }) ? own : section;
-    });
-  for (const [i, section] of after.entries()) {
-    if (known.has(section.id) || merged.some((other) => other.id === section.id)) continue;
-    const previous = after.slice(0, i).findLast((other) => merged.some((candidate) => candidate.id === other.id));
-    merged.splice(merged.findIndex((other) => other.id === previous?.id) + 1, 0, section);
-  }
-  return merged;
-}
-
+/** The section that holds each slide. */
 const sectionOwners = (deck: Deck) =>
   new Map((deck.sections ?? []).flatMap((section) => section.slideIds.map((id) => [id, section.id] as const)));
 

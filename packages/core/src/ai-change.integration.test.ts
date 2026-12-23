@@ -466,6 +466,17 @@ describe("taking a change back", () => {
     expect(editor.deck.sections!.map((section) => [section.name, section.slideIds])).toEqual([["Mine", ["s1", "s2", "s3", "s4"]]]);
   });
 
+  it("returns a section without slides that the change moved, beside an edit of another section", () => {
+    const editor = open(2);
+    const section = (id: string, slideIds: string[] = []) => ({ id, name: id, slideIds });
+    person(editor, { type: "setDeckProps", props: { sections: [section("one", ["s1", "s2"]), section("empty"), section("last")] } });
+    const taken = change(editor, moveSection(editor.deck, "empty", 0));
+    person(editor, ...renameSection(editor.deck, "last", "mine"));
+    expect(editor.deck.sections!.map(({ name }) => name)).toEqual(["empty", "one", "mine"]);
+    revert(editor, taken);
+    expect(editor.deck.sections!.map(({ name }) => name)).toEqual(["one", "empty", "mine"]);
+  });
+
   it("brings an element back that refers to one on another slide", () => {
     const editor = open(2);
     const custom: SlideElement = {
