@@ -177,7 +177,7 @@ const updateProgress = defineCommand({
 });
 ```
 
-The registry checks the input against `schema` before it calls `execute`. `findCustomElement` returns the element only when it belongs to the definition's extension at the definition's version, typed by the schema. Check the element this way before you edit it, and write the version that you checked into `setCustomData`. Refuse an edit by throwing an `OperationError` with a code that a host can branch on, such as `not-found` when the element is missing or has another version, or `extension-input` when the schema accepts the input but the command cannot use it. The registry gives the code `extension-command` to any other error that `execute` throws. AI assistants see the commands in `get_extensions` and run them with the `propose_extension` tool, so write `description` for a language model too.
+The registry checks the input against `schema` before it calls `execute`. `findCustomElement` returns the element only when it belongs to the definition's extension at the definition's version, typed by the schema. Check the element this way before you edit it, and write the version that you checked into `setCustomData`. Refuse an edit by throwing an `OperationError` with a code that a host can branch on, such as `not-found` when the element is missing or has another version, or `extension-input` when the schema accepts the input but the command cannot use it. The registry gives the code `extension-command` to any other error that `execute` throws. AI assistants see the commands in `get_extensions` and run them with the `run_extension_command` tool, so write `description` for a language model too.
 
 ## Export the main bundle
 
