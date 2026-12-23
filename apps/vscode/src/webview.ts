@@ -83,6 +83,7 @@ const changes: EditorChangeSource & { readonly listeners: Set<(event: EditorChan
   list: () => call("changes"),
   compare: async (id) => {
     for (let attempt = 0; attempt < COMPARE_ATTEMPTS; attempt++) {
+      await sync.chain;
       const comparison = await call("compareChange", { id });
       if (!comparison || !sync.document) return undefined;
       // The changes of the document arrive before the reply that was made after them. One that came since makes the reply old.
@@ -94,7 +95,12 @@ const changes: EditorChangeSource & { readonly listeners: Set<(event: EditorChan
   // What the person did before they took the change back reaches the host first, and stays a step of its own.
   takeBack: (id, keys) => {
     sync.document?.endRun();
-    return sync.chain.then(() => call("revertChange", keys ? { id, keys: [...keys] } : { id }));
+    const run = sync.chain.then(() => call("revertChange", keys ? { id, keys: [...keys] } : { id }));
+    sync.chain = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
   },
 };
 const receivedImages: Record<string, Uint8Array> = Object.create(null);
@@ -260,7 +266,7 @@ function install(state: Snapshot): void {
   if (!sync.lost) clearError();
   if (ui && sync.document) {
     // The host sends its documents in their order, but a snapshot that waits outlives the ones before it.
-    if (state.version < (sync.snapshot?.version ?? sync.document.version)) return;
+    if (state.version < Math.max(sync.snapshot?.version ?? -Infinity, sync.document.latest)) return;
     sync.snapshot = state;
     sync.document.receive({ version: state.version, deck: state.deck });
     catchUp();
@@ -382,7 +388,11 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     for (const op of event.operations)
       if (op.type === "insertAsset") {
         const data = ui?.images.bytes(op.asset.id);
-        if (data) images[op.asset.id] = data;
+        if (data) {
+          images[op.asset.id] = data;
+          // StandardEditor clones receivedImages into its own ImageStore; keep local inserts here so setDocument preserves them.
+          receivedImages[op.asset.id] = data;
+        }
       }
     sync.lost = false;
     // Changes with the same mergeKey, such as typing in one text, make one step of undo in the host. The host merges the
@@ -411,7 +421,11 @@ async function sendEdit(): Promise<void> {
       if ((error as { code?: string }).code !== "stale-write") {
         mirror.refused();
         // The view shows the document without the edit. An edit that the host wrote but could not commit is in it.
-        install(await call("state"));
+        try {
+          install(await call("state"));
+        } finally {
+          catchUp();
+        }
         throw error;
       }
       mirror.returned();
@@ -463,14 +477,21 @@ const viewHandlers: { [M in ViewMethod]: (args: ViewArgs<M>) => Promise<ViewResu
   },
   list_fonts: async ({ families }) => ({ fonts: await getFontChoices(document, families) }),
   flush: async () => {
-    // What the person has finished goes to the host first.
-    if (!(await whenPersonIdle({ busy: personBusy, settle: () => sync.chain })))
+    // What the person has finished goes to the host first, including edits queued while an earlier one settled.
+    const settle = async () => {
+      for (let current = sync.chain; ; current = sync.chain) {
+        await current;
+        if (sync.chain === current) return;
+      }
+    };
+    if (!(await whenPersonIdle({ busy: personBusy, settle })))
       throw viewError("editor-busy", "The user is composing text or dragging in the editor. Wait a moment and retry.");
     return true;
   },
   auto_save_ready: async () => {
-    await sync.chain;
-    return ui !== undefined && !personBusy();
+    const chain = sync.chain;
+    await chain;
+    return ui !== undefined && !personBusy() && sync.chain === chain;
   },
   inspect_slide: async ({ state, slideId }) => {
     receiveImages(state.images);

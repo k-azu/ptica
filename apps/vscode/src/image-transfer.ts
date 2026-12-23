@@ -7,6 +7,10 @@ export class ImageTransfer {
   forget(id: string): void {
     this.#sent.delete(id);
   }
+  /** Records images that the view already holds, such as those it just uploaded in an edit. */
+  remember(images: Readonly<Record<string, Uint8Array>>): void {
+    for (const [id, data] of Object.entries(images)) this.#sent.set(id, data);
+  }
   take(images: Record<string, Uint8Array>, reset = false): Record<string, Uint8Array> {
     if (reset) this.#sent.clear();
     const result: Record<string, Uint8Array> = Object.create(null);

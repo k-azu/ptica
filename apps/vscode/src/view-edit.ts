@@ -1,7 +1,7 @@
 // The person's edits from a view of the document, as the extension host applies them to the document session. It needs
 // nothing of VS Code.
 import { sameJson } from "@ptica/extension-office/app-api";
-import { toolError } from "@ptica/host-tools";
+import { type AppliedEdit, toolError } from "@ptica/host-tools";
 import { FROM_VIEW, type OpenDocument } from "./open-documents.ts";
 import type { HostArgs, HostResult } from "./protocol.ts";
 
@@ -15,21 +15,24 @@ export async function applyViewEdit(
 ): Promise<HostResult<"transact">> {
   if (input.baseVersion !== model.session.editor.version)
     throw toolError("stale-write", "The document changed.", { version: model.session.editor.version });
-  const proposal = model.session.editor.propose({ baseVersion: input.baseVersion, operations: input.operations, origin: "user" });
-  if (!proposal.preview) throw new Error("Invalid operation.");
-  for (const [id, data] of Object.entries(input.images)) {
-    if (!proposal.preview.assets.some((asset) => asset.id === id)) throw new Error("The document does not contain this image.");
-    if (model.images[id] && !Buffer.from(model.images[id]).equals(data)) throw new Error("An image with this ID already exists.");
+  if (Object.keys(input.images).length) {
+    const proposal = model.session.editor.propose({ baseVersion: input.baseVersion, operations: input.operations, origin: "user" });
+    if (!proposal.preview) throw new Error("Invalid operation.");
+    for (const [id, data] of Object.entries(input.images)) {
+      if (!proposal.preview.assets.some((asset) => asset.id === id)) throw new Error("The document does not contain this image.");
+      if (model.images[id] && !Buffer.from(model.images[id]).equals(data)) throw new Error("An image with this ID already exists.");
+    }
   }
   // Typing that the view sends in several calls makes one step of undo, as in the view's own editor.
   const mergeKey = input.mergeKey ? { mergeKey: input.mergeKey } : {};
   Object.assign(model.stagedImages, input.images);
+  let committed: AppliedEdit;
   try {
-    await model.session.apply(input.operations, input.baseVersion, { ...mergeKey, origin: FROM_VIEW });
+    committed = await model.session.apply(input.operations, input.baseVersion, { ...mergeKey, origin: FROM_VIEW });
   } finally {
     for (const id of Object.keys(input.images)) delete model.stagedImages[id];
   }
   // The rules of the document can make something else of an edit that the view rebased, such as moving a line along.
-  const same = sameJson(proposal.operations, input.operations);
-  return { version: model.session.editor.version, ...(same ? {} : { operations: proposal.operations! }) };
+  const same = sameJson(committed.operations, input.operations);
+  return { version: committed.version, ...(same ? {} : { operations: [...committed.operations] }) };
 }
