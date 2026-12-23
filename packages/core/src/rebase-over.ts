@@ -10,7 +10,7 @@ import { coreValidation } from "./check-schemas.ts";
 import type { Operation, OperationOf } from "./drawing-operations.ts";
 import type { Deck, Section, Slide, SlideElement, TextBody } from "./drawing-view.ts";
 import { RULES } from "./edit-rules.ts";
-import { mapElementReferences, mapElements, referenceResolves, walkElements } from "./element-traits.ts";
+import { elementIds, mapElementReferences, mapElements, referenceResolves, walkElements } from "./element-traits.ts";
 import { followHeaderFooter } from "./header-footer.ts";
 import { mergeById } from "./rebase/merge-by-id.ts";
 import { rebaseFrom } from "./rebase.ts";
@@ -65,6 +65,7 @@ export function rebaseOver(
       if (!wrong) return { operations: taken, deck, dropped: [], conflict: false };
     }
   }
+  const end = operations.reduce((deck, op) => applyOperation(deck, op).deck, start);
   const placed: Step[] = [];
   const dropped: number[] = [];
   let intended = start;
@@ -75,7 +76,7 @@ export function rebaseOver(
     // A redundant operation must not write over what the other side made of its target.
     if (picked(index) && !sameJson(intended, next))
       try {
-        const adapted = adapt(op, intended, next, latest, unplaced);
+        const adapted = adapt(op, { intended, next, end, latest, unplaced });
         const result = adapted.reduce((deck, each) => applyOperation(deck, each).deck, latest);
         // What already has the wanted state takes no operation, which the rules of the editor would follow.
         if (sameJson(result, latest)) placed.push({ ...step, operations: [] });
@@ -89,7 +90,7 @@ export function rebaseOver(
       }
     intended = next;
   }
-  const kept = allowed(start, current, placed, (deck) => mergeSections([{ before: start, after: intended }], current, deck));
+  const kept = allowed(start, current, placed, (deck) => mergeSections([{ before: start, after: end }], current, deck));
   for (const step of placed) if (!kept.steps.includes(step)) dropped.push(step.index);
   // The picked operations can fail to stand apart from the others on a document that nobody else changed.
   const conflict = selected.ok || !rebaseFrom(start, operations, current).ok;
@@ -183,24 +184,44 @@ function complete(start: Deck, current: Deck, operations: readonly Operation[]):
   return { operations: result, deck };
 }
 
+/** The documents that an operation goes between. */
+interface Documents {
+  /** The document that the edit was written for, before and after this operation, and after the whole edit. */
+  intended: Deck;
+  next: Deck;
+  end: Deck;
+  /** The current document with the operations before this one. */
+  latest: Deck;
+  unplaced: ReadonlySet<string>;
+}
+
 /** The operation as the latest document takes it: none when there is nothing left to do, and an error when it cannot. */
-function adapt(op: Operation, intended: Deck, next: Deck, latest: Deck, unplaced: ReadonlySet<string>): Operation[] {
+function adapt(op: Operation, at: Documents): Operation[] {
+  const { intended, next, latest, unplaced } = at;
   switch (op.type) {
     case "insertSlide":
-      if (latest.slides.some((slide) => slide.id === op.slide.id)) return [];
-      return placeNear(op, next, latest, unplaced);
+      return latest.slides.some((slide) => slide.id === op.slide.id) ? [] : placeNear(op, at);
     case "insertElement":
-      return locateElement(latest, op.element.id) ? [] : placeNear(op, next, latest, unplaced);
+      return locateElement(latest, op.element.id) ? [] : placeNear(op, at);
     case "moveSlide":
-      return unplaced.has(op.slideId) ? [] : placeNear(op, next, latest, unplaced);
+      return unplaced.has(op.slideId) ? [] : placeNear(op, at);
     case "moveElement":
-      return unplaced.has(op.elementId) ? [] : placeNear(op, next, latest, unplaced);
+      return unplaced.has(op.elementId) ? [] : placeNear(op, at);
     case "insertAsset":
       return latest.assets.some((asset) => asset.id === op.asset.id) ? [] : [op];
-    case "deleteSlide":
-      return latest.slides.some((slide) => slide.id === op.slideId) ? [op] : [];
-    case "deleteElement":
-      return locateElement(latest, op.elementId) ? [op] : [];
+    case "deleteSlide": {
+      const { elements } = intended.slides.find((slide) => slide.id === op.slideId)!;
+      return deleteWith(
+        op,
+        elements,
+        latest.slides.some((slide) => slide.id === op.slideId),
+        at,
+      );
+    }
+    case "deleteElement": {
+      const { element } = locateElement(intended, op.elementId)!;
+      return deleteWith(op, [element], locateElement(latest, op.elementId) !== undefined, at);
+    }
     case "deleteAsset":
       return latest.assets.some((asset) => asset.id === op.assetId) ? [op] : [];
     case "replaceText":
@@ -210,14 +231,35 @@ function adapt(op: Operation, intended: Deck, next: Deck, latest: Deck, unplaced
     case "insertTableAxis":
       return [withCellIds(op, latest)];
     case "setDeckProps":
-      return adaptSettings(op, intended, next, latest);
+      return adaptSettings(op, at);
     default:
       return [op];
   }
 }
 
+/**
+ * Deletes a slide or an element, when it is still there, and what the other side took out of it. An element that the edit
+ * itself puts elsewhere, such as out of a group, stays.
+ */
+function deleteWith(
+  op: OperationOf<"deleteSlide" | "deleteElement">,
+  held: readonly SlideElement[],
+  present: boolean,
+  { latest, end }: Documents,
+): Operation[] {
+  const result: Operation[] = present ? [op] : [];
+  let deck = present ? applyOperation(latest, op).deck : latest;
+  for (const elementId of held.flatMap(elementIds)) {
+    if (!locateElement(deck, elementId) || locateElement(end, elementId)) continue;
+    const taken: Operation = { type: "deleteElement", elementId };
+    result.push(taken);
+    deck = applyOperation(deck, taken).deck;
+  }
+  return result;
+}
+
 /** The settings that the edit writes, with only those of the masters and layouts that it changes, although a setting holds all. */
-function adaptSettings(op: OperationOf<"setDeckProps">, intended: Deck, next: Deck, latest: Deck): Operation[] {
+function adaptSettings(op: OperationOf<"setDeckProps">, { intended, next, latest }: Documents): Operation[] {
   // The sections hold the slides of the whole edit, so settled sets them at the end.
   const { sections: _, ...settings } = op.props;
   const merged = <T extends { id: string }>(before: T[] = [], after: T[] = [], now: T[] = []): T[] | null => {
@@ -253,18 +295,8 @@ function adaptText(
  */
 function placeNear(
   op: OperationOf<"insertSlide" | "moveSlide" | "insertElement" | "moveElement">,
-  next: Deck,
-  latest: Deck,
-  unplaced: ReadonlySet<string>,
+  { next, latest, unplaced }: Documents,
 ): Operation[] {
-  const siblings = (deck: Deck): string[] => {
-    if (op.type === "insertSlide" || op.type === "moveSlide") return deck.slides.map((slide) => slide.id);
-    if (op.parentId !== null) {
-      const parent = locateElement(deck, op.parentId)?.element;
-      return parent?.type === "group" ? parent.children.map((element) => element.id) : [];
-    }
-    return deck.slides.find((slide) => slide.id === op.slideId)?.elements.map((element) => element.id) ?? [];
-  };
   const id =
     op.type === "insertSlide"
       ? op.slide.id
@@ -273,10 +305,11 @@ function placeNear(
         : op.type === "insertElement"
           ? op.element.id
           : op.elementId;
-  const now = siblings(latest);
+  const siblings = (deck: Deck) => ("parentId" in op ? childrenOf(deck, op) : deck.slides.map((slide) => slide.id));
+  const [beside, now] = [siblings(next), siblings(latest)];
   const at = now.indexOf(id);
   const others = now.filter((sibling) => sibling !== id);
-  const wanted = siblings(next).filter((sibling) => sibling === id || (!unplaced.has(sibling) && others.includes(sibling)));
+  const wanted = beside.filter((sibling) => sibling === id || (!unplaced.has(sibling) && others.includes(sibling)));
   const place = wanted.indexOf(id);
   const [before, after] = [wanted.slice(0, place), wanted.slice(place + 1)].map((list) => list.map((sibling) => others.indexOf(sibling)));
   const first = Math.max(-1, ...before!) + 1;
@@ -284,6 +317,14 @@ function placeNear(
   // Where the orders cross, the nearest sibling before it decides.
   if (first > last) return [{ ...op, index: before!.at(-1)! + 1 }];
   return at >= first && at <= last ? [] : [{ ...op, index: last }];
+}
+
+/** The elements directly on the slide, or in the group on it. */
+function childrenOf(deck: Deck, { slideId, parentId }: Pick<OperationOf<"insertElement">, "slideId" | "parentId">): string[] {
+  const parent = parentId === null ? undefined : locateElement(deck, parentId)?.element;
+  const elements =
+    parentId === null ? deck.slides.find((slide) => slide.id === slideId)?.elements : parent?.type === "group" && parent.children;
+  return (elements || []).map((element) => element.id);
 }
 
 /** A row or column takes one ID for each cell it adds, whose number changes with the other axis. */

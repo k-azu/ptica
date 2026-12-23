@@ -29,6 +29,7 @@ import {
   deleteSlideMaster,
   Editor,
   getTextBody,
+  groupElements,
   headerFooterElement,
   insertText,
   locateElement,
@@ -450,6 +451,33 @@ describe("taking a change back", () => {
     revert(editor, taken);
     expect([locateElement(editor.deck, "p1"), editor.deck.assets.length]).toEqual([undefined, 1]);
     expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
+  });
+
+  it("removes a shape that the person moved out of a slide or a group of the change", () => {
+    const editor = open(2);
+    const slide = createSlide("n", [box("nt", "new"), createGroup("g", [box("x", "x"), box("y", "y", 400000)])]);
+    const taken = change(editor, [{ type: "insertSlide", index: 1, slide }]);
+    const out = (elementId: string): Operation => ({ type: "moveElement", elementId, slideId: "s1", parentId: null, index: 0 });
+    person(editor, out("nt"), out("x"));
+    expect(show(editor)).toBe("s1[x|new|title 1|body 1] n[g] s2[title 2|body 2]");
+    expect(states(editor, taken)).toEqual({ "slide:n": "edited" });
+    revert(editor, taken);
+    expect(show(editor)).toBe("s1[title 1|body 1] s2[title 2|body 2]");
+    expect(states(editor, taken)).toEqual({ "slide:n": "taken back" });
+  });
+
+  it("keeps the shapes of a group that the change made, on whatever slide they are", () => {
+    const editor = open(2);
+    person(editor, { type: "insertElement", slideId: "s1", parentId: null, index: 2, element: box("c1", "c", 800000) });
+    const taken = change(editor, groupElements(editor.deck, ["t1", "b1", "c1"], "g"));
+    person(editor, { type: "moveElement", elementId: "t1", slideId: "s2", parentId: null, index: 0 });
+    revert(editor, taken);
+    expect([locateElement(editor.deck, "g"), ...["t1", "b1", "c1"].map((id) => plain(editor.deck, id))]).toEqual([
+      undefined,
+      "title 1",
+      "body 1",
+      "c",
+    ]);
   });
 
   it("removes a group whose last shape goes with the change", () => {
