@@ -1411,6 +1411,8 @@ export async function run(): Promise<void> {
     let started = performance.now();
     let current = await tool("read_deck");
     times.read = performance.now() - started;
+    // An edit of what someone else changed needs a read of its content, which the overview leaves out.
+    await tool("read_deck", { slideId: "slide-1" });
     await tool("edit_deck", {
       baseVersion: current.version,
       title: "ノートのみ",
@@ -1422,7 +1424,7 @@ export async function run(): Promise<void> {
       "表を変更しない編集は計測しない",
     );
     await vscode.commands.executeCommand("undo");
-    current = await tool("read_deck");
+    current = await tool("read_deck", { slideId: "slide-1" });
     started = performance.now();
     const unedited = doc.getText();
     const rewritten = await tool("edit_deck", {
