@@ -6,7 +6,6 @@ import {
   type Deck,
   type Fill,
   isLineGeometry,
-  type Operation,
   type PaintEdit,
   type Paragraph,
   resolveColor,
@@ -27,8 +26,9 @@ import {
   TEXT_ANCHOR_ITEMS,
 } from "./icon-controls.ts";
 import { decoratePropertyControls } from "./property-controls.ts";
+import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
-import { lineFields } from "./shape-properties.ts";
+import { fillEdit, lineEdit, lineFields } from "./shape-properties.ts";
 import { OPAQUE } from "./units.ts";
 
 interface SelectionBubbleContext {
@@ -37,7 +37,7 @@ interface SelectionBubbleContext {
   deck: Deck;
   /** 文字を持つ選択（図形・表のセル）のときだけ渡す。 */
   text?: { style: TextStyle; paragraph: Paragraph; body: TextBody } | undefined;
-  apply(run: () => Operation[], label: string): void;
+  apply: ApplyEdit;
   /** 表の構造の操作（行高の調整・セルの結合・行列の追加など）。表を選んだときだけ渡す。 */
   tableActions?: readonly BubbleAction[];
   /** Fill and borders of the selected cells, or of every cell when none are selected. Given only for a table. */
@@ -141,7 +141,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
   if (isShape || el.type === "image") {
     const style = group("塗りと線");
     if (isShape && !isLine) {
-      let fill = el.fill;
+      const fill = el.fill;
       const input = swatch(
         style,
         "塗りつぶし色",
@@ -153,12 +153,14 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
       enableColorAlpha(input, fill.kind === "solid" ? fill.color : undefined);
       input.addEventListener("change", (event) => {
         const edit = colorEdit(event, input);
-        if (!edit) return;
-        fill = applyFillEdit(fill, edit);
-        context.apply(() => [{ type: "setElementProps", elementId: el.id, props: { fill } }], "塗りの変更");
+        if (edit)
+          context.apply(
+            fillEdit([el.id], (own) => applyFillEdit(own, edit)),
+            "塗りの変更",
+          );
       });
     }
-    let line = el.line;
+    const line = el.line;
     const stroke = swatch(
       style,
       "枠線の色",
@@ -170,9 +172,11 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     enableColorAlpha(stroke, line.kind === "solid" ? line.color : undefined);
     stroke.addEventListener("change", (event) => {
       const edit = colorEdit(event, stroke);
-      if (!edit) return;
-      line = applyLineEdit(line, edit);
-      context.apply(() => [{ type: "setElementProps", elementId: el.id, props: { line } }], "線の変更");
+      if (edit)
+        context.apply(
+          lineEdit([el.id], (own) => applyLineEdit(own, edit)),
+          "線の変更",
+        );
     });
     const options = doc.createElement("button");
     options.type = "button";
@@ -192,9 +196,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
       headEnd: "線の始点",
       tailEnd: "線の終点",
     });
-    fields.onChange((event) =>
-      context.apply(() => [{ type: "setElementProps", elementId: el.id, props: { line: next(event) } }], "線の変更"),
-    );
+    fields.onChange((event) => context.apply(lineEdit([el.id], next(event)), "線の変更"));
     attachPopover(options, panel);
     style.append(options, panel);
   }

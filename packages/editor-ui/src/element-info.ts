@@ -1,11 +1,8 @@
-import type { Operation, SlideElement } from "@ptica/core/engine";
+import type { SlideElement } from "@ptica/core/engine";
+import type { ApplyEdit } from "./property-edit.ts";
 
-/** 要素の名前と代替テキスト。読み上げ・PowerPointの選択ウィンドウ・LLMによる理解に使う。 */
-export function elementInfoFields(
-  parent: HTMLElement,
-  element: SlideElement,
-  apply: (run: () => Operation[], label: string) => void,
-): void {
+/** The name and the alternative text of an element, for screen readers, the selection pane of PowerPoint and LLMs. */
+export function elementInfoFields(parent: HTMLElement, element: SlideElement, apply: ApplyEdit): void {
   const doc = parent.ownerDocument;
   const section = doc.createElement("section");
   section.className = "pg-fields";

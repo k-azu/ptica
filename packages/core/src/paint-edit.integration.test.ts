@@ -11,8 +11,6 @@ import {
   type Fill,
   patchCellBorders,
   type ShapeElement,
-  setSelectionFillEdit,
-  setSelectionLineEdit,
   solidLine,
 } from "@ptica/core/engine";
 import { expect, it } from "vitest";
@@ -64,7 +62,7 @@ it("線と罫線は色・不透明度・太さのうち指定した項目だけ�
   });
 });
 
-it("複数対象への変更を重ねても未指定の項目を保ち、Undo/Redoできる", () => {
+it("keeps what an edit does not name over several edits of several shapes, and undoes and redoes them", () => {
   const deck = createEmptyDeck();
   deck.slides.push(
     createSlide(
@@ -79,10 +77,14 @@ it("複数対象への変更を重ねても未指定の項目を保ち、Undo/Re
   );
   const editor = new Editor(deck),
     before = editor.deck;
-  const ids = ["0", "1"];
-  expect(editor.transact({ operations: setSelectionFillEdit(editor.deck, ids, { kind: "alpha", alpha: 30000 }) }).ok).toBe(true);
-  expect(editor.transact({ operations: setSelectionFillEdit(editor.deck, ids, { kind: "color", color: blue }) }).ok).toBe(true);
-  expect(editor.transact({ operations: setSelectionLineEdit(editor.deck, ids, { kind: "color", color: blue }) }).ok).toBe(true);
+  const edit = (props: (shape: ShapeElement) => Partial<Pick<ShapeElement, "fill" | "line">>) => {
+    const shapes = editor.deck.slides[0]!.elements as ShapeElement[];
+    const operations = shapes.map((shape) => ({ type: "setElementProps" as const, elementId: shape.id, props: props(shape) }));
+    expect(editor.transact({ operations }).ok).toBe(true);
+  };
+  edit(({ fill }) => ({ fill: applyFillEdit(fill, { kind: "alpha", alpha: 30000 }) }));
+  edit(({ fill }) => ({ fill: applyFillEdit(fill, { kind: "color", color: blue }) }));
+  edit(({ line }) => ({ line: applyLineEdit(line, { kind: "color", color: blue }) }));
   const after = editor.deck;
   expect((after.slides[0]!.elements as ShapeElement[]).map((el) => el.fill)).toEqual(
     [0, 1].map(() => ({ kind: "solid", color: { ...blue, alpha: 30000 } })),

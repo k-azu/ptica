@@ -1,4 +1,5 @@
-import { type Deck, type Operation, pageNumberElement, setPageNumbering, setSlideNumberVisibility } from "@ptica/core/engine";
+import { type Deck, pageNumberElement, setPageNumbering, setSlideNumberVisibility } from "@ptica/core/engine";
+import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
 
 function shown(deck: Deck, index: number): boolean {
@@ -10,11 +11,7 @@ function shown(deck: Deck, index: number): boolean {
  * 文書全体のページ番号。表示の有無・1枚目の番号と、先頭の数枚に付く番号を示す。
  * スライドごとの表示は slidePageNumberFields で、スライドの範囲に置く。
  */
-export function documentPageNumberingFields(
-  parent: HTMLElement,
-  deck: Deck,
-  apply: (run: () => Operation[], label: string) => void,
-): HTMLElement {
+export function documentPageNumberingFields(parent: HTMLElement, deck: Deck, apply: ApplyEdit): HTMLElement {
   const doc = parent.ownerDocument;
   const numbering = deck.pageNumbering;
   const enabled = !!numbering?.enabled,
@@ -37,14 +34,14 @@ export function documentPageNumberingFields(
   }
   const coverHidden = enabled && start === 0 && deck.slides.length > 0 && !shown(deck, 0);
   whole.button(coverHidden ? "表紙の番号を隠し、2枚目を1にする（設定済み）" : "表紙の番号を隠し、2枚目を1にする", () =>
-    apply(() => setPageNumbering(deck, { enabled: true, start: 0, hideFirst: true }), "ページ番号の設定"),
+    apply((deck) => setPageNumbering(deck, { enabled: true, start: 0, hideFirst: true }), "ページ番号の設定"),
   );
   const preset = whole.parent.lastElementChild as HTMLButtonElement;
   preset.disabled = coverHidden || deck.slides.length === 0;
   whole.onChange(() =>
-    apply(() => {
-      const on = whole.checked("enabled");
-      return setPageNumbering(deck, whole.dirty.has("start") && on ? { enabled: on, start: whole.number("start") } : { enabled: on });
+    apply((deck) => {
+      const enabled = whole.dirty.has("enabled") ? whole.checked("enabled") : !!deck.pageNumbering?.enabled;
+      return setPageNumbering(deck, { enabled, ...(whole.dirty.has("start") && enabled && { start: whole.number("start") }) });
     }, "ページ番号の設定"),
   );
   return whole.parent;
@@ -57,7 +54,7 @@ export function slidePageNumberFields(
   parent: HTMLElement,
   deck: Deck,
   slideId: string,
-  apply: (run: () => Operation[], label: string) => void,
+  apply: ApplyEdit,
   openDocument: () => void,
 ): HTMLElement | undefined {
   const index = deck.slides.findIndex((s) => s.id === slideId);
@@ -75,6 +72,6 @@ export function slidePageNumberFields(
   note.className = "pg-field-status";
   note.textContent = shown(deck, index) ? `番号: ${start + index}` : `非表示（${start + index}番として数える）`;
   current.parent.append(note);
-  current.onChange(() => apply(() => setSlideNumberVisibility(deck, slideId, current.checked("visible")), "ページ番号の設定"));
+  current.onChange(() => apply((deck) => setSlideNumberVisibility(deck, slideId, current.checked("visible")), "ページ番号の設定"));
   return current.parent;
 }

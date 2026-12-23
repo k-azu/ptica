@@ -26,7 +26,6 @@ import {
   selectionFormat,
   setElementFrame,
   setSelectionFill,
-  setSelectionLine,
   setTableCellSize,
   type TableElement,
   tableCellFormat,
@@ -73,10 +72,9 @@ it("設定できない要素を含む選択では共通の書式を返さず、�
   expect(selectionFormat(deck, [])).toEqual({ elements: [], fill: null, line: null });
 });
 
-it("塗りと線は対象にできる要素だけへ適用する", () => {
+it("sets a fill only on the elements that have one", () => {
   const deck = deckOf(shape("a"), createLine("l", { x: 0, y: 0 }, { x: 100, y: 100 }), createImage("i", "img", frame));
   expect(setSelectionFill(deck, ["a", "l", "i"], red)).toEqual([{ type: "setElementProps", elementId: "a", props: { fill: red } }]);
-  expect(setSelectionLine(deck, ["a", "l", "i"], none).map((op) => (op as { elementId: string }).elementId)).toEqual(["a", "l", "i"]);
 });
 
 it("要素の種類ごとの変形の可否を返す", () => {

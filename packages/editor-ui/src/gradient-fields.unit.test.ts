@@ -18,7 +18,8 @@ it("基準矩形の1辺と反転だけを変え、焦点と固定方向を保持
     ],
   };
   const fields = new PropertyFields(document.createElement("div"));
-  const value = fillFields(fields, fill, createEmptyDeck(), "Fill", "full");
+  const edit = fillFields(fields, fill, createEmptyDeck(), "Fill", "full", { apply: () => {}, initial: fill, heading: "Fill" });
+  const value = () => edit()(fill, "shape");
   expect(value()).toEqual(fill);
   for (const [key, next] of [
     ["gradientTile-right", "-50"],
@@ -42,12 +43,12 @@ it("基本編集は線形と円形の分岐点を編集でき、範囲外の塗�
       { position: 100000, color: { kind: "rgb", value: "FFFFFF" } },
     ],
   };
-  const value = fillFields(fields, fill, createEmptyDeck(), "塗り", "basic", {
+  const edit = fillFields(fields, fill, createEmptyDeck(), "塗り", "basic", {
     apply: () => {},
     initial: fill,
     heading: "塗り",
   });
   expect(Array.from((fields.fields.get("gradientPath") as HTMLSelectElement).options, (o) => o.value)).toEqual(["linear", "circle"]);
   expect(fields.fields.has("gradientFlip")).toBe(false);
-  expect(value()).toEqual(fill);
+  expect(edit()(fill, "shape")).toEqual(fill);
 });

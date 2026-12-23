@@ -7,11 +7,11 @@ import {
   type HeaderFooterKind,
   headerFooterElement,
   headerFooterSettings,
-  type Operation,
   setHeaderFooter,
   setSlideHeaderFooter,
   slideHeaderFooterKinds,
 } from "@ptica/core/engine";
+import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
 
 const EMPTY: HeaderFooter = { footer: { enabled: false, text: "" }, date: { enabled: false, mode: "auto", text: "" } };
@@ -20,7 +20,7 @@ const EMPTY: HeaderFooter = { footer: { enabled: false, text: "" }, date: { enab
 export function documentHeaderFooterFields(
   parent: HTMLElement,
   deck: Deck,
-  apply: (run: () => Operation[], label: string) => void,
+  apply: ApplyEdit,
   now: () => Date = () => new Date(),
 ): HTMLElement {
   const current = deck.headerFooter ?? EMPTY;
@@ -42,18 +42,19 @@ export function documentHeaderFooterFields(
     if (current.date.mode === "fixed") fields.input("dateText", "日付の文字", current.date.text, "text").maxLength = 256;
   }
   fields.onChange(() =>
-    apply(() => {
-      const has = (key: string) => fields.fields.has(key);
+    apply((deck) => {
+      const own = deck.headerFooter ?? EMPTY;
+      const changed = (key: string) => fields.dirty.has(key);
       return setHeaderFooter(
         deck,
         headerFooterSettings(
           deck.headerFooter,
           {
-            footerEnabled: fields.checked("footerEnabled"),
-            dateEnabled: fields.checked("dateEnabled"),
-            ...(has("footerText") && { footerText: fields.value("footerText") }),
-            ...(has("dateMode") && { dateMode: fields.value("dateMode") as HeaderFooter["date"]["mode"] }),
-            ...(has("dateText") && { dateText: fields.value("dateText") }),
+            footerEnabled: changed("footerEnabled") ? fields.checked("footerEnabled") : own.footer.enabled,
+            dateEnabled: changed("dateEnabled") ? fields.checked("dateEnabled") : own.date.enabled,
+            ...(changed("footerText") && { footerText: fields.value("footerText") }),
+            ...(changed("dateMode") && { dateMode: fields.value("dateMode") as HeaderFooter["date"]["mode"] }),
+            ...(changed("dateText") && { dateText: fields.value("dateText") }),
           },
           dateFieldText(DEFAULT_DATE_FIELD, now(), "ja-JP")!,
         ),
@@ -64,12 +65,7 @@ export function documentHeaderFooterFields(
 }
 
 /** このスライドの枠の表示。文書で使っている種類だけ欄を出す。 */
-export function slideHeaderFooterFields(
-  parent: HTMLElement,
-  deck: Deck,
-  slideId: string,
-  apply: (run: () => Operation[], label: string) => void,
-): HTMLElement | undefined {
+export function slideHeaderFooterFields(parent: HTMLElement, deck: Deck, slideId: string, apply: ApplyEdit): HTMLElement | undefined {
   const slide = deck.slides.find((s) => s.id === slideId);
   const kinds = slideHeaderFooterKinds(deck);
   if (!slide || !kinds.length) return undefined;
@@ -79,7 +75,11 @@ export function slideHeaderFooterFields(
   for (const kind of kinds)
     fields.input(kind, labels[kind], !!headerFooterElement(slide, kind), "checkbox").closest("label")!.classList.add("pg-field-wide");
   fields.onChange(() =>
-    apply(() => kinds.flatMap((kind) => setSlideHeaderFooter(deck, slideId, kind, fields.checked(kind))), "フッターと日付の表示"),
+    apply(
+      (deck) =>
+        kinds.filter((kind) => fields.dirty.has(kind)).flatMap((kind) => setSlideHeaderFooter(deck, slideId, kind, fields.checked(kind))),
+      "フッターと日付の表示",
+    ),
   );
   return fields.parent;
 }

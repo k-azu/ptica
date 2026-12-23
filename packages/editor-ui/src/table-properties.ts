@@ -38,6 +38,12 @@ import type { BubbleAction, TableCellControls } from "./selection-bubble.ts";
 import { LINE_DASHES } from "./shape-properties.ts";
 import { EMU_PER_CM } from "./units.ts";
 
+/** The table as it is now. The one that a control was drawn from can be older. */
+function currentTable(canvas: SlideCanvas, id: string): TableElement | undefined {
+  const element = locateElement(canvas.editor.deck, id)?.element;
+  return element?.type === "table" ? element : undefined;
+}
+
 /** Style tab: the table preset, and the fill and borders of the selected cells, or of every cell when none are selected. */
 export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table: TableElement, pen: TableBorderPen): void {
   const fields = new PropertyFields(parent, "表");
@@ -257,59 +263,87 @@ export function tablePropertyFields(parent: HTMLElement, canvas: SlideCanvas, ta
   }
   fields.onChange(() =>
     canvas.editStructure(
-      () =>
-        setTableCellSize(table, format.cell.id, {
-          width: Math.round(propertyNumber(width) * EMU_PER_CM),
-          height: Math.round(propertyNumber(height) * EMU_PER_CM),
-        }),
+      () => {
+        const own = currentTable(canvas, table.id);
+        if (!own?.cells.some((cell) => cell.id === format.cell.id)) return [];
+        return setTableCellSize(own, format.cell.id, {
+          ...(fields.dirty.has("columnWidth") && { width: Math.round(propertyNumber(width) * EMU_PER_CM) }),
+          ...(fields.dirty.has("rowHeight") && { height: Math.round(propertyNumber(height) * EMU_PER_CM) }),
+        });
+      },
       { label: "セルの寸法変更" },
     ),
   );
 }
 
-/** 表の構造の操作。書式バブル（表の操作）と、バブルを出さないときの書式パネルで共通に使う。 */
+/**
+ * The operations on the structure of a table, for the format bubble, and for the panel when the host shows no bubble. Each
+ * one applies to the selected cells where they are at that moment.
+ */
 export function tableActions(canvas: SlideCanvas, table: TableElement): BubbleAction[] {
-  const range = canvas.tables.range(table);
-  const cell = table.cells.find((c) => c.id === canvas.state.cells?.focus);
-  const action = (label: string, icon: PropertyIconName, run: () => Operation[], separate = false): BubbleAction => ({
+  const { id } = table;
+  const action = (label: string, icon: PropertyIconName, run: (table: TableElement) => Operation[], separate = false): BubbleAction => ({
     label,
     icon,
     separate,
     run: () => {
       if (canvas.state.busy) return;
       canvas.exitMode("text");
+      const own = currentTable(canvas, id);
+      if (!own) return;
       try {
-        canvas.execute(run(), label);
+        canvas.execute(run(own), label);
       } catch (error) {
         canvas.setStatus((error as Error).message, true);
       }
     },
   });
-  const current = () => locateElement(canvas.editor.deck, table.id)?.element as TableElement;
   const actions: BubbleAction[] = [
-    action("内容に合わせて行高を調整", "fitRows", () =>
-      fitTableRows(canvas.editor.deck, table.id, canvas.tables.measure(current()), "fit"),
-    ),
-    action("行高を均等に", "distributeRows", () =>
-      distributeTableAxis(canvas.editor.deck, table.id, "row", range?.row ?? 0, range?.rowSpan ?? table.rows.length),
-    ),
-    action("列幅を均等に", "distributeColumns", () =>
-      distributeTableAxis(canvas.editor.deck, table.id, "column", range?.column ?? 0, range?.columnSpan ?? table.columns.length),
-    ),
+    action("内容に合わせて行高を調整", "fitRows", (own) => fitTableRows(canvas.editor.deck, id, canvas.tables.measure(own), "fit")),
+    action("行高を均等に", "distributeRows", (own) => {
+      const range = canvas.tables.formatRange(own);
+      return distributeTableAxis(canvas.editor.deck, id, "row", range.row, range.rowSpan);
+    }),
+    action("列幅を均等に", "distributeColumns", (own) => {
+      const range = canvas.tables.formatRange(own);
+      return distributeTableAxis(canvas.editor.deck, id, "column", range.column, range.columnSpan);
+    }),
   ];
-  if (!range || !cell) return actions;
+  const focused = (own: TableElement) => own.cells.find((cell) => cell.id === canvas.state.cells?.focus);
+  if (!canvas.tables.range(table) || !focused(table)) return actions;
+  const onCell = (run: (cell: TableElement["cells"][number]) => Operation[]) => (own: TableElement) => {
+    const cell = focused(own);
+    return cell ? run(cell) : [];
+  };
   actions.push(
-    action("セルを結合", "mergeCells", () => mergeTableCells(canvas.editor.deck, table.id, range), true),
-    action("結合を解除", "splitCell", () => splitTableCell(canvas.editor.deck, table.id, cell.id)),
+    action("セルを結合", "mergeCells", (own) => mergeTableCells(canvas.editor.deck, id, canvas.tables.formatRange(own)), true),
+    action(
+      "結合を解除",
+      "splitCell",
+      onCell((cell) => splitTableCell(canvas.editor.deck, id, cell.id)),
+    ),
   );
-  for (const [axis, label, index, span, before, after, remove] of [
-    ["row", "行", cell.row, cell.rowSpan, "rowAbove", "rowBelow", "deleteRow"],
-    ["column", "列", cell.column, cell.columnSpan, "columnLeft", "columnRight", "deleteColumn"],
+  for (const [axis, label, size, before, after, remove] of [
+    ["row", "行", "rowSpan", "rowAbove", "rowBelow", "deleteRow"],
+    ["column", "列", "columnSpan", "columnLeft", "columnRight", "deleteColumn"],
   ] as const)
     actions.push(
-      action(`${label}を前に追加`, before, () => changeTableAxis(canvas.editor.deck, table.id, axis, index, "insert"), true),
-      action(`${label}を後に追加`, after, () => changeTableAxis(canvas.editor.deck, table.id, axis, index + span, "insert")),
-      action(`${label}を削除`, remove, () => changeTableAxis(canvas.editor.deck, table.id, axis, index, "delete")),
+      action(
+        `${label}を前に追加`,
+        before,
+        onCell((cell) => changeTableAxis(canvas.editor.deck, id, axis, cell[axis], "insert")),
+        true,
+      ),
+      action(
+        `${label}を後に追加`,
+        after,
+        onCell((cell) => changeTableAxis(canvas.editor.deck, id, axis, cell[axis] + cell[size], "insert")),
+      ),
+      action(
+        `${label}を削除`,
+        remove,
+        onCell((cell) => changeTableAxis(canvas.editor.deck, id, axis, cell[axis], "delete")),
+      ),
     );
   return actions;
 }
