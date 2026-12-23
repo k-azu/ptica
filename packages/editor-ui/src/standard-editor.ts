@@ -173,6 +173,8 @@ export class StandardEditor {
     this._doc.removeEventListener("copy", this._onSlideCopy);
     this._doc.removeEventListener("cut", this._onSlideCopy);
     this._doc.removeEventListener("paste", this._onSlidePaste);
+    this._root.removeEventListener("dragover", this._onFileDragOver);
+    this._root.removeEventListener("drop", this._onFileDrop);
     this._title?.dispose();
     if (this._bubbleFrame !== undefined) this._doc.defaultView?.cancelAnimationFrame(this._bubbleFrame);
     this._bubbleFrame = undefined;
@@ -279,6 +281,21 @@ export class StandardEditor {
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (this._list?.handleKey(event, key, event.ctrlKey || event.metaKey)) return;
     this.canvas.handleShortcut(event);
+  };
+
+  /**
+   * A file dragged over a part of the editor that does not take it, such as a panel or the slide list, shows
+   * that it cannot be dropped there, and dropping it never opens it in the browser in place of the editor. The
+   * canvas takes a file itself, before the event reaches the editor.
+   */
+  private _onFileDragOver = (event: DragEvent): void => {
+    if (event.defaultPrevented || !event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "none";
+  };
+
+  private _onFileDrop = (event: DragEvent): void => {
+    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
   };
 
   /** The slide list owns a clipboard event when it has the focus, or else when it is the target. */
@@ -437,6 +454,8 @@ export class StandardEditor {
     this._doc.addEventListener("copy", this._onSlideCopy);
     this._doc.addEventListener("cut", this._onSlideCopy);
     this._doc.addEventListener("paste", this._onSlidePaste);
+    this._root.addEventListener("dragover", this._onFileDragOver);
+    this._root.addEventListener("drop", this._onFileDrop);
     this._file = options.files
       ? { kind: "host", files: options.files, saving: false }
       : { kind: "local", saving: false, savedDeck: this.canvas.editor.deck, downloaded: false };
