@@ -9,6 +9,7 @@ import type { Operation, OperationOf } from "./drawing-operations.ts";
 import type { Deck, Section, Slide, SlideElement, TextBody } from "./drawing-view.ts";
 import { RULES } from "./edit-rules.ts";
 import { mapElementReferences, mapElements, referenceResolves, walkElements } from "./element-traits.ts";
+import { mergeById } from "./rebase/merge-by-id.ts";
 import { rebaseFrom } from "./rebase.ts";
 import { mergeSections } from "./sections.ts";
 import { semanticChecks } from "./semantics.ts";
@@ -182,14 +183,25 @@ function adapt(op: Operation, intended: Deck, next: Deck, latest: Deck, unplaced
       return adaptText(op, intended, next, latest);
     case "insertTableAxis":
       return [withCellIds(op, latest)];
-    case "setDeckProps": {
-      // The sections hold the slides of the whole edit, so settled sets them at the end.
-      const { sections: _, ...props } = op.props;
-      return Object.keys(props).length ? [{ ...op, props }] : [];
-    }
+    case "setDeckProps":
+      return adaptSettings(op, intended, next, latest);
     default:
       return [op];
   }
+}
+
+/** The settings that the edit writes, with only those of the masters and layouts that it changes, although a setting holds all. */
+function adaptSettings(op: OperationOf<"setDeckProps">, intended: Deck, next: Deck, latest: Deck): Operation[] {
+  // The sections hold the slides of the whole edit, so settled sets them at the end.
+  const { sections: _, ...settings } = op.props;
+  const merged = <T extends { id: string }>(before: T[] = [], after: T[] = [], now: T[] = []): T[] | null => {
+    const list = mergeById(before, after, now);
+    return list.length ? list : null;
+  };
+  if (settings.masters !== undefined) settings.masters = merged(intended.masters, next.masters, latest.masters);
+  if (settings.masterLayouts !== undefined)
+    settings.masterLayouts = merged(intended.masterLayouts, next.masterLayouts, latest.masterLayouts);
+  return Object.keys(settings).length ? [{ ...op, props: settings }] : [];
 }
 
 /** Text positions hold only in the text they were made for. In another text, the paragraphs that the operation gave go in. */

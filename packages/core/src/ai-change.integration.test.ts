@@ -42,6 +42,7 @@ import {
   setPlainText,
   standingWithout,
   textLength,
+  upsertMasterLayout,
   validateDeck,
   writtenMembers,
 } from "@ptica/core/engine";
@@ -328,6 +329,32 @@ describe("taking a change back", () => {
       person(editor, { type: "deleteElement", elementId: "p" }, cleanup);
       expect(states(editor, taken)).toEqual({ "slide:s1": "taken back" });
       expect(revertOperations(taken, editor.deck)).toEqual([]);
+    });
+  });
+
+  describe("with layouts", () => {
+    /** Slides without a layout, beside a master with its layouts. */
+    const withMaster = () => {
+      const editor = open(2);
+      person(editor, ...addStandardMaster(editor.deck, "m"));
+      return editor;
+    };
+    const layoutNames = (editor: Editor) => editor.deck.masterLayouts!.map(({ name }) => name);
+
+    it("takes back only the layouts that the change made or edited", () => {
+      const editor = withMaster();
+      const [first, , ...rest] = layoutNames(editor);
+      const steps = [
+        write(editor, upsertMasterLayout(editor.deck, { ...editor.deck.masterLayouts![0]!, name: "AI" }))!,
+        write(editor, createMasterLayout(editor.deck, "m", "made", "AI too"))!,
+      ];
+      const taken: AiChange = { id: "c1", title: "Change", steps };
+      person(editor, ...upsertMasterLayout(editor.deck, { ...editor.deck.masterLayouts![1]!, name: "mine" }));
+      person(editor, ...createMasterLayout(editor.deck, "m", "own", "mine too"));
+      expect(layoutNames(editor)).toEqual(["AI", "mine", ...rest, "AI too", "mine too"]);
+      revert(editor, taken);
+      expect(layoutNames(editor)).toEqual([first, "mine", ...rest, "mine too"]);
+      expect(states(editor, taken)).toEqual({ deck: "taken back" });
     });
   });
 
