@@ -209,7 +209,7 @@ export class WrittenChanges implements ChangeLog {
         // A write is added below, on what stood before it.
         if (write?.id === id) return state;
         if (takeBack?.id === id) return changeState(change, deck, standingWithout(change, state.standing, takeBack.keys));
-        return changeState(change, deck, state.standing, { deck: before, state });
+        return changeState(change, deck, state.standing, { deck: before, state, tookBack: !!takeBack });
       };
       this.#entries.set(id, { change, state: followed() });
     }

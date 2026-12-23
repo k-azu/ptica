@@ -34,6 +34,19 @@ export function overwrites(start: Deck, current: Deck, next: Deck): boolean {
   );
 }
 
+/**
+ * Whether `now` holds a value as it was before an edit that leads from `before` to `after` and changes it. With `since`,
+ * only what changed from there to `now` counts.
+ */
+export function keepsValue(before: Deck, after: Deck, now: Deck, since?: Deck): boolean {
+  const [a, b, c] = [index(before), index(after), index(now)];
+  const d = since && index(since);
+  return [...targetsOf(a, b)].some(
+    (target) =>
+      !unchanged(target, a, b) && !(d && unchanged(target, c, d)) && kept(contentOf(a, target), contentOf(b, target), contentOf(c, target)),
+  );
+}
+
 const targetsOf = (...at: Index[]) => new Set(at.flatMap(({ holders }) => [...holders.keys()]));
 
 /** The documents share what did not change, which is most of them. */
@@ -76,6 +89,14 @@ function replaced(was: unknown, is: unknown, will: unknown): boolean {
   if (sameJson(was, is) || sameJson(is, will)) return false;
   const parts = partsOf(was, is, will);
   return !parts || parts.values.some((each) => replaced(...each)) || (!!parts.orders && reordered(...parts.orders));
+}
+
+function kept(before: unknown, after: unknown, now: unknown): boolean {
+  if (sameJson(before, after)) return false;
+  // What the edit removes is there as long as anything of it is.
+  if (after === undefined) return now !== undefined;
+  if (sameJson(before, now)) return true;
+  return !!partsOf(before, after, now)?.values.some((each) => kept(...each));
 }
 
 type Values = Record<string, unknown>;

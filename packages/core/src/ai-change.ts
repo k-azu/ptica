@@ -9,8 +9,8 @@ import { type ChangeUnit, changeUnits, joinUnits, type UnitMember } from "./chan
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, MasterLayout, Slide, SlideMaster } from "./drawing-view.ts";
 import { elementIds, elementReferences, walkElements } from "./element-traits.ts";
-import { pageNumberElement, withoutNumber } from "./page-numbering.ts";
-import { overwrites } from "./rebase/three-way.ts";
+import { withoutNumber } from "./page-numbering.ts";
+import { keepsValue, overwrites } from "./rebase/three-way.ts";
 import { rebaseOver } from "./rebase-over.ts";
 import { mergeSections } from "./sections.ts";
 import { memoizeOnSnapshot, sameJson } from "./snapshot.ts";
@@ -365,27 +365,34 @@ export function revertOperations(
   return sameJson(result.deck, deck) ? [] : result.operations;
 }
 
+/** The document before the last edit, with the state of the change there. */
+export interface StateBefore {
+  deck: Deck;
+  state: ChangeState;
+  /** The edit took another change back, which can return the content of this one that the other had changed. */
+  tookBack?: boolean;
+}
+
 /**
  * What is left of a change in a document, given where it stands. `before` is the state before the last edit, when that edit
- * was neither of this change nor an undo or redo. Then only the parts are worked out whose slides changed, and a part
- * that does not stand counts again once the document has exactly what the change made, such as when a newer change over
- * it is taken back.
+ * was neither of this change nor an undo or redo. Then only the parts are worked out whose slides changed.
  */
-export function changeState(
-  change: AiChange,
-  deck: Deck,
-  standing: Standing = everyWrite(change),
-  before?: { deck: Deck; state: ChangeState },
-): ChangeState {
+export function changeState(change: AiChange, deck: Deck, standing: Standing = everyWrite(change), before?: StateBefore): ChangeState {
   let stands = standing;
   const parts = partsOf(change).map(({ key, members }): ChangePart => {
     const own = new Set(members);
     const still = standing.some((written) => members.some((member) => written.has(member)));
-    const known = before?.state.parts.find((part) => part.key === key);
     const gone = { key, members, applied: false, editedSince: false };
-    if (!still && !before) return gone;
-    const steps = undoing(change, still ? standing : everyWrite(change), own);
+    if (!still) {
+      const all = undoing(change, everyWrite(change), own);
+      if (!before?.tookBack || !returned(all, before.deck, deck)) return gone;
+      stands = change.steps.map(
+        (step, i) => new Set([...(stands[i] ?? []), ...[...writtenMembers(step)].filter((member) => own.has(member))]),
+      );
+    }
+    const steps = undoing(change, stands, own);
     const content = contentOf(steps, members);
+    const known = still ? before?.state.parts.find((part) => part.key === key) : undefined;
     if (known && content && sameSlides(content, members, before!.deck, deck)) return known;
     const {
       deck: without,
@@ -395,17 +402,17 @@ export function changeState(
       ...takeBack(steps, deck),
       from: deck,
     };
-    if (sameJson(without, from) || (!still && edited)) return gone;
-    if (!still)
-      stands = change.steps.map(
-        (step, i) => new Set([...(stands[i] ?? []), ...[...writtenMembers(step)].filter((member) => own.has(member))]),
-      );
+    if (sameJson(without, from)) return gone;
     // Another part of the change can have written over this one, which does not make it an edit of others.
-    const editedSince = edited && (!!content || !still || takeBack(undoing(change, standing), deck, steps).edited);
+    const editedSince = edited && (!!content || takeBack(undoing(change, stands), deck, steps).edited);
     return { key, members, applied: true, editedSince };
   });
   return { standing: stands, parts };
 }
+
+/** Whether an edit from `before` to `deck` returned a value that one of the steps wrote. */
+const returned = (steps: readonly Undoing[], before: Deck, deck: Deck): boolean =>
+  steps.some(({ after, operations, picked }) => keepsValue(after, rebaseOver(after, operations, after, picked).deck, deck, before));
 
 /** The operations of each step for a part that changes only the content of its slides. Undefined for any other part. */
 function contentOf(steps: readonly Undoing[], members: readonly UnitMember[]): Operation[][] | undefined {

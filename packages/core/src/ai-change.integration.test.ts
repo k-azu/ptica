@@ -246,11 +246,27 @@ describe("taking a change back", () => {
     expect(changeState(taken, editor.deck, standing, takenBack).parts).toMatchObject([{ applied: false, editedSince: false }]);
     expect(revertOperations(taken, editor.deck, undefined, standing)).toEqual([]);
     expect(changeState(taken, editor.deck, applied.state.standing, applied).parts).toMatchObject([{ applied: true, editedSince: true }]);
-    // Once an edit gives the document exactly what the change made, the change can be taken back again.
+    // What the person writes is theirs, also when it is the same.
     person(editor, set("t1", "AI"));
-    const again = changeState(taken, editor.deck, standing, takenBack);
-    expect(again.parts).toMatchObject([{ applied: true, editedSince: false }]);
-    expect(revertOperations(taken, editor.deck, undefined, again.standing)).not.toEqual([]);
+    expect(changeState(taken, editor.deck, standing, takenBack).parts).toMatchObject([{ applied: false, editedSince: false }]);
+  });
+
+  it("counts a change again whose content returns with a newer one that is taken back, also on a shape that moved since", () => {
+    const editor = open(1);
+    const older = change(editor, [set("t1", "A"), set("b1", "A")]);
+    const newer = change(editor, [set("t1", "B")]);
+    revert(editor, older);
+    // The same text by the person is not what returns.
+    person(editor, moveTo("t1", 5), set("b1", "A"));
+    const standing = standingWithout(older, changeState(older, editor.deck).standing);
+    const before = { deck: editor.deck, state: changeState(older, editor.deck, standing) };
+    expect(before.state.parts).toMatchObject([{ applied: false }]);
+    revert(editor, newer);
+    expect(show(editor)).toBe("s1[A@5|A]");
+    const again = changeState(older, editor.deck, standing, { ...before, tookBack: true });
+    expect(again.parts).toMatchObject([{ applied: true }]);
+    person(editor, ...revertOperations(older, editor.deck, undefined, again.standing));
+    expect(show(editor)).toBe("s1[title 1@5|body 1]");
   });
 
   it("takes back only the writes that stand", () => {
