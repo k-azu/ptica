@@ -1,21 +1,16 @@
-// What agents changed, in the AI tab: the changes, the one written last first, each to look at and take back.
+// Read-only history of AI edits, newest first.
 
 import type { EditorChange } from "./change-source.ts";
-import { editedSinceWarning, reconcile, saidText, setText, takenBackMark } from "./parts.ts";
+import { reconcile, saidText, setText } from "./parts.ts";
 
 interface ChangeListActions {
   compare(id: string): void;
-  takeBack(id: string): void;
 }
 
 interface Card {
   node: HTMLElement;
   title: HTMLElement;
   request: HTMLElement;
-  mark: HTMLElement;
-  warning: HTMLElement;
-  actions: HTMLElement;
-  takeBack: HTMLButtonElement;
 }
 
 export class ChangeList {
@@ -31,7 +26,7 @@ export class ChangeList {
     this.#run = actions;
     this.element = this.#el("section", "pg-changes");
     const heading = this.#el("h2", "");
-    heading.textContent = "AI の変更";
+    heading.textContent = "AI の変更履歴";
     heading.id = `pg-changes-${crypto.randomUUID()}`;
     this.element.setAttribute("aria-labelledby", heading.id);
     this.#empty = this.#el("p", "pg-changes-empty");
@@ -63,16 +58,6 @@ export class ChangeList {
     setText(card.request, request === undefined ? "" : `「${request}」`);
     card.request.title = request ?? "";
     card.request.hidden = request === undefined;
-    const edited = change.parts.some((part) => part.editedSince);
-    card.warning.hidden = !edited;
-    card.takeBack.setAttribute("aria-describedby", edited ? `${card.title.id} ${card.warning.id}` : card.title.id);
-    const applied = change.parts.some((part) => part.applied);
-    // The button that took the change back goes, and the card that now says so takes the focus from it.
-    const held = !applied && card.actions.contains(this.#doc.activeElement);
-    card.node.toggleAttribute("data-taken-back", !applied);
-    card.mark.hidden = applied;
-    card.actions.hidden = !applied;
-    if (held) card.node.focus({ preventScroll: true });
     return card.node;
   }
 
@@ -83,18 +68,15 @@ export class ChangeList {
     const head = this.#el("div", "pg-change-head");
     const title = this.#el("span", "pg-change-title");
     title.id = `pg-change-${crypto.randomUUID()}`;
-    const mark = takenBackMark(this.#doc);
-    head.append(title, mark);
+    head.append(title);
     const request = this.#el("div", "pg-change-request");
     const actions = this.#el("div", "pg-change-actions");
-    const takeBack = this.#button("元に戻す", () => this.#run.takeBack(id));
     const look = this.#button("確認する", () => this.#run.compare(id));
-    const warning = editedSinceWarning(this.#doc);
     // The buttons of every card say the same, so the title of the change describes them.
     look.setAttribute("aria-describedby", title.id);
-    actions.append(look, takeBack);
-    node.append(head, request, warning, actions);
-    return { node, title, request, mark, warning, actions, takeBack };
+    actions.append(look);
+    node.append(head, request, actions);
+    return { node, title, request };
   }
 
   #button(label: string, run: () => void): HTMLButtonElement {

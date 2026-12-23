@@ -108,16 +108,12 @@ it("creates the requested document from its template, and only at a new path ins
   expect(await image("../team.png")).toMatchObject({ ok: false, error: { code: "invalid-image" } });
 });
 
-it("takes a slide back from whichever change of the first turn holds it, and says when none does", async () => {
+it("removes only the line the user deleted between requests", async () => {
   const trial = start();
-  const notes = () => trial.current().slides.map((slide) => slide.notes);
-  const before = notes();
-  // An actor that makes a change for each slide. The last one does not hold the slide that the user takes back.
-  for (const [baseVersion, slideId] of ["appendix", "support"].entries()) {
-    const edits = [{ type: "setSlideProps", slideId, props: { notes: "Reviewed." } }];
-    expect(await trial.call("edit_deck", { document, baseVersion, title: "Review note", edits })).toMatchObject({ ok: true });
-  }
-  expect(await trial.takeBack("appendix")).toBe(true);
-  expect(notes()).toEqual(["Reviewed.", before[1]]);
-  expect(await trial.takeBack("appendix")).toBe(false);
+  const before = trial.current().slides[1]!;
+  const element = { ...trial.current().slides[0]!.elements[0]!, id: "added" };
+  await trial.edit([{ type: "insertElement", slideId: "appendix", parentId: null, index: 0, element }]);
+  expect(await trial.removeAdditions("appendix")).toBe(true);
+  expect(trial.current().slides[1]).toEqual(before);
+  expect(await trial.removeAdditions("appendix")).toBe(false);
 });

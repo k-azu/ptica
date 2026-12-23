@@ -48,7 +48,7 @@ const text = (content: McpContent[], index = 0) => {
 };
 const edit = (id: string) => ({ type: "addTextBox", slideId: "s1", id, rect: { x: 10, y: 10, width: 200, height: 40 }, text: id });
 
-it("states the version first in edit_deck, revert_change, read_deck, inspect_slide and render_slide", async () => {
+it("states the version first in edit_deck, read_deck, inspect_slide and render_slide", async () => {
   const { call } = setup();
   const edited = text(await call("edit_deck", { baseVersion: 0, title: "First", edits: [edit("a")] }));
   expect(Object.entries(edited).slice(0, 2)).toEqual([
@@ -63,7 +63,6 @@ it("states the version first in edit_deck, revert_change, read_deck, inspect_sli
     ["render_slide", { slideIds: ["s1", "s2"] }],
   ] as const)
     expect(Object.entries(text(await call(name, args)))[0], name).toEqual(["version", 1]);
-  expect(Object.entries(text(await call("revert_change", { changeId: edited.changeId })))[0]).toEqual(["version", 2]);
 });
 
 it("gives each image of render_slide the text of its slide, without the image data", async () => {

@@ -44,7 +44,9 @@ it("refuses a version and a change that an agent kept from before the document w
     expect(await again.call("edit_deck", { baseVersion: old, title: "Notes", edits: setNotes("stale") })).toEqual({
       code: "base-unavailable",
     });
-  expect(await again.call("revert_change", { changeId })).toEqual({ code: "change-unknown" });
+  expect(
+    await again.call("edit_deck", { baseVersion: again.session.editor.version, changeId, title: "Old", edits: setNotes("stale") }),
+  ).toEqual({ code: "change-unknown" });
   expect(again.session.editor.deck.slides[0]!.notes).toBe("newer");
 });
 

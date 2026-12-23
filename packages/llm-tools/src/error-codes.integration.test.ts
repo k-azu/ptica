@@ -40,9 +40,7 @@ it("names a code for each way a call can fail", async () => {
     ["not-found", tools.execute("read_deck", { elementId: "missing" })],
     ["not-found", tools.execute("read_deck", { slideId: "missing" })],
     ["invalid-input", await tools.executeAsync("read_deck", { unknown: 1 }, {})],
-    ["change-unknown", tools.execute("revert_change", { changeId: "missing" })],
     ["change-unknown", editDeck([text("title", "x")], { changeId: "missing" })],
-    ["invalid-input", tools.execute("revert_change", {})],
     ["invalid-input", tools.execute("edit_deck", {})],
     ["base-unavailable", tools.execute("edit_deck", { baseVersion: 99, title: "test", edits: [text("title", "x")] })],
     [
@@ -72,8 +70,7 @@ it("names a code for each way a call can fail", async () => {
     ["unknown-edit", tools.execute("get_edit_schema", { type: "noSuchEdit" })],
     ["unknown-tool", tools.execute("no_such_tool", {})],
   ];
-  const first = toolValue<{ changeId: string }>(editDeck([text("title", "draft")]));
-  cases.push(["not-found", tools.execute("revert_change", { changeId: first.changeId, slideIds: ["s1", "s2"] })]);
+  toolValue(editDeck([text("title", "draft")]));
   tools.execute("read_deck", {});
   const read = editor.version;
   editor.transact({
@@ -118,7 +115,7 @@ it("does not advertise insertAsset, which agents cannot use to register an image
 it("answers input that is not an object and tool names that every object has with an input error", () => {
   const { tools } = setup();
   const inputs = [0, "", [], JSON.parse('{"__proto__":{"polluted":true}}'), JSON.parse('{"constructor":{"prototype":{"polluted":true}}}')];
-  for (const name of ["read_deck", "get_edit_schema", "get_extensions", "edit_deck", "revert_change", "run_extension_command"])
+  for (const name of ["read_deck", "get_edit_schema", "get_extensions", "edit_deck", "run_extension_command"])
     for (const input of inputs) expect(errorOf(tools.execute(name, input)).code, `${name} ${JSON.stringify(input)}`).toBe("invalid-input");
   // A tool that only reads takes missing arguments as none. An edit needs its arguments.
   for (const input of [undefined, null]) {

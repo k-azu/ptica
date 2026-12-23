@@ -65,8 +65,8 @@ function button(panel: HTMLElement, name: string): HTMLButtonElement {
 it("switches sides in place, moves between slides and returns to the cards from the keyboard", () => {
   const { panel, view, drawn, close, release } = open();
   const viewport = panel.querySelector<HTMLElement>(".pg-compare-viewport")!;
-  expect(viewport.getAttribute("aria-label")).toBe("スライド1の今");
-  expect(view.controls.map((node) => node.textContent)).toEqual(["‹ 期限を入れる", "›", "スライド1", "1 / 2‹›", "変更前今"]);
+  expect(viewport.getAttribute("aria-label")).toBe("スライド1の変更後");
+  expect(view.controls.map((node) => node.textContent)).toEqual(["‹ 期限を入れる", "›", "スライド1", "1 / 2‹›", "変更前変更後"]);
   expect(panel.querySelector(".pg-compare-footer .pg-slide-position")!.textContent).toBe("スライド1 · 1 / 2");
   expect(button(panel, "前のスライド").disabled).toBe(true);
   // Both sides are drawn, and only the current one is visible.
@@ -76,10 +76,10 @@ it("switches sides in place, moves between slides and returns to the cards from 
   expect(press(view, viewport, " ")).toBe(true);
   expect(view.state.side).toBe("before");
   expect(button(panel, "変更前").getAttribute("aria-pressed")).toBe("true");
-  expect(button(panel, "今").getAttribute("aria-pressed")).toBe("false");
+  expect(button(panel, "変更後").getAttribute("aria-pressed")).toBe("false");
   expect(panel.querySelector('.pg-compare-layer[data-side="before"]')!.hasAttribute("data-active")).toBe(true);
   // Space presses a focused button instead.
-  expect(press(view, button(panel, "今"), " ")).toBe(false);
+  expect(press(view, button(panel, "変更後"), " ")).toBe(false);
   expect(view.state.side).toBe("before");
 
   expect(press(view, viewport, "ArrowRight")).toBe(true);

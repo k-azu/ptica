@@ -100,7 +100,6 @@ it("offers the tools of the host and of llm-tools in one list, and requires the 
       "insert_image",
       "read_deck",
       "render_slide",
-      "revert_change",
       "run_extension_command",
     ].sort(),
   );
@@ -431,7 +430,6 @@ it("gives changes IDs that are unique across documents, and does not find a chan
   const notes = (text: string) => ({ baseVersion: 0, title: text, edits: [{ type: "setSpeakerNotes", slideId: "s1", text }] });
   expect(await a.call("edit_deck", notes("a"))).toMatchObject({ changeId: "c1" });
   expect(await b.call("edit_deck", notes("b"))).toMatchObject({ changeId: "c2" });
-  expect(await failure(a.call("revert_change", { changeId: "c2" }))).toMatchObject({ code: "change-unknown" });
 });
 
 function nonEnglishDescriptions(value: unknown): string[] {

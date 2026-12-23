@@ -2,6 +2,7 @@ export * from "./ai-change.ts";
 export { applyOperation, type Changes, emptyChanges, getTextBody, locateElement, mergeChanges, OperationError } from "./apply.ts";
 export { elementAssetIds, mapElementAssets, mapFillAssets, surfaceAssetIds } from "./asset-references.ts";
 export { bulletNumbers } from "./bullets.ts";
+export { changeUnits, joinUnits } from "./change-units.ts";
 export * from "./color.ts";
 export * from "./commands.ts";
 export { connectorPathProps, insertConnectorDetour, insertConnectorSegmentDetour, transposeConnectorPath } from "./connector-edit.ts";

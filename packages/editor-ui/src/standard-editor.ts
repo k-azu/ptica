@@ -1074,8 +1074,7 @@ export class StandardEditor {
 
   /**
    * Show what agents changed in the document: the list in the AI tab, below whatever the host put there, a dot at each
-   * slide that the person has not looked at since, a notice when a change arrives, and the comparison that takes a
-   * change back. The host keeps the changes, and gives those of the document that is open.
+   * slide that the person has not looked at since, a notice when a change arrives, and the historical comparison. The host keeps the changes, and gives those of the document that is open.
    */
   followChanges(source: EditorChangeSource): void {
     if (this._disposed) return;
@@ -1089,7 +1088,6 @@ export class StandardEditor {
       aside: this.aside,
       drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
       renderOptions: () => this.canvas.view.renderOptions(),
-      takeBack: (id, keys) => void this._changes?.takeBack(id, keys),
       changed: () => this._comparisonChanged(),
       leave: () => this.canvas.focus(),
       moved: () => this._slideShown(),
@@ -1097,6 +1095,9 @@ export class StandardEditor {
     this._compare = compare;
     this._changes = new AiChanges(this._doc, {
       source,
+      undoTitle: (title) => {
+        this._buttons.undo.title = title ? `元に戻す：AI「${title}」（Ctrl+Z）` : "Ctrl+Z";
+      },
       notices: this._notices,
       compare,
       slides: () => this.canvas.editor.deck.slides,

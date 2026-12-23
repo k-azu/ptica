@@ -1,11 +1,11 @@
-// What the change under comparison is for, with the buttons that take all of it back and close the comparison. It sits in
+// The request, explanation and close button for the historical comparison. The panel sits in
 // the AI tab, and at the foot of a comparison that is too narrow to have the tab beside it.
 //
 // The comparison draws the details again on every change of the document, so they keep their controls and only change
 // what they say and where they sit. A control that the person is using keeps the focus.
 
 import type { EditorChange } from "./change-source.ts";
-import { editedSinceWarning, reconcile, saidText, setText, takenBackMark } from "./parts.ts";
+import { reconcile, saidText, setText } from "./parts.ts";
 
 interface CompareDetailsState {
   change: EditorChange;
@@ -28,14 +28,11 @@ export class CompareDetails {
   readonly #doc: Document;
   readonly #heading: HTMLElement;
   readonly #name: HTMLElement;
-  readonly #mark: HTMLElement;
   readonly #request: Clamped;
   readonly #summary: Clamped;
   readonly #actions: HTMLElement;
-  readonly #warning: HTMLElement;
-  readonly #takeBack: HTMLButtonElement;
 
-  constructor(doc: Document, actions: { takeBack(): void; close(): void }) {
+  constructor(doc: Document, actions: { close(): void }) {
     this.#doc = doc;
     this.element = this.#el("div", "pg-compare-details");
     // As the pane of the comparison: a press beside the controls keeps the focus in the comparison, and so its keys.
@@ -43,15 +40,12 @@ export class CompareDetails {
     this.head = this.#el("div", "pg-compare-head");
     this.#heading = this.#el("div", "pg-compare-heading");
     this.#name = this.#el("h3", "pg-compare-name");
-    this.#mark = takenBackMark(doc);
-    this.#heading.append(this.#name, this.#mark);
+
+    this.#heading.append(this.#name);
     this.#request = this.#clamped("依頼");
     this.#summary = this.#clamped("AI の説明");
     this.#actions = this.#el("div", "pg-compare-actions");
-    this.#takeBack = this.#button("すべて元に戻す", actions.takeBack);
-    this.#takeBack.classList.add("pg-compare-take-back");
-    this.#warning = editedSinceWarning(doc);
-    this.#actions.append(this.#warning, this.#takeBack, this.#button("閉じる", actions.close));
+    this.#actions.append(this.#button("閉じる", actions.close));
   }
 
   /** Starts another change, whose long texts are folded again. */
@@ -73,14 +67,7 @@ export class CompareDetails {
   }
 
   render({ change, compact }: CompareDetailsState): void {
-    const applied = change.parts.some((part) => part.applied);
     setText(this.#name, change.title);
-    this.#mark.hidden = applied;
-    this.#setHidden(this.#takeBack, !applied);
-    const edited = change.parts.some((part) => part.editedSince);
-    this.#warning.hidden = !edited;
-    if (edited) this.#takeBack.setAttribute("aria-describedby", this.#warning.id);
-    else this.#takeBack.removeAttribute("aria-describedby");
     const [request, summary] = [saidText(change.request), saidText(change.summary)];
     const requested = this.#setClamped(this.#request, request === undefined ? undefined : `「${request}」`);
     if (this.#setClamped(this.#summary, summary) || requested)

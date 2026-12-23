@@ -52,7 +52,6 @@ const cardOf = (part: string) => root.querySelector<HTMLElement>(`.pg-compare-ca
 const cards = () =>
   [...root.querySelectorAll<HTMLElement>(".pg-compare-card")].map((card) => ({
     title: card.querySelector(".pg-compare-card-title")!.textContent,
-    end: [...card.querySelectorAll(".pg-compare-card-end > *")].map((node) => node.textContent),
     outlined: [...card.querySelectorAll<HTMLElement>(".pg-compare-changed")].map((node) => node.dataset.elementId),
   }));
 const rowsOf = (scope: ParentNode) =>
@@ -67,10 +66,8 @@ const press = (key: string, target: Element = pane(), init: KeyboardEventInit = 
 const tab = (label: string) => [...root.querySelectorAll<HTMLButtonElement>(".pg-tab")].find((t) => t.textContent === label)!;
 const sized = (width: number) =>
   ({ width, height: 800, top: 0, left: 0, right: width, bottom: 800, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
-const THIS_SLIDE = "このスライドを元に戻す";
-const WARNING = "あとの編集も消えることがあります";
 
-it("shows each part before and now with its own button, and says beside the slides what the change is for", async () => {
+it("shows each part before and after, and says beside the slides what the change is for", async () => {
   setup();
   await look([write("s1-text", "書き直した"), notes("s2", "ノート")], {
     title: "期限を入れる",
@@ -79,137 +76,57 @@ it("shows each part before and now with its own button, and says beside the slid
   });
   expect(root.querySelector(".pg-compare-bar")!.textContent).toBe("AI の変更期限を入れる変更箇所を囲む");
   expect(cards()).toEqual([
-    { title: "スライド1「書き直した」", end: [THIS_SLIDE], outlined: ["s1-text"] },
-    { title: "スライド2「二枚目」", end: [THIS_SLIDE], outlined: [] },
+    { title: "スライド1「書き直した」", outlined: ["s1-text"] },
+    { title: "スライド2「二枚目」", outlined: [] },
   ]);
   const [before, now] = [...cardOf("slide:s1").querySelectorAll("figure")];
-  expect([before!.querySelector("figcaption")!.textContent, now!.querySelector("figcaption")!.textContent]).toEqual(["変更前", "今"]);
+  expect([before!.querySelector("figcaption")!.textContent, now!.querySelector("figcaption")!.textContent]).toEqual(["変更前", "変更後"]);
   expect(before!.querySelector(".cx-slide")!.textContent).toContain("一枚目");
   expect(now!.querySelector(".cx-slide")!.textContent).toContain("書き直した");
   expect(details().parentElement).toBe(app.ui.aside);
-  expect(details().textContent).toBe(
-    "期限を入れる元に戻した依頼「期限を入れて」続きを読むAI の説明二枚に入れました続きを読むあとの編集も消えることがありますすべて元に戻す閉じる",
-  );
+  expect(details().textContent).toBe("期限を入れる依頼「期限を入れて」続きを読むAI の説明二枚に入れました続きを読む閉じる");
   const shown = [...details().querySelectorAll<HTMLElement>("button, .pg-pill, .pg-compare-warning")].filter((node) => !node.hidden);
-  expect(shown.map((node) => node.textContent)).toEqual(["すべて元に戻す", "閉じる"]);
-  // The buttons of the cards say the same, so a screen reader reads the name of the part with each.
-  expect(document.getElementById(buttonIn(cardOf("slide:s2"), THIS_SLIDE).getAttribute("aria-describedby")!)!.textContent).toContain(
-    "スライド2",
-  );
+  expect(shown.map((node) => node.textContent)).toEqual(["閉じる"]);
 });
 
-it("takes one part back and marks its card, keeps the other, and follows the undo of that", async () => {
-  setup();
-  await look([write("s1-text", "書き直した"), write("s2-text", "これも")]);
-  buttonIn(cardOf("slide:s2"), THIS_SLIDE).focus();
-  buttonIn(cardOf("slide:s2"), THIS_SLIDE).click();
-  await app.settle();
-  expect(cards()).toEqual([
-    { title: "スライド1「書き直した」", end: [THIS_SLIDE], outlined: ["s1-text"] },
-    { title: "スライド2「二枚目」", end: ["元に戻した"], outlined: [] },
-  ]);
-  const pair = [...cardOf("slide:s2").querySelectorAll(".cx-slide")].map((slide) => slide.textContent);
-  expect(pair[0]).toBe(pair[1]);
-  expect(buttonIn(cardOf("slide:s2"), "変更 1件")).toBeUndefined();
-  // The button is gone, and the card that says so has the focus. Its name tells a screen reader both.
-  const card = cardOf("slide:s2");
-  expect(document.activeElement).toBe(card);
-  const name = card.getAttribute("aria-labelledby")!.split(" ");
-  expect(name.map((id) => document.getElementById(id)!.textContent)).toEqual(["スライド2「二枚目」", "元に戻した"]);
-  press("h", card);
-  expect(pane().dataset.outlines).toBe("hidden");
-  canvas().undo();
-  await app.settle();
-  expect(cards()[1]).toEqual({ title: "スライド2「これも」", end: [THIS_SLIDE], outlined: ["s2-text"] });
-});
-
-it("takes the whole change back from the details, and stays open to say so", async () => {
-  setup();
-  const id = await look([write("s1-text", "書き直した"), notes("s2", "ノート")]);
-  buttonIn(details(), "すべて元に戻す").click();
-  await app.settle();
-  expect([deck().slides[0]!.elements[0], deck().slides[1]!.notes]).toMatchObject([{ text: textBody("一枚目") }, ""]);
-  expect(root.dataset.comparing).toBe(id);
-  expect(cards().map(({ end }) => end)).toEqual([["元に戻した"], ["元に戻した"]]);
-  expect(buttonIn(details(), "すべて元に戻す")).toBeUndefined();
-  expect(details().querySelector<HTMLElement>(".pg-pill")!.hidden).toBe(false);
-  buttonIn(details(), "閉じる").click();
-  expect(root.dataset.comparing).toBeUndefined();
-});
-
-it("warns beside each button that would take a later edit back too, and never blocks it", async () => {
-  setup();
-  const id = await app.write([write("s1-text", "書き直した"), write("s2-text", "これも")]);
-  canvas().execute([{ type: "setElementProps", elementId: "s1-text", props: { text: textBody("書き直して、人が直した") } }] as never);
-  await app.settle();
-  root.querySelector<HTMLButtonElement>(`.pg-change-card[data-change="${id}"] button`)!.click();
-  await app.settle();
-  expect(cards().map(({ end }) => end)).toEqual([[WARNING, THIS_SLIDE], [THIS_SLIDE]]);
-  const all = buttonIn(details(), "すべて元に戻す");
-  const warning = document.getElementById(all.getAttribute("aria-describedby")!)!;
-  expect([warning.textContent, warning.hidden]).toEqual([WARNING, false]);
-  const describing = buttonIn(cardOf("slide:s1"), THIS_SLIDE).getAttribute("aria-describedby")!.split(" ");
-  expect(describing.map((id) => document.getElementById(id)!.textContent)).toContain(WARNING);
-  buttonIn(cardOf("slide:s1"), THIS_SLIDE).click();
-  await app.settle();
-  expect(deck().slides[0]!.elements[0]).toMatchObject({ text: textBody("一枚目") });
-  expect(warning.hidden).toBe(true);
-});
-
-it("names what the button of an added, a deleted and a moved slide, and of the theme takes back", async () => {
+it("names added, deleted and moved slides and a theme change", async () => {
   setup((deck) => deck.slides.push(createSlide("s3", [textBox("s3-text", "三枚目")]), createSlide("s4")));
   const added = createSlide("new", [textBox("new-text", "足した")]);
   await look([
     { type: "insertSlide", index: 4, slide: added },
     { type: "deleteSlide", slideId: "s4" },
   ]);
-  const labels = () => cards().map(({ title, end }) => [title, ...end]);
-  expect(labels()).toEqual([
-    ["スライド4", "削除を元に戻す"],
-    ["スライド4「足した」", "追加を元に戻す"],
-  ]);
+  const labels = () => cards().map(({ title }) => title);
+  expect(labels()).toEqual(["スライド4", "スライド4「足した」"]);
   expect([...root.querySelectorAll(".pg-compare-empty")].map((node) => node.textContent)).toEqual([
     "（削除したスライド）",
     "（新しいスライド）",
   ]);
-  buttonIn(cardOf("slide:new"), "追加を元に戻す").click();
-  await app.settle();
-  // The slide is in neither document, so the card only names it.
-  expect(labels()[1]).toEqual(["スライド「足した」", "元に戻した"]);
-  expect(cardOf("slide:new").querySelector("figure")).toBeNull();
   await look([{ type: "moveSlide", slideId: "s2", index: 0 }], { title: "並べ替える" });
-  expect(labels()).toEqual([["スライドの順序", "順序を元に戻す"]]);
+  expect(labels()).toEqual(["スライドの順序"]);
   await look([{ type: "setDeckProps", props: { theme: { ...deck().theme, colors: { ...deck().theme.colors, accent1: "FF0000" } } } }]);
-  expect(labels()).toEqual([["テーマ", "この変更を元に戻す"]]);
+  expect(labels()).toEqual(["テーマ"]);
 });
 
 it("names the slides that change together, and what each line speaks of", async () => {
   setup((deck) => {
     deck.slides.push(createSlide("s3", [textBox("s3-text", "三枚目")]));
   });
-  const labels = () => cards().map(({ title, end }) => [title, ...end]);
+  const labels = () => cards().map(({ title }) => title);
   // The slide that moves also gets another text, so the part is more than an order.
   await look([{ type: "moveSlide", slideId: "s3", index: 0 }, write("s3-text", "結論"), notes("s1", "別のノート")]);
-  expect(labels()).toEqual([
-    ["スライド1「結論」 ・ スライドの順序", "まとめて元に戻す"],
-    ["スライド2「一枚目」", THIS_SLIDE],
-  ]);
-  buttonIn(cardOf("slide:s3+order"), "まとめて元に戻す").click();
-  await app.settle();
-  // What was taken back keeps the name that told what it was.
-  expect(labels()[0]).toEqual(["スライド1「結論」 ・ スライドの順序", "元に戻した"]);
+  expect(labels()).toEqual(["スライド1「結論」 ・ スライドの順序", "スライド2「一枚目」"]);
   press("Escape");
 
+  app.ui.canvas.undo();
+  await app.settle();
   // An element that moves to another slide ties the two slides together.
   await look([
     { type: "moveElement", elementId: "s2-text", slideId: "s1", parentId: null, index: 1 },
     write("s1-text", "まとめ"),
     { type: "setDeckProps", props: { sections: [{ id: "all", name: "全部", slideIds: ["s1", "s2", "s3"] }] } },
   ]);
-  expect(labels()).toEqual([
-    ["スライド1「まとめ」 ・ スライド2", "まとめて元に戻す"],
-    ["セクション", "この変更を元に戻す"],
-  ]);
+  expect(labels()).toEqual(["スライド1「まとめ」 ・ スライド2", "セクション"]);
   const card = cardOf("slide:s1+slide:s2");
   card.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click();
   expect(rowsOf(card)).toEqual(["スライド1テキストの文字一枚目→まとめ", "スライド1テキストの追加二枚目", "スライド2テキストの削除二枚目"]);
@@ -260,7 +177,7 @@ it("does not list or outline the page number of a slide that only moved", async 
     deck.pageNumbering = { enabled: true, start: 1 };
   });
   await look([{ type: "moveSlide", slideId: "s2", index: 0 }]);
-  expect(cards()).toEqual([{ title: "スライドの順序", end: ["順序を元に戻す"], outlined: [] }]);
+  expect(cards()).toEqual([{ title: "スライドの順序", outlined: [] }]);
   expect(allRows()).toEqual(["スライドの順序1 → 2→2 → 1"]);
 });
 
@@ -271,8 +188,8 @@ it("shows a change of the look on the first slide that it reaches, beside the ca
   const figures = (part: string) => [...cardOf(part).querySelectorAll("figcaption")].map((node) => node.textContent);
   expect(cards().map(({ title }) => title)).toEqual(["スライド1「一枚目」", "テーマ"]);
   expect([figures("slide:s1"), figures("deck")]).toEqual([
-    ["変更前", "今"],
-    ["変更前", "今"],
+    ["変更前", "変更後"],
+    ["変更前", "変更後"],
   ]);
   // The one-slide view of each card keeps to what the card shows.
   cardOf("deck").querySelector<HTMLButtonElement>(".pg-compare-open")!.click();
@@ -288,12 +205,12 @@ it("shows a change of the look on the first slide that it reaches, beside the ca
   const master = { id: "m", name: "M", theme, elements: [], background: deck().slides[0]!.background };
   canvas().execute([{ type: "setDeckProps", props: { masters: [master] } }] as never);
   await look([{ type: "setTheme", masterId: "m", colors: { accent1: "00FF00" } }], { title: "マスターの色" });
-  expect(cards()).toEqual([{ title: "テーマ", end: ["この変更を元に戻す"], outlined: [] }]);
+  expect(cards()).toEqual([{ title: "テーマ", outlined: [] }]);
   expect(cardOf("deck").querySelector("figure")).toBeNull();
   press("Escape");
   // Sections and settings show on no slide.
   await look([{ type: "setDeckProps", props: { strictFirstAndLastChars: false } }], { title: "設定" });
-  expect(cards()).toEqual([{ title: "文書の設定", end: ["この変更を元に戻す"], outlined: [] }]);
+  expect(cards()).toEqual([{ title: "文書の設定", outlined: [] }]);
   expect(cardOf("deck").querySelector("figure")).toBeNull();
 });
 
@@ -415,7 +332,7 @@ it("moves the details into the comparison while the editor is narrow, and back w
   const shown = () => [...details().querySelectorAll<HTMLElement>("button:not([hidden])")].map((button) => button.textContent);
   expect(pane().hasAttribute("data-narrow")).toBe(true);
   expect(details().parentElement!.className).toBe("pg-compare-bottom");
-  expect([shown(), root.dataset.inspectorCollapsed]).toEqual([["すべて元に戻す", "閉じる"], "true"]);
+  expect([shown(), root.dataset.inspectorCollapsed]).toEqual([["閉じる"], "true"]);
   // What the change is for sits above the cards.
   expect(head.textContent).toContain("ノートを書く");
   expect(head.nextElementSibling).toBe(cardOf("slide:s1"));
@@ -424,7 +341,7 @@ it("moves the details into the comparison while the editor is narrow, and back w
   expect(pane().hasAttribute("data-narrow")).toBe(false);
   expect([details().parentElement, head.textContent, root.dataset.inspectorCollapsed]).toEqual([app.ui.aside, "", "false"]);
   expect(details().textContent).toContain("「書いて」");
-  expect(shown()).toEqual(["すべて元に戻す", "閉じる"]);
+  expect(shown()).toEqual(["閉じる"]);
 });
 
 it("outlines what the change added, changed and restacked in one way, until the switch or the H key turns that off", async () => {
@@ -493,11 +410,11 @@ it("shows one slide from the breadcrumb bar with its rows, and Esc goes back to 
   setup();
   await look([notes("s1", "一つ目"), notes("s2", "二つ目")], { title: "ノートを書く" });
   const opener = root.querySelectorAll<HTMLButtonElement>(".pg-compare-open")[1]!;
-  expect(opener.getAttribute("aria-label")).toBe("スライド1の今を1枚で表示");
+  expect(opener.getAttribute("aria-label")).toBe("スライド1の変更後を1枚で表示");
   opener.click();
   const bar = () => root.querySelector(".pg-compare-bar")!.textContent;
   const one = () => root.querySelector<HTMLElement>(".pg-compare-one")!;
-  expect([pane().dataset.mode, bar()]).toEqual(["one", "AI の変更‹ ノートを書く›スライド11 / 2‹›変更前今変更箇所を囲む"]);
+  expect([pane().dataset.mode, bar()]).toEqual(["one", "AI の変更‹ ノートを書く›スライド11 / 2‹›変更前変更後変更箇所を囲む"]);
   expect(rowsOf(one())).toEqual(["ノート（なし）→一つ目"]);
   press("ArrowRight");
   expect(rowsOf(one())).toEqual(["ノート（なし）→二つ目"]);
@@ -539,9 +456,9 @@ it("keeps the focus where the person is while the cards are drawn again, and giv
   expect(document.activeElement).toBe(root.querySelectorAll(".pg-compare-open")[3]);
   press("h", document.activeElement!);
   expect(pane().dataset.outlines).toBe("hidden");
-  buttonIn(details(), "すべて元に戻す").focus();
+  buttonIn(details(), "閉じる").focus();
   await app.write([notes("s2", "これも")], { changeId: id });
-  expect(document.activeElement).toBe(buttonIn(details(), "すべて元に戻す"));
+  expect(document.activeElement).toBe(buttonIn(details(), "閉じる"));
   press("Escape", document.activeElement!);
   expect(document.activeElement).toBe(root.querySelector(".pg-canvas"));
   // A comparison closed while the person types elsewhere leaves the focus there.
@@ -613,7 +530,7 @@ it("keeps the card that the person asked for current when the list cannot scroll
   expect(pressed()).toBe("s1");
 });
 
-it("keeps its keys after a press on 続きを読む, すべて元に戻す or an empty area", async () => {
+it("keeps its keys after a press on 続きを読む, or an empty area", async () => {
   setup();
   const proto = Object.getPrototypeOf(document.createElement("span")) as HTMLElement;
   vi.spyOn(proto, "scrollHeight", "get").mockReturnValue(120);
@@ -621,7 +538,7 @@ it("keeps its keys after a press on 続きを読む, すべて元に戻す or an
   await look([notes("s1", "一つ目")], { request: "長い依頼".repeat(40) });
   await vi.waitFor(() => expect(buttonIn(details(), "続きを読む")).toBeTruthy());
   // A browser moves the focus to the body when the control that has it hides, so the comparison must have moved it before.
-  for (const label of ["続きを読む", "すべて元に戻す"]) {
+  for (const label of ["続きを読む"]) {
     const button = buttonIn(details(), label);
     button.focus();
     button.click();
@@ -640,7 +557,7 @@ it("keeps its keys after a press on 続きを読む, すべて元に戻す or an
 it("gives the editor back when the host connects the changes again while it shows", async () => {
   setup();
   await look([notes("s1", "一つ目")]);
-  app.ui.followChanges({ subscribe: () => () => {}, list: () => [], compare: () => undefined, takeBack: () => {} });
+  app.ui.followChanges({ subscribe: () => () => {}, list: () => [], compare: () => undefined });
   expect(root.dataset.comparing).toBeUndefined();
   expect(app.ui.aside.hasAttribute("data-comparing")).toBe(false);
   expect([tab("デザイン").disabled, buttonIn(root, "マスター編集").disabled]).toEqual([false, false]);

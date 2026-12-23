@@ -180,12 +180,19 @@ function trial(fixture: Workspace) {
         edits,
       });
     },
-    /** The user takes back what the changes did to a slide alone. Returns false when no change has such a part to take back. */
-    async takeBack(slideId: string) {
+    /** Simulate the person removing the additions on a slide between requests. */
+    async removeAdditions(slideId: string) {
       const { session } = target();
-      let taken = false;
-      for (const { id } of session.changes.list()) if (await session.revert(id, [`slide:${slideId}`])) taken = true;
-      return taken;
+      const original = fixture.documents.find((d) => d.path === fixture.target)?.deck.slides.find((s) => s.id === slideId);
+      const slide = session.editor.deck.slides.find((s) => s.id === slideId);
+      if (!original || !slide) return false;
+      const added = slide.elements.filter((el) => !original.elements.some((old) => old.id === el.id));
+      if (!added.length) return false;
+      await session.apply(
+        added.map((el) => ({ type: "deleteElement", elementId: el.id })),
+        session.editor.version,
+      );
+      return true;
     },
     /** The user edits the target document. */
     edit: (operations: Operation[]) => target().session.apply(operations, target().session.editor.version),

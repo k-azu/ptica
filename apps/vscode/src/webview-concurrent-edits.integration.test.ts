@@ -257,7 +257,7 @@ it("lands an agent's write while the person types elsewhere, and one undo remove
   host.edits[--host.done]!.undo();
   await settle();
   expect([shown("a"), shown("b")]).toEqual(["Hello12", "Other"]);
-  expect(host.session.changes.list()).toMatchObject([{ parts: [{ applied: false }] }]);
+  expect(host.session.changes.list()).toMatchObject([{ latest: false }]);
 });
 
 it("holds an agent's write until a composition ends, and then refuses it where the person wrote", async () => {
@@ -296,7 +296,7 @@ it("shows the document of the host after a refusal that arrives while the person
   expect([shown("a"), shown("b")]).toEqual(["Hello1変換", "By the agent"]);
 });
 
-it("takes a change back after the person edited beside it, and tells the view when the changes may have moved", async () => {
+it("keeps the historical comparison after an edit and tells the view when Undo is no longer available", async () => {
   const heard: unknown[] = [];
   const listen = ({ data }: MessageEvent) => data.kind === "changes" && heard.push(data);
   window.addEventListener("message", listen);
@@ -304,11 +304,11 @@ it("takes a change back after the person edited beside it, and tells the view wh
   edit("a");
   type("1");
   await settle();
-  expect(await host.session.revert(id)).toBe(true);
+  expect(host.session.changes.compare(id)?.latest).toBe(false);
   await settle();
   window.removeEventListener("message", listen);
-  expect([shown("a"), shown("b")]).toEqual(["Hello1", "Other"]);
-  expect(heard).toEqual([{ kind: "changes", arrived: { id, slides: ["s1"] } }, { kind: "changes" }, { kind: "changes" }]);
+  expect([shown("a"), shown("b")]).toEqual(["Hello1", "By the agent"]);
+  expect(heard).toEqual([{ kind: "changes", arrived: { id, slides: ["s1"] } }, { kind: "changes" }]);
 });
 
 it("keeps an image whose slide was deleted, for the version that brings the slide back", async () => {
@@ -323,7 +323,7 @@ it("keeps an image whose slide was deleted, for the version that brings the slid
   );
   expect(placed.ok).toBe(true);
   delete host.model.stagedImages.photo;
-  const deleted = await host.write([
+  await host.write([
     { type: "deleteSlide", slideId: "s2" },
     { type: "deleteAsset", assetId: "photo" },
   ]);
@@ -332,10 +332,7 @@ it("keeps an image whose slide was deleted, for the version that brings the slid
   host.edits[step - 1]!.undo();
   host.edits[step - 1]!.redo();
   expect(host.model.document.data.images).toEqual({});
-  await host.session.revert(deleted);
-  expect(host.model.document.data.images.photo).toBe(bytes);
-  host.edits[host.done - 1]!.undo();
-  host.edits[host.done - 1]!.redo();
+  host.edits[step - 1]!.undo();
   expect(host.session.editor.deck.assets).toEqual([asset]);
   expect(host.model.document.data.images.photo).toBe(bytes);
 });

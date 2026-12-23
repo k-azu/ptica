@@ -37,11 +37,13 @@ export function editedByAi(root: HTMLElement, deck: StandardEditorOptions["deck"
       return () => listeners.delete(listener);
     },
     list: () => tools.changes.list(),
-    compare: (id) => {
-      const comparison = tools.changes.compare(id);
-      return comparison && { ...comparison, deck: ui.canvas.editor.deck };
+    compare: (id) => tools.changes.compare(id),
+    undoLatest: (version) => {
+      const { canvas } = ui;
+      if (canvas.editor.version !== version || !canvas.canExecute("undo")) return false;
+      canvas.undo();
+      return canvas.editor.version !== version;
     },
-    takeBack: (id, keys) => tools.changes.revert(id, keys),
   });
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
   return {

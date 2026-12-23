@@ -11,9 +11,9 @@ interface Rect extends Size {
   x: number;
   y: number;
 }
-/** The slide without the change, or as the document has it now. */
+/** The two historical sides of the comparison. */
 export type CompareSide = "before" | "now";
-export const SIDE_LABELS: Readonly<Record<CompareSide, string>> = { before: "変更前", now: "今" };
+export const SIDE_LABELS: Readonly<Record<CompareSide, string>> = { before: "変更前", now: "変更後" };
 /** Space in CSS pixels around a slide that fits the view, as on the editor canvas. */
 export const FIT_MARGIN = 24;
 /** Space in CSS pixels around the changed elements when the view zooms to them. */
@@ -152,7 +152,7 @@ export class CompareSlide {
     sides.setAttribute("role", "group");
     sides.setAttribute("aria-label", "表示する版");
     for (const side of ["before", "now"] as const) {
-      const button = this.#button(SIDE_LABELS[side], "変更前と今を切り替え (Space)", () => this.setSide(side));
+      const button = this.#button(SIDE_LABELS[side], "変更前と変更後を切り替え (Space)", () => this.setSide(side));
       this.#sideButtons.set(side, button);
       sides.append(button);
     }

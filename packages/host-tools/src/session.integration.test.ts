@@ -6,7 +6,6 @@ import { officeExtension } from "@ptica/extension-office";
 import {
   addStandardMaster,
   addTextBox,
-  applyMasterLayout,
   createEmptyDeck,
   createFrame,
   createShape,
@@ -22,7 +21,6 @@ import { createSlideSdk } from "@ptica/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { importPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { DocumentSession } from "./session.ts";
-import { toolErrorBody } from "./tool-error.ts";
 
 const sdk = createSlideSdk(officeExtension, kpiExtension, textCardExtension);
 
@@ -417,7 +415,7 @@ describe("an agent's writes through the host", () => {
     const changeId = id(await write(session, [table], {}, { measure }));
     expect(session.editor.deck.slides[0]!.elements[0]!.frame.cy).toBeGreaterThan(200000);
     expect(stored).toEqual([session.editor.deck]);
-    expect(session.changes.list()).toMatchObject([{ id: changeId, parts: [{ key: "slide:s", applied: true }] }]);
+    expect(session.changes.list()).toMatchObject([{ id: changeId, parts: [{ key: "slide:s" }] }]);
   });
 
   it("changes neither document when the host cannot write, and takes the write again", async () => {
@@ -498,8 +496,7 @@ describe("an agent's writes through the host", () => {
     });
     const changeId = id(await write(session, [setNotes("A", "agent")]));
     expect(notes(session)).toEqual(["agent", ""]);
-    expect(await session.revert(changeId)).toBe(true);
-    expect(notes(session)).toEqual(["", ""]);
+    expect(session.changes.compare(changeId)?.deck).toEqual(stored);
     expect(stored).toEqual(session.editor.deck);
   });
 
@@ -508,15 +505,6 @@ describe("an agent's writes through the host", () => {
     const session = new DocumentSession(sdk, notesDeck(), write);
     await session.apply([setNotes("A", "typed"), setNotes("A", "")], 0);
     expect([write.mock.calls.length, session.editor.version]).toEqual([0, 0]);
-  });
-
-  it("tells the person's host with a code that it does not know a change", async () => {
-    const session = new DocumentSession(sdk, notesDeck(), async () => true);
-    const error = await session.revert("missing").catch((error: unknown) => error);
-    expect(toolErrorBody(error)).toEqual({
-      code: "change-unknown",
-      error: "This document has no change missing. read_deck lists the recent changes with their IDs.",
-    });
   });
 
   it("records one change for one write when the agent sends the same call twice", async () => {
@@ -549,89 +537,6 @@ describe("an agent's writes through the host", () => {
     await expect(write(session, [setNotes("A", "same")])).rejects.toMatchObject({ body: { code: "write-failed" } });
     await session.apply([setNotes("A", "same")], 0);
     expect(session.changes.list()).toEqual([]);
-  });
-
-  it("does not take an edit of the person for a take-back that failed before", async () => {
-    const session = new DocumentSession(sdk, notesDeck(), async () => true);
-    const changeId = id(await write(session, [setNotes("A", "agent")]));
-    const busy = { settle: () => Promise.reject(new Error("busy")) };
-    await expect(session.run("revert_change", { changeId }, busy)).rejects.toThrow("busy");
-    // The person empties the notes by hand and writes on from the words of the agent.
-    await session.apply([setNotes("A", "")], 1);
-    await session.apply([setNotes("A", "agent and person")], 2);
-    expect(session.changes.list()).toMatchObject([{ parts: [{ applied: true, editedSince: true }] }]);
-  });
-
-  it("takes a change back through the host for the person, and says when none of it is left", async () => {
-    const stored: unknown[] = [];
-    const session = new DocumentSession(sdk, notesDeck(), async (deck) => stored.push(deck) > 0);
-    const changeId = id(await write(session, [setNotes("A", "agent"), setNotes("B", "agent")]));
-    expect(await session.revert(changeId, ["slide:B"])).toBe(true);
-    expect(notes(session)).toEqual(["agent", ""]);
-    expect(stored.at(-1)).toEqual(session.editor.deck);
-    expect(await session.revert(changeId)).toBe(true);
-    expect(await session.revert(changeId)).toBe(false);
-    expect(stored).toHaveLength(3);
-    await expect(session.revert("missing")).rejects.toMatchObject({ body: { code: "change-unknown" } });
-  });
-
-  it("says that a change cannot be taken back, and writes nothing", async () => {
-    const stored: unknown[] = [];
-    const session = new DocumentSession(sdk, notesDeck(), async (deck) => stored.push(deck) > 0);
-    const changeId = id(await write(session, [{ type: "addStandardMaster", id: "m" }]));
-    await session.apply(applyMasterLayout(session.editor.deck, "A", "m.layout1"), session.editor.version);
-    await expect(session.revert(changeId)).rejects.toMatchObject({ body: { code: "invalid-document" } });
-    expect(stored).toHaveLength(2);
-    expect(session.changes.list()).toMatchObject([{ id: changeId, parts: [{ applied: true }] }]);
-  });
-
-  it("updates change standing when revert lands through reload after accept fails", async () => {
-    let saved = notesDeck();
-    let failAcceptOnce = false;
-    const session = new DocumentSession(
-      sdk,
-      saved,
-      async (deck) => {
-        saved = deck;
-        return true;
-      },
-      {
-        reload: () => {
-          session.ingest(saved);
-        },
-      },
-    );
-    const changeId = id(await write(session, [setNotes("A", "agent")]));
-    const accept = session.editor.accept.bind(session.editor);
-    vi.spyOn(session.editor, "accept").mockImplementation((proposal) => {
-      if (failAcceptOnce) {
-        failAcceptOnce = false;
-        throw new Error("simulated accept failure");
-      }
-      return accept(proposal);
-    });
-    failAcceptOnce = true;
-    expect(await session.revert(changeId)).toBe(true);
-    expect(session.changes.list()).toMatchObject([{ id: changeId, parts: [{ applied: false }] }]);
-    // A later edit on the same slide must not resurrect the taken-back change.
-    await session.apply([setNotes("A", "person later")], session.editor.version);
-    expect(session.changes.list()).toMatchObject([{ id: changeId, parts: [{ applied: false, editedSince: false }] }]);
-  });
-
-  it("stops retrying revert with editor-busy when the document keeps changing", async () => {
-    let racing = false;
-    let tick = 0;
-    const raceSession = new DocumentSession(sdk, notesDeck(), async () => {
-      if (!racing) return true;
-      raceSession.ingest({
-        ...raceSession.editor.deck,
-        slides: raceSession.editor.deck.slides.map((s) => (s.id === "B" ? { ...s, notes: `tick-${++tick}` } : s)),
-      });
-      return false;
-    });
-    const racedId = id(await write(raceSession, [setNotes("A", "agent")]));
-    racing = true;
-    await expect(raceSession.revert(racedId)).rejects.toMatchObject({ body: { code: "editor-busy" } });
   });
 });
 

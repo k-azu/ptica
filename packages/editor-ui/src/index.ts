@@ -5,7 +5,6 @@ export type {
   EditorChange,
   EditorChangeComparison,
   EditorChangeEvent,
-  EditorChangePart,
   EditorChangeSource,
 } from "./changes/change-source.ts";
 export { createEditorSdk, type EditorExtension, type EditorSdk } from "./editor-sdk.ts";

@@ -67,11 +67,10 @@ it("refuses an edit of what the person changed, also on the version that a merge
 
 it("does not take the version of a result that shows no content for a read", () => {
   const { editor, tools, read, write, type } = setup();
-  const { changeId } = toolValue(write(0, "a", "agent"));
+  toolValue(write(0, "a", "agent"));
   type("b", "person");
   const code = (version: number) => toolError(write(version, "b", "b0, polished")).code;
   expect(code(editor.version)).toBe("edit-conflict");
-  expect(code(toolValue(tools.execute("revert_change", { changeId })).version)).toBe("edit-conflict");
   expect(code(read())).toBe("edit-conflict");
   expect(code(read({ slideId: "s1" }))).toBe("edit-conflict");
   tools.shown({ version: editor.version, deck: editor.deck }, ["s1"]);

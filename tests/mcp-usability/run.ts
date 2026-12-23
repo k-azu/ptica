@@ -165,8 +165,8 @@ async function trial(
         await page.evaluate((operations) => window.mcpTrial.edit(operations), between.operations);
         return [];
       }
-      const taken = await page.evaluate((slideId) => window.mcpTrial.takeBack(slideId), between.slideId);
-      return taken ? [] : [`The user cannot take the change back on the ${between.slideId} slide alone.`];
+      const taken = await page.evaluate((slideId) => window.mcpTrial.removeAdditions(slideId), between.slideId);
+      return taken ? [] : [`The user cannot remove the additions on the ${between.slideId} slide alone.`];
     }
     let firstTurnIssues: string[] = [];
     actorStarted = performance.now();

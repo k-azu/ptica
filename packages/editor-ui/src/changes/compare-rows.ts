@@ -116,34 +116,22 @@ const NAMED_SLIDES = 3;
  * goes by that name alone where no slide changed itself, since the slides that moved are members of its part too. A
  * slide has the name that the current document gives it, or else the one it had before.
  */
-export function partLabel(
-  before: Deck,
-  after: Deck,
-  { members }: Pick<ChangePart, "members">,
-  rows: readonly CompareRow[],
-  gone: readonly Slide[] = [],
-): string {
+export function partLabel(before: Deck, after: Deck, { members }: Pick<ChangePart, "members">, rows: readonly CompareRow[]): string {
   const ids = members.filter((member) => member.startsWith("slide:")).map((member) => member.slice("slide:".length));
-  const named = members.includes("order")
-    ? ids.filter((id) => rows.some((row) => row.slideId === id) || gone.some((slide) => slide.id === id))
-    : ids;
+  const named = members.includes("order") ? ids.filter((id) => rows.some((row) => row.slideId === id)) : ids;
   const slides = named.map((id) => {
     const deck = findSlide(after, id) ? after : before;
-    const title = slideTitle(findSlide(deck, id) ?? gone.find((slide) => slide.id === id));
+    const title = slideTitle(findSlide(deck, id));
     const number = slideNumber(deck, id);
     const name = !number ? "スライド" : members.length > 1 ? slideCaption(before, after, id) : `スライド${number}`;
     return title ? `${name}「${title}」` : name;
   });
   if (slides.length > NAMED_SLIDES) slides.push(`ほか${slides.splice(NAMED_SLIDES).length}枚`);
   const others = rows.filter((row) => row.slideId === undefined).map((row) => row.what);
-  // Nothing is left to describe in a part that was taken back.
+
   if (!rows.length) others.push(...(members.includes("order") ? [ORDER] : []), ...(members.includes("deck") ? ["文書全体"] : []));
   return [...slides, ...others].join(" ・ ");
 }
-
-/** Whether a part changed the order of the slides and nothing else. */
-export const changesOrderAlone = ({ members }: Pick<ChangePart, "members">, rows: readonly CompareRow[]): boolean =>
-  members.includes("order") && !members.includes("deck") && rows.every((row) => row.slideId === undefined);
 
 /** The caption of a slide, such as スライド3（追加）. */
 export function slideCaption(before: Deck, now: Deck, slideId: string): string {

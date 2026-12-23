@@ -699,7 +699,11 @@ const hostHandlers: {
   },
   changes: async ({ session }) => session.changes.list(),
   compareChange: async ({ session }, { id }) => session.changes.compare(id) ?? null,
-  revertChange: (model, { id, keys }) => model.session.revert(id, keys),
+  undoLatest: async (model, { version }, panel) => {
+    if (!panel?.active || model.session.editor.version !== version) return false;
+    await vscode.commands.executeCommand("undo");
+    return true;
+  },
 };
 async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: vscode.Uri): Promise<void> {
   if (model.panels.size) await requestView(model, "flush", undefined);

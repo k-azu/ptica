@@ -87,11 +87,10 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   const drawn = () => frame.locator('.pg-canvas [data-element-id="mcp-picture"] img');
   await drawn().waitFor({ state: "visible" });
   assert.ok(await drawn().evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0));
-  // The change is taken back, and an undo of that brings the image back, which no other version of the document holds.
-  await call("revert_change", { changeId: inserted.changeId });
+  await vscode.commands.executeCommand("undo");
   assert.deepEqual((await read()).slide, initial.slide);
   await drawn().waitFor({ state: "detached" });
-  await vscode.commands.executeCommand("undo");
+  await vscode.commands.executeCommand("redo");
   await drawn().waitFor({ state: "visible" });
   assert.deepEqual(
     parseDeck((await testApi()).document(uri)!.text).assets.map((asset) => asset.id),

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // What the view shows of the changes that agents make, which only the extension host keeps: the list, a comparison drawn
-// from the operations and the images that the host sends, and the requests that take a change back.
+// from historical snapshots and images, and version-checked requests for ordinary Undo.
 import {
   createEmptyDeck,
   createFrame,
@@ -57,62 +57,14 @@ it("shows a change that arrives, compares it with the document without it, and f
   expect([...document.querySelectorAll<HTMLElement>(".pg-thumb[data-unseen]")].map((thumb) => thumb.dataset.slideId)).toEqual(["s2"]);
   button(".pg-change-card", "確認する").click();
   await settle();
-  expect(figures().slice(0, 2)).toEqual(["変更前Hello", "今By the agent"]);
+  expect(figures().slice(0, 2)).toEqual(["変更前Hello", "変更後By the agent"]);
   // The person's undo in VS Code changes the document under the comparison.
   host.edits[--host.done]!.undo();
   await settle();
-  expect(figures().slice(0, 2)).toEqual(["変更前Hello", "今Hello"]);
+  expect(figures().slice(0, 2)).toEqual(["変更前Hello", "変更後By the agent"]);
   host.edits[host.done++]!.redo();
   await settle();
-  button(".pg-compare-card", "このスライドを元に戻す").click();
-  await settle();
-  expect([host.text("a"), host.text("b")]).toEqual(["Hello", "By the agent"]);
-  expect(figures()[1]).toBe("今Hello");
-  button(".pg-compare-details", "閉じる").click();
-});
-
-it("compares again when the document changed while the reply was on its way", async () => {
-  await host.write([text("a", "By the agent")]);
-  await settle();
-  const compare = host.session.changes.compare.bind(host.session.changes);
-  const spy = vi.spyOn(host.session.changes, "compare").mockImplementationOnce((id) => {
-    const reply = compare(id);
-    void host.commit([{ type: "setSlideProps", slideId: "s1", props: { notes: "since" } }]);
-    return reply;
-  });
-  button(".pg-change-card", "確認する").click();
-  // The change reaches the view before the reply that was made for the version before it.
-  await settle();
-  expect(spy.mock.results.at(-1)!.value).toMatchObject({ version: host.session.editor.version });
-  expect(document.querySelector<HTMLElement>("#app")!.dataset.comparing).toBeDefined();
-  expect(figures()[1]).toBe("今By the agent");
-  spy.mockRestore();
-  button(".pg-compare-details", "閉じる").click();
-});
-
-it("says that the comparison failed when the replies never match the document", async () => {
-  await host.write([text("a", "By the agent")]);
-  await settle();
-  const compare = host.session.changes.compare.bind(host.session.changes);
-  const spy = vi.spyOn(host.session.changes, "compare").mockImplementation((id) => {
-    const comparison = compare(id);
-    return comparison && { ...comparison, version: comparison.version - 1 };
-  });
-  const log = vi.spyOn(console, "error").mockImplementation(() => {});
-  try {
-    button(".pg-change-card", "確認する").click();
-    await vi.waitFor(() =>
-      expect(document.querySelector(".pg-notice-text")!.textContent).toBe("変更を表示できませんでした。もう一度お試しください。"),
-    );
-  } finally {
-    // The next replies match again, also for the test after a failure here.
-    spy.mockRestore();
-    log.mockRestore();
-  }
-  button(".pg-change-card", "確認する").click();
-  await settle();
-  expect(figures()[1]).toBe("今By the agent");
-  expect(document.querySelector(".pg-notice-text")?.textContent).not.toBe("変更を表示できませんでした。もう一度お試しください。");
+  expect([host.text("a"), host.text("b")]).toEqual(["By the agent", "By the agent"]);
   button(".pg-compare-details", "閉じる").click();
 });
 
@@ -137,17 +89,21 @@ it("draws an image that only the document without the change uses", async () => 
   button(".pg-compare-details", "閉じる").click();
 });
 
-it("sends what the person did before it takes a change back, as a step of its own", async () => {
+it("routes the latest notice through ordinary host undo", async () => {
   await host.write([text("b", "By the agent")]);
   await settle();
-  // A button of the editor changes the document in the view, and the next press comes before the host has it.
-  document.querySelector<HTMLButtonElement>('.pg-slide-actions button[aria-label="スライドを追加"]')!.click();
-  button(".pg-change-card", "元に戻す").click();
+  button(".pg-notice", "元に戻す").click();
   await settle();
-  expect(host.requests.filter((method) => ["transact", "revertChange"].includes(method))).toEqual(["transact", "revertChange"]);
-  expect([host.text("b"), host.session.editor.deck.slides.length]).toEqual(["Second", 4]);
-  expect(document.querySelector(".pg-change-card")!.hasAttribute("data-taken-back")).toBe(true);
-  host.edits[--host.done]!.undo();
+  expect(host.text("b")).toBe("Second");
+  expect(host.requests).toContain("undoLatest");
+});
+
+it("does not undo a local edit queued before a stale notice click", async () => {
+  await host.write([text("b", "By the agent")]);
+  await settle();
+  const undo = button(".pg-notice", "元に戻す");
+  document.querySelector<HTMLButtonElement>('.pg-slide-actions button[aria-label="スライドを追加"]')!.click();
+  undo.click();
   await settle();
   expect([host.text("b"), host.session.editor.deck.slides.length]).toEqual(["By the agent", 4]);
 });

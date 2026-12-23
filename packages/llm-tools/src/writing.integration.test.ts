@@ -1,11 +1,6 @@
-// An agent's writes: they go into the document at once, merge with what the person changed meanwhile, and stay in the
-// change log, from which the person and the agent take them back.
-import { applyOperation } from "@ptica/core/app-api";
 import {
-  applyMasterLayout,
   createDeck,
   createFrame,
-  createImage,
   createParagraph,
   createSlide,
   createTextBody,
@@ -91,162 +86,42 @@ it("asks to read again once the Editor no longer keeps what changed since the ve
 });
 
 describe("changes", () => {
-  it("adds the writes of one request to one change, and lists the changes by their last write", () => {
-    const { tools } = setup();
-    const first = toolValue(edit(tools, 0, [write("t1", "one")], { request: "Shorten it", summary: "Shortened the title." }));
-    const other = toolValue(edit(tools, first.version, [write("t3", "three")], { title: "Another" }));
-    expect(tools.changes.list().map((change) => change.id)).toEqual([other.changeId, first.changeId]);
-    const added = toolValue(edit(tools, other.version, [write("t2", "two")], { title: "Rewrite both", changeId: first.changeId }));
-    expect(added.changeId).toBe(first.changeId);
-    // What the later write says replaces what the earlier one said, where it says something.
-    expect(tools.changes.list()).toEqual([
-      {
-        id: first.changeId,
-        title: "Rewrite both",
-        request: "Shorten it",
-        summary: "Shortened the title.",
-        parts: ["s1", "s2"].map((id) => ({ key: `slide:${id}`, members: [`slide:${id}`], applied: true, editedSince: false })),
-      },
-      expect.objectContaining({ id: other.changeId, title: "Another" }),
-    ]);
-  });
-
-  it("tells the agent what is still in the deck and what the person took back, by whichever way", () => {
+  it("groups consecutive writes, stores both snapshots and splits at an intervening edit", () => {
     const { editor, tools } = setup();
-    const { changeId } = toolValue(edit(tools, 0, [write("t1", "one"), write("t2", "two")]));
-    const listed = () => toolValue(tools.execute("read_deck", {})).changes;
-    expect(listed()).toEqual([{ id: changeId, title: "Rewrite", applied: { slides: ["s1", "s2"] } }]);
-    expect(tools.changes.revert(changeId, ["slide:s1"])).toBe(true);
-    expect(listed()).toEqual([{ id: changeId, title: "Rewrite", applied: { slides: ["s2"] }, takenBack: { slides: ["s1"] } }]);
+    const original = editor.deck;
+    const { changeId } = toolValue(edit(tools, 0, [write("t1", "first")]));
+    const next = toolValue(edit(tools, 1, [write("t2", "second")], { changeId }));
+    expect(next.changeId).toBe(changeId);
+    const after = editor.deck;
+    editor.transact({ operations: [typed("t3", "mine")] });
+    const mine = editor.deck;
+    const last = toolValue(edit(tools, editor.version, [write("t1", "third")], { changeId }));
+    expect(last.changeId).not.toBe(changeId);
+    expect(tools.changes.list().map((c) => c.id)).toEqual([last.changeId, changeId]);
+    expect(tools.changes.compare(last.changeId)?.before).toBe(mine);
     editor.undo();
+    expect(editor.deck).toEqual(mine);
     editor.undo();
-    expect(listed()).toEqual([{ id: changeId, title: "Rewrite", takenBack: { slides: ["s1", "s2"] } }]);
+    expect(editor.deck).toEqual(after);
+    editor.undo();
+    expect(editor.deck).toEqual(original);
     editor.redo();
-    expect(listed()).toEqual([{ id: changeId, title: "Rewrite", applied: { slides: ["s1", "s2"] } }]);
-    expect(toolValue(tools.execute("read_deck", { slideId: "s1" }))).not.toHaveProperty("changes");
+    expect(editor.deck).toEqual(after);
+    expect(tools.changes.compare(changeId)).toMatchObject({ before: original, deck: after, latest: false });
+    expect(tools.definitions.map((tool) => tool.name)).not.toContain("revert_change");
   });
 
-  it("keeps every change right through undo, take-backs and edits of the same content", () => {
+  it("starts a new undo step after undo and redo even for the same request", () => {
     const { editor, tools } = setup();
-    const change = (text: string) => {
-      const { version } = toolValue(tools.execute("read_deck", { slideId: "s1" }));
-      return toolValue(edit(tools, version, [write("t1", text)], { title: text })).changeId as string;
-    };
-    /** The titles of the changes that are in the document. */
-    const applied = () =>
-      tools.changes
-        .list()
-        .filter(({ parts }) => parts[0]!.applied)
-        .map(({ title }) => title);
-    const [first, second] = [change("A"), change("B")];
-    expect(applied()).toEqual(["B", "A"]);
+    const { changeId } = toolValue(edit(tools, 0, [write("t1", "first")]));
     editor.undo();
-    expect(applied()).toEqual(["A"]);
-    editor.undo();
-    expect(applied()).toEqual([]);
     editor.redo();
-    editor.redo();
-    expect(applied()).toEqual(["B", "A"]);
-    tools.changes.revert(second);
-    tools.changes.revert(first);
-    expect(applied()).toEqual([]);
-    // Neither an edit of the person nor another change brings back what was taken back.
-    editor.transact({ operations: [typed("t1", "person")] });
-    expect(applied()).toEqual([]);
-    expect(tools.changes.revert(second)).toBe(false);
-    change("C");
-    expect(applied()).toEqual(["C"]);
-    // An edit of the person on top of a change leaves it applied.
-    editor.transact({ operations: [typed("t1", "person again")] });
-    expect(tools.changes.list()[0]).toMatchObject({ title: "C", parts: [{ applied: true, editedSince: true }] });
-    expect(applied()).toEqual(["C"]);
-  });
-
-  it("follows the element of a change that the person moved to another slide", () => {
-    const { editor, tools } = setup();
-    const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent")]));
-    editor.transact({ operations: [{ type: "moveElement", elementId: "t1", slideId: "s2", parentId: null, index: 1 }] });
-    editor.transact({ operations: [typed("t1", "text 1")] });
-    expect(tools.changes.parts(changeId)).toMatchObject([{ applied: false }]);
-  });
-
-  it("takes a change back after a later edit, keeps the other edits, and is undone as one step", () => {
-    const { editor, tools } = setup();
-    const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent"), write("t2", "agent")]));
-    editor.transact({ operations: [typed("t2", "person"), typed("t3", "person")] });
     const before = editor.deck;
-    expect(toolValue(tools.execute("revert_change", { changeId }))).toEqual({
-      version: 3,
-      changeId,
-      status: "taken-back",
-      takenBack: { slides: ["s1", "s2"] },
-      editedSince: { slides: ["s2"] },
-    });
-    expect(texts(editor.deck)).toEqual(["text 1", "text 2", "person"]);
+    const last = toolValue(edit(tools, editor.version, [write("t2", "next")], { changeId }));
+    expect(last.changeId).not.toBe(changeId);
     editor.undo();
     expect(editor.deck).toEqual(before);
   });
-
-  it("takes back some slides, and says without an error that a change is already taken back", () => {
-    const { editor, tools } = setup();
-    const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent"), write("t2", "agent")]));
-    const revert = (extra: object = {}) => toolValue(tools.execute("revert_change", { changeId, ...extra }));
-    expect(revert({ slideIds: ["s2"] })).toMatchObject({ status: "taken-back", takenBack: { slides: ["s2"] } });
-    expect(texts(editor.deck)).toEqual(["agent", "text 2", "text 3"]);
-    expect(revert({ slideIds: ["s2"] })).toMatchObject({ version: 2, status: "already-taken-back" });
-    expect(revert()).toMatchObject({ status: "taken-back", takenBack: { slides: ["s1"] } });
-    expect(revert()).toMatchObject({ version: 3, status: "already-taken-back" });
-  });
-
-  it("takes the whole change back, also a master that only another write of the change uses", () => {
-    const { editor, tools } = setup();
-    const start = editor.deck;
-    const { changeId, version } = toolValue(edit(tools, 0, [{ type: "addStandardMaster", id: "m" }]));
-    const layoutId = editor.deck.masterLayouts!.at(-1)!.id;
-    toolValue(edit(tools, version, [{ type: "applyMasterLayout", slideId: "s1", layoutId }], { changeId }));
-    expect(tools.changes.revert(changeId)).toBe(true);
-    expect(editor.deck).toEqual(start);
-  });
-
-  it("refuses to take back a layout that the person uses by now, changes nothing, and still lists the change", () => {
-    const { editor, tools } = setup();
-    const { changeId } = toolValue(edit(tools, 0, [{ type: "addStandardMaster", id: "m" }]));
-    const layoutId = editor.deck.masterLayouts!.at(-1)!.id;
-    editor.transact({ operations: applyMasterLayout(editor.deck, "s1", layoutId) });
-    const { deck, version } = editor;
-    const missing = expect.arrayContaining([expect.objectContaining({ severity: "error", code: "missing-layout" })]);
-    expect(toolError(tools.execute("revert_change", { changeId }))).toMatchObject({
-      code: "invalid-document",
-      diagnostics: missing,
-    });
-    expect(() => tools.changes.revert(changeId)).toThrow("The change could not be taken back.");
-    expect(tools.changes.takeBack(changeId)).toMatchObject({ operations: null, errors: missing });
-    expect([editor.deck, editor.version]).toEqual([deck, version]);
-    expect(tools.changes.parts(changeId)).toMatchObject([{ key: "deck", applied: true }]);
-    // The view can still compare it, and once the slide has another layout, the change goes.
-    expect(tools.changes.compare(changeId)?.parts).toMatchObject([{ key: "deck", applied: true }]);
-    editor.transact({ operations: [{ type: "setSlideProps", slideId: "s1", props: { masterLayoutId: null } }] });
-    expect(toolValue(tools.execute("revert_change", { changeId }))).toMatchObject({ status: "taken-back" });
-    expect(tools.changes.parts(changeId)).toMatchObject([{ key: "deck", applied: false }]);
-  });
-
-  it("brings back an image whose slide the change deleted", () => {
-    const deck = createDeck();
-    deck.assets.push({ id: "photo", kind: "image", mimeType: "image/png", uri: "asset:photo", pixelWidth: 8, pixelHeight: 4 });
-    deck.slides = [createSlide("s", [createImage("picture", "photo", createFrame(0, 0, 100, 50))]), createSlide("rest")];
-    const editor = new Editor(deck);
-    const tools = createDeckTools(editor);
-    const { changeId } = toolValue(
-      edit(tools, 0, [
-        { type: "deleteSlide", slideId: "s" },
-        { type: "deleteAsset", assetId: "photo" },
-      ]),
-    );
-    expect(editor.deck.assets).toEqual([]);
-    tools.changes.revert(changeId);
-    expect(editor.deck).toEqual(deck);
-  });
-
   it("needs a title for the list, and leaves out a request or a summary that says nothing", () => {
     const { tools } = setup();
     for (const title of ["", " "])
@@ -256,11 +131,25 @@ describe("changes", () => {
       });
     const { changeId, version } = toolValue(edit(tools, 0, [write("t1", "agent")], { request: "", summary: " " }));
     const listed = () => toolValue(tools.execute("read_deck", {})).changes;
-    expect(listed()).toEqual([{ id: changeId, title: "Rewrite", applied: { slides: ["s1"] } }]);
+    expect(listed()).toEqual([{ id: changeId, title: "Rewrite", version, slides: ["s1"] }]);
     // An empty text of a further write does not remove what an earlier one said.
     const next = toolValue(edit(tools, version, [write("t1", "again")], { changeId, request: "Shorter" }));
     toolValue(edit(tools, next.version, [write("t1", "more")], { changeId, request: "" }));
     expect(listed()).toMatchObject([{ request: "Shorter" }]);
+  });
+
+  it("orders history by commit even when the first host response arrives last", async () => {
+    const { editor, tools } = setup();
+    const commit = async (proposal: Parameters<typeof editor.accept>[0]) => {
+      const { ok } = editor.accept(proposal);
+      toolValue(edit(tools, 1, [write("t2", "next")]));
+      return ok;
+    };
+    toolValue(await tools.executeAsync("edit_deck", { baseVersion: 0, title: "First", edits: [write("t1", "first")] }, { commit }));
+    expect(tools.changes.list()).toMatchObject([
+      { version: 2, latest: true },
+      { version: 1, latest: false },
+    ]);
   });
 
   it("lists a write that a host commits after another edit came first", async () => {
@@ -272,8 +161,8 @@ describe("changes", () => {
     const { changeId } = toolValue(
       await tools.executeAsync("edit_deck", { baseVersion: 0, title: "Late", edits: [write("t1", "agent")] }, { commit }),
     );
-    expect(tools.changes.list()).toMatchObject([{ id: changeId, parts: [{ applied: true, editedSince: false }] }]);
-    expect(tools.changes.revert(changeId)).toBe(true);
+    expect(tools.changes.list()).toMatchObject([{ id: changeId, latest: true }]);
+    editor.undo();
     expect(texts(editor.deck)).toEqual(["text 1", "person", "text 3"]);
   });
 
@@ -299,14 +188,11 @@ describe("changes", () => {
 
   it("tells its followers of a change that arrives and of every later change of the document", () => {
     const { editor, tools } = setup();
-    const events: (ChangeLogEvent & { applied: boolean[] })[] = [];
-    editor.transact({ operations: [typed("t3", "person")] });
-    const stop = tools.changes.subscribe((event) =>
-      events.push({ ...event, applied: tools.changes.list().flatMap(({ parts }) => parts.map((part) => part.applied)) }),
-    );
+    const events: ChangeLogEvent[] = [];
+    const stop = tools.changes.subscribe((event) => events.push(event));
     const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent")]));
     editor.undo();
-    expect(events).toEqual([{ arrived: { id: changeId, slides: ["s1"] }, applied: [true] }, { applied: [false] }]);
+    expect(events).toEqual([{ arrived: { id: changeId, slides: ["s1"] } }, {}]);
     stop();
     editor.redo();
     expect(events).toHaveLength(2);
@@ -343,11 +229,11 @@ describe("with a host", () => {
     expect(order).toEqual(["measure agent", "settle"]);
     expect(stored).toEqual([editor.deck]);
     expect(editor.deck.slides[0]!.notes).toBe("measured");
-    expect(tools.changes.list()).toMatchObject([{ id: result.changeId, parts: [{ applied: true }] }]);
+    expect(tools.changes.list()).toMatchObject([{ id: result.changeId, latest: true }]);
     // What the host measured belongs to the change, so it goes back with it.
-    await tools.executeAsync("revert_change", { changeId: result.changeId }, on);
+    editor.undo();
     expect(editor.deck.slides[0]!.notes).toBe("");
-    expect(order).toEqual(["measure agent", "settle", "settle"]);
+    expect(order).toEqual(["measure agent", "settle"]);
   });
 
   it("keeps what the person finishes while the write waits: other content merges, and the same content wins", async () => {
@@ -412,33 +298,5 @@ describe("with a host", () => {
       { id: changeId, slides: ["s1"] },
       { id: changeId, slides: ["s3"] },
     ]);
-  });
-
-  it("compares the document with what taking back each part would leave, without changing it", () => {
-    const { editor, tools } = setup();
-    const added = { type: "insertSlide", index: 3, slide: createSlide("new") };
-    const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent"), write("t2", "agent"), added]));
-    editor.transact({ operations: [typed("t1", "agent and person")] });
-    tools.changes.revert(changeId, ["slide:s2"]);
-    tools.changes.revert(changeId, ["slide:new"]);
-    const { deck } = editor;
-    const comparison = tools.changes.compare(changeId)!;
-    expect(editor.deck).toBe(deck);
-    expect(comparison).toMatchObject({
-      id: changeId,
-      title: "Rewrite",
-      version: editor.version,
-      parts: [
-        { key: "slide:s1", applied: true, editedSince: true, gone: [] },
-        { key: "slide:s2", applied: false, operations: [], gone: [] },
-        { key: "slide:new", applied: false, operations: [], gone: [{ id: "new" }] },
-      ],
-    });
-    // The operations lead to the document that the revert makes.
-    const [{ operations }] = comparison.parts as [{ operations: Operation[] }, ...unknown[]];
-    const without = operations.reduce((next, op) => applyOperation(next, op).deck, deck);
-    expect(tools.changes.revert(changeId, ["slide:s1"])).toBe(true);
-    expect(without).toEqual(editor.deck);
-    expect(tools.changes.compare("c99")).toBeUndefined();
   });
 });

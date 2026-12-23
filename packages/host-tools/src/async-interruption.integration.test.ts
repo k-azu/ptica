@@ -1,4 +1,4 @@
-// Interleaves an agent's writes, the person's edits, take-backs and reloads from the host with random delays. Every failure
+// Interleaves an agent's writes, the person's edits, history reads and reloads from the host with random delays. Every failure
 // must be a ToolError, so that a host can tell its cause by code, and the same session must keep working afterwards.
 import { createEmptyDeck, createFrame, createShape, createSlide, type Operation, validateDeck } from "@ptica/core/app-api";
 import { officeExtension } from "@ptica/extension-office";
@@ -17,7 +17,7 @@ function rng(seed: number) {
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const sdk = createSlideSdk(officeExtension);
 
-it("keeps a session usable and its document valid when writes, edits, take-backs and reloads interleave", async () => {
+it("keeps a session usable and its document valid when writes, edits, history reads and reloads interleave", async () => {
   const rand = rng(1337);
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s1"));
@@ -63,7 +63,7 @@ it("keeps a session usable and its document valid when writes, edits, take-backs
     if (rand() < 0.6)
       tasks.push(session.apply([{ type: "setSlideProps", slideId: "s1", props: { notes: `human-${round}` } }], baseVersion).catch(failed));
     const changes = session.changes.list();
-    if (changes.length && rand() < 0.5) tasks.push(session.revert(changes[Math.floor(rand() * changes.length)]!.id).catch(failed));
+    if (changes.length) expect(session.changes.compare(changes[0]!.id)).toBeDefined();
     if (rand() < 0.3) {
       const snapshot = structuredClone(session.editor.deck);
       tasks.push(delay(Math.floor(rand() * 4)).then(() => session.ingest(snapshot)));

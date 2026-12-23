@@ -31,17 +31,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const WARNING = "あとの編集も消えることがあります";
-/** The person writes the notes of a slide. */
-const type = async (slideId: string, text: string) => {
-  app.ui.canvas.execute([{ type: "setSlideProps", slideId, props: { notes: text } }] as never);
-  await app.settle();
-};
-const description = (button: HTMLElement) =>
-  button
-    .getAttribute("aria-describedby")!
-    .split(" ")
-    .map((id) => document.getElementById(id)!.textContent);
 const notes = (slideId: string, text: string) => ({ type: "setSpeakerNotes", slideId, text });
 const notesOf = (index: number) => app.ui.canvas.editor.deck.slides[index]!.notes;
 const cards = () =>
@@ -58,42 +47,22 @@ const cardButton = (title: string, label: string) =>
 const dots = (selector: string) => [...root.querySelectorAll<HTMLElement>(`${selector}[data-unseen]`)].map((node) => node.dataset.slideId);
 const toast = () => root.querySelector<HTMLElement>(".pg-notice");
 const toastButton = (label: string) => [...toast()!.querySelectorAll("button")].find((button) => button.textContent === label)!;
-const BOTH = ["確認する", "元に戻す"];
 
-it("lists the changes in the AI tab, the one written last first, each with its request and its two buttons", async () => {
+it("lists the changes in the AI tab, the one written last first, each with its request and its comparison button", async () => {
   const list = root.querySelector<HTMLElement>(".pg-changes")!;
-  expect(root.querySelector(`#${CSS.escape(list.getAttribute("aria-labelledby")!)}`)!.textContent).toBe("AI の変更");
+  expect(root.querySelector(`#${CSS.escape(list.getAttribute("aria-labelledby")!)}`)!.textContent).toBe("AI の変更履歴");
   expect([list.querySelector<HTMLElement>(".pg-changes-empty:not([hidden])")?.textContent, cards()]).toEqual(["まだありません。", []]);
   const first = await app.write([notes("s1", "一")], { title: "一つ目", request: "一つ目を頼む" });
   await app.write([notes("s2", "二")], { title: "二つ目" });
   expect(list.querySelector(".pg-changes-empty:not([hidden])")).toBeNull();
   expect(cards()).toEqual([
-    { title: "二つ目", request: undefined, said: [], buttons: BOTH },
-    { title: "一つ目", request: "「一つ目を頼む」", said: [], buttons: BOTH },
+    { title: "二つ目", request: undefined, said: [], buttons: ["確認する"] },
+    { title: "一つ目", request: "「一つ目を頼む」", said: [], buttons: ["確認する"] },
   ]);
   // The buttons of every card say the same, so a screen reader reads the title of the change with them.
-  expect(document.getElementById(cardButton("一つ目", "元に戻す").getAttribute("aria-describedby")!)?.textContent).toBe("一つ目");
+  expect(document.getElementById(cardButton("一つ目", "確認する").getAttribute("aria-describedby")!)?.textContent).toBe("一つ目");
   await app.write([notes("s1", "一の続き")], { title: "一つ目", request: "一つ目を頼む", changeId: first });
-  expect(cards().map(({ title }) => title)).toEqual(["一つ目", "二つ目"]);
-});
-
-it("takes a change back from its card, and follows the undo and the redo of that", async () => {
-  await app.write([notes("s1", "一"), notes("s2", "二")], { title: "ノートを書く" });
-  const button = cardButton("ノートを書く", "元に戻す");
-  button.focus();
-  button.click();
-  await app.settle();
-  expect([notesOf(0), notesOf(1)]).toEqual(["", ""]);
-  expect(cards()).toMatchObject([{ said: ["元に戻した"], buttons: [] }]);
-  // The button is gone, and the card that says so has the focus.
-  expect(document.activeElement).toBe(root.querySelector(".pg-change-card"));
-  app.ui.canvas.undo();
-  await app.settle();
-  expect(notesOf(0)).toBe("一");
-  expect(cards()).toMatchObject([{ said: [], buttons: BOTH }]);
-  app.ui.canvas.undo();
-  await app.settle();
-  expect(cards()).toMatchObject([{ said: ["元に戻した"], buttons: [] }]);
+  expect(cards().map(({ title }) => title)).toEqual(["一つ目", "二つ目", "一つ目"]);
 });
 
 it("leaves the slide on screen as it is and marks the other slides that a write changed until the person looks at them", async () => {
@@ -111,16 +80,6 @@ it("leaves the slide on screen as it is and marks the other slides that a write 
   app.ui.canvas.selectSlide(1);
   await app.write([notes("s3", "また")]);
   expect(dots(".pg-thumb")).toEqual(["s1", "s3"]);
-});
-
-it("takes the dots and the notice of a change away when it is taken back, and keeps those of another change", async () => {
-  await app.write([notes("s2", "二")], { title: "一つ目" });
-  await app.write([notes("s3", "三")], { title: "二つ目" });
-  expect(app.ui.notice).toEqual({ kind: "info", text: "「二つ目」を反映しました" });
-  app.ui.canvas.undo();
-  await app.settle();
-  expect(dots(".pg-thumb")).toEqual(["s2"]);
-  expect(toast()).toBeNull();
 });
 
 it("tells of a change that arrives with its two buttons, and keeps the notice through a further write", async () => {
@@ -142,7 +101,7 @@ it("tells of a change that arrives with its two buttons, and keeps the notice th
 it("takes the notice of a change away when the host connects the changes again, as its buttons speak of the ones before", async () => {
   await app.write([notes("s1", "一")]);
   expect(app.ui.notice).toBeDefined();
-  app.ui.followChanges({ subscribe: () => () => {}, list: () => [], compare: () => undefined, takeBack: () => {} });
+  app.ui.followChanges({ subscribe: () => () => {}, list: () => [], compare: () => undefined });
   expect(app.ui.notice).toBeUndefined();
 });
 
@@ -165,44 +124,6 @@ it("opens the comparison from the notice, which then goes", async () => {
   expect(document.activeElement).toBe(root.querySelector(".pg-compare-switch"));
 });
 
-it("says in the editor's words that a change could not be taken back, until it can", async () => {
-  await app.write([notes("s2", "二")], { title: "ノートを書く" });
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(app.tools.changes, "revert").mockImplementationOnce(() => {
-    throw new Error("The host is gone.");
-  });
-  cardButton("ノートを書く", "元に戻す").click();
-  await app.settle();
-  expect(app.ui.notice).toEqual({ kind: "error", text: expect.stringContaining("元に戻せませんでした。") });
-  expect(error).toHaveBeenCalledWith("The change of the AI could not be taken back:", expect.any(Error));
-  expect(cards()).toMatchObject([{ said: [], buttons: BOTH }]);
-  cardButton("ノートを書く", "元に戻す").click();
-  await app.settle();
-  expect([notesOf(1), app.ui.notice]).toEqual(["", undefined]);
-});
-
-it("keeps the card of a layout that a slide of the person uses, says what to do, and takes it back after that", async () => {
-  await app.write([{ type: "addStandardMaster", id: "m" }], { title: "デザインを追加" });
-  const { editor } = app.ui.canvas;
-  const masterLayoutId = editor.deck.masterLayouts!.at(-1)!.id;
-  const layoutOf = (id: string | null) =>
-    expect(editor.transact({ operations: [{ type: "setSlideProps", slideId: "s1", props: { masterLayoutId: id } }] }).ok).toBe(true);
-  const before = editor.deck.slides[0]!.masterLayoutId ?? null;
-  layoutOf(masterLayoutId);
-  await app.settle();
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  cardButton("デザインを追加", "元に戻す").click();
-  await app.settle();
-  expect(app.ui.notice).toMatchObject({ kind: "error", text: expect.stringContaining("先に別のレイアウトに変えてください") });
-  expect(cards()).toMatchObject([{ title: "デザインを追加", buttons: BOTH }]);
-  layoutOf(before);
-  await app.settle();
-  cardButton("デザインを追加", "元に戻す").click();
-  await app.settle();
-  expect(app.ui.notice).toBeUndefined();
-  expect(editor.deck.masterLayouts?.some(({ id }) => id === masterLayoutId) ?? false).toBe(false);
-});
-
 it("shows the changes of the document that is open", async () => {
   const id = await app.write([notes("s2", "二")]);
   cardButton("変更", "確認する").click();
@@ -213,27 +134,6 @@ it("shows the changes of the document that is open", async () => {
   expect([cards(), dots(".pg-thumb"), root.dataset.comparing]).toEqual([[], [], undefined]);
   await app.write([notes("s1", "一")], { title: "開いたあと" });
   expect(cards()).toMatchObject([{ title: "開いたあと" }]);
-});
-
-it("warns on the card of a change that the person edited, and leads to the comparison from its notice", async () => {
-  await app.write([notes("s1", "一")], { title: "ノートを書く" });
-  const warnings = () => [...root.querySelectorAll<HTMLElement>(".pg-change-card .pg-compare-warning:not([hidden])")];
-  const toastButtons = () => [...toast()!.querySelectorAll("button")].map((button) => button.textContent);
-  expect([warnings(), toastButtons()]).toEqual([[], BOTH]);
-  // A screen reader reads a description also from a hidden node, so the button names the warning only while it shows.
-  expect(description(cardButton("ノートを書く", "元に戻す"))).toEqual(["ノートを書く"]);
-  toastButton("元に戻す").focus();
-  await type("s1", "一、人の続き");
-  expect(warnings().map((node) => node.textContent)).toEqual([WARNING]);
-  expect(warnings()[0]!.nextElementSibling).toBe(root.querySelector(".pg-change-actions"));
-  expect(description(cardButton("ノートを書く", "元に戻す"))).toEqual(["ノートを書く", WARNING]);
-  expect(description(cardButton("ノートを書く", "確認する"))).toEqual(["ノートを書く"]);
-  // The notice is still there, and the keyboard goes to the button that is left.
-  expect(toastButtons()).toEqual(["確認する"]);
-  expect(document.activeElement).toBe(toastButton("確認する"));
-  app.ui.canvas.undo();
-  await app.settle();
-  expect([warnings(), toastButtons()]).toEqual([[], BOTH]);
 });
 
 it("never covers an error that waits for the person with the notice of a change", async () => {
@@ -256,7 +156,9 @@ it("keeps the keyboard in the notice when another change takes its place, on the
 });
 
 it("shows no quotation marks around a request without words", async () => {
-  vi.spyOn(app.tools.changes, "list").mockReturnValue([{ id: "c", title: "変更", request: " ", summary: "", parts: [] }]);
+  vi.spyOn(app.tools.changes, "list").mockReturnValue([
+    { id: "c", latest: false, version: 1, title: "変更", request: " ", summary: "", parts: [] },
+  ]);
   await app.write([notes("s1", "一")]);
   expect(cards()).toMatchObject([{ title: "変更", request: undefined }]);
 });
@@ -324,4 +226,20 @@ it("ignores an older comparison reply that resolves after a newer one", async ()
   await app.settle();
   expect(root.querySelector(".pg-compare-bar-title")?.textContent).toBe("二つ目");
   expect(second!.title).toBe("二つ目");
+});
+
+it("keeps history read only and drops the notice shortcut after a later edit", async () => {
+  await app.write([notes("s2", "AI")]);
+  const stale = toastButton("元に戻す");
+  expect(root.querySelector<HTMLButtonElement>('button[aria-label="元に戻す"]')!.title).toContain("変更");
+  app.ui.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s2", props: { notes: "mine" } }] });
+  await app.settle();
+  expect(toastButton("元に戻す")).toBeUndefined();
+  stale.click();
+  await app.settle();
+  expect(notesOf(1)).toBe("mine");
+  cardButton("変更", "確認する").click();
+  await app.settle();
+  expect(root.querySelector(".pg-compare-row")?.textContent).toContain("AI");
+  expect(root.querySelector(".pg-compare-row")?.textContent).not.toContain("mine");
 });

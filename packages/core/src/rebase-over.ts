@@ -1,5 +1,5 @@
 // Puts an edit that must win on a document that changed since it was written: what a person typed while an agent's
-// change committed, or the operations that take an earlier change back. rebaseFrom refuses such an edit when both sides
+// change committed. rebaseFrom refuses such an edit when both sides
 // changed the same target. Here the edit applies wherever its target still exists, and the rest of the document keeps
 // what the other side made of it.
 

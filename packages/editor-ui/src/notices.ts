@@ -135,6 +135,11 @@ export class Notices {
       for (const button of buttons) button.remove();
       if (focused) toast.querySelector("button")?.focus({ preventScroll: true });
     }
+    // A later write can keep the same labels and change the version that Undo must check.
+    else
+      buttons.forEach((button, index) => {
+        button.onclick = actions[index]!.onclick;
+      });
     if (!again) return true;
     this.#left = durationOf(notice);
     if (!this.#held) this.#start();

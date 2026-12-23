@@ -33,7 +33,6 @@ interface Host {
   deck(): Deck;
   edit(operations: Operation[]): Promise<void>;
   /** The person takes a change back. */
-  revert(id: string): Promise<boolean>;
   undo(): Promise<void>;
   redo(): Promise<void>;
 }
@@ -49,7 +48,6 @@ function playground(deck = sample()): Host {
       const result = editor.transact({ origin: "user", operations });
       if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(" / "));
     },
-    revert: async (id) => tools.changes.revert(id),
     async undo() {
       editor.undo();
     },
@@ -73,7 +71,6 @@ function vscode(deck = sample()): Host {
     edit: async (operations) => {
       await session.apply(operations, session.editor.version);
     },
-    revert: (id) => session.revert(id),
     async undo() {
       if (at > 0) session.ingest(versions[--at]!);
     },
@@ -116,11 +113,7 @@ const text = (deck: Deck) =>
   body(deck)
     .text!.paragraphs.map((p) => p.inlines.map((inline) => ("text" in inline ? inline.text : "")).join(""))
     .join("\n");
-const slideNotes = (deck: Deck, index: number) => deck.slides[index]!.notes ?? "";
-const applied = (host: Host) => host.changes().map(({ parts }) => parts.map((part) => part.applied));
-/** What the list says about each part of each change. */
-const states = (host: Host) =>
-  host.changes().map(({ parts }) => parts.map((part) => (part.editedSince ? "edited" : part.applied ? "applied" : "taken back")).join());
+const slideNotes = (deck: Deck, index: number) => deck.slides[index]!.notes;
 
 describe.each([
   ["an Editor in the same process", playground],
@@ -159,69 +152,14 @@ describe.each([
     expect(text(host.deck())).toBe(refused ? "orig" : "AI");
   });
 
-  it("removes a write with one undo, and lists the change as taken back", async () => {
+  it("removes a write with one undo, and retains the history entry", async () => {
     const host = make();
     const before = host.deck();
     await write(host, [...AI_TEXT, ...notes("B", "agent")]);
-    expect(applied(host)).toEqual([[true, true]]);
+    const parts = host.changes()[0]!.parts;
     await host.undo();
     expect(host.deck()).toEqual(before);
-    expect(applied(host)).toEqual([[false, false]]);
-  });
-
-  it("takes a write back after the person edited beside it, as one undo step", async () => {
-    const host = make();
-    const id = await write(host, AI_TEXT);
-    await host.edit(notes("B", "human"));
-    expect(await host.revert(id)).toBe(true);
-    expect(text(host.deck())).toBe("orig");
-    expect(slideNotes(host.deck(), 1)).toBe("human");
-    await host.undo();
-    expect(text(host.deck())).toBe("AI");
-    expect(applied(host)).toEqual([[true]]);
-  });
-
-  it("brings a change back with its warning when the take-back is undone, and takes it back again with redo", async () => {
-    const host = make();
-    const id = await write(host, AI_TEXT);
-    await host.edit(typing.map((op) => ({ ...op, to: 2 }) as Operation));
-    expect(states(host)).toEqual(["edited"]);
-    await host.revert(id);
-    expect([text(host.deck()), ...states(host)]).toEqual(["orig", "taken back"]);
-    await host.undo();
-    expect([text(host.deck()), ...states(host)]).toEqual(["human", "edited"]);
-    await host.redo();
-    expect([text(host.deck()), ...states(host)]).toEqual(["orig", "taken back"]);
-    await host.undo();
-    expect(await host.revert(id)).toBe(true);
-    expect(text(host.deck())).toBe("orig");
-  });
-
-  it.each([
-    ["took back", (host: Host, id: string) => host.revert(id)],
-    ["undid", (host: Host) => host.undo()],
-  ])("lists a further write of a change that the person %s, and takes back only that write", async (_name, back) => {
-    const host = make();
-    const id = await write(host, AI_TEXT);
-    await back(host, id);
-    await host.edit(typing);
-    expect(states(host)).toEqual(["taken back"]);
-    expect(await write(host, [{ type: "setPlainText", elementId: "body", text: "human, by AI" }], undefined, id)).toBe(id);
-    expect(states(host)).toEqual(["applied"]);
-    expect(await host.revert(id)).toBe(true);
-    expect([text(host.deck()), ...states(host)]).toEqual(["human", "taken back"]);
-  });
-
-  it("does not warn of the change's own second write, nor of an edit beside it", async () => {
-    const host = make();
-    const id = await write(host, AI_TEXT);
-    await host.edit(notes("B", "human"));
-    await write(host, [{ type: "setPlainText", elementId: "body", text: "AI 2" }], undefined, id);
-    expect(states(host)).toEqual(["applied"]);
-    await host.edit(notes("B", "human again"));
-    expect(states(host)).toEqual(["applied"]);
-    await host.revert(id);
-    expect([text(host.deck()), slideNotes(host.deck(), 1)]).toEqual(["orig", "human again"]);
+    expect(host.changes()[0]!.parts).toEqual(parts);
   });
 
   it.each([1, 2, 3, 4, 5, 6])("says the same of every change each time undo and redo return to a document (seed %i)", async (seed) => {
@@ -262,21 +200,13 @@ describe.each([
         await host.redo();
         at++;
       } else {
-        if (kind === 3 && own.length) await host.revert(own[rand(own.length)]!);
-        // Each write makes a change of its own, since a further write says more about the change at every step.
-        else if (kind < 6) own.push(await write(host, randomEdit("ai")));
+        if (kind < 6) own.push(await write(host, randomEdit("ai")));
         else await host.edit(randomEdit("me"));
         if (host.deck() === before) continue;
         history.splice(++at, Infinity, said());
       }
       const now = said();
       for (const [id, parts] of history[at]!) expect(now.get(id), `step ${step}`).toBe(parts);
-      for (const { id, parts } of host.changes())
-        if (!history[at]!.has(id))
-          expect(
-            parts.filter((part) => part.applied),
-            `step ${step}`,
-          ).toEqual([]);
     }
     expect(own.length).toBeGreaterThan(5);
   });

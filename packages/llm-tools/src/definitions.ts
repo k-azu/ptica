@@ -625,20 +625,6 @@ export const EditDeckInput = Type.Object(
   { additionalProperties: false },
 );
 
-export const RevertChangeInput = Type.Object(
-  {
-    changeId: Id,
-    slideIds: Type.Optional(
-      Type.Array(Type.String(), {
-        minItems: 1,
-        uniqueItems: true,
-        description: "Take back only what the change did to these slides, and to the slides that it changed together with them.",
-      }),
-    ),
-  },
-  { additionalProperties: false },
-);
-
 export const GetExtensionsInput = Type.Object({}, { additionalProperties: false });
 
 export const RunExtensionCommandInput = Type.Object(
@@ -739,13 +725,13 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Table cellStyle contains formatting shared by all cells. " +
         "Position, dimensions, and font sizes use points. Rotation uses degrees. themes lists deck and master palettes and fonts, and slides[].theme identifies the active theme. includePalette:true includes tint, shade, and RGB values. Use a theme color such as accent1 or a palette color to follow the master. Combine includePt and includeDesigns for master and layout elements in pt.designs. " +
         "includeFonts adds selectable latin and eastAsian font families in fontCatalog. fontIssues lists fonts that may be substituted when opening the deck because they are outside the catalog or a standard PowerPoint installation. " +
-        "changes lists what agents changed recently, newest first: applied is still in the deck, and takenBack was taken back or removed since, even if a later edit wrote the same content again. Do not redo what was taken back unless the user asks.",
+        "changes lists recent historical edits, newest first, including undone edits. Read the current slides before editing.",
       input_schema: jsonSchemaOf(ReadDeckInput),
     },
     {
       name: "edit_deck",
       description:
-        "Edit the deck. The edits apply at once, all or none, and the user can undo them or take the change back later. " +
+        "Edit the deck. The edits apply at once, all or none, and the user can undo them. " +
         "What the user changed meanwhile stays. If the same content changed after you read it, by the user or by an earlier edit of yours, nothing is applied: conflicts names it and read has the calls that show it. Make them, keep what the user changed, and retry. " +
         "The version of a later result does not tell you what the user changed: only reading or rendering the content does. " +
         "Use setPlainText to replace an entire text body or replaceAllText for targeted words and numbers, optionally scoped by slideId, elementId, or cellId. Use moveBy, align, and distribute for positioning. " +
@@ -761,15 +747,9 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Use updateContent with the same point units, fontSize, and color as creation. For custom elements it updates frame and supported rotation. Read custom.data with read_deck and pass the edited full value to setCustomData to change chart data or style. composeSlide retains its layout structure. Use updateLayout with a container path to edit gap, padding, widths, columns, or child references. Use reflowSlide to remeasure. " +
         "Use addDesignContent, updateDesignContent, and removeDesignElement for master or layout elements in points. Set placeholder for placeholders. " +
         "Use point-based operations for creation, movement, dimensions, and font sizes. Percentages use %. Use the exact field names from the schema, e.g. x, y, width, height, fontSize. Low-level operations such as setElementProps and formatText use EMU and hundredths of a point. " +
-        "Pass the changeId with further edits for the same request, and also when the user corrects what that change did, even in a later conversation: read_deck lists the changes. Leave it out for a new request, even one about the same content. " +
+        "Pass the latest returned changeId for consecutive writes on one request to share one undo step. An intervening edit starts a new step and returns a new ID. Omit it for a new request. " +
         "When asked for alternatives, duplicate the slide with duplicateSlide, which places each copy right after the original, make one copy for each alternative, edit the copies and leave the original as it is, and tell the user which slides they are.",
       input_schema: editDeckAdvertised(),
-    },
-    {
-      name: "revert_change",
-      description:
-        "Take back a change that you made, when the user asks for it: all of it, or only slideIds. Slides that were changed together, such as those that share a new layout, are taken back together. Other edits stay, except those of the same content, which editedSince names. The user can undo it.",
-      input_schema: jsonSchemaOf(RevertChangeInput),
     },
     {
       name: "get_edit_schema",
