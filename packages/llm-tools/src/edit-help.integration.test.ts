@@ -181,6 +181,15 @@ it("列追加の引数と、画像注釈・登録済みグラフの実行でき�
   expect(bare.tools.definitions.find(({ name }) => name === "edit_deck")?.description).not.toContain("ptica.chart");
 });
 
+it("puts a space between the sentences of its descriptions and notes, and none at their end", () => {
+  const { tools, call } = setup();
+  const notes = ["addShape", "setElementProps"].map((type) => call("get_edit_schema", { type }).value.note as string);
+  for (const text of [...tools.definitions.map(({ description }) => description), ...notes]) {
+    expect(text).not.toMatch(/[a-z)]\.[A-Z][a-z]/u);
+    expect(text).toBe(text.trim());
+  }
+});
+
 it("answers the unknown addChart with an example that works, and with none on a host without charts", () => {
   const { call, editDeck } = setup();
   const wrongType = call("get_edit_schema", { type: "addChart" });

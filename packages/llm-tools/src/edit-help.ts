@@ -524,7 +524,7 @@ export function editHelp({ type, extension, command }: EditHelpInput, extensions
     ),
     example: examples[type as keyof typeof examples],
     ...(type === "addContent" ? { creatable: creatableEntries(extensions) } : {}),
-    note: `${note}${
+    note: `${note} ${
       entry.kind === "operation" || type === "upsertSlideMaster" || type === "upsertMasterLayout"
         ? "Lengths use EMU and font sizes use hundredths of a point."
         : "Coordinates, dimensions, and font sizes use points."

@@ -774,7 +774,7 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
     {
       name: "get_edit_schema",
       description:
-        "List available edits, custom element types, and extension commands. For a compact example with required fields, pass the exact edit name as query. A natural-language query finds relevant examples. Pass type, extension, or command for the full schema. Read-only. ",
+        "List available edits, custom element types, and extension commands. For a compact example with required fields, pass the exact edit name as query. A natural-language query finds relevant examples. Pass type, extension, or command for the full schema. Read-only.",
       input_schema: jsonSchemaOf(GetEditSchemaInput),
     },
   ];
@@ -782,7 +782,7 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
   const commands = extensions.commands();
   if (!commands.length && !extensions.capabilities().length) return cached;
   const chartHint = nativeChartCreation(extensions)
-    ? `Native editable chart example, with position and size in points: ${JSON.stringify(nativeChartExample)}.`
+    ? ` Native editable chart example, with position and size in points: ${JSON.stringify(nativeChartExample)}.`
     : "";
   const definitions: ToolDefinition[] = [
     ...cached.map((tool) => (tool.name === "edit_deck" && chartHint ? { ...tool, description: tool.description + chartHint } : tool)),
