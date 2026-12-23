@@ -2,7 +2,10 @@ import { type Deck, elementAssetIds, type Proposal, type Slide, type SlideElemen
 import type { LayoutCommand } from "@ptica/llm-tools";
 
 /** The slides that a write changes, for the view to measure their text before the write commits. */
-export type TextMeasurement = Pick<Proposal, "preview" | "changes">;
+export interface TextMeasurement {
+  preview: Deck;
+  changes: Proposal["changes"];
+}
 
 /**
  * Keeps the fonts and colors of the target slide even when the view receives the deck without its existing content.
@@ -27,7 +30,7 @@ export function viewDeck({ sections: _, ...deck }: Deck, slides: Slide[]): Deck 
 }
 
 /** What has to be measured of a write: the changed text that fits itself to its box or its box to it. Undefined for nothing. */
-export function textMeasurement(proposal: TextMeasurement): TextMeasurement | undefined {
+export function textMeasurement(proposal: Pick<Proposal, "preview" | "changes">): TextMeasurement | undefined {
   if (proposal.changes.scope === "order") return;
   const deck = proposal.preview;
   if (!deck) return;

@@ -425,7 +425,7 @@
     "export declare const MAX_BATCH_SLIDES = 30",
     "export type McpToolDefinition = { name: string; description: string; inputSchema: Record<string, unknown> }",
     "export declare class MirroredDocument",
-    "export type TextMeasurement = Pick<Proposal, \"preview\" | \"changes\">",
+    "export interface TextMeasurement { preview: Deck; changes: Proposal[\"changes\"] }",
     "export declare const TOOL_ERRORS: { \"invalid-input\": string; \"not-found\": string; \"unknown-tool\": string; \"unknown-edit\": string; \"base-unavailable\": string; \"edit-conflict\": string; \"invalid-document\": string; \"asset-not-imported\": string; \"extension-command-failed\": string; \"no-changes\": string; \"change-unknown\": string; \"editor-busy\": string; \"measurement-required\": string; \"layout-required\": string; \"invalid-layout\": string; \"invalid-edit\": string; \"invalid-target\": string; \"invalid-table\": string; \"invalid-range\": string; \"invalid-size\": string; \"invalid-region\": string; \"invalid-crop\": string; \"text-line-overlap\": string; \"duplicate-id\": string; \"placeholder-missing\": string; \"internal-error\": string; \"stale-version\": string; \"too-many-slides\": string; \"stale-write\": string; \"write-failed\": string; \"resync-required\": string; \"invalid-image\": string; \"image-unavailable\": string; \"image-changed\": string; \"document-not-open\": string; \"document-open-failed\": string; \"document-exists\": string; \"editor-not-open\": string; \"editor-closed\": string; \"editor-timeout\": string; \"not-connected\": string; \"bridge-timeout\": string; unauthorized: string }",
     "export declare const toolError: <C extends string>(code: C &(string extends C ? unknown: ToolErrorCode), error: string, details?: Record<string, unknown>)=> ToolError",
     "export declare class ToolError extends Error",
@@ -548,8 +548,6 @@
     "export declare function changeListLevel(deck: Deck, target: TextTarget, direction: -1 | 1): Operation[]",
     "export interface ChangePart { key: string; members: UnitMember[]; applied: boolean; editedSince: boolean }",
     "export interface Changes { scope: \"slides\" | \"order\" | \"deck\" | \"all\"; slides: string[]; elements: string[] }",
-    "export declare function changeState(change: AiChange, deck: Deck, standing?: Standing, before?: { deck: Deck; state: ChangeState }): ChangeState",
-    "export interface ChangeState { standing: Standing; parts: ChangePart[] }",
     "export declare function changeTableAxis(deck: Deck, id: string, axis: \"row\" | \"column\", index: number, action: \"insert\" | \"delete\", size?: number): Operation[]",
     "export declare function checkFonts(deck: Deck, options?: FontCheckOptions): FontDiagnostic[]",
     "export declare function clearTableCells(deck: Deck, id: string, range: TableRange): Operation[]",
@@ -735,7 +733,6 @@
     "export declare function resizeTableAxis(deck: Deck, id: string, axis: \"row\" | \"column\", index: number, size: number): Operation[]",
     "export declare function resizeTableAxisById(deck: Deck, id: string, axis: \"row\" | \"column\", axisId: string, size: number): Operation[]",
     "export declare function resolveColor(color: Color, theme: Theme): string",
-    "export declare function revertOperations(change: AiChange, deck: Deck, keys?: readonly string[], standing?: Standing): Operation[]",
     "export declare const Role: Type.TUnion<[Type.TLiteral<\"none\">, Type.TLiteral<\"title\">, Type.TLiteral<\"subtitle\">, Type.TLiteral<\"body\">]> export type Role = Static<typeof Role>",
     "export declare function rotateElement(deck: Deck, id: string, angle: number): Operation[]",
     "export declare function sameJson(a: unknown, b: unknown): boolean",
@@ -770,8 +767,6 @@
     "export declare const Spacing: Type.TUnion<[Type.TObject< { kind: Type.TLiteral<\"percent\">; value: Type.TInteger }>, Type.TObject< { kind: Type.TLiteral<\"points\">; value: Type.TInteger }>]> export type Spacing = Static<typeof Spacing>",
     "export declare function splitTableCell(deck: Deck, id: string, cellId: string): Operation[]",
     "export declare const standardFontCatalog: FontCatalog",
-    "export type Standing = readonly ReadonlySet<UnitMember>[]",
-    "export declare function standingWithout(change: AiChange, standing: Standing, keys?: readonly string[]): Standing",
     "export declare const TABLE_BORDER_DASHES: (\"dash\" | \"solid\" | \"sysDot\")[]",
     "export declare const TableBorder: TypeBox schema 1fbea9493e53 export type TableBorder = Static<typeof TableBorder>",
     "export type TableBorderTarget = \"all\" | \"outside\" | \"inside\" | \"top\" | \"bottom\" | \"left\" | \"right\" | \"insideHorizontal\" | \"insideVertical\"",
@@ -815,8 +810,7 @@
     "export declare function upsertSlideMaster(deck: Deck, master: SlideMaster): Operation[]",
     "export declare function validateDeck(input: unknown, model?: ModelValidation): Diagnostic[]",
     "export declare function validateOperations(input: unknown, model?: ModelValidation): Diagnostic[]",
-    "export declare function validateTemplateSet(input: unknown, model?: ModelValidation): Diagnostic[]",
-    "export declare function writtenMembers(step: AiChangeStep): ReadonlySet<UnitMember>"
+    "export declare function validateTemplateSet(input: unknown, model?: ModelValidation): Diagnostic[]"
   ],
   "@ptica/core/schema": [
     "export declare const Angle: Type.TInteger export type Angle = Static<typeof Angle>",
@@ -1289,8 +1283,6 @@
     "export declare function changeListLevel(deck: Deck, target: TextTarget, direction: -1 | 1): Operation[]",
     "export interface ChangePart { key: string; members: UnitMember[]; applied: boolean; editedSince: boolean }",
     "export interface Changes { scope: \"slides\" | \"order\" | \"deck\" | \"all\"; slides: string[]; elements: string[] }",
-    "export declare function changeState(change: AiChange, deck: Deck, standing?: Standing, before?: { deck: Deck; state: ChangeState }): ChangeState",
-    "export interface ChangeState { standing: Standing; parts: ChangePart[] }",
     "export declare function changeTableAxis(deck: Deck, id: string, axis: \"row\" | \"column\", index: number, action: \"insert\" | \"delete\", size?: number): Operation[]",
     "export declare function checkFonts(deck: Deck, options?: FontCheckOptions): FontDiagnostic[]",
     "export declare function clearTableCells(deck: Deck, id: string, range: TableRange): Operation[]",
@@ -1478,7 +1470,6 @@
     "export declare function resizeTableAxis(deck: Deck, id: string, axis: \"row\" | \"column\", index: number, size: number): Operation[]",
     "export declare function resizeTableAxisById(deck: Deck, id: string, axis: \"row\" | \"column\", axisId: string, size: number): Operation[]",
     "export declare function resolveColor(color: Color, theme: Theme): string",
-    "export declare function revertOperations(change: AiChange, deck: Deck, keys?: readonly string[], standing?: Standing): Operation[]",
     "export declare const Role: Type.TUnion<[Type.TLiteral<\"none\">, Type.TLiteral<\"title\">, Type.TLiteral<\"subtitle\">, Type.TLiteral<\"body\">]> export type Role = Static<typeof Role>",
     "export declare function rotateElement(deck: Deck, id: string, angle: number): Operation[]",
     "export declare function sameJson(a: unknown, b: unknown): boolean",
@@ -1514,8 +1505,6 @@
     "export declare const Spacing: Type.TUnion<[Type.TObject< { kind: Type.TLiteral<\"percent\">; value: Type.TInteger }>, Type.TObject< { kind: Type.TLiteral<\"points\">; value: Type.TInteger }>]> export type Spacing = Static<typeof Spacing>",
     "export declare function splitTableCell(deck: Deck, id: string, cellId: string): Operation[]",
     "export declare const standardFontCatalog: FontCatalog",
-    "export type Standing = readonly ReadonlySet<UnitMember>[]",
-    "export declare function standingWithout(change: AiChange, standing: Standing, keys?: readonly string[]): Standing",
     "export declare const TABLE_BORDER_DASHES: (\"dash\" | \"solid\" | \"sysDot\")[]",
     "export declare const TableBorder: TypeBox schema 1fbea9493e53 export type TableBorder = Static<typeof TableBorder>",
     "export type TableBorderTarget = \"all\" | \"outside\" | \"inside\" | \"top\" | \"bottom\" | \"left\" | \"right\" | \"insideHorizontal\" | \"insideVertical\"",
@@ -1559,8 +1548,7 @@
     "export declare function upsertSlideMaster(deck: Deck, master: SlideMaster): Operation[]",
     "export declare const validateDeck: (input: unknown)=> import(\"@ptica/core/app-api\").Diagnostic[]",
     "export declare const validateOperations: (input: unknown)=> import(\"@ptica/core/app-api\").Diagnostic[]",
-    "export declare const validateTemplateSet: (input: unknown)=> import(\"@ptica/core/app-api\").Diagnostic[]",
-    "export declare function writtenMembers(step: AiChangeStep): ReadonlySet<UnitMember>"
+    "export declare const validateTemplateSet: (input: unknown)=> import(\"@ptica/core/app-api\").Diagnostic[]"
   ],
   "@ptica/extension-office/ui": [
     "export declare const officeEditorExtension: typeof officeRenderExtension & Required<Pick<EditorExtension, \"ui\">>"

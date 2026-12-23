@@ -7,20 +7,15 @@ import {
   type AiChangeStep,
   type ChangeEvent,
   type ChangePart,
-  type ChangeState,
-  changeState,
   type Deck,
   type Editor,
   type Operation,
   type Proposal,
-  revertOperations,
   type Slide,
-  type Standing,
   sameJson,
-  standingWithout,
   type UnitMember,
-  writtenMembers,
 } from "@ptica/core/app-api";
+import { type ChangeState, changeState, revertOperations, type Standing, standingWithout, writtenMembers } from "@ptica/core/engine";
 import { fail } from "./tool-error.ts";
 
 /** What a change is for, as the agent says it. */

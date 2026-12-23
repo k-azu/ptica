@@ -63,7 +63,7 @@ it("表のない変更は計測せず、表のある変更ページだけを計�
   const measured = textMeasurement(
     editor.propose({ baseVersion: 0, operations: [{ type: "setElementProps", elementId: "t", props: { name: "表" } }] }),
   );
-  expect(measured?.preview?.slides.map((s) => s.id)).toEqual(["b"]);
+  expect(measured?.preview.slides.map((s) => s.id)).toEqual(["b"]);
 });
 
 it("追加・削除では既存の表を再計測せず、追加ページの表だけを対象にする", () => {
@@ -77,7 +77,7 @@ it("追加・削除では既存の表を再計測せず、追加ページの表�
   expect(textMeasurement(editor.propose({ baseVersion: 0, operations: [{ type: "deleteSlide", slideId: "old" }] }))).toBeUndefined();
   const table = createSlide("new", [createGroup("g", [createTable("new-table", createFrame(0, 0, 1000000, 1000000))])]);
   const proposal = editor.propose({ baseVersion: 0, operations: [{ type: "insertSlide", index: 1, slide: table }] });
-  expect(textMeasurement(proposal)?.preview?.slides.map((s) => s.id)).toEqual(["new"]);
+  expect(textMeasurement(proposal)?.preview.slides.map((s) => s.id)).toEqual(["new"]);
 });
 
 it("自動調整する文字の変更と親グループの変更だけを計測対象に含める", () => {
@@ -90,7 +90,7 @@ it("自動調整する文字の変更と親グループの変更だけを計測�
     const measured = textMeasurement(
       editor.propose({ baseVersion: 0, operations: [{ type: "setElementProps", elementId: id, props: { name: "変更" } }] }),
     );
-    expect(measured?.preview?.slides.map((s) => s.id)).toEqual(id === "fixed" ? undefined : ["a"]);
+    expect(measured?.preview.slides.map((s) => s.id)).toEqual(id === "fixed" ? undefined : ["a"]);
   }
 });
 
@@ -111,5 +111,5 @@ it("自動配置は変更されたページだけを再計測する", () => {
     baseVersion: 0,
     operations: [{ type: "setElementProps", elementId: "text20", props: { name: "変更" } }],
   });
-  expect(textMeasurement(proposal)?.preview?.slides.map((s) => s.id)).toEqual(["s20"]);
+  expect(textMeasurement(proposal)?.preview.slides.map((s) => s.id)).toEqual(["s20"]);
 });

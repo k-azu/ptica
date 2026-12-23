@@ -55,7 +55,6 @@ export async function layoutView(
 
 /** The operations that fit the text of a write to its boxes, or the boxes to it. */
 export async function measureView(write: TextMeasurement): Promise<Operation[]> {
-  if (!write.preview) return [];
   await document.fonts.ready;
   return deriveTextLayout(write.preview, write.changes, { document });
 }
