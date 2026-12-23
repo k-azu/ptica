@@ -79,7 +79,7 @@ export const DEFAULT_BACKGROUND: Fill = { kind: "solid", color: { kind: "theme",
  */
 export type FillEdit = (fill: Fill, id: string) => Fill;
 /** A change of a line, as {@link FillEdit}. */
-export type LineEdit = (line: Line) => Line;
+type LineEdit = (line: Line) => Line;
 
 type ImageTile = NonNullable<Extract<Fill, { kind: "image" }>["tile"]>;
 const NONE = { kind: "none" } as const;

@@ -102,14 +102,9 @@ function setProps(elements: SlideElement[], props: SettableElementProps): Operat
   return elements.map((el) => ({ type: "setElementProps", elementId: el.id, props }));
 }
 
-/** 選択のうち塗りを持つ要素へ設定する。 */
+/** Sets the fill of the selected elements that have one. */
 export function setSelectionFill(deck: Deck, ids: readonly string[], fill: Fill): Operation[] {
   return setProps(selected(deck, ids).filter(hasFill), { fill });
-}
-
-/** 選択のうち線を持つ要素へ設定する。 */
-export function setSelectionLine(deck: Deck, ids: readonly string[], line: Line): Operation[] {
-  return setProps(selected(deck, ids).filter(hasLine), { line });
 }
 
 /** 色の部分変更、または塗り・線の削除。 */
@@ -129,38 +124,9 @@ export function applyLineEdit(line: Line, edit: PaintEdit): Line {
   return { ...solidLine(line), color: line.kind === "solid" ? applyColorEdit(line.color, edit) : edit.color };
 }
 
-export function setSelectionFillEdit(deck: Deck, ids: readonly string[], edit: PaintEdit): Operation[] {
-  return selected(deck, ids)
-    .filter(hasFill)
-    .flatMap((el) => {
-      const fill = applyFillEdit(el.fill, edit);
-      return fill === el.fill ? [] : setProps([el], { fill });
-    });
-}
-
-export function setSelectionLineEdit(deck: Deck, ids: readonly string[], edit: PaintEdit): Operation[] {
-  return selected(deck, ids)
-    .filter(hasLine)
-    .flatMap((el) => {
-      const line = applyLineEdit(el.line, edit);
-      return line === el.line ? [] : setProps([el], { line });
-    });
-}
-
 /** 単色の塗り・線の不透明度だけを変える。単色でなければそのまま返す。 */
 function withSolidAlpha<T extends Fill | Line | TableBorder>(paint: T, alpha: number): T {
   return paint.kind === "solid" ? { ...paint, color: applyColorEdit(paint.color, { kind: "alpha", alpha }) } : paint;
-}
-
-/** 変更した項目だけを選択の線に重ねる。指定しなかった項目と不透明度は要素ごとに保ち、線がなければ既定の線を付ける。 */
-export function setSelectionLinePatch(deck: Deck, ids: readonly string[], patch: LinePatch): Operation[] {
-  return selected(deck, ids)
-    .filter(hasLine)
-    .flatMap((el) => {
-      const { color, ...rest } = patch;
-      const line = color ? applyLineEdit(el.line, { kind: "color", color }) : el.line;
-      return setProps([el], { line: patchLine(line, rest) });
-    });
 }
 
 /** セル罫線の部分変更。省略した項目は辺ごとに保つ。 */
