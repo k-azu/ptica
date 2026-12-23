@@ -5,16 +5,17 @@ import { afterEach, expect, it } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
 import { ZoomControl } from "./zoom-control.ts";
 
-let ui: StandardEditor;
+let ui: StandardEditor | undefined;
 let root: HTMLElement;
-function setup(): void {
+function setup(container: HTMLElement = document.body): void {
   const deck = createEmptyDeck();
   deck.slides = [createSlide("s1", [createShape("box", "rect", createFrame(0, 0, 1000000, 1000000))])];
-  root = document.body.appendChild(document.createElement("div"));
+  root = container.appendChild(document.createElement("div"));
   ui = new StandardEditor(root, { deck, fitToViewport: true });
 }
 afterEach(() => {
-  ui.dispose();
+  ui?.dispose();
+  ui = undefined;
   document.body.replaceChildren();
 });
 
@@ -22,7 +23,7 @@ const end = () => root.querySelector<HTMLElement>(".pg-footer .pg-footer-end")!;
 const select = () => end().querySelector<HTMLSelectElement>('select[aria-label="表示倍率"]')!;
 const zoomButton = (label: string) => end().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const view = () => {
-  const { zoom, fit } = ui.canvas.state.view;
+  const { zoom, fit } = ui!.canvas.state.view;
   return fit ? "fit" : zoom;
 };
 const press = (key: string, target: Element, init: KeyboardEventInit = {}) => {
@@ -50,7 +51,7 @@ it("holds the view menu and the zoom at the right end of the footer, and leaves 
   zoomButton("縮小").click();
   expect([view(), zoomButton("縮小").disabled]).toEqual([0.25, true]);
   // A zoom from elsewhere, such as a pinch, shows as it is.
-  ui.canvas.view.setZoom(1.23);
+  ui!.canvas.view.setZoom(1.23);
   expect(select().selectedOptions[0]!.textContent).toBe("123%");
 });
 
@@ -74,9 +75,17 @@ it("zooms with the keys on the canvas, in the slide list and on a button, but ne
   expect([press("0", canvas), view()]).toEqual([true, "fit"]);
   expect([press("1", canvas, { ctrlKey: true }), press("1", select()), view()]).toEqual([false, false, "fit"]);
   // A character pressed on a text box starts its text, so it does not zoom.
-  ui.canvas.insertBasic("text");
-  ui.canvas.exitMode("text");
-  expect(ui.canvas.state.selection).toHaveLength(1);
+  ui!.canvas.insertBasic("text");
+  ui!.canvas.exitMode("text");
+  expect(ui!.canvas.state.selection).toHaveLength(1);
   press("1", canvas);
-  expect([ui.canvas.state.mode.kind, view()]).toEqual(["text", "fit"]);
+  expect([ui!.canvas.state.mode.kind, view()]).toEqual(["text", "fit"]);
+});
+
+it("still zooms with the keys when the editor is mounted inside an outer dialog", () => {
+  const outer = document.body.appendChild(document.createElement("dialog"));
+  setup(outer);
+  const canvas = root.querySelector(".pg-canvas")!;
+  expect([press("1", canvas), view()]).toEqual([true, 1]);
+  expect([press("+", canvas), view()]).toEqual([true, 1.5]);
 });

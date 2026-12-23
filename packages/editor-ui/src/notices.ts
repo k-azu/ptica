@@ -36,6 +36,7 @@ export class Notices {
   #focused = false;
   #held = false;
   #current: EditorNotice | undefined;
+  #disposed = false;
 
   constructor(doc: Document) {
     this.#doc = doc;
@@ -73,6 +74,7 @@ export class Notices {
   }
 
   show(notice: EditorNotice): void {
+    if (this.#disposed) return;
     this.#current = notice;
     const error = notice.kind === "error";
     const toast = this.#doc.createElement("div");
@@ -103,6 +105,9 @@ export class Notices {
   clear(): void {
     this.#stop();
     this.#left = 0;
+    this.#pointer = false;
+    this.#focused = false;
+    this.#held = false;
     this.#current = undefined;
     this.element.replaceChildren();
   }
@@ -117,6 +122,7 @@ export class Notices {
    * Returns false when it is gone.
    */
   update(notice: EditorNotice, next: Pick<EditorNotice, "text" | "actions">, again: boolean): boolean {
+    if (this.#disposed) return false;
     const toast = this.element.firstElementChild;
     if (this.#current !== notice || !toast) return false;
     const text = toast.querySelector(".pg-notice-text")!;
@@ -126,8 +132,8 @@ export class Notices {
     if (buttons.map((button) => button.textContent).join() !== actions.map((button) => button.textContent).join()) {
       const focused = this.element.contains(this.#doc.activeElement);
       text.after(...actions);
-      if (focused) toast.querySelector("button")?.focus({ preventScroll: true });
       for (const button of buttons) button.remove();
+      if (focused) toast.querySelector("button")?.focus({ preventScroll: true });
     }
     if (!again) return true;
     this.#left = durationOf(notice);
@@ -136,7 +142,8 @@ export class Notices {
   }
 
   dispose(): void {
-    this.#stop();
+    this.#disposed = true;
+    this.clear();
     this.element.remove();
   }
 

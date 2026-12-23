@@ -18,7 +18,7 @@ export function stepZoom(zoom: number, direction: 1 | -1): number {
 
 /** The zoom that a key asks for, or undefined for any other key: + and − step, 0 fits the slide, 1 shows it at 100%. */
 export function zoomForKey(event: KeyboardEvent, zoom: number): number | "fit" | undefined {
-  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return undefined;
+  if (event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return undefined;
   switch (event.key) {
     case "+":
     case "=":

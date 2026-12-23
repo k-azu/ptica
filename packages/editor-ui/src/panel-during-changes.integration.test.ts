@@ -408,3 +408,26 @@ describe("a menu of the slide list that was open while the agent changed the sli
     expect(deck().sections!.map((section) => section.id)).toEqual(["z", "y", "x"]);
   });
 });
+
+it("does not merge the whole table when the selected cells disappear before clicking merge", () => {
+  const table = createTable("tbl", createFrame(0, 0, 2000000, 1000000), 2, 2);
+  open([table]);
+  ui.canvas.selectCells({ tableId: "tbl", anchor: table.cells[0]!.id, focus: table.cells[1]!.id });
+  const mergeButton = root.querySelector<HTMLButtonElement>('button[aria-label="セルを結合"]')!;
+  // Clear cell selection right before clicking merge (as when an external edit deletes the focused cell).
+  ui.canvas.selectCells(null);
+  mergeButton.click();
+  const updated = deck().slides[0]!.elements[0]!;
+  expect(updated.type === "table" && updated.cells.length).toBe(4);
+});
+
+it("closes the color picker when switching to another document with the same first slide ID", () => {
+  open([shape({ line: line(12700) })]);
+  ui.canvas.select(["a"]);
+  field("枠線色").click();
+  expect(root.querySelector(".pg-color-picker")).not.toBeNull();
+  const other = createEmptyDeck();
+  other.slides = [createSlide("s1", [shape({ id: "b" })])];
+  ui.replaceDocument(other, {});
+  expect(root.querySelector(".pg-color-picker")).toBeNull();
+});

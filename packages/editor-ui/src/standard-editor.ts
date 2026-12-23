@@ -155,8 +155,12 @@ export class StandardEditor {
   }
   /** The field where text is being composed. */
   private _composing: Element | undefined;
+  private _documentGeneration = 0;
   private readonly _onComposition = (event: Event): void => {
     this._composing = event.type === "compositionstart" ? (event.target as Element) : undefined;
+  };
+  private readonly _onCompositionFocusOut = (event: Event): void => {
+    if (event.target === this._composing) this._composing = undefined;
   };
   private readonly _root: HTMLElement;
   /** The options other than the fonts, which setFonts replaces. */
@@ -190,8 +194,10 @@ export class StandardEditor {
   dispose(): void {
     if (this._disposed) return;
     this._disposed = true;
+    this._composing = undefined;
     this._root.removeEventListener(PROPERTY_EDIT_END, this._propertySettled);
     for (const type of ["compositionstart", "compositionend"]) this._root.removeEventListener(type, this._onComposition);
+    this._root.removeEventListener("focusout", this._onCompositionFocusOut);
     this._doc.removeEventListener("keydown", this._onKeyDown);
     this._doc.removeEventListener("copy", this._onSlideCopy);
     this._doc.removeEventListener("cut", this._onSlideCopy);
@@ -214,9 +220,13 @@ export class StandardEditor {
         }
       }
       this._format?.releaseExtension();
-      this._notices?.dispose();
-      this._changes?.dispose();
-      this._compare?.dispose();
+      for (const teardown of [() => this._notices?.dispose(), () => this._changes?.dispose(), () => this._compare?.dispose()]) {
+        try {
+          teardown();
+        } catch (error) {
+          console.error("Failed to dispose editor component:", error);
+        }
+      }
     } finally {
       this.canvas.dispose();
       // Canvasの破棄の途中で予約された処理も残さない。
@@ -318,10 +328,13 @@ export class StandardEditor {
       }
       return;
     }
-    if (this.canvas.handleStateKey(event) || this._zoomByKey(event)) return;
+    if (this.canvas.handleStateKey(event)) return;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    if (this._list?.handleKey(event, key, event.ctrlKey || event.metaKey)) return;
-    this.canvas.handleShortcut(event);
+    if (this._list?.handleKey(event, key, event.ctrlKey || event.metaKey)) {
+      this._zoomByKey(event);
+      return;
+    }
+    if (!this.canvas.handleShortcut(event)) this._zoomByKey(event);
   };
 
   /**
@@ -330,10 +343,13 @@ export class StandardEditor {
    */
   private _zoomByKey(event: KeyboardEvent): boolean {
     if (event.defaultPrevented || this.canvas.state.mode.kind !== "select" || this.canvas.state.busy) return false;
-    if ((event.target as Element).closest('input, textarea, select, [contenteditable="true"], dialog')) return false;
+    const target = event.target instanceof this._doc.defaultView!.Element ? event.target : null;
+    if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return false;
+    const dialog = target?.closest("dialog");
+    if (dialog && this._root.contains(dialog)) return false;
     const zoom = zoomForKey(event, this.canvas.state.view.zoom);
     if (zoom === undefined) return false;
-    this.canvas.view.setZoom(zoom);
+    if (zoom === "fit" || event.key === "1" || zoom !== this.canvas.state.view.zoom) this.canvas.view.setZoom(zoom);
     event.preventDefault();
     event.stopPropagation();
     return true;
@@ -829,9 +845,17 @@ export class StandardEditor {
     root.replaceChildren(shell.header, shell.slidePanel, shell.workspace, shell.inspector, footer);
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
     for (const type of ["compositionstart", "compositionend"]) root.addEventListener(type, this._onComposition);
+    root.addEventListener("focusout", this._onCompositionFocusOut);
     this._colorPicker = new ColorPicker(root, () => themedDeck(this.canvas.editor.deck, this.canvas.state.slideId).theme, {
       mergeEdits: (key, run) => this.canvas.batch(run, { mergeKey: key }),
-      subject: () => JSON.stringify([this.canvas.state.slideId, this.canvas.state.selection]),
+      subject: () =>
+        JSON.stringify([
+          this._documentGeneration,
+          this.canvas.state.slideId,
+          this.canvas.state.selection,
+          this.canvas.state.cells,
+          this._format.inspectorScope,
+        ]),
     });
     const loadSource = options.files?.loadDocumentSource?.bind(options.files);
     const loadDocumentSource =
@@ -967,7 +991,7 @@ export class StandardEditor {
     const bubble = this._bubble;
     if (!bubble) return;
     const { gesture, mode } = this.canvas.state;
-    const busy = gesture !== null || mode.kind === "draw" || mode.kind === "crop";
+    const busy = gesture !== null || mode.kind === "draw" || mode.kind === "crop" || this._compare?.showing === true;
     const anchor = this._bubbleAnchor();
     if (!anchor || busy || !bubble.childElementCount) {
       bubble.hidden = true;
@@ -1054,9 +1078,11 @@ export class StandardEditor {
    * change back. The host keeps the changes, and gives those of the document that is open.
    */
   followChanges(source: EditorChangeSource): void {
+    if (this._disposed) return;
     this._changes?.dispose();
     this._changes?.element.remove();
     this._compare?.dispose();
+    this._list.update(this.canvas.shownDeck(), false);
     const compare = new CompareView({
       root: this._root,
       workspace: this._shell.workspace,
@@ -1104,6 +1130,7 @@ export class StandardEditor {
   }
 
   private _comparisonChanged(): void {
+    if (this._disposed) return;
     const comparing = this._compare?.showing === true;
     if (comparing && !this.canvas.state.busy) this.canvas.exitMode("text");
     // Nothing the person does may change the document that the comparison hides, whichever menu or list they reach for.
@@ -1113,7 +1140,7 @@ export class StandardEditor {
     // The AI tab shows only the details of the comparison while it holds them. A narrow comparison carries them itself,
     // and the tab keeps showing what the host put there.
     this.aside.toggleAttribute("data-comparing", comparing && this._compare?.narrow !== true);
-    if (comparing) this._bubble.hidden = true;
+    this._positionBubble();
     this._slideShown();
     this._updateCommands();
   }
@@ -1218,8 +1245,15 @@ export class StandardEditor {
         this._positionBubble();
         return;
       case "replace":
-        // A dialog works on the document it opened on, and stays through an update of it by the host.
-        if (!change.preserveView) for (const dialog of this._root.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
+        // Transient UI (dialogs, color picker, comparison, panel typing) belongs to the previous document when switching.
+        if (!change.preserveView) {
+          this._documentGeneration++;
+          this._composing = undefined;
+          for (const dialog of this._root.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
+          this._colorPicker?.close();
+          this._compare?.close();
+          this._format?.resetTransientState();
+        }
         this._list?.cancelInteractions();
         this._list?.reset(change);
         return;

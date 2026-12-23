@@ -113,3 +113,17 @@ it("keeps holding the clock for a notice that takes the place of one under the p
   vi.advanceTimersByTime(8001);
   expect(toast()).toBeNull();
 });
+
+it("auto-dismisses the next notice after a hovered notice is cleared by clicking an action", () => {
+  vi.useFakeTimers();
+  setup();
+  const notices = document.querySelector<HTMLElement>(".pg-notices")!;
+  ui.notify({ text: "「A」を反映しました。", actions: [{ label: "確認する", run: () => {} }] });
+  notices.dispatchEvent(new Event("pointerenter"));
+  // Clicking the action removes the hovered toast without firing pointerleave.
+  press("確認する");
+  expect(toast()).toBeNull();
+  ui.notify({ text: "「B」を反映しました。" });
+  vi.advanceTimersByTime(8001);
+  expect(toast()).toBeNull();
+});

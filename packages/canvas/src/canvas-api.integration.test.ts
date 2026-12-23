@@ -159,17 +159,34 @@ describe("selection and modes", () => {
   });
 
   it("refuses every edit while a host locks editing, and still undoes and redoes", () => {
-    const { editor, canvas } = mount();
+    const { editor, canvas, root } = mount();
     canvas.execute([{ type: "insertSlide", index: 3, slide: createSlide("D") }], "add");
+    canvas.select(["t"]);
     canvas.lockEditing(true);
     const before = editor.deck;
     expect(canvas.canExecute("edit")).toBe(false);
     expect(canvas.execute([{ type: "deleteSlide", slideId: "B" }], "delete")).toBe(false);
     canvas.editStructure(() => [{ type: "deleteSlide", slideId: "C" }], { label: "delete" });
-    canvas.select(["t"]);
     canvas.deleteSelection();
     canvas.copyFormat();
     expect(canvas.pasteFormat()).toBe(false);
+    // Pointer drags and arrow-key nudges must also not edit while locked.
+    const node = root.querySelector<HTMLElement>('.cx-element[data-element-id="t"]')!;
+    const pointer = (type: string, x: number) =>
+      node.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: 10 }));
+    pointer("pointerdown", 10);
+    pointer("pointermove", 60);
+    pointer("pointerup", 60);
+    canvas.handleShortcut(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    expect(editor.deck).toBe(before);
+    // Locking cancels a drag already in progress.
+    canvas.lockEditing(false);
+    pointer("pointerdown", 10);
+    pointer("pointermove", 60);
+    expect(canvas.state.gesture).toBe("move");
+    canvas.lockEditing(true);
+    expect(canvas.state.gesture).toBeNull();
+    pointer("pointerup", 60);
     expect(editor.deck).toBe(before);
     // The host undoes an edit while the lock holds, and the selection still moves.
     expect(canvas.canExecute("undo")).toBe(true);

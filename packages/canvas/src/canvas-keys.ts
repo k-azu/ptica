@@ -137,7 +137,7 @@ export class CanvasKeys {
       return true;
     }
     if ((key === "ContextMenu" || (key === "F10" && e.shiftKey)) && h.surface.contains(e.target as Node)) {
-      if (h.editing?.busy) return true;
+      if (h.editing?.busy || !h.editable()) return true;
       taken(e);
       const bounds = h.slideElement.getBoundingClientRect();
       h.openObjectMenu(bounds.left + 32, bounds.top + 32);

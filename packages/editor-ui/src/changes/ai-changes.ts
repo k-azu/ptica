@@ -37,6 +37,9 @@ export class AiChanges {
   /** The notice of the change that arrived last, while it can be on screen. */
   #notice: { id: string; notice: EditorNotice } | undefined;
   #failure: EditorNotice | undefined;
+  #compareSeq = 0;
+  #eventSeq = 0;
+  #takingBack = false;
   #disposed = false;
 
   constructor(doc: Document, options: AiChangesOptions) {
@@ -44,6 +47,7 @@ export class AiChanges {
     this.#list = new ChangeList(doc, { compare: (id) => void this.compare(id), takeBack: (id) => void this.takeBack(id) });
     this.#list.render([]);
     this.#stop = options.source.subscribe(({ arrived }) => {
+      this.#eventSeq++;
       if (arrived) this.#arrived.push(arrived);
       void this.refresh();
     });
@@ -70,9 +74,11 @@ export class AiChanges {
 
   dispose(): void {
     this.#disposed = true;
+    this.#compareSeq++;
     this.#stop();
     // Its buttons speak of the changes of this source.
     if (this.#notice) this.#options.notices.dismiss(this.#notice.notice);
+    if (this.#failure) this.#options.notices.dismiss(this.#failure);
   }
 
   /** Shows the changes as the host has them now. The events that come during a read share the one after it. */
@@ -149,20 +155,31 @@ export class AiChanges {
   /** Where taking the change back can remove later edits, the notice leads to the comparison, which has room to say so. */
   #noticeOf({ id, title, parts }: EditorChange): EditorNotice {
     const look = { label: "確認する", run: () => void this.compare(id) };
-    const takeBack = { label: "元に戻す", run: () => void this.takeBack(id).then(() => this.#options.leave()) };
+    const takeBack = {
+      label: "元に戻す",
+      run: () =>
+        void this.takeBack(id).then(() => {
+          if (!this.#disposed) this.#options.leave();
+        }),
+    };
     return { text: `「${title}」を反映しました`, actions: parts.some((part) => part.editedSince) ? [look] : [look, takeBack] };
   }
 
   /** Compares the document with what taking a change back would leave. */
   async compare(id: string): Promise<void> {
+    const seq = ++this.#compareSeq;
+    const eventSeq = this.#eventSeq;
     try {
       const comparison = await this.#options.source.compare(id);
-      if (this.#disposed) return;
+      if (this.#disposed || seq !== this.#compareSeq) return;
       if (!comparison) return this.refresh();
       if (this.#notice?.id === id) this.#options.notices.dismiss(this.#notice.notice);
       this.#options.compare.open(comparison);
       this.#succeeded();
+      // If the document changed while compare was in flight, refresh so the opened comparison catches up.
+      if (this.#eventSeq !== eventSeq) void this.refresh();
     } catch (error) {
+      if (this.#disposed || seq !== this.#compareSeq) return;
       console.error("The change of the AI could not be compared:", error);
       this.#fail(COMPARE_FAILED);
     }
@@ -170,14 +187,18 @@ export class AiChanges {
 
   /** Takes a change back, whole or only the parts with the given keys. */
   async takeBack(id: string, keys?: readonly string[]): Promise<void> {
+    if (this.#takingBack || this.#disposed) return;
+    this.#takingBack = true;
     try {
       await this.#options.source.takeBack(id, keys);
       this.#succeeded();
     } catch (error) {
       console.error("The change of the AI could not be taken back:", error);
       this.#fail(TAKE_BACK_FAILED);
+    } finally {
+      this.#takingBack = false;
     }
-    await this.refresh();
+    if (!this.#disposed) await this.refresh();
   }
 
   #succeeded(): void {

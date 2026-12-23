@@ -149,6 +149,11 @@ export class CanvasPointer {
   }
 
   private _commitDrag(session: DragSession, e: PointerEvent): void {
+    if (!this._h.editable()) {
+      session.cancel();
+      this._h.render();
+      return;
+    }
     try {
       const result = session.commit(this._point(e), !e.altKey, e.shiftKey);
       if (!result?.ok) this._h.render();
@@ -171,6 +176,7 @@ export class CanvasPointer {
     const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-handle]");
     const handleId = handle ? parseHandle(handle.dataset.handle!) : undefined;
     if (handle && handleId && !this._h.editing?.busy) {
+      if (!this._h.editable()) return;
       this._h.exitMode("text");
       const element = locateElement(this._h.editor.drawingDeck(), handle.dataset.elementId!)?.element;
       if (
@@ -209,6 +215,7 @@ export class CanvasPointer {
     const id = this._h.hit(e.target);
     const cellId = drawnCellAt(e.target)?.cellId;
     if (this._h.model.brush && !(e.target as Element | null)?.closest?.('[contenteditable="true"]')) {
+      if (!this._h.editable()) return;
       e.preventDefault();
       if (id) {
         this._h.exitMode("text");
@@ -271,6 +278,11 @@ export class CanvasPointer {
       : wholeTable || !selected
         ? [id]
         : [...this._h.model.elements.ids];
+    if (!this._h.editable()) {
+      if (e.shiftKey) this._h.select(selected ? this._h.model.elements.ids.filter((item) => item !== id) : ids);
+      else if (wholeTable || !selected) this._h.select(ids);
+      return;
+    }
     this.#setGesture({
       kind: "move",
       pointerId: e.pointerId,
