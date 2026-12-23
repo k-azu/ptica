@@ -612,3 +612,27 @@ it("keeps the card that the person asked for current when the list cannot scroll
   list.dispatchEvent(new Event("scroll"));
   expect(pressed()).toBe("s1");
 });
+
+it("keeps its keys after a press on 続きを読む, すべて元に戻す or an empty area", async () => {
+  setup();
+  const proto = Object.getPrototypeOf(document.createElement("span")) as HTMLElement;
+  vi.spyOn(proto, "scrollHeight", "get").mockReturnValue(120);
+  vi.spyOn(proto, "clientHeight", "get").mockReturnValue(54);
+  await look([notes("s1", "一つ目")], { request: "長い依頼".repeat(40) });
+  await vi.waitFor(() => expect(buttonIn(details(), "続きを読む")).toBeTruthy());
+  // A browser moves the focus to the body when the control that has it hides, so the comparison must have moved it before.
+  for (const label of ["続きを読む", "すべて元に戻す"]) {
+    const button = buttonIn(details(), label);
+    button.focus();
+    button.click();
+    await app.settle();
+    expect(button.hidden, label).toBe(true);
+    expect(document.activeElement, label).toBe(details());
+  }
+  // A press on an area without a control gives the focus to the nearest of these that holds it.
+  expect([pane().getAttribute("tabindex"), details().getAttribute("tabindex")]).toEqual(["-1", "-1"]);
+  press("h", document.activeElement!);
+  expect(pane().dataset.outlines).toBe("hidden");
+  press("Escape", document.activeElement!);
+  expect(pane().hidden).toBe(true);
+});

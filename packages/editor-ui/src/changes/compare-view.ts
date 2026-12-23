@@ -126,6 +126,8 @@ export class CompareView {
     this.#pane = this.#el("section", "pg-compare-pane");
     this.#pane.hidden = true;
     this.#pane.setAttribute("aria-label", "AI の変更を確認");
+    // A press on an area without a control gives the pane the focus, so that the keys of the comparison keep working.
+    this.#pane.tabIndex = -1;
     // The bar stays while the comparison draws its cards again, so that the switch keeps the focus it starts with.
     this.#bar = this.#el("div", "pg-compare-bar");
     this.#barPill = this.#text("span", "pg-pill pg-pill-accent", "AI の変更");

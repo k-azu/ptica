@@ -38,6 +38,8 @@ export class CompareDetails {
   constructor(doc: Document, actions: { takeBack(): void; close(): void }) {
     this.#doc = doc;
     this.element = this.#el("div", "pg-compare-details");
+    // As the pane of the comparison: a press beside the controls keeps the focus in the comparison, and so its keys.
+    this.element.tabIndex = -1;
     this.head = this.#el("div", "pg-compare-head");
     this.#heading = this.#el("div", "pg-compare-heading");
     this.#name = this.#el("h3", "pg-compare-name");
@@ -61,7 +63,7 @@ export class CompareDetails {
   measure(): void {
     for (const field of [this.#request, this.#summary]) {
       if (field.value.hasAttribute("data-expanded")) continue;
-      field.more.hidden = !(field.value.scrollHeight > field.value.clientHeight + 1);
+      this.#setHidden(field.more, field.value.scrollHeight <= field.value.clientHeight + 1);
     }
   }
 
@@ -74,7 +76,7 @@ export class CompareDetails {
     const applied = change.parts.some((part) => part.applied);
     setText(this.#name, change.title);
     this.#mark.hidden = applied;
-    this.#takeBack.hidden = !applied;
+    this.#setHidden(this.#takeBack, !applied);
     const edited = change.parts.some((part) => part.editedSince);
     this.#warning.hidden = !edited;
     if (edited) this.#takeBack.setAttribute("aria-describedby", this.#warning.id);
@@ -98,12 +100,18 @@ export class CompareDetails {
     const value = this.#el("span", "pg-compare-clamp");
     const more = this.#button("続きを読む", () => {
       value.toggleAttribute("data-expanded", true);
-      more.hidden = true;
+      this.#setHidden(more, true);
     });
     more.classList.add("pg-compare-link");
     more.hidden = true;
     node.append(name, value, more);
     return { node, value, more, text: undefined };
+  }
+
+  /** Shows or hides a button. The details take the focus of one that hides, which would go to the body of the page. */
+  #setHidden(button: HTMLButtonElement, hidden: boolean): void {
+    if (hidden && this.#doc.activeElement === button) this.element.focus({ preventScroll: true });
+    button.hidden = hidden;
   }
 
   /** Puts a text in place, folded again when it is another text. Returns whether it changed. */
@@ -112,7 +120,7 @@ export class CompareDetails {
     field.text = text;
     field.value.textContent = text ?? "";
     field.value.removeAttribute("data-expanded");
-    field.more.hidden = true;
+    this.#setHidden(field.more, true);
     return true;
   }
 
