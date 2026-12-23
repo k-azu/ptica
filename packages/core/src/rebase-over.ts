@@ -5,6 +5,7 @@
 
 import { applyOperation, type Changes, emptyChanges, getTextBody, locateElement, mergeChanges, OperationError } from "./apply.ts";
 import { selectOperations } from "./change-units.ts";
+import { coreValidation } from "./check-schemas.ts";
 import type { Operation, OperationOf } from "./drawing-operations.ts";
 import type { Deck, Section, Slide, SlideElement, TextBody } from "./drawing-view.ts";
 import { RULES } from "./edit-rules.ts";
@@ -146,14 +147,16 @@ function complete(current: Deck, operations: readonly Operation[]): Taken | unde
     if (error instanceof OperationError) return undefined;
     throw error;
   }
-  // A model with more than the basic elements, such as that of Office, can allow what these checks do not.
   const invalid = sameJson(deck, current) ? 0 : errors(deck);
   return invalid && invalid > errors(current) ? undefined : { operations: result, deck };
 }
 
+/** The editor checks what only some models allow, such as that of Office. */
+const ANY_MODEL = { ...coreValidation, acceptsFocusArea: true };
+
 function errors(deck: Deck): number {
   let count = 0;
-  for (const diagnostics of semanticChecks(deck)) count += diagnostics.filter((d) => d.severity === "error").length;
+  for (const diagnostics of semanticChecks(deck, undefined, ANY_MODEL)) count += diagnostics.filter((d) => d.severity === "error").length;
   return count;
 }
 

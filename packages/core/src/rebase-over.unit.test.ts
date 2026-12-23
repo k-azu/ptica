@@ -202,6 +202,18 @@ it("gives slides of both sides one place in the order and in the sections", () =
   ]);
 });
 
+it("takes a fill that only the model of the editor allows", () => {
+  const stops = [0, 100000].map((position) => ({ position, color: { kind: "rgb" as const, value: "FF0000" } }));
+  const focus = { left: 20000, top: 20000, right: 20000, bottom: 20000 };
+  const glow = createShape("glow", "rect", createFrame(0, 0, 900000, 300000), {
+    fill: { kind: "gradient", angle: 0, scaled: false, stops, path: { kind: "circle", focus } },
+  });
+  const insert: Operation = { type: "insertElement", slideId: "s1", parentId: null, index: 0, element: glow };
+  const start = sample();
+  const { deck, dropped } = rebaseOver(start, [insert], applyOperation(start, set("c", "other")).deck);
+  expect([locateElement(deck, "glow")?.element, dropped]).toEqual([glow, []]);
+});
+
 it("refuses operations that do not apply to the document they were written for", () => {
   const start = sample();
   const current = applyOperation(start, set("a", "other")).deck;
