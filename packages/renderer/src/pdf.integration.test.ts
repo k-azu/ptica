@@ -1,7 +1,16 @@
-import { type CustomElement, createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
+import {
+  type CustomElement,
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createSlide,
+  createTextBody,
+  createTextBox,
+} from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { expect, it } from "vitest";
+import { renderSlidePng } from "./export.ts";
 import { exportPdf } from "./pdf.ts";
 
 // happy-dom cannot load fonts, decode images or draw on a canvas. The host document stands in for those browser features
@@ -19,6 +28,8 @@ function rasterizingDocument() {
       const canvas = {
         width: 0,
         height: 0,
+        ownerDocument: document,
+        toBlob: (done: (blob: Blob) => void) => done(new Blob()),
         getContext: () => ({
           drawImage: (image: HTMLImageElement) => drawn.push(decodeURIComponent(image.src)),
           fillRect: () => {},
@@ -98,4 +109,21 @@ it("出力するページがない場合は理由を返す", async () => {
   const { document, drawn } = rasterizingDocument();
   await expect(exportPdf(deck, { document })).rejects.toThrow("No slides to export.");
   expect(drawn).toEqual([]);
+});
+
+it("leaves the prompt of an empty placeholder out of a PDF and a PNG, even with the options of an editor", async () => {
+  const deck = createEmptyDeck();
+  const title = createTextBox("title", createFrame(0, 0, 4000000, 2000000), createTextBody([createParagraph([])]), {
+    placeholder: { kind: "title" },
+  });
+  deck.slides.push(createSlide("one", [title]));
+  const { document, drawn } = rasterizingDocument();
+  const options = { document, width: 16, showPlaceholders: true, fontMetrics: () => ({ ascent: 0.8, descent: 0.2 }) };
+  await exportPdf(deck, options);
+  await renderSlidePng(deck, "one", options);
+  expect(drawn).toHaveLength(2);
+  for (const svg of drawn) {
+    expect(svg).toContain('data-element-id="title"');
+    expect(svg).not.toContain("を入力");
+  }
 });

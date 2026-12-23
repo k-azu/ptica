@@ -64,6 +64,8 @@ function duration(ms: number): string {
 
 /** 編集時の文書のスナップショットを表示する。終了時に元のフォーカスへ戻す。 */
 export function present(deck: Deck, index: number, options: RenderOptions, presentation: PresentationOptions = {}): () => void {
+  // The prompts of empty placeholders are for the person who edits.
+  options = { ...options, showPlaceholders: false };
   const doc = options.document ?? document,
     win = doc.defaultView!,
     previous = doc.activeElement as HTMLElement | null,
