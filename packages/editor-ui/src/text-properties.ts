@@ -6,6 +6,7 @@ import { fontPicker } from "./font-picker.ts";
 import { glyph, iconSegments, iconToggle, TEXT_ALIGN_ITEMS, TEXT_ANCHOR_ITEMS } from "./icon-controls.ts";
 import { decoratePropertyControls } from "./property-controls.ts";
 import { detailsBlock } from "./property-fields.ts";
+import { SPACING_UNITS } from "./units.ts";
 
 interface TextPropertyOptions {
   applyVertical?(vertical: NonNullable<TextBody["vertical"]>): void;
@@ -20,16 +21,18 @@ interface TextPropertyOptions {
   onSplitFonts?(split: boolean): void;
 }
 
-/** 同じフォームを図形・セル・文字選択に使い、変更した項目だけを適用する。 */
+/** The same form for the text of a shape, of cells and of a selection. It applies only what the person changed. */
 export function textProperties(
   parent: HTMLElement,
-  style: TextStyle,
-  paragraph: Paragraph,
-  body: TextBody,
+  /** The format of the text as it is at that moment, which can be newer than the one the fields show. */
+  format: () => { style: TextStyle; paragraph: Paragraph; body: TextBody } | null,
   theme: Theme,
   apply: (style: TextStylePatch, paragraph: Partial<Omit<Paragraph, "inlines" | "endStyle">>, anchor?: TextBody["anchor"]) => void,
   options: TextPropertyOptions = {},
 ): void {
+  const drawn = format();
+  if (!drawn) return;
+  const { style, paragraph, body } = drawn;
   const doc = parent.ownerDocument;
   const section = doc.createElement("section");
   section.className = "pg-fields";
@@ -266,11 +269,9 @@ export function textProperties(
     const edit = colorEdit(event, fields.get("color") as HTMLInputElement);
     if (edit && edit.kind !== "none") {
       dirty.delete("color");
-      if (options.applyColor) options.applyColor((own) => applyColorEdit(own, edit));
-      else {
-        style = { ...style, color: applyColorEdit(style.color, edit) };
-        apply({ color: style.color }, {});
-      }
+      const own = format();
+      if (options.applyColor) options.applyColor((color) => applyColorEdit(color, edit));
+      else if (own) apply({ color: applyColorEdit(own.style.color, edit) }, {});
       return;
     }
     const changed = new Set(
@@ -284,7 +285,8 @@ export function textProperties(
         );
       }),
     );
-    if (!changed.size) return;
+    const own = format();
+    if (!changed.size || !own) return;
     const value = (key: string) => fields.get(key)!.value;
     const patch: TextStylePatch = {},
       props: Partial<Omit<Paragraph, "inlines" | "endStyle">> = {};
@@ -303,13 +305,14 @@ export function textProperties(
     if (changed.has("characterSpacing")) patch.characterSpacing = Math.round(Number(value("characterSpacing")) * 100);
     if (changed.has("link")) patch.link = value("link").trim() ? { url: value("link").trim() } : null;
     if (changed.has("underline")) patch.underline = value("underline") as TextStyle["underline"];
-    else if (changed.has("underlineOn")) patch.underline = underlineFor(style, (fields.get("underlineOn") as HTMLInputElement).checked);
+    else if (changed.has("underlineOn")) patch.underline = underlineFor(own.style, (fields.get("underlineOn") as HTMLInputElement).checked);
     if (changed.has("align")) props.align = value("align") as Paragraph["align"];
-    if ((changed.has("spacing") || changed.has("spacingKind")) && fields.get("spacing")!.checkValidity() && value("spacing").trim())
-      props.lineSpacing = {
-        kind: value("spacingKind") as "percent" | "points",
-        value: Math.round(Number(value("spacing")) * (value("spacingKind") === "percent" ? 1000 : 100)),
-      };
+    // A new unit keeps the number, of the paragraph as it is by now unless the person typed another.
+    const kind = value("spacingKind") as "percent" | "points";
+    const { lineSpacing } = own.paragraph;
+    if (changed.has("spacing")) props.lineSpacing = { kind, value: Math.round(Number(value("spacing")) * SPACING_UNITS[kind]) };
+    else if (changed.has("spacingKind") && fields.get("spacing")!.checkValidity())
+      props.lineSpacing = { kind, value: Math.round((lineSpacing.value / SPACING_UNITS[lineSpacing.kind]) * SPACING_UNITS[kind]) };
     apply(patch, props, changed.has("anchor") ? (value("anchor") as TextBody["anchor"]) : undefined);
   });
 }

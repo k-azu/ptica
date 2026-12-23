@@ -329,7 +329,7 @@
     "export interface EditorNotice { kind?: \"info\" | \"error\"; text: string; actions?: readonly EditorNoticeAction[]; duration?: number }",
     "export interface EditorNoticeAction { label: string; run(): void }",
     "export interface EditorSdk<View extends DrawingDeck = DrawingDeck> extends RenderSdk<View> { readonly ui: readonly EditorUiExtension[]; canvasOptions(): Required<Pick<SlideCanvasOptions, \"configureRendering\" | \"customRenderers\" | \"documentCodec\" | \"adjustments\">> & Pick<SlideCanvasOptions, \"plugins\"> }",
-    "export interface EditorUiContext { readonly canvas: SlideCanvas; edit(run: ()=> Operation[], label: string): void; selectTab(elementId: string, tab: string): void }",
+    "export interface EditorUiContext { readonly canvas: SlideCanvas; edit(run: (deck: Deck)=> Operation[], label: string): void; selectTab(elementId: string, tab: string): void }",
     "export interface EditorUiCustomElement { version: number; tabs?: readonly InspectorTab[]; properties(host: HTMLElement, element: CustomElement, ui: EditorUiContext, tabs: Readonly<Record<string, HTMLElement>>): (()=> void)| undefined }",
     "export interface EditorUiElementScope { header?(host: HTMLElement, ui: EditorUiContext): void; hideStyle?: boolean; hideArrange?: boolean }",
     "export interface EditorUiElementTab { tab: InspectorTab; when(element: SlideElement): boolean; render(host: HTMLElement, element: SlideElement, ui: EditorUiContext): void }",

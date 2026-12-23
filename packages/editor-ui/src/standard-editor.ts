@@ -485,7 +485,8 @@ export class StandardEditor {
     });
     this._ui = {
       canvas: this.canvas,
-      edit: (run, label) => this.canvas.editStructure(() => this.canvas.editor.storeDrawingOperations(run()), { label }),
+      edit: (run, label) =>
+        this.canvas.editStructure(() => this.canvas.editor.storeDrawingOperations(run(this.canvas.editor.drawingDeck())), { label }),
       selectTab: (id, tab) => this._format.selectElementTab(id, tab),
     };
     this.canvas.subscribe((change) => this._canvasChanged(change));
@@ -944,7 +945,7 @@ export class StandardEditor {
         element: el,
         deck: themedDeck(this.canvas.editor.deck, this.canvas.state.slideId),
         text,
-        apply: (run, label) => this.canvas.editStructure(run, { label }),
+        apply: (run, label) => this.canvas.editStructure(() => run(this.canvas.editor.deck), { label }),
         ...(el?.type === "table" ? { tableActions: this._format.tableActions(el), tableCells: this._format.tableCellControls(el) } : {}),
         formatTextColor: (map) => this.canvas.text.formatColor(map),
         formatText: (style, paragraph, anchor) => {

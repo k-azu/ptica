@@ -23,9 +23,8 @@ import {
   moveLineEnd,
   patchLine,
   resolveColor,
+  selectionFormat,
   setElementFrame,
-  setSelectionFill,
-  setSelectionLine,
 } from "@ptica/core/engine";
 import { colorEdit, enableColorAlpha } from "./color-picker.ts";
 import {
@@ -36,9 +35,10 @@ import {
   fillKindChoice,
   patternFields,
 } from "./fill-kinds.ts";
-import { type ApplyFill, type ApplyGradient, type GradientStopState, gradientFields } from "./gradient-fields.ts";
+import { type GradientEdit, type GradientStopState, gradientFields } from "./gradient-fields.ts";
 import { iconToggle, propertyIcon, shortLabel } from "./icon-controls.ts";
 import { lineEndSizes, linePicker } from "./line-picker.ts";
+import { type ApplyEdit, elementEdit } from "./property-edit.ts";
 import { detailsBlock, PropertyFields } from "./property-fields.ts";
 import { EMU_PER_CM } from "./units.ts";
 
@@ -74,8 +74,41 @@ export const DEFAULT_SHAPE_FILL: Fill = { kind: "solid", color: { kind: "theme",
 export const DEFAULT_BACKGROUND: Fill = { kind: "solid", color: { kind: "theme", value: "lt1" } };
 
 /**
- * 塗りの色。不透明度は色のパネルで変える。色なしのときは欄を出さず、見出しの＋で既定の色を追加する。
- * set を渡すと見出しに追加・削除のボタンを置く（渡さないときは従来どおり「なし」のチェックボックス）。
+ * A change of a fill, made from the fill as it is when the change applies. id names the element or the slide that has it.
+ * A change of one kind of fill, such as the angle of a gradient, leaves a fill that became another kind as it is.
+ */
+export type FillEdit = (fill: Fill, id: string) => Fill;
+/** A change of a line, as {@link FillEdit}. */
+export type LineEdit = (line: Line) => Line;
+
+type ImageTile = NonNullable<Extract<Fill, { kind: "image" }>["tile"]>;
+const NONE = { kind: "none" } as const;
+
+/** The edit that changes the fills of the elements that have one. */
+export const fillEdit =
+  (ids: readonly string[], edit: FillEdit) =>
+  (deck: Deck): Operation[] =>
+    selectionFormat(deck, ids).elements.flatMap((el) => {
+      if (el.type !== "shape" || isLineGeometry(el.geometry)) return [];
+      const fill = edit(el.fill, el.id);
+      return fill === el.fill ? [] : [{ type: "setElementProps", elementId: el.id, props: { fill } }];
+    });
+
+/** The edit that changes the lines of the elements that have one. */
+export const lineEdit =
+  (ids: readonly string[], edit: LineEdit) =>
+  (deck: Deck): Operation[] =>
+    selectionFormat(deck, ids).elements.flatMap((el) => {
+      if (el.type !== "shape" && el.type !== "image") return [];
+      const line = edit(el.line);
+      return line === el.line ? [] : [{ type: "setElementProps", elementId: el.id, props: { line } }];
+    });
+
+const DEFAULT_TILE: ImageTile = { x: 0, y: 0, scaleX: 100000, scaleY: 100000, alignment: "tl", flip: "none" };
+
+/**
+ * The fields of a fill, with buttons in the heading that add and remove it. The color picker changes the opacity. Without
+ * a fill there are no fields. Returns the edit that a change of a field makes.
  */
 export function fillFields(
   fields: PropertyFields,
@@ -83,28 +116,30 @@ export function fillFields(
   deck: Deck,
   label: string,
   gradients: DrawingCapabilities["gradients"],
-  set?: {
-    apply: ApplyFill;
+  set: {
+    /** Applies an edit of the buttons and the gradient bar. Changes in a row with the same mergeKey are one step of undo. */
+    apply: (edit: FillEdit, mergeKey?: string) => void;
     initial: Fill;
     heading: string;
     stop?: GradientStopState;
     chooseImage?: () => void;
-    /** 複数選択で、グラデーションの変更を要素ごとに適用する。 */
-    applyGradient?: ApplyGradient;
   },
-): (event?: Event) => Fill {
-  if (set) {
-    sectionToggle(fields, set.heading, fill.kind !== "none", () => set.apply(fill.kind === "none" ? set.initial : { kind: "none" }));
-    if (fill.kind === "none") return () => fill;
-  }
-  const kindField = fields.select(
-    "fillKind",
-    "塗りの種類",
-    set?.chooseImage ? FILL_KIND_OPTIONS_WITH_IMAGE : FILL_KIND_OPTIONS,
-    fillKindChoice(fill),
+): (event?: Event) => FillEdit {
+  sectionToggle(fields, set.heading, fill.kind !== "none", () =>
+    set.apply((own) => (fill.kind !== "none" ? NONE : own.kind === "none" ? set.initial : own)),
   );
+  if (fill.kind === "none") return () => (own) => own;
+  const shownKind = fillKindChoice(fill);
+  const kindField = fields.select("fillKind", "塗りの種類", set.chooseImage ? FILL_KIND_OPTIONS_WITH_IMAGE : FILL_KIND_OPTIONS, shownKind);
   kindField.closest("label")!.classList.add("pg-field-wide");
-  if (set?.chooseImage) {
+  /** Another kind converts the fill. Without one, the fields of the kind that shows make the edit. */
+  const orConvert =
+    (edit: (event?: Event) => FillEdit) =>
+    (event?: Event): FillEdit => {
+      const kind = kindField.value as FillKindChoice;
+      return kind === shownKind ? edit(event) : (own) => convertFill(own, kind);
+    };
+  if (set.chooseImage) {
     // 種類を「画像」に変えた時点では文書を変えず、ファイルを選んでから塗りを置き換える。
     const choose = set.chooseImage;
     kindField.addEventListener(
@@ -112,14 +147,14 @@ export function fillFields(
       (event) => {
         if (kindField.value !== "image") return;
         event.stopImmediatePropagation();
-        kindField.value = fillKindChoice(fill);
+        kindField.value = shownKind;
         choose();
       },
       { capture: true },
     );
   }
   if (fill.kind === "image") {
-    if (set?.chooseImage) fields.button("画像を差し替え", set.chooseImage);
+    if (set.chooseImage) fields.button("画像を差し替え", set.chooseImage);
     const alpha = fields.input("imageAlpha", "不透明度（%）", (fill.alpha ?? 100000) / 1000, "number");
     alpha.min = "0";
     alpha.max = "100";
@@ -165,60 +200,48 @@ export function fillFields(
         fill.tile?.flip ?? "none",
       );
     });
-    if (!set) fields.input("none", `${label}なし`, false, "checkbox");
-    return () => {
-      if (!set && fields.checked("none")) return { kind: "none" };
-      if (fields.value("fillKind") !== "image") return convertFill(fill, fields.value("fillKind") as FillKindChoice);
-      const { tile: _tile, ...rest } = fill;
-      const result: Extract<Fill, { kind: "image" }> = { ...rest };
-      if (fields.dirty.has("imageAlpha")) result.alpha = Math.round(Number(fields.value("imageAlpha")) * 1000);
-      if (fields.checked("imageTile"))
-        result.tile = {
-          x: Math.round(Number(fields.value("imageTileX")) * EMU_PER_CM),
-          y: Math.round(Number(fields.value("imageTileY")) * EMU_PER_CM),
-          scaleX: Math.round(Number(fields.value("imageTileScaleX")) * 1000),
-          scaleY: Math.round(Number(fields.value("imageTileScaleY")) * 1000),
-          alignment: fields.value("imageTileAlignment") as NonNullable<typeof result.tile>["alignment"],
-          flip: fields.value("imageTileFlip") as NonNullable<typeof result.tile>["flip"],
-        };
-      return result;
-    };
+    return orConvert(() => (own) => {
+      if (own.kind !== "image") return own;
+      const changed = (key: string) => fields.dirty.has(key);
+      const alpha = changed("imageAlpha") ? { alpha: Math.round(fields.number("imageAlpha") * 1000) } : {};
+      if (![...fields.dirty].some((key) => key.startsWith("imageTile"))) return { ...own, ...alpha };
+      const { tile, ...rest } = own;
+      if (!(changed("imageTile") ? fields.checked("imageTile") : tile)) return { ...rest, ...alpha };
+      const next = { ...DEFAULT_TILE, ...tile };
+      if (changed("imageTileX")) next.x = Math.round(fields.number("imageTileX") * EMU_PER_CM);
+      if (changed("imageTileY")) next.y = Math.round(fields.number("imageTileY") * EMU_PER_CM);
+      if (changed("imageTileScaleX")) next.scaleX = Math.round(fields.number("imageTileScaleX") * 1000);
+      if (changed("imageTileScaleY")) next.scaleY = Math.round(fields.number("imageTileScaleY") * 1000);
+      if (changed("imageTileAlignment")) next.alignment = fields.value("imageTileAlignment") as ImageTile["alignment"];
+      if (changed("imageTileFlip")) next.flip = fields.value("imageTileFlip") as ImageTile["flip"];
+      return { ...rest, ...alpha, tile: next };
+    });
   }
-  if (fill.kind === "gradient" || fill.kind === "pattern") {
-    const value =
-      fill.kind === "gradient"
-        ? gradientFields(fields, fill, deck, gradients, set?.apply, set?.stop, set?.applyGradient)
-        : patternFields(fields, fill, deck, (c) => rgb(c, deck));
-    if (!set) fields.input("none", `${label}なし`, false, "checkbox");
-    return (event) => (!set && fields.checked("none") ? { kind: "none" } : value(event));
+  if (fill.kind === "gradient") {
+    const ofGradient =
+      (edit: GradientEdit): FillEdit =>
+      (own, id) =>
+        own.kind === "gradient" ? edit(own, id) : own;
+    const value = gradientFields(fields, fill, deck, gradients, (edit, mergeKey) => set.apply(ofGradient(edit), mergeKey), set.stop);
+    return orConvert((event) => ofGradient(value(event)));
   }
-  enableColorAlpha(
-    fields.input("fill", label, fill.kind === "solid" ? rgb(fill.color, deck) : "#FFFFFF", "color"),
-    fill.kind === "solid" ? fill.color : undefined,
-  );
-  if (!set)
-    fields
-      .input("none", `${label}なし`, fill.kind === "none", "checkbox")
-      .closest("label")!
-      .classList.add("pg-field-wide");
-  let current: Fill = fill;
-  return (event) => {
-    const kind = fields.value("fillKind") as FillKindChoice;
-    if (kind !== "solid") return convertFill(current, kind);
-    if (!set && fields.checked("none") && !fields.dirty.has("fill")) return { kind: "none" };
-    const edit = colorEdit(event, fields.fields.get("fill") as HTMLInputElement);
-    if (edit) current = applyFillEdit(current, edit);
-    return current;
-  };
+  if (fill.kind === "pattern") {
+    const value = patternFields(fields, fill, deck, (c) => rgb(c, deck));
+    return orConvert(() => {
+      const edit = value();
+      return (own) => (own.kind === "pattern" ? edit(own) : own);
+    });
+  }
+  const color = fields.input("fill", label, rgb(fill.color, deck), "color");
+  enableColorAlpha(color, fill.color);
+  return orConvert((event) => {
+    const edit = colorEdit(event, color);
+    return (own) => (edit ? applyFillEdit(own, edit) : own);
+  });
 }
 
-/** 位置とサイズ（線の図形では始点と終点）。配置の欄に置く。 */
-export function frameProperties(
-  parent: HTMLElement,
-  deck: Deck,
-  el: SlideElement,
-  apply: (run: () => Operation[], label: string) => void,
-): void {
+/** The position and size of an element, or the ends of a line. */
+export function frameProperties(parent: HTMLElement, el: SlideElement, apply: ApplyEdit): void {
   const can = frameCapabilities(el);
   if (el.type === "shape" && can.line) {
     const ends = lineEndpoints(el);
@@ -234,13 +257,16 @@ export function frameProperties(
         shortLabel(node, `${end === "start" ? "始" : "終"}${axis.toUpperCase()}`);
       }
     fields.onChange(() =>
-      apply(() => {
-        const end = [...fields.dirty][0]!.split(":")[0] as "start" | "end";
-        return moveLineEnd(deck, el.id, end, {
-          x: Math.round(fields.number(`${end}:x`) * EMU_PER_CM),
-          y: Math.round(fields.number(`${end}:y`) * EMU_PER_CM),
-        });
-      }, "線の端点の変更"),
+      apply(
+        elementEdit(el.id, "shape", (line, deck) => {
+          const end = [...fields.dirty][0]!.split(":")[0] as "start" | "end";
+          const point = { ...lineEndpoints(line)[end] };
+          for (const axis of ["x", "y"] as const)
+            if (fields.dirty.has(`${end}:${axis}`)) point[axis] = Math.round(fields.number(`${end}:${axis}`) * EMU_PER_CM);
+          return moveLineEnd(deck, line.id, end, point);
+        }),
+        "線の端点の変更",
+      ),
     );
     return;
   }
@@ -273,7 +299,7 @@ export function frameProperties(
     fields.parent.append(flips);
   }
   fields.onChange(() =>
-    apply(() => {
+    apply((deck) => {
       const patch: Partial<Frame> = {};
       for (const key of ["x", "y", "cx", "cy"] as const)
         if (fields.dirty.has(key)) patch[key] = Math.round(fields.number(key) * EMU_PER_CM);
@@ -290,7 +316,7 @@ export function styleProperties(
   deck: Deck,
   el: SlideElement,
   gradients: DrawingCapabilities["gradients"],
-  apply: (run: () => Operation[], label: string, mergeKey?: string) => void,
+  apply: ApplyEdit,
   stop?: GradientStopState,
   chooseFillImage?: (shape: ShapeElement) => void,
 ): void {
@@ -303,9 +329,9 @@ export function styleProperties(
       initial: DEFAULT_SHAPE_FILL,
       ...(stop ? { stop } : {}),
       ...(chooseFillImage ? { chooseImage: () => chooseFillImage(el) } : {}),
-      apply: (next, mergeKey) => apply(() => setSelectionFill(deck, [el.id], next), "塗りの変更", mergeKey),
+      apply: (edit, mergeKey) => apply(fillEdit([el.id], edit), "塗りの変更", mergeKey),
     });
-    fillSection.onChange((event) => apply(() => setSelectionFill(deck, [el.id], fill(event)), "塗りの変更"));
+    fillSection.onChange((event) => apply(fillEdit([el.id], fill(event)), "塗りの変更"));
   }
   const lineSection = new PropertyFields(parent, "線");
   // 線の図形では線を消せない（消すと見えなくなる）ので、追加・削除のボタンは図形の枠線と画像だけに置く。
@@ -319,7 +345,7 @@ export function styleProperties(
     line
       ? undefined
       : {
-          apply: (next) => apply(() => setSelectionLine(deck, [el.id], next), "線の変更"),
+          apply: (edit) => apply(lineEdit([el.id], edit), "線の変更"),
         },
   );
   if (el.type === "shape" && el.geometry === "line") {
@@ -335,17 +361,18 @@ export function styleProperties(
     );
   }
   lineSection.onChange((event) =>
-    apply(() => {
-      if (lineSection.dirty.has("routing"))
-        return [
-          {
-            type: "setElementProps",
-            elementId: el.id,
-            props: { routing: lineSection.value("routing") as NonNullable<ShapeElement["routing"]> },
-          },
-        ];
-      return setSelectionLine(deck, [el.id], lineValue(event));
-    }, "線の変更"),
+    apply(
+      lineSection.dirty.has("routing")
+        ? () => [
+            {
+              type: "setElementProps",
+              elementId: el.id,
+              props: { routing: lineSection.value("routing") as NonNullable<ShapeElement["routing"]> },
+            },
+          ]
+        : lineEdit([el.id], lineValue(event)),
+      "線の変更",
+    ),
   );
   if (el.type === "shape") {
     const handles = shapeAdjustmentHandles(el).filter((handle) => handle.kind !== "vertex");
@@ -369,14 +396,17 @@ export function styleProperties(
           input.max = String(c.max / divisor);
         }
       adjustments.onChange(() =>
-        apply(() => {
-          const values: Record<string, number> = {};
-          for (const h of handles)
-            for (const c of h.controls)
-              if (adjustments.dirty.has(c.name))
-                values[c.name] = adjustments.number(c.name) * (c.axis === "angle" ? 60000 : el.customGeometry ? 1 : 1000);
-          return setShapeAdjustments(el, values);
-        }, "図形の形状変更"),
+        apply(
+          elementEdit(el.id, "shape", (shape) => {
+            const values: Record<string, number> = {};
+            for (const h of handles)
+              for (const c of h.controls)
+                if (adjustments.dirty.has(c.name))
+                  values[c.name] = adjustments.number(c.name) * (c.axis === "angle" ? 60000 : el.customGeometry ? 1 : 1000);
+            return setShapeAdjustments(shape, values);
+          }),
+          "図形の形状変更",
+        ),
       );
       if (!el.customGeometry)
         adjustments.button("図形の調整をリセット", () =>
@@ -412,8 +442,8 @@ const LINE_ENDS = [
   ["oval", "丸"],
 ] as const;
 
-/** 変更した欄だけの線の書式。複数選択では要素ごとの線に重ねるので、変更していない項目を含めない。 */
-export function linePatch(fields: PropertyFields): LinePatch {
+/** What the changed fields say of a line. The fields that did not change are not in it. */
+function linePatch(fields: PropertyFields): LinePatch {
   const patch: LinePatch = {};
   if (fields.dirty.has("lineWidth")) patch.width = points(fields.number("lineWidth"));
   if (fields.dirty.has("dash")) patch.dash = fields.value("dash") as NonNullable<LinePatch["dash"]>;
@@ -422,7 +452,10 @@ export function linePatch(fields: PropertyFields): LinePatch {
   return patch;
 }
 
-/** 枠線の色・幅・線種・線端の欄。サイドパネルとバブルで同じ解釈にするため、変更した項目だけを元の線に重ねる。 */
+/**
+ * The color, width, dash and ends of a line, for the panel and the bubble. Returns the edit that a change of a field makes,
+ * which changes only what the person changed.
+ */
 export function lineFields(
   fields: PropertyFields,
   line: Line,
@@ -439,11 +472,13 @@ export function lineFields(
   /** 指定すると、線種と線端をこの名前の折りたたみに入れる。 */
   detailsLabel?: string,
   /** 指定すると「なし」のチェックボックスの代わりに、節の見出しに追加・削除のボタンを置く。 */
-  set?: { apply(line: Line): void },
-): (event?: Event) => Line {
+  set?: { apply(edit: LineEdit): void },
+): (event?: Event) => LineEdit {
   if (set) {
-    sectionToggle(fields, "線", line.kind !== "none", () => set.apply(line.kind === "none" ? DEFAULT_LINE : { kind: "none" }));
-    if (line.kind === "none") return () => line;
+    sectionToggle(fields, "線", line.kind !== "none", () =>
+      set.apply((own) => (line.kind !== "none" ? NONE : own.kind === "none" ? DEFAULT_LINE : own)),
+    );
+    if (line.kind === "none") return () => (own) => own;
   }
   if (labels.color !== null)
     enableColorAlpha(
@@ -473,22 +508,20 @@ export function lineFields(
         linePicker(select, key, end.type);
       }
     }
-  let current = line;
   return (event) => {
     const input = fields.fields.get("line") as HTMLInputElement | undefined;
     const edit = input && colorEdit(event, input);
-    if (edit) {
-      current = applyLineEdit(current, edit);
-      return current;
-    }
+    if (edit) return (own) => applyLineEdit(own, edit);
     if (!set && fields.checked("lineNone") && !["line", "lineWidth", "dash", "headEnd", "tailEnd"].some((key) => fields.dirty.has(key)))
-      return { kind: "none" };
-    const next = patchLine(current, linePatch(fields));
-    for (const key of ["headEnd", "tailEnd"] as const) {
-      if (!fields.dirty.has(`${key}Size`)) continue;
-      const size = lineEndSizes.find((s) => s.value === fields.value(`${key}Size`));
-      if (size) next[key] = { ...next[key], width: size.width, length: size.length };
-    }
-    return next;
+      return () => NONE;
+    return (own) => {
+      const next = patchLine(own, linePatch(fields));
+      for (const key of ["headEnd", "tailEnd"] as const) {
+        if (!fields.dirty.has(`${key}Size`)) continue;
+        const size = lineEndSizes.find((s) => s.value === fields.value(`${key}Size`));
+        if (size) next[key] = { ...next[key], width: size.width, length: size.length };
+      }
+      return next;
+    };
   };
 }

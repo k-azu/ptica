@@ -1,14 +1,18 @@
 import type { SlideCanvas } from "@ptica/canvas";
 import type { CustomElement } from "@ptica/core";
-import type { Operation, PresetGeometry, SlideElement } from "@ptica/core/app-api";
+import type { Deck, Operation, PresetGeometry, SlideElement } from "@ptica/core/app-api";
 import type { IconName } from "./editor-shell.ts";
 import type { InspectorTab } from "./inspector-parts.ts";
 
 /** What every hook of a UI extension receives. Operations are made against the drawing form (canvas.editor.drawingDeck()). */
 export interface EditorUiContext {
   readonly canvas: SlideCanvas;
-  /** Store operations made against the drawing form and apply them as one undo step. */
-  edit(run: () => Operation[], label: string): void;
+  /**
+   * Store operations made against the drawing form and apply them as one undo step. Make them from the document that run
+   * receives, which is the current one: the element that a panel was drawn from can be older, since the panel does not draw
+   * itself again while the person types in it.
+   */
+  edit(run: (deck: Deck) => Operation[], label: string): void;
   /** Select an element and open a tab of the format panel. */
   selectTab(elementId: string, tab: string): void;
 }

@@ -10,7 +10,8 @@ import { PropertyFields } from "./property-fields.ts";
 export function themeProperties(
   parent: HTMLElement,
   theme: Theme,
-  apply: (theme: Theme) => void,
+  /** Applies an edit to the theme as it is at that moment, which can be newer than the one the fields show. */
+  apply: (edit: (theme: Theme) => Theme) => void,
   title = "配色・フォント",
   fonts: FontChoiceOptions = {},
 ): void {
@@ -39,11 +40,12 @@ export function themeProperties(
       );
   fields.details("テーマの詳細", "themeDetails");
   fields.input("name", "テーマ名", theme.name);
-  fields.onChange(() => {
+  fields.onChange(() => apply(edit));
+  const edit = (own: Theme): Theme => {
     const next: Theme = {
-      ...theme,
-      colors: { ...theme.colors },
-      fonts: { major: { ...theme.fonts.major }, minor: { ...theme.fonts.minor } },
+      ...own,
+      colors: { ...own.colors },
+      fonts: { major: { ...own.fonts.major }, minor: { ...own.fonts.minor } },
     };
     if (fields.dirty.has("name")) next.name = fields.value("name");
     for (const key of Object.keys(next.colors) as (keyof Theme["colors"])[])
@@ -51,6 +53,6 @@ export function themeProperties(
     for (const role of ["major", "minor"] as const)
       for (const script of ["latin", "eastAsian"] as const)
         if (fields.dirty.has(`${role}.${script}`)) next.fonts[role][script] = fields.value(`${role}.${script}`);
-    apply(next);
-  });
+    return next;
+  };
 }

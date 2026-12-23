@@ -40,11 +40,13 @@ describe("端末のフォントの取得", () => {
   });
 });
 
+const plainFormat = () => ({ style: createTextStyle(), paragraph: createParagraph([]), body: createTextBody([]) });
+
 describe("書式の選択式フォント欄", () => {
   it("非同期の候補更新では書式を変えず、選択した項目だけを即時適用する", async () => {
     const { doc, win } = environment(),
       apply = vi.fn();
-    textProperties(doc.body, createTextStyle(), createParagraph([]), createTextBody([]), createEmptyDeck().theme, apply);
+    textProperties(doc.body, plainFormat, createEmptyDeck().theme, apply);
     const field = doc.querySelector<HTMLSelectElement>('[aria-label="日本語フォント"]')!;
     expect(field.tagName).toBe("SELECT");
     await vi.waitFor(() => expect(field.getAttribute("aria-busy")).toBe("false"));
@@ -59,7 +61,7 @@ describe("書式の選択式フォント欄", () => {
     const { doc, win } = environment(),
       theme = createEmptyDeck().theme,
       apply = vi.fn();
-    themeProperties(doc.body, theme, apply);
+    themeProperties(doc.body, theme, (edit) => apply(edit(theme)));
     const fields = doc.querySelectorAll<HTMLSelectElement>("select[data-ptica-font]");
     expect(fields).toHaveLength(4);
     const field = doc.querySelector<HTMLSelectElement>('[aria-label="本文 日本語フォント"]')!;
@@ -88,7 +90,7 @@ it.each(["Yu Gothic", "YuGothic", "游ゴシック体"])("%s を検出して共�
 it("無効な文字サイズを編集中でも横揃えだけを変更できる", () => {
   const { doc } = environment();
   const apply = vi.fn();
-  textProperties(doc.body, createTextStyle(), createParagraph([]), createTextBody([]), createEmptyDeck().theme, apply);
+  textProperties(doc.body, plainFormat, createEmptyDeck().theme, apply);
   const size = doc.querySelector<HTMLInputElement>('[aria-label="文字サイズ(pt)"]')!;
   size.value = "0";
   size.dispatchEvent(new doc.defaultView!.Event("change", { bubbles: true }));
