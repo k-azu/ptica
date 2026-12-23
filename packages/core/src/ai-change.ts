@@ -357,7 +357,7 @@ function undoing(change: AiChange, standing: Standing, own?: ReadonlySet<UnitMem
 }
 
 /** The edit that takes a change back. */
-export interface Reversal {
+interface Reversal {
   /** None when nothing of the change is left, or nothing of it can go. */
   operations: Operation[];
   /**
@@ -384,7 +384,7 @@ export function revertOperations(
 }
 
 /** The document before the last edit, with the state of the change there. */
-export interface StateBefore {
+interface StateBefore {
   deck: Deck;
   state: ChangeState;
   /** The edit took another change back, which can return the content of this one that the other had changed. */
