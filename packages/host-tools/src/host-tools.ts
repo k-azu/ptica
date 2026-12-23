@@ -296,14 +296,12 @@ async function editDeck(host: HostDocument, input: Record<string, unknown>): Pro
 /** insert_image, as an edit of edit_deck. The agent sent no edits, so an error speaks of the image rather than of an edit. */
 async function insertImage(host: HostDocument, input: InsertImage): Promise<unknown> {
   const { document: _, slideId, path, id, mode = "contain", crop, frame, ...write } = input;
-  const { deck } = host.session.editor;
-  if (!deck.slides.some((slide) => slide.id === slideId)) throw toolError("not-found", "Target slide not found.", { slideId });
   const elementId = id ?? `picture-${uniqueId()}`;
   return withImages(host, [path], async (images) => {
     const image = images.get(path)!;
     const { raster, vector } = image;
     const size = crop ? { pixelWidth: crop.width, pixelHeight: crop.height } : (vector ?? raster);
-    const rect = imageRect(deck, size, frame);
+    const rect = imageRect(host.session.editor.deck, size, frame);
     const edit =
       crop || vector
         ? {

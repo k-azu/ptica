@@ -3,15 +3,17 @@
 import { type Deck, EMU_PER_POINT, type ImageAsset } from "@ptica/core/app-api";
 import { type Static, Type } from "typebox";
 
+// The limits of edit_deck, so that an error names the fields of this tool.
+const Id = Type.String({ minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9._:-]+$" });
 const imageFields = {
-  baseVersion: Type.Integer({ minimum: 0, description: "Version of the deck that you read" }),
-  slideId: Type.String({ minLength: 1 }),
+  baseVersion: Type.Integer({ minimum: 0, description: "Version of the deck that you read, or that a later result gave" }),
+  slideId: Id,
   path: Type.String({ minLength: 1, pattern: "\\S" }),
-  id: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9._:-]+$" })),
+  id: Type.Optional(Id),
   title: Type.String({ minLength: 1, pattern: "\\S", description: "What the change does, in a few words, for the user" }),
   request: Type.Optional(Type.String()),
   summary: Type.Optional(Type.String()),
-  changeId: Type.Optional(Type.String({ description: "The change that this adds to, as in edit_deck" })),
+  changeId: Type.Optional({ ...Id, description: "The change that this adds to, as in edit_deck" }),
   mode: Type.Optional(
     Type.Enum(["contain", "cover"], {
       description:
@@ -38,8 +40,8 @@ const imageFields = {
       {
         x: Type.Number({ minimum: -16128, maximum: 16128 }),
         y: Type.Number({ minimum: -16128, maximum: 16128 }),
-        width: Type.Number({ exclusiveMinimum: 0, maximum: 4032 }),
-        height: Type.Number({ exclusiveMinimum: 0, maximum: 4032 }),
+        width: Type.Number({ minimum: 0.01, maximum: 4032 }),
+        height: Type.Number({ minimum: 0.01, maximum: 4032 }),
       },
       {
         additionalProperties: false,

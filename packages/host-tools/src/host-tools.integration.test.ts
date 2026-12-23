@@ -307,6 +307,28 @@ it("speaks of the image in an error of insert_image, which takes no edits", asyn
   expect(body.error).toMatch(/^Cannot apply the image: /u);
 });
 
+it("tells insert_image of a slide that the person deleted since the read as a conflict, and of a slide that never was", async () => {
+  const { session, staged, call } = setup();
+  await call("read_deck");
+  await session.apply([{ type: "deleteSlide", slideId: "s2" }], 0);
+  const insert = (args: object) =>
+    failure(call("insert_image", { baseVersion: 0, slideId: "s2", path: "images/photo.png", title: "Photo", ...args }));
+  expect(await insert({})).toMatchObject({
+    code: "edit-conflict",
+    conflicts: [{ code: "target-deleted", target: "slide:s2" }],
+    version: 1,
+  });
+  expect(await insert({ slideId: "missing" })).toMatchObject({ code: "not-found" });
+  // The error of a wrong value names the field of insert_image, not of the edit that the host makes of it.
+  for (const [args, path] of [
+    [{ slideId: "no ID" }, ["slideId"]],
+    [{ changeId: "no ID" }, ["changeId"]],
+    [{ frame: { x: 0, y: 0, width: 0.001, height: 10 } }, ["frame", "width"]],
+  ] as const)
+    expect(await insert(args)).toMatchObject({ code: "invalid-input", diagnostics: [{ path }] });
+  expect(staged.size).toBe(0);
+});
+
 it("fits an image into the frame that insert_image receives, as its definition describes", async () => {
   const { tools } = hostToolDefinitions(reference);
   const definition = tools.find((t) => t.name === "insert_image")!;
