@@ -89,9 +89,6 @@ export interface Proposal {
 /** The result of applying operations with their rules and hooks, checked and ready to commit. */
 type Applied = { ok: true; deck: Deck; committed: CommittedOperation[]; changes: Changes; warnings: Diagnostic[] };
 
-/** Receives the version and the document that a commit made (see Editor.accept). */
-type CommitCallback = (commit: { version: number; deck: Deck }) => void;
-
 interface HistoryEntry {
   forward: Operation[];
   inverse: Operation[];
@@ -429,7 +426,7 @@ export class Editor {
     return this.#transact(input);
   }
 
-  #transact(input: TransactionInput, prepared?: Applied, proposal?: Proposal, onCommit?: CommitCallback): TransactionResult {
+  #transact(input: TransactionInput, prepared?: Applied, proposal?: Proposal): TransactionResult {
     let applied: Applied | { ok: false; errors: Diagnostic[] };
     if (prepared) applied = prepared;
     else {
@@ -440,7 +437,6 @@ export class Editor {
     }
     if (!applied.ok) return applied;
     // 文書が変わらない変更は版と履歴に残さない。Undoが空振りせず、Redoも消えない。
-    if (onCommit && sameJson(applied.deck, this.#deck)) this.#hookGuard.run(() => onCommit({ version: this.#version, deck: this.#deck }));
     if (sameJson(applied.deck, this.#deck))
       return { ok: true, version: this.#version, changes: emptyChanges(), diagnostics: applied.warnings };
     const result = this.#commit(applied, "transact", input.origin ?? "user", {
@@ -469,12 +465,7 @@ export class Editor {
       if (this.#undo.length > this.#historyLimit) this.#undo.shift();
     }
     this.#redo = [];
-    try {
-      if (onCommit) this.#hookGuard.run(() => onCommit({ version: this.#version, deck: this.#deck }));
-    } finally {
-      // The document has changed, so the listeners hear of it even when onCommit fails.
-      this.#notify(result.event);
-    }
+    this.#notify(result.event);
     return result.public;
   }
 
@@ -556,25 +547,6 @@ export class Editor {
     return proposal;
   }
 
-  #accepting: { proposal: Proposal; onCommit: CommitCallback } | undefined;
-
-  /**
-   * Accept through the editor's usual override, recording this commit before notifying listeners.
-   * Overrides must delegate to super.accept with the same proposal. A no-op reports the current version.
-   */
-  acceptWithCommit(proposal: Proposal, onCommit: CommitCallback): TransactionResult {
-    const previous = this.#accepting;
-    this.#accepting = { proposal, onCommit };
-    try {
-      const result = this.accept(proposal);
-      if (result.ok && this.#accepting)
-        throw new OperationError("invalid-override", "Editor.accept did not delegate to super.accept with the same proposal.");
-      return result;
-    } finally {
-      this.#accepting = previous;
-    }
-  }
-
   /**
    * Commit a proposal. One that this editor issued at the current version commits its preview as it was prepared, so
    * that derive hooks do not run again, and the transaction policy checks it once more. Any other proposal, including
@@ -582,9 +554,6 @@ export class Editor {
    */
   accept(proposal: Proposal): TransactionResult {
     this.#hookGuard.assertOutside();
-    // Consume the callback before a listener can accept the same proposal again.
-    const onCommit = this.#accepting?.proposal === proposal ? this.#accepting.onCommit : undefined;
-    if (onCommit) this.#accepting = undefined;
     const current = this.#issued.get(proposal)?.version === this.#version ? proposal : this.propose(proposal.input);
     const prepared = this.#issued.get(current);
     if (!current.operations) {
@@ -607,7 +576,6 @@ export class Editor {
       },
       prepared?.version === this.#version ? prepared.applied : undefined,
       proposal,
-      onCommit,
     );
   }
 

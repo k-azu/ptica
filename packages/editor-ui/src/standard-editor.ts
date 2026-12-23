@@ -890,18 +890,18 @@ export class StandardEditor {
           }),
       };
       this._openSlideLayout = (index) => {
-        if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
+        if (this.canvas.state.busy || this._compare?.showing) return;
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions, index);
       };
       this._openLayoutChange = () => {
-        if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
+        if (this.canvas.state.busy || this._compare?.showing) return;
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions);
       };
       this._documentEdits.push(
         this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
-          if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
+          if (this.canvas.state.busy || this._compare?.showing) return;
           this.canvas.exitMode("text");
           openMasterLibrary(root, designOptions);
         }),
@@ -940,7 +940,6 @@ export class StandardEditor {
       : undefined;
     const shown =
       this._options.selectionBubble !== false &&
-      this.canvas.previewId === null &&
       !!el &&
       renderSelectionBubble(this._bubble, {
         element: el,
@@ -968,7 +967,7 @@ export class StandardEditor {
     const bubble = this._bubble;
     if (!bubble) return;
     const { gesture, mode } = this.canvas.state;
-    const busy = gesture !== null || mode.kind === "draw" || mode.kind === "crop" || this.canvas.previewId !== null;
+    const busy = gesture !== null || mode.kind === "draw" || mode.kind === "crop";
     const anchor = this._bubbleAnchor();
     if (!anchor || busy || !bubble.childElementCount) {
       bubble.hidden = true;
@@ -1040,7 +1039,7 @@ export class StandardEditor {
 
   /** 要素の選択を外し、スライドの設定を出す。ページ番号は文書の範囲の設定へ移る。 */
   showSlideSettings(section?: "page-numbering"): void {
-    if (this.canvas.previewId || this.canvas.state.busy || this._compare?.showing) return;
+    if (this.canvas.state.busy || this._compare?.showing) return;
     this._shell.showTab("design");
     this._format.showScope(section === "page-numbering" ? "document" : "slide");
     const target = section && this._format.element.querySelector<HTMLElement>(`[data-section="${section}"]`);
@@ -1223,9 +1222,6 @@ export class StandardEditor {
         if (!change.preserveView) for (const dialog of this._root.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
         this._list?.cancelInteractions();
         this._list?.reset(change);
-        return;
-      case "proposal":
-        this._shell?.showTab("ai");
         return;
       case "find-match":
         if (change.notes) this._format?.revealNotes();

@@ -11,9 +11,7 @@ import {
   ExtensionRegistry,
   migrateDeck,
   OperationError,
-  type Proposal,
   replaceMatches,
-  type TransactionResult,
 } from "@ptica/core/app-api";
 import Type from "typebox";
 import { expect, it } from "vitest";
@@ -99,17 +97,4 @@ it("names the code of an extension definition that a registry refuses", () => {
   expect(refused({ elements: [{ ...element, create: { ...create, aspectRatio: 2, defaultWidth: 0.5 } }] })).toThrow(
     coded("extension-definition"),
   );
-});
-
-it("names the code of an Editor subclass whose accept does not delegate to super.accept", () => {
-  class Copying extends Editor {
-    override accept(proposal: Proposal): TransactionResult {
-      return super.accept({ ...proposal });
-    }
-  }
-  const deck = createEmptyDeck();
-  deck.slides.push(createSlide("s", [createShape("a", "rect", createFrame(0, 0, 10, 10))]));
-  const editor = new Copying(deck);
-  const proposal = editor.propose({ baseVersion: 0, operations: [{ type: "setElementProps", elementId: "a", props: { name: "x" } }] });
-  expect(() => editor.acceptWithCommit(proposal, () => {})).toThrow(coded("invalid-override"));
 });
