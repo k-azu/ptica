@@ -160,6 +160,20 @@ describe("drawing", () => {
 });
 
 describe("text editing and composition", () => {
+  it("ends text editing after composition settles if the host locked the canvas", async () => {
+    const { canvas, root, editor } = mount();
+    canvas.startEditing("t");
+    const host = () => root.querySelector('[data-element-id="t"] .cx-text')!;
+    host().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    canvas.lockEditing(true);
+    host().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "かな" }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const before = editor.deck;
+    host().dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "Z" }));
+    expect(editor.deck).toBe(before);
+    expect([canvas.state.mode.kind, editableHosts(canvas)]).toEqual(["select", 0]);
+  });
+
   it("does not open a document while text is being composed", () => {
     const { editor, canvas, root } = mount();
     canvas.startEditing("t");

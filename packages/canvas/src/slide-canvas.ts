@@ -1888,6 +1888,7 @@ export class SlideCanvas {
       // Draw what waited during the composition and right after it. The mode may have ended in the meantime.
       onSettled: () => {
         if (this._disposed) return;
+        if (this._editingLocked) this._stopEditing();
         this._reconcileResources();
         this._render();
       },
