@@ -11,12 +11,11 @@ import {
   type Deck,
   type ImageAsset,
   type Operation,
-  proposalUnits,
   setHeaderFooter,
   setPageNumbering,
 } from "@ptica/core/engine";
 import { expect, it } from "vitest";
-import { selectOperations } from "./proposal-units.ts";
+import { changeUnits, selectOperations } from "./change-units.ts";
 
 const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
 
@@ -27,11 +26,11 @@ function setup(): Deck {
 }
 
 const apply = (deck: Deck, operations: readonly Operation[]): Deck => operations.reduce((d, op) => applyOperation(d, op).deck, deck);
-const keys = (deck: Deck, operations: Operation[]) => proposalUnits(deck, operations).map((unit) => unit.key);
+const keys = (deck: Deck, operations: Operation[]) => changeUnits(deck, operations).map((unit) => unit.key);
 
 /** The operations of the units with the given keys. */
 function select(deck: Deck, operations: Operation[], chosen: readonly string[]) {
-  const picked = new Set(proposalUnits(deck, operations).flatMap((unit) => (chosen.includes(unit.key) ? unit.operations : [])));
+  const picked = new Set(changeUnits(deck, operations).flatMap((unit) => (chosen.includes(unit.key) ? unit.operations : [])));
   return selectOperations(deck, operations, (i) => picked.has(i));
 }
 
@@ -40,12 +39,12 @@ const notes = (slideId: string, text: string): Operation => ({ type: "setSlidePr
 it("puts the operations that change one slide in that slide's unit", () => {
   const deck = setup();
   const operations: Operation[] = [notes("s1", "one"), { type: "setElementProps", elementId: "a", props: { name: "A" } }];
-  expect(proposalUnits(deck, operations)).toEqual([{ key: "slide:s1", members: ["slide:s1"], operations: [0, 1] }]);
+  expect(changeUnits(deck, operations)).toEqual([{ key: "slide:s1", members: ["slide:s1"], operations: [0, 1] }]);
 });
 
 it("keeps two slides apart and lists them in the order of the deck", () => {
   const deck = setup();
-  expect(proposalUnits(deck, [notes("s2", "two"), notes("s1", "one")])).toEqual([
+  expect(changeUnits(deck, [notes("s2", "two"), notes("s1", "one")])).toEqual([
     { key: "slide:s1", members: ["slide:s1"], operations: [1] },
     { key: "slide:s2", members: ["slide:s2"], operations: [0] },
   ]);
@@ -54,7 +53,7 @@ it("keeps two slides apart and lists them in the order of the deck", () => {
 it("ties the order of the slides to the slide that moved", () => {
   const deck = setup();
   deck.slides.push(createSlide("s3"));
-  expect(proposalUnits(deck, [{ type: "moveSlide", slideId: "s3", index: 0 }])).toEqual([
+  expect(changeUnits(deck, [{ type: "moveSlide", slideId: "s3", index: 0 }])).toEqual([
     { key: "slide:s3+order", members: ["slide:s3", "order"], operations: [0] },
   ]);
 });
@@ -62,16 +61,16 @@ it("ties the order of the slides to the slide that moved", () => {
 it("puts a change of the theme in the deck's unit", () => {
   const deck = setup();
   const theme: Operation = { type: "setDeckProps", props: { theme: { ...deck.theme, name: "Other" } } };
-  expect(proposalUnits(deck, [theme])).toEqual([{ key: "deck", members: ["deck"], operations: [0] }]);
+  expect(changeUnits(deck, [theme])).toEqual([{ key: "deck", members: ["deck"], operations: [0] }]);
 });
 
 it("merges the two slides of an element moved between them", () => {
   const deck = setup();
   const move: Operation = { type: "moveElement", elementId: "a", slideId: "s2", parentId: null, index: 0 };
-  expect(proposalUnits(deck, [move])).toEqual([{ key: "slide:s1+slide:s2", members: ["slide:s1", "slide:s2"], operations: [0] }]);
+  expect(changeUnits(deck, [move])).toEqual([{ key: "slide:s1+slide:s2", members: ["slide:s1", "slide:s2"], operations: [0] }]);
 });
 
-it("merges a new slide with the deck when it uses a layout the proposal adds", () => {
+it("merges a new slide with the deck when it uses a layout that the same operations add", () => {
   const deck = apply(setup(), addStandardMaster(createEmptyDeck(), "m", "Master"));
   const layout = createMasterLayout(deck, "m", "m.new", "New");
   const slide: Operation = {
@@ -79,7 +78,7 @@ it("merges a new slide with the deck when it uses a layout the proposal adds", (
     index: 2,
     slide: { ...createSlide("s3"), masterLayoutId: "m.new" },
   };
-  const units = proposalUnits(deck, [...layout, slide]);
+  const units = changeUnits(deck, [...layout, slide]);
   expect(units).toEqual([{ key: "slide:s3+deck", members: ["slide:s3", "deck"], operations: [...layout.map((_, i) => i), layout.length] }]);
 });
 
@@ -90,7 +89,7 @@ it("joins a new image asset to the slide that shows it, without a unit for the d
     { type: "insertAsset", index: 0, asset },
     { type: "insertElement", slideId: "s1", parentId: null, index: 1, element: createImage("pic", "img", createFrame(0, 0, 100, 100)) },
   ];
-  expect(proposalUnits(deck, operations)).toEqual([{ key: "slide:s1", members: ["slide:s1"], operations: [0, 1] }]);
+  expect(changeUnits(deck, operations)).toEqual([{ key: "slide:s1", members: ["slide:s1"], operations: [0, 1] }]);
 });
 
 it("applies the operations of one chosen unit and leaves the other slide alone", () => {
@@ -122,7 +121,7 @@ const order = (deck: Deck, operations: Operation[], chosen: string[]) => {
   return apply(deck, selected.operations).slides.map((slide) => slide.id);
 };
 
-it("puts a chosen new slide where the whole proposal showed it, without the new slide before it", () => {
+it("puts a chosen new slide where all the operations together put it, without the new slide before it", () => {
   const deck = threeSlides();
   const operations: Operation[] = [
     { type: "insertSlide", index: 1, slide: createSlide("n1") },
@@ -132,18 +131,18 @@ it("puts a chosen new slide where the whole proposal showed it, without the new 
   expect(order(deck, operations, ["slide:n2"])).toEqual(["s1", "n2", "s2", "s3"]);
 });
 
-it("moves a slide among the slides it was shown between when the new slide beside it is declined", () => {
+it("moves a slide among the slides it went between when the new slide beside it is not chosen", () => {
   const deck = threeSlides();
   const operations: Operation[] = [
     { type: "insertSlide", index: 0, slide: createSlide("n1") },
     { type: "moveSlide", slideId: "s3", index: 1 },
   ];
   expect(apply(deck, operations).slides.map((slide) => slide.id)).toEqual(["n1", "s3", "s1", "s2"]);
-  const moved = proposalUnits(deck, operations).find((unit) => unit.members.includes("order"))!;
+  const moved = changeUnits(deck, operations).find((unit) => unit.members.includes("order"))!;
   expect(order(deck, operations, [moved.key])).toEqual(["s3", "s1", "s2"]);
 });
 
-it("refuses a chosen slide whose place depends on a move the person declined", () => {
+it("refuses a chosen slide whose place depends on a move that is not chosen", () => {
   const deck = threeSlides();
   const operations: Operation[] = [
     { type: "moveSlide", slideId: "s3", index: 0 },

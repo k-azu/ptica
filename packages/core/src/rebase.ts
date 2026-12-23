@@ -87,8 +87,8 @@ export function rebase(proposal: Operation[], concurrent: CommittedOperation[], 
 
 /**
  * Rebases operations written for `start` onto `current`, whatever made the difference between them. Only the two
- * documents count, as in rebase: a proposal that builds on another proposal's preview rebases this way onto the
- * document that accepting the other one, in whole or in part, left.
+ * documents count, as in rebase. `start` can be a document that no version had, such as that of a view with edits of
+ * its own.
  */
 export function rebaseFrom(start: Deck, proposal: readonly Operation[], current: Deck): RebaseResult {
   if (!proposal.length || sameJson(start, current)) return { ok: true, operations: [...proposal] };

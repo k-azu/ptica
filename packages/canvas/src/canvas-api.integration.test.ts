@@ -171,7 +171,7 @@ describe("selection and modes", () => {
     canvas.copyFormat();
     expect(canvas.pasteFormat()).toBe(false);
     expect(editor.deck).toBe(before);
-    // The host undoes a decision while the lock holds, and the selection still moves.
+    // The host undoes an edit while the lock holds, and the selection still moves.
     expect(canvas.canExecute("undo")).toBe(true);
     canvas.undo();
     expect(editor.deck.slides.map((slide) => slide.id)).toEqual(["A", "B", "C"]);

@@ -1,6 +1,7 @@
-// The parts of a proposal that a person can accept on their own. Each unit holds the operations that change one slide,
-// the order of the slides, or the deck. Operations that cannot be separated share a unit: one operation that changes
-// two of them, and a change that another one needs to apply, such as a new slide and the layout it uses.
+// The parts of a list of operations that stand on their own, for a person who takes a change back in part. Each unit
+// holds the operations that change one slide, the order of the slides, or the deck. Operations that cannot be separated
+// share a unit: one operation that changes two of them, and a change that another one needs to apply, such as a new slide
+// and the layout it uses.
 
 import { applyOperation, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
@@ -11,7 +12,7 @@ import { changed, dependencies, type Index, index, named, type Target } from "./
 /** What a unit covers: one slide, the order of the slides, or the deck and everything shared by its slides. */
 export type UnitMember = `slide:${string}` | "order" | "deck";
 
-export interface ProposalUnit {
+export interface ChangeUnit {
   /** Stable key: the members joined with "+", slides first in deck order, then order, then deck. */
   key: string;
   /** The base units merged into this unit. Usually one. */
@@ -21,10 +22,10 @@ export interface ProposalUnit {
 }
 
 /**
- * The units of a proposal: the operations applied to `before`, grouped by what each of them changes.
- * The operations must apply to `before` in order, as a rebased proposal does.
+ * The units of operations applied to `before`, grouped by what each of them changes. The operations must apply to
+ * `before` in order.
  */
-export function proposalUnits(before: Deck, operations: readonly Operation[]): ProposalUnit[] {
+export function changeUnits(before: Deck, operations: readonly Operation[]): ChangeUnit[] {
   const steps: Index[] = [index(before)];
   let deck = before;
   for (const operation of operations) {
@@ -66,7 +67,7 @@ export function proposalUnits(before: Deck, operations: readonly Operation[]): P
     }
   }
 
-  // A page number, a footer or a date shows only as the deck's setting says, so the slots that a proposal adds or changes
+  // A page number, a footer or a date shows only as the deck's setting says, so the slots that the operations add or change
   // with the setting belong with it: one without the other shows nothing, or shows what the setting hides.
   for (const [setting, follows] of SLOT_SETTINGS) {
     if (!whole.has(`deck:${setting}`)) continue;
@@ -103,9 +104,9 @@ export function proposalUnits(before: Deck, operations: readonly Operation[]): P
 
 /**
  * Joins the units of several lists of operations that share a member, such as those of the steps of one change. The
- * documents are the ones before the first list and after the last. The keys and the order are those of proposalUnits.
+ * documents are the ones before the first list and after the last. The keys and the order are those of changeUnits.
  */
-export function joinUnits(before: Deck, after: Deck, units: readonly (readonly UnitMember[])[]): Pick<ProposalUnit, "key" | "members">[] {
+export function joinUnits(before: Deck, after: Deck, units: readonly (readonly UnitMember[])[]): Pick<ChangeUnit, "key" | "members">[] {
   const merge = new Merge();
   for (const members of units) for (const member of members) merge.union(members[0]!, member);
   const joined = new Map<UnitMember, UnitMember[]>();
@@ -202,7 +203,7 @@ function slideOf(elementId: string, at: Index): UnitMember | undefined {
 }
 
 /**
- * The unit of each asset the proposal changed: the units of the targets that depend on it in the result, merged.
+ * The unit of each asset that the operations changed: the units of the targets that depend on it in the result, merged.
  * An asset that nothing depends on belongs to the deck.
  */
 function assetUnits(changedAssets: Set<string>, result: Index, merge: Merge): Map<string, UnitMember> {
@@ -224,7 +225,7 @@ function assetUnits(changedAssets: Set<string>, result: Index, merge: Merge): Ma
   return units;
 }
 
-/** Where each slide sits in the result. A slide the proposal deleted keeps the place it had before it. */
+/** Where each slide sits in the result. A slide that the operations deleted keeps the place it had before it. */
 function slidePositions(before: Deck, after: Deck): Map<string, number> {
   const positions = new Map(after.slides.map((slide, i) => [slide.id, i]));
   for (const [i, slide] of before.slides.entries()) if (!positions.has(slide.id)) positions.set(slide.id, i - 0.5);

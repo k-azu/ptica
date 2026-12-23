@@ -4,11 +4,11 @@
 // what the other side made of it.
 
 import { applyOperation, type Changes, emptyChanges, getTextBody, locateElement, mergeChanges, OperationError } from "./apply.ts";
+import { selectOperations } from "./change-units.ts";
 import type { Operation, OperationOf } from "./drawing-operations.ts";
 import type { Deck, Section, Slide, SlideElement, TextBody } from "./drawing-view.ts";
 import { RULES } from "./edit-rules.ts";
 import { mapElementReferences, mapElements, referenceResolves, walkElements } from "./element-traits.ts";
-import { selectOperations } from "./proposal-units.ts";
 import { rebaseFrom } from "./rebase.ts";
 import { mergeSections } from "./sections.ts";
 import { semanticChecks } from "./semantics.ts";

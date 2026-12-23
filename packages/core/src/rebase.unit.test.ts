@@ -31,10 +31,10 @@ it("keeps the error of the undo as the cause when the concurrent operations are 
   );
 });
 
-it("rebases operations written on a document that no version had, such as another proposal's preview", () => {
+it("rebases operations written on a document that no version had, such as that of a view with edits of its own", () => {
   const current = createEmptyDeck();
   current.slides.push(createSlide("s1"), createSlide("s2"));
-  // The operations were written on a preview with a new slide n1, which the document never got.
+  // The operations were written on a document with a new slide n1, which the current one never got.
   const start = applyOperation(current, { type: "insertSlide", index: 1, slide: createSlide("n1") }).deck;
   const after: Operation = { type: "insertSlide", index: 2, slide: createSlide("n2") };
   const rebased = rebaseFrom(start, [after], current);

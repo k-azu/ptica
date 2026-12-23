@@ -50,7 +50,6 @@ export { migrateDeck } from "./migrate.ts";
 export * from "./object-commands.ts";
 export * from "./page-numbering.ts";
 export * from "./preset-geometry.ts";
-export * from "./proposal-units.ts";
 export * from "./quality.ts";
 export * from "./rebase.ts";
 export * from "./rebase-over.ts";

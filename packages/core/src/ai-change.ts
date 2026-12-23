@@ -5,11 +5,11 @@
 
 import { applyOperation, locateElement, OperationError } from "./apply.ts";
 import { surfaceAssetIds } from "./asset-references.ts";
+import { type ChangeUnit, changeUnits, joinUnits, type UnitMember } from "./change-units.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, MasterLayout, Slide, SlideMaster, TextBody } from "./drawing-view.ts";
 import { elementReferences, walkElements } from "./element-traits.ts";
 import { pageNumberElement } from "./page-numbering.ts";
-import { joinUnits, type ProposalUnit, proposalUnits, type UnitMember } from "./proposal-units.ts";
 import { rebaseOver } from "./rebase-over.ts";
 import { mergeSections } from "./sections.ts";
 import { memoizeOnSnapshot, sameJson } from "./snapshot.ts";
@@ -79,13 +79,13 @@ function inverseOf(step: AiChangeStep): Inverse {
   const operations = undone.map(({ op }) => op);
   // A part holds what its operations need in either direction: a new slide needs its new layout, and a deleted slide
   // that comes back needs the layout that was deleted with it.
-  const membersOf = (units: readonly ProposalUnit[]) => {
+  const membersOf = (units: readonly ChangeUnit[]) => {
     const members = new Map<number, UnitMember[]>();
     for (const unit of units) for (const i of unit.operations) members.set(i, unit.members);
     return (i: number) => members.get(i) ?? [];
   };
-  const forward = membersOf(proposalUnits(step.before, step.operations));
-  const backward = membersOf(proposalUnits(step.after, operations));
+  const forward = membersOf(changeUnits(step.before, step.operations));
+  const backward = membersOf(changeUnits(step.after, operations));
   const members = undone.map(({ op, from }, i) => {
     if (followsSlides(op, step)) return undefined;
     const both = [...forward(from), ...backward(i)];
@@ -209,7 +209,7 @@ function followsSlides(op: Operation, { before, after, operations }: AiChangeSte
   return from!.size === to!.size && [...from!].every(([id, name]) => to!.get(id) === name);
 }
 
-type Part = Pick<ProposalUnit, "key" | "members">;
+type Part = Pick<ChangeUnit, "key" | "members">;
 
 const joined = new WeakMap<AiChange, Part[]>();
 
