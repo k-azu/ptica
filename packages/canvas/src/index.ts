@@ -27,5 +27,6 @@ export type { CanvasDocumentCodec, CanvasDocumentData } from "./document-codec.t
 export { createDocumentEditor, type DocumentEditorOptions } from "./document-editor.ts";
 export { type FontChoice, type FontChoiceOptions, getFontChoices, queryLocalFontFamilies } from "./fonts.ts";
 export { imageMatchesAsset, readImageFile, readInsertableImage } from "./image-file.ts";
+export { whenPersonIdle } from "./person-idle.ts";
 export type { CanvasPlugin, CanvasPluginContext, CanvasPluginInstance, CanvasPluginUpdate } from "./plugins.ts";
 export { SlideCanvas } from "./slide-canvas.ts";
