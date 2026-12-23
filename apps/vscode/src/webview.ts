@@ -256,6 +256,8 @@ function tellLost(mirror: MirroredDocument): void {
 function install(state: Snapshot): void {
   extensions.assertCapabilities(state.extensions);
   receiveImages(state.images);
+  // As the document arrives. The view can show it much later, and an error since then must stay.
+  if (!sync.lost) clearError();
   if (ui && sync.document) {
     // The host sends its documents in their order, but a snapshot that waits outlives the ones before it.
     if (state.version < (sync.snapshot?.version ?? sync.document.version)) return;
@@ -330,7 +332,6 @@ function open(state: Snapshot): void {
 /** Shows what a snapshot holds besides the document, once the view shows the document. */
 function installRest(state: Snapshot): void {
   standardUi?.setFileState({ title: state.title, dirty: state.dirty });
-  if (!sync.lost) clearError();
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
   let receiving = false;

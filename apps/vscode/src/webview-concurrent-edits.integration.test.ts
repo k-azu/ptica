@@ -208,6 +208,24 @@ it("drops an edit that the host does not take, and keeps the one after it", asyn
   expect([shown("a"), shown("b")]).toEqual(["Hello", "Other2"]);
 });
 
+it("keeps the reason why an edit was refused in view when the person drags as it arrives", async () => {
+  const propose = host.session.editor.propose.bind(host.session.editor);
+  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({ ...propose(input), preview: null, operations: null }));
+  edit("a");
+  type("1");
+  editable()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  pointer("pointerdown", shape("b"), 10);
+  pointer("pointermove", shape("b"), 60);
+  await settle();
+  expect(errors()).toBe("Invalid operation.");
+  // The document that came with the refusal shows only now.
+  pointer("pointerup", shape("b"), 60);
+  await settle();
+  expect(shown("a")).toBe("Hello");
+  expect(host.frameX("b")).toBeGreaterThan(0);
+  expect(errors()).toBe("Invalid operation.");
+});
+
 it("lands an agent's write while the person types elsewhere, and one undo removes it alone", async () => {
   edit("a");
   type("1");
