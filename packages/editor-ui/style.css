@@ -14,9 +14,11 @@ body {
   --pg-surface: var(--vscode-sideBar-background, #fafafb);
   --pg-field: var(--vscode-input-background, #f2f3f6);
   --pg-text: var(--vscode-foreground, #262834);
-  --pg-muted: var(--vscode-descriptionForeground, #777985);
+  --pg-muted: var(--vscode-descriptionForeground, #666874);
   --pg-border: var(--vscode-panel-border, #e8e9ef);
   --pg-accent: #7861e9;
+  --pg-accent-text: #5b45cf;
+  --pg-danger: #c23d4c;
   --pg-selected: color-mix(in srgb, var(--pg-accent) 12%, var(--pg-bg));
   color: var(--pg-text);
   background: var(--pg-bg);
@@ -27,7 +29,7 @@ body {
   --pg-slide-nav-inset: 0px;
   --pg-right: 280px;
   display: grid;
-  grid-template: "header header header" 54px "slides workspace inspector" minmax(0, 1fr) "footer footer footer" 28px / var(--pg-left) minmax(
+  grid-template: "header header header" 54px "slides workspace inspector" minmax(0, 1fr) "slides footer inspector" 28px / var(--pg-left) minmax(
       0,
       1fr
     ) var(--pg-right);
@@ -336,7 +338,8 @@ body {
 }
 .ptica-editor .pg-primary,
 .pg-review .pg-primary {
-  background: var(--pg-accent);
+  /* The accent itself gives white text 4.48:1; a touch darker reaches 4.5:1. */
+  background: color-mix(in srgb, var(--pg-accent) 95%, #000);
   color: #fff;
   padding-inline: 16px;
   font-weight: 600;
@@ -461,7 +464,7 @@ body {
   text-decoration: line-through;
 }
 .pg-thumb[aria-current="true"] .pg-thumb-number {
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   font-weight: 700;
 }
 .pg-workspace {
@@ -543,7 +546,7 @@ body {
 }
 .ptica-editor .pg-slide-pin[aria-pressed="true"] {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 .pg-stage {
   grid-area: 1 / 1;
@@ -641,24 +644,20 @@ body {
   top: auto;
   bottom: calc(100% + 14px);
 }
-.pg-dock > .pg-menu .pg-menu-panel {
-  top: auto;
-  bottom: calc(100% + 9px);
-  left: auto;
-  right: 0;
-}
 .pg-toolbar .pg-menu-panel :is(button, summary) {
   flex-direction: row;
   font-size: 12px;
 }
+.pg-footer-end .pg-menu-panel {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: auto;
+  right: 0;
+  color: var(--pg-text);
+}
 .pg-toolbar .pg-menu:last-child .pg-menu-panel {
   left: auto;
   right: 0;
-}
-.pg-dock > select {
-  max-width: 115px;
-  font-size: 11px;
-  background: transparent;
 }
 .pg-inspector {
   grid-area: inspector;
@@ -686,7 +685,7 @@ body {
 }
 .pg-tab[aria-selected="true"] {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 .pg-tab-panel {
   padding: 16px;
@@ -1089,7 +1088,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-entry.error,
 .pg-entry.tool.error {
-  color: #d74455;
+  color: var(--pg-danger);
 }
 .pg-entry pre {
   margin: 6px 0 0;
@@ -1115,7 +1114,7 @@ input[data-color-alpha]::-moz-color-swatch {
   color: var(--pg-text);
 }
 .pg-proposal-conflict {
-  color: #d74455;
+  color: var(--pg-danger);
 }
 .pg-manual summary {
   font-size: 11px;
@@ -1127,7 +1126,7 @@ input[data-color-alpha]::-moz-color-swatch {
   padding-top: 14px;
 }
 .pg-eyebrow {
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -1171,7 +1170,7 @@ input[data-color-alpha]::-moz-color-swatch {
   font-size: 10px;
 }
 .pg-status[data-error] {
-  color: #d74455;
+  color: var(--pg-danger);
 }
 .pg-review {
   min-height: 100vh;
@@ -1180,7 +1179,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-review button[aria-pressed="true"] {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 .pg-review select {
   min-height: 32px;
@@ -1402,7 +1401,8 @@ input[data-color-alpha]::-moz-color-swatch {
   }
   .pg-slide-panel {
     position: absolute;
-    top: 54px;
+    /* Placed in its own grid area, which reaches from the header down past the footer. */
+    top: 0;
     bottom: 28px;
     left: 0;
     width: 196px;
@@ -1415,9 +1415,6 @@ input[data-color-alpha]::-moz-color-swatch {
   .pg-document-title {
     --pg-title-max: 90px;
   }
-  .pg-dock > select {
-    max-width: 80px;
-  }
 }
 @media (max-width: 640px) {
   .ptica-editor {
@@ -1425,7 +1422,7 @@ input[data-color-alpha]::-moz-color-swatch {
   }
   .pg-inspector {
     position: absolute;
-    top: 54px;
+    top: 0;
     bottom: 28px;
     right: 0;
     width: min(280px, 85vw);
@@ -1597,7 +1594,7 @@ input[data-color-alpha]::-moz-color-swatch {
   cursor: grab;
 }
 .pg-section-title[aria-pressed="true"] {
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   font-weight: 700;
 }
 .pg-section-name {
@@ -1818,7 +1815,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-menu[open] > summary {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 .pg-master-actions {
   padding: 6px 0;
@@ -1872,7 +1869,7 @@ input[data-color-alpha]::-moz-color-swatch {
   font-weight: 500;
 }
 .pg-fields[data-interacting="true"] .pg-extension-mode {
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   background: var(--pg-selected);
 }
 .pg-extension-error {
@@ -1959,7 +1956,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .ptica-editor .pg-toggle:has(input:checked) {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   box-shadow: inset 0 0 0 1px var(--pg-accent);
 }
 .ptica-editor .pg-toggle:has(input:focus-visible) {
@@ -2212,7 +2209,7 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .ptica-editor .pg-color-none[aria-pressed="true"] {
   border-color: var(--pg-accent);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 
 /* 節の中の詳細設定（折りたたみ） */
@@ -2552,7 +2549,7 @@ input[data-color-alpha]::-moz-color-swatch {
   justify-self: start;
   min-height: 20px;
   padding: 0 2px;
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
   font-size: 11px;
 }
 .pg-field-status {
@@ -2851,7 +2848,7 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-toolbar button[aria-pressed="true"],
 .pg-bubble button[aria-pressed="true"] {
   background: var(--pg-selected);
-  color: var(--pg-accent);
+  color: var(--pg-accent-text);
 }
 .pg-menu-panel > button[aria-pressed="true"]::after {
   /* 状態は aria-pressed が伝えるので、印は読み上げの名前に含めない。 */
@@ -2864,9 +2861,11 @@ input[data-color-alpha]::-moz-color-swatch {
   background: var(--pg-accent);
 }
 
-/* VSCodeの暗い配色では、チェックボックス・選択欄の一覧・スクロールバーなどOS標準の部品も暗くする。 */
+/* In VS Code's dark themes, darken the native parts too (checkboxes, select lists, scroll bars), and lighten the accent and error text so they keep 4.5:1 on a dark background. */
 body.vscode-dark :is(.ptica-editor, .pg-review),
 body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .pg-review) {
+  --pg-accent-text: color-mix(in srgb, var(--pg-accent) 60%, #fff);
+  --pg-danger: color-mix(in srgb, #d74455 75%, #fff);
   color-scheme: dark;
 }
 
@@ -2906,28 +2905,37 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) :is(.ptica-editor, .p
   opacity: 0.35;
   cursor: default;
 }
-#error:not(:empty) {
-  position: fixed;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 85%;
-  padding: 10px 16px;
-  background: #a12835;
-  color: #fff;
-  border-radius: 8px;
-  z-index: 100;
+/* The right end of the footer: − 画面に合わせる +, after what else the footer offers. */
+.pg-footer-end {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-#error button {
   flex: none;
-  padding: 2px 10px;
-  border: 1px solid rgb(255 255 255 / 60%);
-  border-radius: 6px;
-  background: transparent;
+  gap: 6px;
+  margin-left: auto;
+}
+.pg-zoom {
+  display: flex;
+  align-items: center;
+}
+.ptica-editor .pg-footer-end > button,
+.ptica-editor .pg-footer-end > .pg-menu > summary,
+.ptica-editor .pg-footer-end > .pg-zoom > * {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 11px;
   color: inherit;
-  font: inherit;
-  cursor: pointer;
+  background: transparent;
+}
+/* 表示 ▾ */
+.ptica-editor .pg-footer-end .pg-menu > summary {
+  flex-direction: row-reverse;
+  gap: 2px;
+}
+.ptica-editor .pg-footer-end summary svg {
+  width: 12px;
+  height: 12px;
+}
+.ptica-editor .pg-footer-end .pg-zoom select {
+  max-width: 118px;
+  padding-inline: 4px;
 }

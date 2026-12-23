@@ -47,6 +47,7 @@ import { present } from "./presentation.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
 import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
+import { ZoomControl, zoomForKey } from "./zoom-control.ts";
 
 export type StandardEditorFileActions = {
   newDocument?(): void;
@@ -162,7 +163,7 @@ export class StandardEditor {
   private _slideImport!: SlideImport;
   private _openSlideLayout?: (index: number) => void;
   private _openLayoutChange?: () => void;
-  private _zoomSelect!: HTMLSelectElement;
+  private _zoom!: ZoomControl;
   private _buttons!: Record<"undo" | "redo" | "delete", HTMLButtonElement>;
 
   dispose(): void {
@@ -173,6 +174,8 @@ export class StandardEditor {
     this._doc.removeEventListener("copy", this._onSlideCopy);
     this._doc.removeEventListener("cut", this._onSlideCopy);
     this._doc.removeEventListener("paste", this._onSlidePaste);
+    this._root.removeEventListener("dragover", this._onFileDragOver);
+    this._root.removeEventListener("drop", this._onFileDrop);
     this._title?.dispose();
     if (this._bubbleFrame !== undefined) this._doc.defaultView?.cancelAnimationFrame(this._bubbleFrame);
     this._bubbleFrame = undefined;
@@ -275,10 +278,48 @@ export class StandardEditor {
    * a focused toolbar button.
    */
   private _onKeyDown = (event: KeyboardEvent): void => {
-    if (!this._owns(event.target) || this.canvas.handleStateKey(event)) return;
+    if (!this._owns(event.target)) {
+      if (this._canvasArea.contains(event.target as Node)) this._zoomByKey(event);
+      return;
+    }
+    if (this.canvas.handleStateKey(event) || this._zoomByKey(event)) return;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (this._list?.handleKey(event, key, event.ctrlKey || event.metaKey)) return;
     this.canvas.handleShortcut(event);
+  };
+
+  /**
+   * The keys of the zoom, where nothing else takes them: the canvas has seen
+   * the key before, and a character pressed on a selected shape starts its text.
+   */
+  private _zoomByKey(event: KeyboardEvent): boolean {
+    if (event.defaultPrevented || this.canvas.state.mode.kind !== "select" || this.canvas.state.busy) return false;
+    if ((event.target as Element).closest('input, textarea, select, [contenteditable="true"], dialog')) return false;
+    const zoom = zoomForKey(event, this.canvas.state.view.zoom);
+    if (zoom === undefined) return false;
+    this.canvas.view.setZoom(zoom);
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
+
+  private _showZoom(): void {
+    this._zoom?.show(this.canvas.state.view.zoom, this.canvas.state.view.fit);
+  }
+
+  /**
+   * A file dragged over a part of the editor that does not take it, such as a panel or the slide list, shows
+   * that it cannot be dropped there, and dropping it never opens it in the browser in place of the editor. The
+   * canvas takes a file itself, before the event reaches the editor.
+   */
+  private _onFileDragOver = (event: DragEvent): void => {
+    if (event.defaultPrevented || !event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "none";
+  };
+
+  private _onFileDrop = (event: DragEvent): void => {
+    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
   };
 
   /** The slide list owns a clipboard event when it has the focus, or else when it is the target. */
@@ -336,29 +377,6 @@ export class StandardEditor {
   /** The dock covers the bottom of the canvas surface. */
   private _applyViewportInsets(): void {
     this.canvas.view.setInsets({ bottom: this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0) });
-  }
-
-  private _showCustomZoom(): void {
-    const zoom = this.canvas.state.view.zoom;
-    if (!this._zoomSelect) return;
-    if (this.canvas.state.view.fit) {
-      this._zoomSelect.value = "fit";
-      return;
-    }
-    const value = String(zoom);
-    if ([...this._zoomSelect.options].some((option) => option.value === value)) {
-      this._zoomSelect.value = value;
-      return;
-    }
-    let option = this._zoomSelect.querySelector<HTMLOptionElement>("[data-custom-zoom]");
-    if (!option) {
-      option = this._el("option", "");
-      option.dataset.customZoom = "true";
-      this._zoomSelect.append(option);
-    }
-    option.value = String(zoom);
-    option.textContent = `${Math.round(zoom * 100)}%`;
-    this._zoomSelect.value = option.value;
   }
 
   readonly aside: HTMLElement;
@@ -437,6 +455,8 @@ export class StandardEditor {
     this._doc.addEventListener("copy", this._onSlideCopy);
     this._doc.addEventListener("cut", this._onSlideCopy);
     this._doc.addEventListener("paste", this._onSlidePaste);
+    this._root.addEventListener("dragover", this._onFileDragOver);
+    this._root.addEventListener("drop", this._onFileDrop);
     this._file = options.files
       ? { kind: "host", files: options.files, saving: false }
       : { kind: "local", saving: false, savedDeck: this.canvas.editor.deck, downloaded: false };
@@ -588,7 +608,13 @@ export class StandardEditor {
     this._button(editMenu, "検索と置換", "Ctrl+F", () => this.canvas.find.open(true));
     this._button(editMenu, "書式をコピー", "Ctrl+Shift+C", () => this.canvas.copyFormat());
     this._button(editMenu, "書式を貼り付け", "Ctrl+Shift+V", () => this.canvas.pasteFormat());
-    const viewMenu = shell.menu(shell.dock, "表示", "view", true, true);
+    // The right end of the footer holds how the slide shows: the view menu, then the zoom.
+    const footerEnd = this._el("div", "pg-footer-end");
+    const viewMenu = shell.menu(footerEnd, "表示", "chevronDown", false, true);
+    this._zoom = new ZoomControl(this._doc, (zoom) => {
+      if (!this.canvas.state.busy) this.canvas.view.setZoom(zoom);
+    });
+    footerEnd.append(this._zoom.element);
     const guideButton = (label: string, key: "rulers" | "grid" | "snapToGrid") => {
       const node = this._button(viewMenu, label, "", () => {
         this.canvas.view.setGuides({ [key]: !this.canvas.state.view.guides[key] });
@@ -699,25 +725,6 @@ export class StandardEditor {
     });
     this._button(exportMenu, "PPTX をダウンロード", "", () => this.downloadPptx());
 
-    const zoom = this._el("select", "");
-    this._zoomSelect = zoom;
-    zoom.setAttribute("aria-label", "表示倍率");
-    for (const [value, label] of [
-      ["fit", "画面に合わせる"],
-      ["0.25", "25%"],
-      ["0.5", "50%"],
-      ["0.75", "75%"],
-      ["1", "100%"],
-      ["1.5", "150%"],
-      ["2", "200%"],
-    ]) {
-      const option = this._el("option", "");
-      option.value = value!;
-      option.textContent = label!;
-      zoom.append(option);
-    }
-    zoom.value = this.canvas.state.view.fit ? "fit" : "1";
-    shell.dock.append(zoom);
     for (const [label, iconName, short] of [
       ["文書を保存", "save", undefined],
       ["スライドを追加", "plus", undefined],
@@ -741,13 +748,6 @@ export class StandardEditor {
     const presentButton = [...shell.actions.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "発表を開始");
     presentButton?.classList.add("pg-primary");
     shell.header.append(shell.history, shell.actions);
-    zoom.onchange = () => {
-      if (this.canvas.state.busy) {
-        zoom.value = this.canvas.state.view.fit ? "fit" : String(this.canvas.state.view.zoom);
-        return;
-      }
-      this.canvas.view.setZoom(zoom.value === "fit" ? "fit" : Number(zoom.value));
-    };
     this._list = new SlideListPanel({
       canvas: this.canvas,
       options,
@@ -778,7 +778,7 @@ export class StandardEditor {
     shell.workspace.prepend(this._canvasArea);
     shell.workspace.append(this._bubble);
     const footer = this._el("footer", "pg-footer");
-    footer.append(shell.position, this.canvas.view.layout.status);
+    footer.append(shell.position, this.canvas.view.layout.status, footerEnd);
     this.canvas.view.layout.status.setAttribute("role", "status");
     root.replaceChildren(shell.header, shell.slidePanel, shell.workspace, shell.inspector, footer);
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
@@ -857,6 +857,7 @@ export class StandardEditor {
     this._button(slideMenu, "ページ番号", "表示・1枚目の番号・このスライドの表示", () => this.showSlideSettings("page-numbering"));
 
     this.canvas.view.refresh();
+    this._showZoom();
   }
   private _bubble!: HTMLElement;
   private _renderBubble(): void {
@@ -1083,7 +1084,7 @@ export class StandardEditor {
         this._format?.renderPanels();
         return;
       case "layout":
-        this._showCustomZoom();
+        this._showZoom();
         this._positionBubble();
         return;
       case "replace":

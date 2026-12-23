@@ -80,3 +80,27 @@ it("updates undo availability during composition without redrawing the text", as
   text.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "あ" }));
   await vi.waitFor(() => expect(undo.disabled).toBe(false));
 });
+
+/** A file dragged from the desktop, as a browser describes it. happy-dom's DragEvent leaves the data out. */
+function dragFile(type: "dragover" | "drop", target: Element) {
+  const event = new DragEvent(type, { bubbles: true, cancelable: true });
+  const file = new File(["png"], "photo.png", { type: "image/png" });
+  Object.defineProperty(event, "dataTransfer", { value: { types: ["Files"], files: [file], items: [], dropEffect: "copy" } });
+  target.dispatchEvent(event);
+  return event;
+}
+
+it("never lets the browser open a file dropped on the editor outside the canvas", () => {
+  const deck = ui.canvas.editor.deck;
+  for (const selector of [".pg-slides", ".pg-tabs", ".pg-toolbar"]) {
+    const target = root.querySelector(selector)!;
+    expect(target, selector).toBeTruthy();
+    const over = dragFile("dragover", target);
+    expect(over.defaultPrevented, selector).toBe(true);
+    expect(over.dataTransfer!.dropEffect, selector).toBe("none");
+    expect(dragFile("drop", target).defaultPrevented, selector).toBe(true);
+  }
+  expect(ui.canvas.editor.deck).toBe(deck);
+  // The canvas still takes the file.
+  expect(dragFile("dragover", root.querySelector(".pg-canvas")!).dataTransfer!.dropEffect).toBe("copy");
+});
