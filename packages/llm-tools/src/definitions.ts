@@ -748,7 +748,7 @@ export function toolDefinitions(extensions?: ExtensionRegistry): ToolDefinition[
         "Use addDesignContent, updateDesignContent, and removeDesignElement for master or layout elements in points. Set placeholder for placeholders. " +
         "Use point-based operations for creation, movement, dimensions, and font sizes. Percentages use %. Use the exact field names from the schema, e.g. x, y, width, height, fontSize. Low-level operations such as setElementProps and formatText use EMU and hundredths of a point. " +
         "Pass the returned changeId with further edits for the same message from the user, so that they share one undo step. Another edit or a save in between starts a new step and returns a new ID. Leave it out for what the user asks next, even a correction of that change, so that they can undo it alone. " +
-        "When asked for alternatives, duplicate the slide with duplicateSlide, which places each copy right after the original, make one copy for each alternative, edit the copies and leave the original as it is, and tell the user which slides they are.",
+        "When asked for alternatives, leave the original slide as it is and make one copy for each alternative, such as two copies for two wordings. duplicateSlide places each copy right after the original. Edit only the copies, and tell the user which slides they are.",
       input_schema: editDeckAdvertised(),
     },
     {
