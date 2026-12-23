@@ -119,6 +119,7 @@ export async function renderPreparedSlideCanvas(
     width,
     document: doc,
     showOutsideSlide: false,
+    showPlaceholders: false,
     onCustomRenderError: (id, error) => {
       errors.push(error);
       options.onCustomRenderError?.(id, error);
