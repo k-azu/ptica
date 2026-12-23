@@ -45,9 +45,9 @@ export const variants: Record<Task, Variant[]> = {
     { name: "edits-original", expect: "fail", issue: "Keep the original slides as they are" },
     { name: "one-copy", expect: "fail", issue: "Keep the original slides as they are" },
   ],
-  "same-request": [
+  correction: [
     { name: "replaced-box", expect: "pass" },
-    { name: "new-change", expect: "fail", issue: "Add the correction to the change of the same request" },
+    { name: "same-change", expect: "fail", issue: "Make a change of its own for a correction" },
   ],
   "taken-back": [
     { name: "format-text", expect: "pass" },

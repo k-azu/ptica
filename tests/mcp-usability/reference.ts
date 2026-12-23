@@ -272,14 +272,14 @@ export async function reference(
         ...copies.map((text, i) => line(`line-${i}`, text, `closing-${i}`)),
       ]);
     }
-    if (task === "same-request") {
+    if (task === "correction") {
       if (!followUp) return finish([line("note", words.weeklyNote)]);
       const corrected =
         variant === "replaced-box"
           ? [{ type: "deleteElement", elementId: "note" }, line("note-2", words.monthlyNote)]
           : [{ type: "setPlainText", elementId: "note", text: words.monthlyNote }];
-      // A separate change would require two undo steps for one request.
-      await edit(corrected, variant === "new-change" ? undefined : await lastChange());
+      // In the change that it corrects, one undo would take the line away with the correction.
+      await edit(corrected, variant === "same-change" ? await lastChange() : undefined);
       return done;
     }
     if (task === "taken-back") {
