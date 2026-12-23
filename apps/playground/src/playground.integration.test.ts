@@ -275,7 +275,7 @@ describe("text editing", () => {
     const target = node("t").querySelector(".cx-text")!;
     const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 2, button: 0 });
     target.dispatchEvent(down);
-    expect(down.defaultPrevented).toBe(true); // フォーカスが外れないように既定の動作を止める
+    expect(down.defaultPrevented).toBe(true); // The default action would take the focus away.
     expect(pg.canvas.state.mode).toMatchObject({ kind: "text", elementId: "t" });
     const editable = root.querySelector<HTMLElement>('[contenteditable="true"]')!;
     expect(document.activeElement).toBe(editable);
@@ -315,7 +315,7 @@ it("leaves the document and the selection alone on Undo or Delete pressed on an 
   expect(pg.canvas.state.selection).toEqual(["a"]);
 });
 
-it.each([0.5, 1, 2])("リサイズのガイドとAltの即時切替・確定・Undoを倍率%sで揃える", (zoom) => {
+it.each([0.5, 1, 2])("snaps a resize to a guide, lets Alt turn that off at once, and commits and undoes it at a zoom of %s", (zoom) => {
   pg.canvas.view.setZoom(zoom);
   pg.canvas.select(["a"]);
   const canvas = root.querySelector<HTMLElement>(".pg-canvas")!;

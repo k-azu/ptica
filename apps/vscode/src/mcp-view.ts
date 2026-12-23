@@ -1,5 +1,6 @@
-// MCPのために拡張ホストが編集画面へ依頼する検査・描画・配置・計測。
-// VSCodeのwebviewと評価の頭なしページが同じ関数を使い、評価が製品と同じ計測・描画の結果を測る。
+// The inspection, drawing, layout and measuring that the extension host asks of the view for MCP.
+// The webview of VS Code and the headless page of the evaluation use the same functions, so the evaluation measures and
+// draws as the product does.
 import type { Deck as StoredDeck } from "@ptica/core";
 import type { ExtensionRegistry } from "@ptica/extension-office/app-api";
 import { type Deck, inspectSlide, type Operation, slideTheme } from "@ptica/extension-office/model";
@@ -31,7 +32,7 @@ export async function renderView(
   return renderSlidePng(sdk.drawingDocument(stored), slideId, sdk.renderOptions({ ...options, document, width }));
 }
 
-/** 配置の命令を計測して展開する。SVGは静的な画像だけを取り込み、そのバイト列を返す。 */
+/** Measure and expand a layout command. Of the SVGs, it takes in only static images, and returns their bytes. */
 export async function layoutView(
   deck: StoredDeck,
   command: LayoutCommand,
