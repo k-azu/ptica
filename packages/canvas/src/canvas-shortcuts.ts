@@ -1,5 +1,5 @@
 // Keyboard shortcuts of the slide editing area: starting to type, formats, selection, undo and redo, delete and moves.
-// The keys handle the state first, such as a drag, a shown proposal or an adjustment handle.
+// The keys handle the state first, such as a drag or an adjustment handle.
 import { duplicateElements, getTextBody, locateElement, styleAt } from "@ptica/core/engine";
 import type { CanvasHost } from "./canvas-host.ts";
 

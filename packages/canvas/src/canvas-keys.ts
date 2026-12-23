@@ -1,7 +1,7 @@
 // Keys on the canvas, handled in one order: a pointer gesture, then a mode, then the format brush, then find and
-// format copying, then a shown proposal, then the editing shortcuts. One Escape ends only the innermost state.
+// format copying, then the editing shortcuts. One Escape ends only the innermost state.
 //
-// handleStateKey runs the steps up to the proposal and handleShortcut the shortcuts; a host calls them for keys
+// handleStateKey runs the steps up to the shortcuts and handleShortcut the shortcuts; a host calls them for keys
 // pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so two
 // steps listen earlier, in the capture phase: plugin keys, and Tab between table cells. Text editing ends with Escape
 // at its element, which is why the mode step here does not see a text mode.
@@ -33,7 +33,6 @@ type KeyHost = ShortcutHost &
     | "setFormatBrush"
     | "copyFormat"
     | "pasteFormat"
-    | "closeProposal"
     | "openFind"
     | "openObjectMenu"
     | "keyDownPlugins"
@@ -70,7 +69,6 @@ export class CanvasKeys {
       (e) => this.#brush(e),
       (e) => this.#findAndFormat(e),
       (e) => this.#field(e),
-      (e) => this.#proposal(e),
     ];
   }
 
@@ -258,17 +256,5 @@ export class CanvasKeys {
   /** Keys typed in a field belong to it. */
   #field(e: KeyboardEvent): true | undefined {
     return target(e)?.closest?.('input, textarea, select, [contenteditable="true"]') ? true : undefined;
-  }
-
-  /** A shown proposal is not edited. Escape closes it, and PageUp and PageDown move between its slides. */
-  #proposal(e: KeyboardEvent): true | undefined {
-    const h = this.#h;
-    if (h.model.preview === null) return undefined;
-    const mod = e.ctrlKey || e.metaKey;
-    if (e.key === "Escape") h.closeProposal();
-    else if (e.key === "PageDown" && !mod && !e.altKey) h.selectSlide(h.model.slideIndex + 1);
-    else if (e.key === "PageUp" && !mod && !e.altKey) h.selectSlide(h.model.slideIndex - 1);
-    else return true;
-    return taken(e);
   }
 }

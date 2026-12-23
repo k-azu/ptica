@@ -138,14 +138,9 @@ it("位置の変更を文書へ反映する", () => {
   expect(panel.x.value).toBe("500");
 });
 
-it("提案の表示中は書式の変更で文書を変えない", () => {
+it("changes nothing in the document while the host locks editing", () => {
   const { canvas, panel } = setup();
-  canvas.select(["a"]);
-  const proposal = canvas.editor.propose({
-    baseVersion: canvas.editor.version,
-    operations: [{ type: "setElementProps", elementId: "a", props: { name: "提案" } }],
-  });
-  canvas.showProposal({ id: "p", label: "提案", proposal });
+  canvas.lockEditing(true);
   canvas.select(["a"]);
   const before = canvas.editor.deck;
   change(panel.x, "700");
@@ -241,7 +236,7 @@ it("lets a host place its menu items next to default items by id", () => {
   expect(labels.slice(at, at + 3)).toEqual(["テキストを挿入", "Insert chart", "画像を挿入"]);
 });
 
-it("tells subscribers about zoom, replaced documents, proposals and find matches", () => {
+it("tells subscribers about zoom, replaced documents and find matches", () => {
   const { canvas } = mount({});
   const changes: { kind: string }[] = [];
   canvas.subscribe(({ state: _, ...change }) => changes.push(change));
@@ -256,15 +251,6 @@ it("tells subscribers about zoom, replaced documents, proposals and find matches
     { kind: "replace", preserveView: true, imagesChanged: false },
     { kind: "view", orderOnly: false, dragging: false },
   ]);
-  changes.length = 0;
-  const proposal = canvas.editor.propose({
-    baseVersion: canvas.editor.version,
-    operations: [{ type: "setElementProps", elementId: "a", props: { name: "Proposal" } }],
-  });
-  canvas.showProposal({ id: "p", label: "Proposal", proposal });
-  expect(changes[0]).toEqual({ kind: "proposal", id: "p" });
-  expect(changes.at(-1)).toEqual({ kind: "view", orderOnly: false, dragging: false });
-  canvas.showProposal(null);
   changes.length = 0;
   canvas.find.search("speaker", {});
   expect(changes.filter((change) => change.kind === "find-match")).toEqual([{ kind: "find-match", notes: true }]);

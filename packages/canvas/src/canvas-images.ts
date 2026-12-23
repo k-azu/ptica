@@ -244,8 +244,7 @@ export class CanvasImages {
   /** Refuses to go on with an image read for another document, or when the canvas cannot edit any more. */
   private _assertCurrent(generation: number): void {
     if (this._h.generation !== generation) throw new Refusal("document-switched", "The document was replaced while the image was read.");
-    if (!this._h.editable())
-      throw new Refusal("not-editable", "The canvas cannot edit now: it shows a proposal or text is being composed.");
+    if (!this._h.editable()) throw new Refusal("not-editable", "The canvas cannot edit now: the host locked it or text is being composed.");
   }
 
   /** 画像の内容を登録してから確定する。失敗したら登録を戻し、文書から参照されない内容を残さない。 */

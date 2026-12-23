@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // What a person can do with the pointer and the keys in each mode and during each pointer gesture, and the calls that
-// the canvas refuses while it shows a proposal, while text is being composed and after it is disposed.
+// the canvas refuses while a host locks editing, while text is being composed and after it is disposed.
 import {
   type CustomElement,
   createEmptyDeck,
@@ -251,16 +251,6 @@ describe("pointer gestures", () => {
     expect([...root.querySelectorAll<HTMLElement>('[data-element-id="s"]')].filter((node) => node.style.translate)).toEqual([]);
   });
 
-  it("does not show a proposal during any gesture", () => {
-    for (const kind of GESTURES) {
-      const mounted = mount();
-      const { editor, canvas } = mounted;
-      startGesture(kind, mounted);
-      const proposal = editor.propose({ baseVersion: editor.version, operations: [{ type: "deleteSlide", slideId: "B" }] });
-      expect([kind, canvas.idle, canvas.showProposal({ id: "p", label: "P", proposal })]).toEqual([kind, false, false]);
-    }
-  });
-
   it("moves to the next slide with the wheel unless a gesture is in progress, an image is cropped or a custom element takes input", () => {
     const reached: Record<string, string | null> = {};
     const cases: [string, (mounted: ReturnType<typeof mount>) => void][] = [
@@ -359,9 +349,9 @@ describe("drawing tools", () => {
 });
 
 // Each kind of public method refuses in one way. An edit or a mode entry does nothing while the canvas cannot edit (a
-// proposal shown, text composed, or disposed): no change, no message and no error, and false when it returns a value.
+// host locked it, text is composed, or it is disposed): no change, no message and no error, and false when it returns a value.
 // A change of the selection or of the shown slide does nothing while text is composed or after dispose.
-describe("edits refused while a proposal shows, text is being composed or after dispose", () => {
+describe("edits refused while a host locks editing, text is being composed or after dispose", () => {
   /** slides is a slide clipboard, and image the drawn image, both taken before the canvas stopped editing. */
   type Mounted = ReturnType<typeof mount> & { slides: string; image: HTMLElement; pickers: () => number };
   /**
@@ -410,21 +400,13 @@ describe("edits refused while a proposal shows, text is being composed or after 
       version: canvas.editor.version,
       mode: canvas.state.mode,
       selection: canvas.state.selection,
-      proposal: canvas.previewId,
       find: canvas.view.layout.marqueeLayer.querySelector<HTMLElement>(".pg-find")?.hidden === false,
       menu: document.querySelectorAll('[role="menuitem"]').length,
       copied: canvas.clipboard.elementClipboard,
       pickers: pickers(),
     });
   const conditions: Record<string, (mounted: Mounted) => void> = {
-    "a proposal is shown": ({ editor, canvas }) => {
-      const proposal = editor.propose({
-        baseVersion: editor.version,
-        operations: [{ type: "setElementProps", elementId: "s", props: { frame: createFrame(100000, 2000000, 1000000, 1000000) } }],
-      });
-      expect(canvas.showProposal({ id: "p", label: "P", proposal })).toBe(true);
-      canvas.select(["t"]);
-    },
+    "a host locked editing": ({ canvas }) => canvas.lockEditing(true),
     "text is being composed": ({ canvas, root }) => {
       canvas.startEditing("t");
       canvas.text.setSelection(0, 2);
@@ -527,11 +509,10 @@ describe("selection and view changes refused while text is being composed or aft
 it("tells a person on the status line, instead of throwing, why an action that needs a slide or an editable canvas did nothing", async () => {
   const { canvas, editor, root } = mount();
   const status = () => canvas.view.layout.status.textContent;
-  const proposal = editor.propose({ baseVersion: editor.version, operations: [{ type: "deleteSlide", slideId: "B" }] });
-  canvas.showProposal({ id: "p", label: "P", proposal });
+  canvas.lockEditing(true);
   root.querySelector(".pg-canvas")!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true }));
-  expect(status()).toBe("編集中の変換や提案のプレビューを終えてください");
-  canvas.showProposal(null);
+  expect(status()).toBe("編集中の変換や AI の変更の確認を終えてください");
+  canvas.lockEditing(false);
 
   editor.transact({ operations: ["A", "B"].map((slideId) => ({ type: "deleteSlide" as const, slideId })), origin: "user" });
   expect(canvas.state.slideId).toBeNull();

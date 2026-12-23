@@ -19,7 +19,6 @@ import {
   type CanvasModel,
   enterMode,
   exitMode,
-  hideProposal,
   initialModel,
   normalize,
   openDocument,
@@ -27,7 +26,6 @@ import {
   selectElements,
   selectSlide,
   setBrush,
-  showProposal,
   slideElements,
 } from "./canvas-state.ts";
 
@@ -50,16 +48,16 @@ function sampleEditor(): Editor {
   );
   return new Editor(deck);
 }
-const decks = (editor: Editor, model: CanvasModel): CanvasDecks => ({
-  shown: model.preview?.proposal.proposal.preview ?? editor.deck,
+const decks = (editor: Editor): CanvasDecks => ({
+  shown: editor.deck,
   document: editor.deck,
 });
 /** Applies a transition and normalizes, as the canvas does after every change. */
 const step = (editor: Editor, model: CanvasModel, transition: (model: CanvasModel, deck: Deck) => CanvasModel) => {
-  const next = transition(model, decks(editor, model).shown);
-  return normalize(next, decks(editor, next));
+  const next = transition(model, decks(editor).shown);
+  return normalize(next, decks(editor));
 };
-const settle = (editor: Editor, model: CanvasModel) => normalize(model, decks(editor, model));
+const settle = (editor: Editor, model: CanvasModel) => normalize(model, decks(editor));
 const transact = (editor: Editor, operations: Operation[]) => {
   const result = editor.transact({ operations });
   if (!result.ok) throw new Error(result.errors.map((e) => e.message).join(" / "));
@@ -191,63 +189,6 @@ describe("modes", () => {
   });
 });
 
-describe("proposals", () => {
-  const insertX = (editor: Editor) =>
-    editor.propose({ baseVersion: editor.version, operations: [{ type: "insertSlide", index: 0, slide: createSlide("X") }] });
-
-  it("shows the first changed slide and refers to slides of the shown document", () => {
-    const editor = sampleEditor();
-    let model = step(editor, initialModel(editor.deck), (m, deck) => selectSlide(m, deck, 1));
-    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }, editor.deck));
-    expect([model.slideId, model.slideIndex]).toEqual(["X", 0]);
-    model = step(editor, model, (m, deck) => selectSlide(m, deck, m.slideIndex + 1));
-    expect([model.slideId, model.slideIndex]).toEqual(["A", 1]);
-    expect([...model.slides.selected]).toEqual(["B"]);
-  });
-
-  it("returns to the slide and selection from before, even after switching proposals", () => {
-    const editor = sampleEditor();
-    let model = step(editor, initialModel(editor.deck), (m, deck) => selectElements(m, deck, ["t"]));
-    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }, editor.deck));
-    const notes = editor.propose({
-      baseVersion: editor.version,
-      operations: [{ type: "setSlideProps", slideId: "B", props: { notes: "x" } }],
-    });
-    model = step(editor, model, (m) => showProposal(m, { id: "q", label: "Q", proposal: notes }, editor.deck));
-    expect(model.slideId).toBe("B");
-    model = step(editor, model, (m) => hideProposal(m, false, editor.deck));
-    expect([model.slideId, model.elements.ids]).toEqual(["A", ["t"]]);
-  });
-
-  it("keeps the shown slide when the same proposal is shown again", () => {
-    const editor = sampleEditor();
-    let model = step(editor, initialModel(editor.deck), (m) =>
-      showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }, editor.deck),
-    );
-    model = step(editor, model, (m, deck) => selectSlide(m, deck, 2));
-    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }, editor.deck));
-    expect(model.slideId).toBe("B");
-  });
-
-  it("stays on the shown slide when asked to", () => {
-    const editor = sampleEditor();
-    let model = step(editor, initialModel(editor.deck), (m, deck) => selectSlide(m, deck, 1));
-    const proposal = insertX(editor);
-    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal }, editor.deck));
-    editor.accept(proposal);
-    model = step(editor, model, (m) => hideProposal(m, true, editor.deck));
-    expect([model.slideId, model.slideIndex]).toEqual(["X", 0]);
-  });
-
-  it("ends modes and the brush while a proposal is shown", () => {
-    const editor = sampleEditor();
-    let model = step(editor, initialModel(editor.deck), (m) => setBrush(m, "sticky"));
-    model = step(editor, model, (m, deck) => enterMode(m, deck, { kind: "text", elementId: "t" }));
-    model = step(editor, model, (m) => showProposal(m, { id: "p", label: "P", proposal: insertX(editor) }, editor.deck));
-    expect([model.mode.kind, model.brush]).toEqual(["select", null]);
-  });
-});
-
 describe("openDocument", () => {
   it("starts a new document at its first slide and keeps the view of an updated one", () => {
     const editor = sampleEditor();
@@ -273,7 +214,7 @@ function random(seed: number) {
 }
 
 function checkInvariants(editor: Editor, model: CanvasModel): void {
-  const { shown, document } = decks(editor, model);
+  const { shown, document } = decks(editor);
   expect(model.slideId).toBe(shown.slides[model.slideIndex]?.id ?? null);
   const { visible, parents } = slideElements(shown, shown.slides[model.slideIndex]);
   for (const id of model.elements.ids) {
@@ -283,13 +224,10 @@ function checkInvariants(editor: Editor, model: CanvasModel): void {
   if (model.cells) expect(model.elements.ids).toContain(model.cells.tableId);
   if (model.mode.kind === "text" || model.mode.kind === "crop" || model.mode.kind === "vertices" || model.mode.kind === "custom")
     expect(model.elements.ids).toEqual([model.mode.elementId]);
-  if (model.preview) expect([model.mode.kind, model.brush]).toEqual(["select", null]);
   if (model.brush) expect(["select", "text"]).toContain(model.mode.kind);
-  if (!model.preview) {
-    for (const id of model.slides.selected) expect(document.slides.some((s) => s.id === id)).toBe(true);
-    if (model.slides.anchor !== undefined) expect(document.slides.some((s) => s.id === model.slides.anchor)).toBe(true);
-  }
-  expect(normalize(model, decks(editor, model))).toBe(model);
+  for (const id of model.slides.selected) expect(document.slides.some((s) => s.id === id)).toBe(true);
+  if (model.slides.anchor !== undefined) expect(document.slides.some((s) => s.id === model.slides.anchor)).toBe(true);
+  expect(normalize(model, decks(editor))).toBe(model);
 }
 
 describe("random sequences of transitions and document changes", () => {
@@ -299,10 +237,10 @@ describe("random sequences of transitions and document changes", () => {
     let model = initialModel(editor.deck);
     let slides = 0;
     for (let i = 0; i < 120; i++) {
-      const deck = decks(editor, model).shown;
+      const deck = decks(editor).shown;
       const ids = [...slideElements(deck, deck.slides[model.slideIndex]).visible.keys()];
       const id = r.pick(ids);
-      const action = Math.floor(r.next() * 13);
+      const action = Math.floor(r.next() * 11);
       if (action === 0)
         model = step(editor, model, (m, d) =>
           selectElements(
@@ -318,21 +256,14 @@ describe("random sequences of transitions and document changes", () => {
       else if (action === 4) model = step(editor, model, (m, d) => enterMode(m, d, { kind: "draw", slideId: m.slideId }));
       else if (action === 5) model = step(editor, model, (m) => exitMode(m));
       else if (action === 6) model = step(editor, model, (m) => setBrush(m, r.pick(["once", "sticky", null] as const)!));
-      else if (action === 7 && !model.preview && editor.deck.slides.length) {
-        const proposal = editor.propose({
-          baseVersion: editor.version,
-          operations: [{ type: "insertSlide", index: Math.floor(r.next() * editor.deck.slides.length), slide: createSlide(`p${i}`) }],
-        });
-        model = step(editor, model, (m) => showProposal(m, { id: `p${i}`, label: "P", proposal }, editor.deck));
-      } else if (action === 8) model = step(editor, model, (m) => hideProposal(m, r.next() < 0.5, editor.deck));
-      else if (action === 9 && !model.preview && editor.deck.slides[model.slideIndex]?.elements.length) {
+      else if (action === 7 && editor.deck.slides[model.slideIndex]?.elements.length) {
         // A group keeps at least two children, so delete elements at the top of the slide only.
         transact(editor, [{ type: "deleteElement", elementId: r.pick(editor.deck.slides[model.slideIndex]!.elements)!.id }]);
         model = settle(editor, model);
-      } else if (action === 10 && !model.preview && editor.deck.slides.length > 1) {
+      } else if (action === 8 && editor.deck.slides.length > 1) {
         transact(editor, [{ type: "deleteSlide", slideId: r.pick(editor.deck.slides)!.id }]);
         model = settle(editor, model);
-      } else if (action === 11 && !model.preview) {
+      } else if (action === 9) {
         transact(editor, [
           {
             type: "insertSlide",
@@ -341,7 +272,7 @@ describe("random sequences of transitions and document changes", () => {
           },
         ]);
         model = settle(editor, model);
-      } else if (action === 12 && !model.preview) {
+      } else if (action === 10) {
         if (r.next() < 0.5) editor.undo();
         else editor.redo();
         model = settle(editor, model);

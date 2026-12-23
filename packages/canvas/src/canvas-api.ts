@@ -83,8 +83,7 @@ export type CanvasGesture = "move" | "resize" | "marquee" | "cells";
 /** The state of the canvas that a host reads. The same object until the state changes, so hosts can compare it. */
 export interface CanvasState {
   /**
-   * The shown slide, or null when the document has no slides. While a proposal is shown, a slide of the proposed
-   * document. `shownDeck().slides[slideIndex].id === slideId` holds.
+   * The shown slide, or null when the document has no slides. `shownDeck().slides[slideIndex].id === slideId` holds.
    */
   readonly slideId: string | null;
   readonly slideIndex: number;
@@ -96,8 +95,6 @@ export interface CanvasState {
   readonly mode: CanvasMode;
   /** The format brush: "once" pastes the copied format once, "sticky" until it is released. */
   readonly brush: "once" | "sticky" | null;
-  /** The proposal shown in place of the document. */
-  readonly proposal: { readonly id: string; readonly label: string } | null;
   readonly gesture: CanvasGesture | null;
   /** Text is being composed with an input method, or a composition just ended. */
   readonly busy: boolean;
@@ -276,13 +273,13 @@ export interface SlideCanvasOptions {
 /**
  * What changed when the canvas notifies its subscribers. Each notification carries the state of its round in state.
  * One public call, one DOM event or one change of the document from elsewhere sends at most one view change, after the
- * canvas shows the final state: first replace or proposal, then the document changes for plugins, then view, then
+ * canvas shows the final state: first replace, then the document changes for plugins, then view, then
  * layout.
  *
  * A subscriber may change the canvas while it is notified. The change applies at once, so canvas.state shows it, and
  * its notification comes after every subscriber has had the current one. During a notification, canvas.state may
  * therefore be newer than change.state.
- * - view: the canvas showed the current state again: the document, the slide, the selection or the preview changed.
+ * - view: the canvas showed the current state again: the document, the slide or the selection changed.
  *   orderOnly means that only the order of the slides changed, so the slide itself was not drawn again. dragging means
  *   that a drag of elements, handles or table cells is in progress: a panel that rebuilds its fields can wait for the
  *   change that ends it.
@@ -291,7 +288,6 @@ export interface SlideCanvasOptions {
  * - layout: the zoom or the space around the slide changed, so the slide moved on the screen.
  * - replace: the canvas opened another document with setDocument. preserveView means that it kept the slide and the
  *   selection; imagesChanged means that image bytes changed. A view change follows.
- * - proposal: the canvas started showing the proposal with this id in place of the document. A view change follows.
  * - find-match: the find panel moved to a match. notes means that the match is in the speaker notes of the current
  *   slide, which the canvas does not show.
  */
@@ -304,5 +300,4 @@ export type CanvasChangeKind =
   | { kind: "state" }
   | { kind: "layout" }
   | { kind: "replace"; preserveView: boolean; imagesChanged: boolean }
-  | { kind: "proposal"; id: string }
   | { kind: "find-match"; notes: boolean };

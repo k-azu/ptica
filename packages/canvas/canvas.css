@@ -56,19 +56,10 @@
   outline: 2px solid var(--pg-accent);
   outline-offset: 1px;
 }
-.pg-canvas[data-preview] {
-  outline: 3px dashed var(--pg-accent);
-  outline-offset: 4px;
-}
 .pg-canvas [contenteditable="true"] {
   user-select: text;
   cursor: text;
   outline: none;
-}
-.pg-changed {
-  position: absolute;
-  outline: 2px solid var(--pg-accent);
-  background: #7861e918;
 }
 
 /* ルーラー・グリッド線・検索 */
