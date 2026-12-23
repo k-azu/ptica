@@ -108,12 +108,12 @@ function inverseOf(step: AiChangeStep): Inverse {
   const elements: string[][] = [];
   for (const op of operations) {
     const before = latest;
+    elements.push(elementsOf(op, before));
     latest = applyOperation(before, op).deck;
     // What the step itself removed, its own operations bring back.
     needs.push(new Set([...newNeeds(before, latest)].filter((need) => has(step.after, need))));
     const removed = mastersOf(before).filter((need) => !has(latest, need));
     frees.push(new Set([...newNeeds(latest, before), ...removed].filter((need) => !need.startsWith("asset:"))));
-    elements.push(elementsOf(op, before));
   }
   const inverse = { operations, members, needs, frees, elements };
   inverses.set(step, inverse);
@@ -392,8 +392,8 @@ export interface StateBefore {
 }
 
 /**
- * What is left of a change in a document, given where it stands. `before` is the state before the last edit, when that edit
- * was neither of this change nor an undo or redo. Then only the parts are worked out whose slides changed.
+ * What is left of a change in a document, given where it stands. `before` is the state before the last edit, when that
+ * edit was neither of this change nor an undo or redo. Then only the parts are worked out that the edit can have moved.
  */
 export function changeState(change: AiChange, deck: Deck, standing: Standing = everyWrite(change), before?: StateBefore): ChangeState {
   let stands = standing;
@@ -409,22 +409,15 @@ export function changeState(change: AiChange, deck: Deck, standing: Standing = e
       );
     }
     const steps = undoing(change, stands, own);
-    const content = contentOf(steps, members);
+    const content =
+      members.every((member) => member.startsWith("slide:")) && picks(steps, ({ operations }) => operations).every(changesContent);
     const known = still ? before?.state.parts.find((part) => part.key === key) : undefined;
-    if (known && content && sameSlides(content, members, before!.deck, deck)) return known;
-    const {
-      deck: without,
-      edited,
-      refused,
-      from,
-    } = (content && takeSlidesBack(steps, content, deck, members)) ?? {
-      ...takeBack(steps, deck),
-      from: deck,
-    };
+    if (known && untouched(steps, members, content, before!.deck, deck)) return known;
+    const taken = (content ? takeSlidesBack(steps, deck, members) : undefined) ?? { ...takeBack(steps, deck), from: deck };
     // What cannot go is still there.
-    if (!refused.length && sameJson(without, from)) return gone;
+    if (!taken.refused.length && sameJson(taken.deck, taken.from)) return gone;
     // Another part of the change can have written over this one, which does not make it an edit of others.
-    const editedSince = edited && (!!content || takeBack(undoing(change, stands), deck, steps).edited);
+    const editedSince = taken.edited && (content || takeBack(undoing(change, stands), deck, steps).edited);
     return { key, members, applied: true, editedSince };
   });
   return { standing: stands, parts };
@@ -434,24 +427,37 @@ export function changeState(change: AiChange, deck: Deck, standing: Standing = e
 const returned = (steps: readonly Undoing[], before: Deck, deck: Deck): boolean =>
   steps.some(({ after, operations, picked }) => keepsValue(after, rebaseOver(after, operations, after, picked).deck, deck, before));
 
-/** The operations of each step for a part that changes only the content of its slides. Undefined for any other part. */
-function contentOf(steps: readonly Undoing[], members: readonly UnitMember[]): Operation[][] | undefined {
-  if (members.some((member) => !member.startsWith("slide:"))) return undefined;
-  const own = steps.map((step) => step.operations.filter((_, at) => step.picked(at)));
-  return own.every((operations) => operations.every(changesContent)) ? own : undefined;
-}
+/** What the operations of a part hold, of all of its steps. */
+const picks = <T>(steps: readonly Undoing[], of: (step: Undoing) => readonly T[]): T[] =>
+  steps.flatMap((step) => of(step).filter((_, at) => step.picked(at)));
 
-/** Whether an edit left the slides of a part alone, and what the deck gives them. */
-function sameSlides(own: readonly Operation[][], members: readonly UnitMember[], before: Deck, deck: Deck): boolean {
-  const { slides: _, sections: __, pageNumbering: ___, headerFooter: ____, ...settings } = deck;
-  if (Object.entries(settings).some(([key, value]) => before[key as keyof Deck] !== value)) return false;
+/** The settings that follow the order of all the slides. A part that changes only the content of some does not depend on them. */
+const ORDER_SETTINGS: ReadonlySet<string> = new Set(["sections", "pageNumbering"]);
+
+/** Whether an edit from `before` to `deck` left alone all that the state of a part depends on, such as typing on another slide. */
+function untouched(steps: readonly Undoing[], members: readonly UnitMember[], onlyContent: boolean, before: Deck, deck: Deck): boolean {
+  const apart = (name: string) => name === "slides" || (onlyContent && ORDER_SETTINGS.has(name));
+  const differs = (name: string) => before[name as keyof Deck] !== deck[name as keyof Deck] && !apart(name);
+  if ([before, deck].some((at) => Object.keys(at).some(differs))) return false;
   const [was, is] = [slidesById(before), slidesById(deck)];
-  const slides = members.map((member) => is.get(member.slice("slide:".length)));
-  if (members.some((member, i) => was.get(member.slice("slide:".length)) !== slides[i])) return false;
-  // An element that the person moved to another slide changes there, and so does one that a slide names on another.
-  const near = { ...deck, slides: slides.filter((slide) => slide !== undefined) };
-  if (near.slides.some(refersToOthers)) return false;
-  return own.flat().every((op) => !("elementId" in op) || locateElement(near, op.elementId) !== undefined);
+  const own = members.flatMap((member) => (member.startsWith("slide:") ? [member.slice("slide:".length)] : []));
+  if (own.some((id) => was.get(id) !== is.get(id))) return false;
+  // The person can have moved an element of the part to another slide, and a custom element can name one on another.
+  const holder = (at: Deck, id: string) => at.slides[locateElement(at, id)?.slideIndex ?? -1];
+  if (picks(steps, ({ elements }) => elements).some((ids) => ids.some((id) => holder(before, id) !== holder(deck, id)))) return false;
+  if (own.some((id) => is.has(id) && refersToOthers(is.get(id)!))) return false;
+  if (onlyContent) return true;
+  // The rest depends on the order of the slides and on the layouts and images that they use. Footers follow their text too.
+  if (picks(steps, ({ operations }) => operations).some((op) => op.type === "setDeckProps" && "headerFooter" in op.props)) return false;
+  return (
+    before.slides.length === deck.slides.length &&
+    deck.slides.every((slide, i) => {
+      const old = before.slides[i]!;
+      if (old === slide) return true;
+      const [needed, needs] = [needsOf(old), needsOf(slide)];
+      return old.id === slide.id && needed.size === needs.size && [...needs].every((need) => needed.has(need));
+    })
+  );
 }
 
 const slidesById = memoizeOnSnapshot((deck: Deck) => new Map(deck.slides.map((slide) => [slide.id, slide])));
@@ -467,34 +473,29 @@ const refersToOthers = memoizeOnSnapshot((slide: Slide): boolean => {
 
 /**
  * Takes a part back from its slides alone, and gives the document of these slides to compare the result with. A list of
- * changes asks for every part after each edit, and a part that changes only the content of its slides (contentOf) does
- * not depend on the others. Undefined when an operation reaches beyond them.
+ * changes asks for every part after each edit, and a part that changes only the content of its slides does not depend on
+ * the others. Undefined when an operation reaches beyond them.
  */
-function takeSlidesBack(
-  steps: readonly Undoing[],
-  own: readonly Operation[][],
-  deck: Deck,
-  members: readonly UnitMember[],
-): (TakenBack & { from: Deck }) | undefined {
+function takeSlidesBack(steps: readonly Undoing[], deck: Deck, members: readonly UnitMember[]): (TakenBack & { from: Deck }) | undefined {
   const ids = new Set(members.map((member) => member.slice("slide:".length)));
-  // The settings are those of the current document throughout, without the ones that speak of all slides.
-  const { sections: _, pageNumbering: __, headerFooter: ___, ...settings } = deck;
+  // The settings are those of the current document throughout, without the ones that follow the order of all slides.
+  const { sections: _, pageNumbering: __, ...settings } = deck;
   const slides = (from: Deck): Deck => ({ ...settings, slides: from.slides.filter((slide) => ids.has(slide.id)) });
   // The person can have moved an element of the part to another slide.
   const near = slides(deck);
-  for (const id of steps.flatMap((step) => step.elements.filter((_, at) => step.picked(at))).flat())
+  for (const id of picks(steps, ({ elements }) => elements).flat())
     if (!locateElement(near, id)) {
       const found = locateElement(deck, id);
       if (found) ids.add(deck.slides[found.slideIndex]!.id);
     }
   const from = slides(deck);
-  const focused = steps.map((step, i) => ({
+  const focused = steps.map((step) => ({
     source: step.source,
-    needs: step.needs.filter((_, at) => step.picked(at)),
-    elements: step.elements.filter((_, at) => step.picked(at)),
+    needs: picks([step], ({ needs }) => needs),
+    elements: picks([step], ({ elements }) => elements),
     before: slides(step.before),
     after: slides(step.after),
-    operations: own[i]!,
+    operations: picks([step], ({ operations }) => operations),
     picked: () => true,
   }));
   if ([deck, ...focused.flatMap(({ before, after }) => [before, after])].some((at) => at.slides.some(refersToOthers))) return undefined;

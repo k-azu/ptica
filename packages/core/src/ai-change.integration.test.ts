@@ -923,6 +923,42 @@ function edit(editor: Editor, rand: () => number, who: string, commit: (operatio
 /** The keys of the targets that differ between two documents. */
 const changedTargets = (before: Deck, after: Deck) => new Set<string>(changed(index(before), index(after)));
 
+describe("working out a part again after an edit", () => {
+  /** Whether the state of the only part is taken over as it was. */
+  function kept(editor: Editor, operations: Operation[], edit: (deck: Deck) => Operation[]): boolean {
+    const taken = change(editor, operations);
+    const before = { deck: editor.deck, state: changeState(taken, editor.deck) };
+    expect(before.state.parts).toHaveLength(1);
+    person(editor, ...edit(editor.deck));
+    const { parts, standing } = changeState(taken, editor.deck, before.state.standing, before);
+    expect(parts).toEqual(changeState(taken, editor.deck, standing).parts);
+    return parts[0] === before.state.parts[0];
+  }
+  const theme = (deck: Deck, accent1: string): Operation => {
+    return { type: "setDeckProps", props: { theme: { ...deck.theme, colors: { ...deck.theme.colors, accent1 } } } };
+  };
+
+  it("is not needed where the edit cannot move it, whatever the part changed", () => {
+    const typing = () => [set("t3", "mine")];
+    const editor = open();
+    expect(kept(open(), [set("t1", "AI")], typing)).toBe(true);
+    expect(kept(open(), [theme(editor.deck, "123456")], typing)).toBe(true);
+    expect(kept(open(), [{ type: "moveSlide", slideId: "s1", index: 1 }], typing)).toBe(true);
+    expect(kept(open(), addSection(editor.deck, "one", "One", "s1"), typing)).toBe(true);
+    expect(kept(open(), [set("t1", "AI")], (deck) => addSlide(deck, "n", 1))).toBe(true);
+  });
+
+  it("is needed where the edit can", () => {
+    const editor = open();
+    expect(kept(open(), [set("t1", "AI")], () => [moveTo("t1", 5)])).toBe(false);
+    expect(kept(open(), [theme(editor.deck, "123456")], (deck) => [theme(deck, "654321")])).toBe(false);
+    expect(kept(open(), [{ type: "moveSlide", slideId: "s1", index: 1 }], (deck) => addSlide(deck, "n", 1))).toBe(false);
+    const layouts = open();
+    person(layouts, ...addStandardMaster(layouts.deck, "m"));
+    expect(kept(layouts, createMasterLayout(layouts.deck, "m", "made", "AI"), (deck) => applyMasterLayout(deck, "s2", "made"))).toBe(false);
+  });
+});
+
 describe("random histories of an agent and a person", () => {
   const sample = sampleDeck();
   // Seed 36 has two writes that move one slide, and seed 490 two writes that edit the sections, which few histories have.
