@@ -1,7 +1,7 @@
 import { getTextBody, locateElement } from "./apply.ts";
 import { defaultBulletIndent } from "./bullet-defaults.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Color, Deck, TextStyle } from "./drawing-view.ts";
+import type { Color, Deck, Paragraph, TextBody, TextStyle } from "./drawing-view.ts";
 import { points } from "./factory.ts";
 import { sameJson } from "./snapshot.ts";
 import {
@@ -28,6 +28,24 @@ export interface TextLocation {
 export interface TextTarget extends TextLocation {
   from?: number;
   to?: number;
+}
+
+/** Replaces every paragraph of a text body, which is `body` now, and keeps the settings of the body, such as its insets. */
+export function replaceParagraphs(target: TextLocation, body: TextBody, paragraphs: Paragraph[]): Operation[] {
+  const { elementId, cellId, textSlot } = target;
+  const ref = { elementId, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) };
+  // replaceText keeps the properties of the first paragraph, so a separate operation sets them.
+  const { inlines: _, ...first } = paragraphs[0]!;
+  const props = {
+    ...first,
+    tabs: first.tabs ?? null,
+    defaultTabSize: first.defaultTabSize ?? null,
+    latinLineBreak: first.latinLineBreak ?? null,
+  };
+  return [
+    { type: "replaceText", ...ref, from: 0, to: textLength(body), paragraphs },
+    { type: "setParagraphProps", ...ref, index: 0, props },
+  ];
 }
 
 /** 図形・セルの文字書式。本文全体への指定では空段落と段落末も更新する。 */

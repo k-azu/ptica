@@ -1,18 +1,14 @@
 // ドキュメントの編集の窓口。人間のUIもLLMも、Editor を通してドキュメントを変更する。
 import { applyOperation, type Changes, emptyChanges, mergeChanges, OperationError } from "./apply.ts";
 import { coreValidation, type ModelValidation } from "./check-schemas.ts";
-import { connectionOperations } from "./connectors.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
+import { RULES } from "./edit-rules.ts";
 import { HookGuard } from "./editor-hook-guard.ts";
 import { ExtensionRegistry } from "./extensions.ts";
-import { headerFooterOperations } from "./header-footer.ts";
-import { attachmentOperations } from "./image-attachments.ts";
 import { prepareEditorDeck, requireValid } from "./initialize.ts";
-import { masterLayoutOperations } from "./masters.ts";
-import { pageNumberOperations, resolvePageNumbers } from "./page-numbering.ts";
+import { resolvePageNumbers } from "./page-numbering.ts";
 import { type CommittedOperation, type Conflict, type RebaseResult, rebase } from "./rebase.ts";
-import { sectionOperations } from "./sections.ts";
 import { copyJson, freezeSnapshot, isSnapshot, sameJson } from "./snapshot.ts";
 import { normalizeDeck } from "./text.ts";
 import {
@@ -29,15 +25,20 @@ import {
 
 export interface TransactionInput {
   operations: Operation[];
-  /** 変更の出どころ。例: "user"、"llm"。履歴と通知に記録する。 */
+  /** Where the change comes from, such as "user" or "llm". The history and the notifications record it. */
   origin?: string;
-  /** Undo の表示などに使う説明。 */
+  /** A description, for example to show with the undo. */
   label?: string;
   /**
-   * 直前の履歴と同じキーなら、Undo の単位を1つにまとめる。
-   * 例: 同じ図形への連続した文字入力に "typing:<要素ID>" を指定する。
+   * With the same key as the last history entry, both become one step of the undo. For example, pass
+   * "typing:<element ID>" for continuous typing in one shape.
    */
   mergeKey?: string;
+  /**
+   * The version whose document this edit brings back. A host that keeps the undo history itself passes it, and the
+   * ChangeEvent tells it to the listeners as it does for the Editor's own undo and redo.
+   */
+  restores?: number;
 }
 
 export type TransactionResult =
@@ -45,7 +46,7 @@ export type TransactionResult =
   | { ok: false; errors: Diagnostic[] };
 
 export interface ChangeEvent {
-  /** 導出した操作を含む確定済みの操作列。外部ホストへの同期に使う。 */
+  /** The committed operations with the derived ones. They keep an external host in step. */
   operations: readonly Operation[];
   version: number;
   kind: "transact" | "undo" | "redo";
@@ -57,10 +58,11 @@ export interface ChangeEvent {
    * Editor's own history does.
    */
   mergeKey?: string;
+  /** The version whose document an undo, a redo or a {@link TransactionInput.restores} brought back. */
+  restores?: number;
+  /** The proposal that {@link Editor.accept} was given, when the change came from one. The same object, so that its author knows it. */
+  proposal?: Proposal;
 }
-
-/** Receives the version and the document that a commit made (see Editor.accept). */
-type CommitCallback = (commit: { version: number; deck: Deck }) => void;
 
 export interface ProposalInput {
   /** 提案を作るときに見ていた版。 */
@@ -87,14 +89,20 @@ export interface Proposal {
 /** The result of applying operations with their rules and hooks, checked and ready to commit. */
 type Applied = { ok: true; deck: Deck; committed: CommittedOperation[]; changes: Changes; warnings: Diagnostic[] };
 
+/** Receives the version and the document that a commit made (see Editor.accept). */
+type CommitCallback = (commit: { version: number; deck: Deck }) => void;
+
 interface HistoryEntry {
   forward: Operation[];
   inverse: Operation[];
   origin: string;
   label?: string;
   mergeKey?: string;
-  /** この履歴を最後に更新した版。 */
+  /** The version that last updated this entry. */
   version: number;
+  /** The versions whose documents undo and redo return to. */
+  before: number;
+  after: number;
 }
 
 interface LogEntry {
@@ -170,75 +178,43 @@ export interface EditorDrawing {
 export interface EditorOptions {
   drawing?: EditorDrawing;
   extensions?: ExtensionRegistry;
-  /** 検証済みの変更結果から追加操作を導出する。1回だけ実行し、同じUndo単位に含める。
-   * 再適用時に追加変更を生まない純粋な関数にする。Undo/Redoでは呼ばない。
-   * deckは採番済み。changesにはCoreが導出した番号更新の範囲を含めず、本文の再配置を元の操作範囲に限定する。
-   * previousは変更前の文書。変わっていない部分の計算を省くのに使う。 */
+  /**
+   * Derives more operations from the checked result of a change. It runs once, and its operations join the same step of
+   * the undo. Use a pure function that adds nothing when it is applied again. Undo and redo do not call it.
+   * `deck` has its page numbers. `changes` leaves out the numbers that the core updated by itself, so that a new layout
+   * of the text stays within what the operations changed. `previous` is the document before the change, to skip the work
+   * for what did not change.
+   */
   deriveOperations?: (deck: Deck, changes: Changes, previous: Deck) => Operation[];
   /**
-   * 購読者が例外を投げたときに呼ぶ。購読者の失敗でドキュメントや履歴が食い違わないよう、
-   * 例外は編集の処理から切り離す。既定では console.error に報告する。
-   * このコールバック自体が例外を投げた場合もログに報告し、残りの購読者への通知を続ける。
+   * Called when a listener throws. The error stays apart from the edit, so that a failing listener does not bring the
+   * document and the history out of step. By default it goes to console.error. When this callback throws too, that is
+   * logged as well, and the other listeners are still notified.
    */
   onListenerError?: (error: unknown, event: ChangeEvent) => void;
   /**
-   * 変更を確定する前に検査する（権限の確認、利用側の規則の強制など）。severity が error の診断を返すと、
-   * 変更は何も適用されずに失敗し、その診断が結果のエラーになる。warning は結果の diagnostics に加わる。
-   * 文書の検証と deriveOperations の後に1回呼ぶ。提案（propose）でも呼び、承認時の transact でも改めて呼ぶ。
-   * Undo/Redo では呼ばない（検査を通った状態へ戻すだけのため）。例外は error の診断として扱う。
+   * Checks a change before it is committed, such as for permissions or the rules of the host. When it returns a
+   * diagnostic with the severity "error", nothing is applied, and the diagnostic becomes an error of the result. A
+   * warning joins the diagnostics of the result. It is called once, after the validation and deriveOperations: for a
+   * proposal (propose), and again for the transact that accepts it. Undo and redo do not call it, since they only return
+   * to a state that passed. An exception counts as an error diagnostic.
    */
   checkTransaction?: (check: TransactionCheck) => Diagnostic[];
-  /** 保持する Undo の数。 */
+  /** How many steps of the undo are kept. */
   historyLimit?: number;
-  /** 提案の載せ直しのために保持する版の数。これより古い版をもとにした提案は受け付けない。 */
+  /** How many versions are kept to rebase proposals. A proposal for an older version is refused. */
   logLimit?: number;
+  /**
+   * The version that the document starts at, 0 unless given. A host whose agents outlive an Editor passes one that the
+   * versions of the earlier Editor do not reach, so that a proposal for one of those is refused as too old.
+   */
+  initialVersion?: number;
 }
 
 export interface EditorCreateOptions extends EditorOptions {
-  /** ホストへ制御を返す。キャンセル時はrejectする。Promise.resolveだけではブラウザの描画を挟めない。 */
+  /** Returns control to the host, and rejects on a cancel. Promise.resolve alone does not let a browser paint. */
   yieldControl: () => Promise<void>;
 }
-
-/**
- * What a built-in rule sees besides the documents: the operations it follows, and what they and the rules before it
- * changed.
- */
-interface RuleContext {
-  readonly operations: readonly Operation[];
-  readonly changes: Changes;
-}
-
-/**
- * A built-in rule of the editor. From the document before an edit and the document after its operations and the rules
- * before this one, it derives the operations that keep the document consistent, such as moving the connectors whose
- * ends moved.
- */
-interface Rule {
-  derive(before: Deck, after: Deck, context: RuleContext): Operation[];
-  /**
-   * Set on the rules whose changes the derive hooks do not see: a page number that changed does not reflow the text of
-   * every other slide. The history and the notification include these changes. These rules come last, since the hooks
-   * see the changes up to the last rule without the flag.
-   */
-  hiddenFromHooks?: true;
-}
-
-/**
- * The built-in rules in the order they apply. An edit applies the operations of each rule before the next one runs, and
- * runs the derive hooks after the last. Undo and redo run none: the history already holds what the rules added.
- */
-const RULES: readonly Rule[] = [
-  { derive: (before, after, { operations }) => sectionOperations(before, after, operations) },
-  { derive: masterLayoutOperations },
-  // Move the shapes attached to an image first, so that the lines connected to them follow in the same edit.
-  { derive: (before, after, { changes }) => attachmentOperations(before, after, changes.slides) },
-  { derive: (before, after, { changes }) => connectionOperations(before, after, changes.slides) },
-  // Both add their placeholders at the end of a new slide. Deriving them from one document keeps the order they had.
-  {
-    derive: (before, after) => [...pageNumberOperations(before, after), ...headerFooterOperations(before, after)],
-    hiddenFromHooks: true,
-  },
-];
 
 export class Editor {
   static readonly validation: ModelValidation = coreValidation;
@@ -260,7 +236,7 @@ export class Editor {
   readonly #drawingDiagnostics = new WeakMap<Deck, DrawingDiagnostics>();
   readonly #hookGuard = new HookGuard();
   #deck: Deck;
-  #version = 0;
+  #version: number;
   #undo: HistoryEntry[] = [];
   #redo: HistoryEntry[] = [];
   #log: LogEntry[] = [];
@@ -275,6 +251,7 @@ export class Editor {
 
   constructor(deck: Deck, options: EditorOptions = {}) {
     this.drawing = options.drawing;
+    this.#version = options.initialVersion ?? 0;
     this.extensions = options.extensions ?? new ExtensionRegistry();
     // Editor.create で検証済みの文書は、拡張データの移行で変わらなければ検証し直さない。
     let prepared = Editor.#prepared.delete(deck);
@@ -452,8 +429,7 @@ export class Editor {
     return this.#transact(input);
   }
 
-  /** transact, and onCommit between the commit and the notification of the listeners (see acceptWithCommit). */
-  #transact(input: TransactionInput, onCommit?: CommitCallback, prepared?: Applied): TransactionResult {
+  #transact(input: TransactionInput, prepared?: Applied, proposal?: Proposal, onCommit?: CommitCallback): TransactionResult {
     let applied: Applied | { ok: false; errors: Diagnostic[] };
     if (prepared) applied = prepared;
     else {
@@ -464,17 +440,22 @@ export class Editor {
     }
     if (!applied.ok) return applied;
     // 文書が変わらない変更は版と履歴に残さない。Undoが空振りせず、Redoも消えない。
-    if (sameJson(applied.deck, this.#deck)) {
-      if (onCommit) this.#hookGuard.run(() => onCommit({ version: this.#version, deck: this.#deck }));
+    if (onCommit && sameJson(applied.deck, this.#deck)) this.#hookGuard.run(() => onCommit({ version: this.#version, deck: this.#deck }));
+    if (sameJson(applied.deck, this.#deck))
       return { ok: true, version: this.#version, changes: emptyChanges(), diagnostics: applied.warnings };
-    }
-    const result = this.#commit(applied, "transact", input.origin ?? "user", input.mergeKey);
+    const result = this.#commit(applied, "transact", input.origin ?? "user", {
+      ...(input.mergeKey ? { mergeKey: input.mergeKey } : {}),
+      ...(input.restores !== undefined ? { restores: input.restores } : {}),
+      ...(proposal ? { proposal } : {}),
+    });
     if (!result.ok) return result;
     const entry: HistoryEntry = {
       forward: result.forward,
       inverse: result.inverse,
       origin: input.origin ?? "user",
       version: this.#version,
+      before: this.#version - 1,
+      after: this.#version,
       ...(input.label !== undefined ? { label: input.label } : {}),
       ...(input.mergeKey !== undefined ? { mergeKey: input.mergeKey } : {}),
     };
@@ -482,7 +463,7 @@ export class Editor {
     if (input.mergeKey && last?.mergeKey === input.mergeKey && last.version === this.#version - 1) {
       last.forward = [...last.forward, ...entry.forward];
       last.inverse = [...entry.inverse, ...last.inverse];
-      last.version = this.#version;
+      last.version = last.after = this.#version;
     } else {
       this.#undo.push(entry);
       if (this.#undo.length > this.#historyLimit) this.#undo.shift();
@@ -502,7 +483,7 @@ export class Editor {
     const entry = this.#undo.pop();
     if (!entry) return null;
     const applied = this.#applyAll(this.#deck, entry.inverse, "replay");
-    const result = applied.ok ? this.#commit(applied, "undo", entry.origin) : applied;
+    const result = applied.ok ? this.#commit(applied, "undo", entry.origin, { restores: entry.before }) : applied;
     if (!result.ok) {
       this.#undo.push(entry);
       return result;
@@ -517,7 +498,7 @@ export class Editor {
     const entry = this.#redo.pop();
     if (!entry) return null;
     const applied = this.#applyAll(this.#deck, entry.forward, "replay");
-    const result = applied.ok ? this.#commit(applied, "redo", entry.origin) : applied;
+    const result = applied.ok ? this.#commit(applied, "redo", entry.origin, { restores: entry.after }) : applied;
     if (!result.ok) {
       this.#redo.push(entry);
       return result;
@@ -624,8 +605,9 @@ export class Editor {
         origin: proposal.input.origin ?? "llm",
         ...(proposal.input.label !== undefined ? { label: proposal.input.label } : {}),
       },
-      onCommit,
       prepared?.version === this.#version ? prepared.applied : undefined,
+      proposal,
+      onCommit,
     );
   }
 
@@ -810,7 +792,7 @@ export class Editor {
     applied: Applied,
     kind: ChangeEvent["kind"],
     origin: string,
-    mergeKey?: string,
+    { proposal, ...about }: Pick<ChangeEvent, "mergeKey" | "restores" | "proposal">,
   ):
     | { ok: true; forward: Operation[]; inverse: Operation[]; event: ChangeEvent; public: TransactionResult }
     | { ok: false; errors: Diagnostic[] } {
@@ -827,13 +809,17 @@ export class Editor {
     if (this.#log.length > this.#logLimit) this.#log.shift();
     // 逆操作は、後ろの操作から順に取り消す。
     const inverse = applied.committed.toReversed().flatMap((c) => c.inverse);
-    const event: ChangeEvent = freezeSnapshot({
-      version: this.#version,
-      kind,
-      origin,
-      changes: applied.changes,
-      operations: applied.committed.map((c) => c.op),
-      ...(mergeKey ? { mergeKey } : {}),
+    const event: ChangeEvent = Object.freeze({
+      ...freezeSnapshot({
+        version: this.#version,
+        kind,
+        origin,
+        changes: applied.changes,
+        operations: applied.committed.map((c) => c.op),
+        ...about,
+      }),
+      // The caller made the proposal, so it stays as it is.
+      ...(proposal ? { proposal } : {}),
     });
     return {
       ok: true,
