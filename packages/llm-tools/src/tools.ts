@@ -14,6 +14,7 @@ import {
   applyOperation,
   applyTablePreset,
   type ChangePart,
+  type Changes,
   changeTableAxis,
   checkFonts,
   createFrame,
@@ -77,7 +78,7 @@ import { attachedFrame, deriveTextBoxLayout, emptyChanges, imageSource, mergeCha
 import { OPERATIONS } from "@ptica/core/operations";
 import { checkValue, type ModelValidation } from "@ptica/core/validation";
 import type { Static, TSchema } from "typebox";
-import { ChangeLog, type ExpectedWrite, unknownChange } from "./change-log.ts";
+import { type ChangeLog, unknownChange, type Write, WrittenChanges } from "./change-log.ts";
 import { colorShorthand, contentColor } from "./content-format.ts";
 import {
   ADVERTISED_EDITS,
@@ -176,7 +177,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
   // them. Build them on first use and keep returning the same array.
   let built: ReturnType<typeof toolDefinitions> | undefined;
   const definitions = () => (built ??= toolDefinitions(editor.extensions));
-  const changes = new ChangeLog(editor, options);
+  const changes = new WrittenChanges(editor, options);
   /** The document of each version that an agent knows, which an edit can name as its base. */
   const snapshots = new Map<number, Deck>();
   const remember = (version = editor.version, deck = editor.deck) => {
@@ -310,7 +311,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     host: DeckToolsHost,
     propose: () => Proposal | undefined,
     { measured, expect }: { measured: boolean; expect?: (proposal: Proposal) => void },
-  ): Steps<{ version: number; step: AiChangeStep; proposal: Proposal } | { unchanged: true } | DeckToolError> {
+  ): Steps<Landed | { unchanged: true } | DeckToolError> {
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
       const placed = propose();
       if (!placed) return { unchanged: true };
@@ -335,16 +336,31 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       const after = proposal.preview!;
       if (sameJson(after, before)) return { unchanged: true };
       expect?.(proposal);
-      if (host.commit) {
-        if (!(yield* wait(() => host.commit!(proposal)))) continue;
-      } else {
-        const result = editor.accept(proposal);
-        if (!result.ok) return fail("invalid-document", "Cannot apply the edits.", { diagnostics: result.errors });
+      let landed: Landed | undefined;
+      let current = before;
+      // An edit that commits first moves the write to a later version, and the document can change again before the host
+      // answers. So the event of the commit tells which version has the write.
+      const stop = editor.subscribe(({ version, operations, changes, proposal: committed }) => {
+        if (committed === proposal) landed = { version, step: { before: current, after: editor.deck, operations }, changes };
+        current = editor.deck;
+      });
+      try {
+        if (host.commit) {
+          if (!(yield* wait(() => host.commit!(proposal)))) continue;
+        } else {
+          const result = editor.accept(proposal);
+          if (!result.ok) return fail("invalid-document", "Cannot apply the edits.", { diagnostics: result.errors });
+        }
+      } finally {
+        stop();
       }
-      // The Editor can have changed again since, or have taken the write in later than the next version.
-      const version = sameJson(editor.deck, after) ? editor.version : proposal.version + 1;
-      remember(version, after);
-      return { version, step: { before, after, operations: proposal.operations! }, proposal };
+      if (landed) remember(landed.version, landed.step.after);
+      else {
+        // The host has the write from its own document, which the Editor read again.
+        landed = { version: editor.version, step: { before, after, operations: proposal.operations! }, changes: proposal.changes };
+        remember();
+      }
+      return landed;
     }
     return fail("editor-busy", "The user keeps editing the document. Wait a moment and retry.", { version: editor.version });
   }
@@ -414,7 +430,7 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         throw error;
       }
     }
-    let write: ExpectedWrite | undefined;
+    let write: Write | undefined;
     const written = yield* commit(host, () => editor.propose({ baseVersion, operations, origin: "llm", label: about.title }), {
       measured: true,
       expect: (proposal) => {
@@ -428,8 +444,8 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         changes: { slides: [], elements: [] },
         note: "The deck already has this content, so nothing changed.",
       };
-    const { version, step, proposal } = written;
-    changes.written(write!);
+    const { version, step } = written;
+    changes.written(write!, step);
     // Report only the fonts that these edits brought in. read_deck gives the issues that the deck already had.
     const known = new Set(
       fontIssues(step.before).map(
@@ -450,7 +466,7 @@ ${issue.font}`),
       version,
       changeId: write!.id,
       ...(addedSlides.length ? { addedSlides } : {}),
-      changes: { slides: proposal.changes.slides, elements: proposal.changes.elements },
+      changes: { slides: written.changes.slides, elements: written.changes.elements },
       ...(added.length ? { fontIssues: added } : {}),
     };
   }
@@ -597,6 +613,13 @@ ${issue.font}`),
     run: (name, input) => outcome(call(name, input)),
     runAsync: async (name, input, host) => outcome(await callAsync(name, input, host)),
   };
+}
+
+/** A write as the document has it, which is not as it was proposed when another edit came first. */
+interface Landed {
+  readonly version: number;
+  readonly step: AiChangeStep;
+  readonly changes: Changes;
 }
 
 /** A tool call in steps, each of which the host may do in another process. */

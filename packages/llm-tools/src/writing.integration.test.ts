@@ -251,6 +251,26 @@ describe("changes", () => {
     expect(texts(editor.deck)).toEqual(["text 1", "person", "text 3"]);
   });
 
+  it("returns the version that has the write when another edit came first, and keeps each version as it was", async () => {
+    const { editor, tools } = setup();
+    const commit = async (proposal: Parameters<typeof editor.accept>[0]) => {
+      editor.transact({ operations: [typed("t2", "person")] });
+      const { ok } = editor.accept(proposal);
+      editor.transact({ operations: [typed("t3", "person")] });
+      return ok;
+    };
+    const late = await tools.executeAsync("edit_deck", { baseVersion: 0, title: "Late", edits: [write("t1", "agent")] }, { commit });
+    expect(toolValue(late).version).toBe(2);
+    // The change holds what the write did, without the edits around it.
+    const { before, after } = tools.changes.get(toolValue(late).changeId)!.steps[0]!;
+    expect([texts(before), texts(after)]).toEqual([
+      ["text 1", "person", "text 3"],
+      ["agent", "person", "text 3"],
+    ]);
+    // Version 1 has the person's edit and not the write, so an edit on it conflicts with the write.
+    expect(toolError(edit(tools, 1, [write("t1", "again")])).code).toMatch(/edit-conflict|base-unavailable/);
+  });
+
   it("tells its followers of a change that arrives and of every later change of the document", () => {
     const { editor, tools } = setup();
     const events: (ChangeLogEvent & { applied: boolean[] })[] = [];

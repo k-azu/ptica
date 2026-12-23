@@ -1,11 +1,10 @@
-export {
-  type ChangeAbout,
-  type ChangeComparison,
-  type ChangeEntry,
+export type {
+  ChangeAbout,
+  ChangeComparison,
+  ChangeEntry,
   ChangeLog,
-  type ChangeLogEvent,
-  type ComparedPart,
-  type ExpectedWrite,
+  ChangeLogEvent,
+  ComparedPart,
 } from "./change-log.ts";
 export { Rect, type ToolDefinition, toolDefinitions } from "./definitions.ts";
 export { AddDesignContent, expandDesignCommand, RemoveDesignElement, UpdateDesignContent } from "./design-content.ts";

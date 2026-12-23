@@ -501,6 +501,49 @@ describe("an agent's writes through the host", () => {
     expect(stored).toEqual(session.editor.deck);
   });
 
+  it("records one change for one write when the agent sends the same call twice", async () => {
+    const session = new DocumentSession(sdk, notesDeck(), async () => true);
+    const idle = deferred<void>();
+    const view = { settle: () => idle.promise };
+    // Both calls wait for the person, so the second is ready when the first commits the same document.
+    const calls = ["First", "Again"].map((title) => write(session, [setNotes("A", "agent")], { title }, view));
+    idle.resolve();
+    const [first, again] = await Promise.all(calls);
+    expect(again).toMatchObject({ ok: false, error: { body: { code: "edit-conflict" } } });
+    expect(session.changes.list()).toMatchObject([{ id: id(first!), title: "First" }]);
+  });
+
+  it("does not list an edit of the person as a write that waited for the same content", async () => {
+    const stored = [deferred<boolean>()];
+    const session = new DocumentSession(sdk, notesDeck(), () => stored.shift()?.promise ?? Promise.resolve(true));
+    const [finish] = stored as [ReturnType<typeof deferred<boolean>>];
+    const remove = { type: "deleteSlide" as const, slideId: "B" };
+    const person = session.apply([remove], 0);
+    const agent = write(session, [remove]);
+    finish.resolve(true);
+    await person;
+    expect((await agent).ok).toBe(false);
+    expect(session.changes.list()).toEqual([]);
+  });
+
+  it("does not list an edit of the person as a write that failed before", async () => {
+    const session = new DocumentSession(sdk, notesDeck(), vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true));
+    await expect(write(session, [setNotes("A", "same")])).rejects.toMatchObject({ body: { code: "write-failed" } });
+    await session.apply([setNotes("A", "same")], 0);
+    expect(session.changes.list()).toEqual([]);
+  });
+
+  it("does not take an edit of the person for a take-back that failed before", async () => {
+    const session = new DocumentSession(sdk, notesDeck(), async () => true);
+    const changeId = id(await write(session, [setNotes("A", "agent")]));
+    const busy = { settle: () => Promise.reject(new Error("busy")) };
+    await expect(session.run("revert_change", { changeId }, busy)).rejects.toThrow("busy");
+    // The person empties the notes by hand and writes on from the words of the agent.
+    await session.apply([setNotes("A", "")], 1);
+    await session.apply([setNotes("A", "agent and person")], 2);
+    expect(session.changes.list()).toMatchObject([{ parts: [{ applied: true, editedSince: true }] }]);
+  });
+
   it("takes a change back through the host for the person, and says when none of it is left", async () => {
     const stored: unknown[] = [];
     const session = new DocumentSession(sdk, notesDeck(), async (deck) => stored.push(deck) > 0);

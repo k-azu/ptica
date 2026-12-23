@@ -60,6 +60,8 @@ export interface ChangeEvent {
   mergeKey?: string;
   /** The version whose document an undo, a redo or a {@link TransactionInput.restores} brought back. */
   restores?: number;
+  /** The proposal that {@link Editor.accept} was given, when the change came from one. The same object, so that its author knows it. */
+  proposal?: Proposal;
 }
 
 export interface ProposalInput {
@@ -420,7 +422,7 @@ export class Editor {
     return this.#transact(input);
   }
 
-  #transact(input: TransactionInput, prepared?: Applied): TransactionResult {
+  #transact(input: TransactionInput, prepared?: Applied, proposal?: Proposal): TransactionResult {
     let applied: Applied | { ok: false; errors: Diagnostic[] };
     if (prepared) applied = prepared;
     else {
@@ -436,6 +438,7 @@ export class Editor {
     const result = this.#commit(applied, "transact", input.origin ?? "user", {
       ...(input.mergeKey ? { mergeKey: input.mergeKey } : {}),
       ...(input.restores !== undefined ? { restores: input.restores } : {}),
+      ...(proposal ? { proposal } : {}),
     });
     if (!result.ok) return result;
     const entry: HistoryEntry = {
@@ -568,6 +571,7 @@ export class Editor {
         ...(proposal.input.label !== undefined ? { label: proposal.input.label } : {}),
       },
       prepared?.version === this.#version ? prepared.applied : undefined,
+      proposal,
     );
   }
 
@@ -752,7 +756,7 @@ export class Editor {
     applied: Applied,
     kind: ChangeEvent["kind"],
     origin: string,
-    about: Pick<ChangeEvent, "mergeKey" | "restores">,
+    { proposal, ...about }: Pick<ChangeEvent, "mergeKey" | "restores" | "proposal">,
   ):
     | { ok: true; forward: Operation[]; inverse: Operation[]; event: ChangeEvent; public: TransactionResult }
     | { ok: false; errors: Diagnostic[] } {
@@ -769,13 +773,17 @@ export class Editor {
     if (this.#log.length > this.#logLimit) this.#log.shift();
     // 逆操作は、後ろの操作から順に取り消す。
     const inverse = applied.committed.toReversed().flatMap((c) => c.inverse);
-    const event: ChangeEvent = freezeSnapshot({
-      version: this.#version,
-      kind,
-      origin,
-      changes: applied.changes,
-      operations: applied.committed.map((c) => c.op),
-      ...about,
+    const event: ChangeEvent = Object.freeze({
+      ...freezeSnapshot({
+        version: this.#version,
+        kind,
+        origin,
+        changes: applied.changes,
+        operations: applied.committed.map((c) => c.op),
+        ...about,
+      }),
+      // The caller made the proposal, so it stays as it is.
+      ...(proposal ? { proposal } : {}),
     });
     return {
       ok: true,

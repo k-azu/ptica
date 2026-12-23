@@ -56,32 +56,48 @@ interface Entry {
   readonly state: ChangeState;
 }
 
-/** A write of a change that is about to be committed. */
-export interface ExpectedWrite {
+/** What a write adds to: the change with this ID, and what the agent says about it. */
+export interface Write {
   readonly id: string;
   readonly about: ChangeAbout;
-  readonly step: AiChangeStep;
-}
-/** A commit that the log knows of before it happens, with the version that it makes and the document of that version. */
-interface Expected {
-  readonly version: number;
-  readonly deck: Deck;
-  readonly by: ExpectedWrite | { readonly id: string; readonly takesBack: readonly string[] | undefined };
 }
 
 /**
  * The changes of one Editor. The tools record each write of an agent here, and a view follows it. Taking a change back
  * is an ordinary edit of the document, so the undo history holds it like any other.
  */
-export class ChangeLog {
+export interface ChangeLog {
+  /** The changes, the one written last first. */
+  list(): ChangeEntry[];
+  /** A change with the documents before and after each of its writes. */
+  get(id: string): AiChange | undefined;
+  /** What the current document says about each part of a change. Throws change-unknown for an ID that the log does not have. */
+  parts(id: string): ChangePart[];
+  /** A change with what taking back each of its parts would do. Undefined for an ID that the log does not have. */
+  compare(id: string): ChangeComparison | undefined;
+  /**
+   * The edit that takes a change back, whole or only the parts with the given keys, for a host that writes the document
+   * itself. The host passes this same proposal to Editor.accept, which is how the log knows the take-back. Undefined when
+   * none of it is in the document. Throws change-unknown for an ID that the log does not have.
+   */
+  takeBack(id: string, keys?: readonly string[], origin?: string): Proposal | undefined;
+  /** Takes a change back in the Editor, as one step of its undo history. Returns false when none of it is in the document. */
+  revert(id: string, keys?: readonly string[]): boolean;
+  /** Tells when a change arrives, and when the document changes, which can move what is left of any change. */
+  subscribe(listener: (event: ChangeLogEvent) => void): () => void;
+}
+
+/** The log with what only the tools do: record the writes. */
+export class WrittenChanges implements ChangeLog {
   readonly #editor: Editor;
   readonly #nextId: () => string;
   /** In the order of their last write, oldest first. */
   readonly #entries = new Map<string, Entry>();
   /** The document that the entries were worked out for. */
   #deck: Deck;
-  /** The commits that can come next. */
-  #expected: Expected[] = [];
+  // What each proposal is for. The event of its commit names the proposal, so one that never commits has no effect.
+  readonly #writes = new WeakMap<Proposal, Write>();
+  readonly #takeBacks = new WeakMap<Proposal, { readonly id: string; readonly keys: readonly string[] | undefined }>();
   /** Where the changes stood, from each version on where that changed. Before the first, no change was made. */
   readonly #history: { version: number; standing: ReadonlyMap<string, Standing> }[] = [];
   readonly #listeners = new Set<(event: ChangeLogEvent) => void>();
@@ -93,22 +109,18 @@ export class ChangeLog {
     editor.subscribe((event) => this.#follow(event));
   }
 
-  /** The changes, the one written last first. */
   list(): ChangeEntry[] {
     return [...this.#entries.values()].reverse().map(({ change: { steps: _, ...about }, state }) => ({ ...about, parts: state.parts }));
   }
 
-  /** A change with the documents before and after each of its writes. */
   get(id: string): AiChange | undefined {
     return this.#entries.get(id)?.change;
   }
 
-  /** What the current document says about each part of a change. Throws change-unknown for an ID that the log does not have. */
   parts(id: string): ChangePart[] {
     return this.#entry(id).state.parts;
   }
 
-  /** A change with what taking back each of its parts would do. Undefined for an ID that the log does not have. */
   compare(id: string): ChangeComparison | undefined {
     const entry = this.#entries.get(id);
     if (!entry) return undefined;
@@ -126,14 +138,9 @@ export class ChangeLog {
     return { ...about, version, parts };
   }
 
-  /**
-   * The edit that takes a change back, whole or only the parts with the given keys, for a host that writes the document
-   * itself and commits the proposal as it is. Undefined when none of it is in the document. Throws change-unknown for an
-   * ID that the log does not have.
-   */
   takeBack(id: string, keys?: readonly string[], origin = "user"): Proposal | undefined {
     const proposal = this.#takeBack(this.#entry(id), keys, origin);
-    if (proposal?.preview) this.#expect({ version: proposal.version + 1, deck: proposal.preview, by: { id, takesBack: keys } });
+    if (proposal) this.#takeBacks.set(proposal, { id, keys });
     return proposal;
   }
 
@@ -144,7 +151,6 @@ export class ChangeLog {
     return this.#editor.propose({ baseVersion: version, operations, origin, label: change.title });
   }
 
-  /** Takes a change back in the Editor, as one step of its undo history. Returns false when none of it is in the document. */
   revert(id: string, keys?: readonly string[]): boolean {
     const proposal = this.takeBack(id, keys);
     if (!proposal) return false;
@@ -154,31 +160,28 @@ export class ChangeLog {
   }
 
   /**
-   * Tells the log of a write just before its commit, so that the log takes the next version for the write. It adds to
-   * the change with this ID or makes a new one. Call {@link written} once the document has it.
+   * Tells the log that a proposal is a write of the change with this ID, or of a new one, before the host commits it.
+   * Call {@link written} once the document has it.
    */
-  expectWrite(proposal: Proposal, about: ChangeAbout, id = this.#nextId()): ExpectedWrite {
-    const step = { before: this.#editor.deck, after: proposal.preview!, operations: proposal.operations! };
-    const { title, request, summary } = about;
+  expectWrite(proposal: Proposal, { title, request, summary }: ChangeAbout, id = this.#nextId()): Write {
     // An agent can send an empty text where it has nothing to say.
-    const said = { title, ...(request?.trim() ? { request } : {}), ...(summary?.trim() ? { summary } : {}) };
-    const write = { id, about: said, step };
-    this.#expect({ version: proposal.version + 1, deck: step.after, by: write });
+    const about = { title, ...(request?.trim() ? { request } : {}), ...(summary?.trim() ? { summary } : {}) };
+    const write = { id, about };
+    this.#writes.set(proposal, write);
     return write;
   }
 
-  /** Tells the views of a write that the document has. */
-  written(write: ExpectedWrite): void {
-    const { id, step } = write;
-    // A host can commit a write in another way than expected, such as when it reads its own document again.
-    if (!this.#entries.get(id)?.change.steps.includes(step)) {
-      this.#add(write);
+  /** Tells the views of a write that the document has, and what it did there. */
+  written(write: Write, step: AiChangeStep): void {
+    // A host can commit a write in another way than with Editor.accept, such as when it reads its own document again.
+    if (!this.#entries.get(write.id)?.change.steps.some(({ after }) => after === step.after)) {
+      this.#add(write, step);
       this.#remember(this.#editor.version);
     }
-    this.#emit({ arrived: { id, slides: writtenSlides(step) } });
+    this.#emit({ arrived: { id: write.id, slides: writtenSlides(step) } });
   }
 
-  #add({ id, about, step }: ExpectedWrite): void {
+  #add({ id, about }: Write, step: AiChangeStep): void {
     const earlier = this.#entries.get(id);
     const steps = earlier?.change.steps ?? [];
     const change: AiChange = { ...earlier?.change, ...about, id, steps: [...steps, step] };
@@ -188,38 +191,29 @@ export class ChangeLog {
     this.#entries.set(id, { change, state: changeState(change, this.#deck, standing) });
   }
 
-  #expect(commit: Expected): void {
-    const next = this.#editor.version + 1;
-    this.#expected = [...this.#expected.filter(({ version }) => version === next), commit];
-  }
-
-  /** Tells when a change arrives, and when the document changes, which can move what is left of any change. */
   subscribe(listener: (event: ChangeLogEvent) => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   }
 
-  #follow({ version, restores }: ChangeEvent): void {
+  #follow({ version, operations, restores, proposal }: ChangeEvent): void {
     const before = this.#deck;
     const deck = this.#editor.deck;
     this.#deck = deck;
-    const own =
-      restores === undefined
-        ? this.#expected.findLast((commit) => commit.version === version && sameJson(commit.deck, deck))?.by
-        : undefined;
-    this.#expected = [];
+    const write = proposal && this.#writes.get(proposal);
+    const takeBack = proposal && this.#takeBacks.get(proposal);
     const restored = restores === undefined ? undefined : this.#standingAt(restores);
     for (const [id, { change, state }] of this.#entries) {
       const followed = () => {
         if (restores !== undefined) return changeState(change, deck, restored?.get(id) ?? []);
-        if (own?.id !== id) return changeState(change, deck, state.standing, { deck: before, state });
         // A write is added below, on what stood before it.
-        return "step" in own ? state : changeState(change, deck, standingWithout(change, state.standing, own.takesBack));
+        if (write?.id === id) return state;
+        if (takeBack?.id === id) return changeState(change, deck, standingWithout(change, state.standing, takeBack.keys));
+        return changeState(change, deck, state.standing, { deck: before, state });
       };
       this.#entries.set(id, { change, state: followed() });
     }
-    const write = own && "step" in own ? own : undefined;
-    if (write) this.#add(write);
+    if (write) this.#add(write, { before, after: deck, operations });
     this.#remember(version);
     // The views hear of a write as an arrival, once the tools know that it is committed.
     if (this.#entries.size && !write) this.#emit({});

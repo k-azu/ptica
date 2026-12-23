@@ -41,6 +41,7 @@ import {
   moveBy,
   moveLineEnd,
   type Operation,
+  type Proposal,
   pasteTableTsv,
   reflowSlide,
   reorderElements,
@@ -187,6 +188,24 @@ describe("undo / redo", () => {
     // A version from before the first one is too old, as one that the log no longer has.
     expect(editor.propose({ baseVersion: 0, operations: insertText(editor.deck, { elementId: "title" }, 0, "a") }).errors).toMatchObject([
       { code: "base-too-old" },
+    ]);
+  });
+
+  it("names the proposal of a commit to subscribers, also of one that is rebased first", () => {
+    const editor = new Editor(sampleDeck());
+    const seen: (Proposal | undefined)[] = [];
+    editor.subscribe((event) => seen.push(event.proposal));
+    const move = (x: number) => editor.propose({ baseVersion: editor.version, operations: moveBy(editor.deck, ["a"], x, 0) });
+    const [first, equal] = [move(1), move(1)];
+    editor.transact({ operations: moveBy(editor.deck, ["b"], 1, 0) });
+    expect(editor.accept(equal).ok).toBe(true);
+    editor.undo();
+    expect(editor.accept(first).ok).toBe(true);
+    expect(seen.map((proposal) => [proposal === equal, proposal === first])).toEqual([
+      [false, false],
+      [true, false],
+      [false, false],
+      [false, true],
     ]);
   });
 

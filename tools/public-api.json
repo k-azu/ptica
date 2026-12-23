@@ -449,7 +449,6 @@
     "DeckTools",
     "DeckToolsHost",
     "DeckToolsOptions",
-    "ExpectedWrite",
     "FitText",
     "IssueWithEdits",
     "LayoutCommand",
@@ -2122,7 +2121,6 @@
     "version"
   ],
   "@ptica/host-tools#ToolError": ["body"],
-  "@ptica/llm-tools#ChangeLog": ["compare", "expectWrite", "get", "list", "parts", "revert", "subscribe", "takeBack", "written"],
   "@ptica/llm-tools#DeckToolError": ["body"],
   "@ptica/ooxml#DeckValidationError": ["diagnostics"],
   "@ptica/ooxml#PptxImportError": ["part"],
