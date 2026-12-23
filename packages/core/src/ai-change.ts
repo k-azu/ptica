@@ -7,9 +7,10 @@ import { applyOperation, locateElement, OperationError } from "./apply.ts";
 import { surfaceAssetIds } from "./asset-references.ts";
 import { type ChangeUnit, changeUnits, joinUnits, type UnitMember } from "./change-units.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck, MasterLayout, Slide, SlideMaster, TextBody } from "./drawing-view.ts";
+import type { Deck, MasterLayout, Slide, SlideMaster } from "./drawing-view.ts";
 import { elementIds, elementReferences, walkElements } from "./element-traits.ts";
-import { pageNumberElement } from "./page-numbering.ts";
+import { pageNumberElement, withoutNumber } from "./page-numbering.ts";
+import { overwrites } from "./rebase/three-way.ts";
 import { rebaseOver } from "./rebase-over.ts";
 import { mergeSections } from "./sections.ts";
 import { memoizeOnSnapshot, sameJson } from "./snapshot.ts";
@@ -191,37 +192,7 @@ function renumbers(op: Operation, deck: Deck): boolean {
   if (op.type !== "setElementProps" || !op.props.text || Object.keys(op.props).length !== 1) return false;
   const element = locateElement(deck, op.elementId)?.element;
   if (element?.type !== "shape" || !element.pageNumber || !element.text) return false;
-  return sameJson(withoutText(element.text), withoutText(op.props.text));
-}
-
-const withoutText = (body: TextBody): TextBody => ({
-  ...body,
-  paragraphs: body.paragraphs.map((p) => ({
-    ...p,
-    inlines: p.inlines.map((inline) => (inline.type === "text" ? { ...inline, text: "" } : inline)),
-  })),
-});
-
-const withoutNumber = memoizeOnSnapshot((slide: Slide): Slide => {
-  const slot = pageNumberElement(slide);
-  const { text } = slot ?? {};
-  return text ? { ...slide, elements: slide.elements.map((el) => (el === slot ? { ...slot, text: withoutText(text) } : el)) } : slide;
-});
-
-/** The document as the comparison of two people's edits needs it: the page numbers follow the order of the slides. */
-const withoutNumbers = (deck: Deck): Deck =>
-  deck.slides.some((slide) => withoutNumber(slide) !== slide) ? { ...deck, slides: deck.slides.map(withoutNumber) } : deck;
-
-/**
- * The document with the sections of `start`, where they differ only by the slides that came or went. The editor writes
- * the sections again for those, which is no edit of a section.
- */
-function withSectionsOf(start: Deck, deck: Deck): Deck {
-  if (!start.sections || !deck.sections || start.sections === deck.sections) return deck;
-  const [was, is] = [slidesById(start), slidesById(deck)];
-  const own = ({ sections }: Deck) =>
-    sections!.map((section) => ({ ...section, slideIds: section.slideIds.filter((id) => was.has(id) && is.has(id)).sort() }));
-  return sameJson(own(start), own(deck)) ? { ...deck, sections: start.sections } : deck;
+  return sameJson(withoutNumber(element.text), withoutNumber(op.props.text));
 }
 
 const setsSections = (op: Operation) => op.type === "setDeckProps" && "sections" in op.props;
@@ -269,22 +240,18 @@ interface Undoing {
   /** The document before the step with everything in it, also where `before` has only some slides. */
   source: Deck;
   needs: readonly ReadonlySet<Need>[];
+  elements: readonly (readonly string[])[];
   before: Deck;
   after: Deck;
   operations: readonly Operation[];
   picked: (index: number) => boolean;
-  /** The operation that keeps the sections in step with the slides. */
-  follows: (index: number) => boolean;
 }
 interface TakenBack {
   operations: Operation[];
   deck: Deck;
   /** The operations did not fit the document as they were. */
   conflict: boolean;
-  /**
-   * Others changed the same content. The sections alone and the page numbers do not count, which the editor writes again
-   * for every slide that comes, goes or moves.
-   */
+  /** Something that others changed goes too. */
   edited: boolean;
 }
 
@@ -318,12 +285,9 @@ function takeBack(steps: readonly Undoing[], deck: Deck, part: readonly Undoing[
         const needed = new Set([...missing].filter((need) => used.has(need)));
         if (needed.size < missing.size) result = undo(needed);
       }
-      if (result.conflict && !edited) {
-        const content = (at: number) => part[i]!.picked(at) && !step.follows(at);
-        const start = withoutNumbers(result.start);
-        const base = withSectionsOf(start, withoutNumbers(result.base));
-        const same = start === result.start && base === result.base && step.operations.every((_, at) => step.picked(at) === content(at));
-        edited = same || rebaseOver(start, step.operations, base, content).conflict;
+      if (!edited) {
+        const own = part === steps ? result : rebaseOver(result.start, step.operations, result.base, part[i]!.picked);
+        edited = overwrites(result.start, result.base, own.deck);
       }
       operations.push(...result.operations);
       latest = result.deck;
@@ -371,7 +335,7 @@ function membersOf(change: AiChange, keys: readonly string[] | undefined): Reado
 /** What undoes the writes of a change where they stand, for the parts that hold one of the members or for all of it. */
 function undoing(change: AiChange, standing: Standing, own?: ReadonlySet<UnitMember>): Undoing[] {
   return change.steps.map((step, i) => {
-    const { operations, members, needs } = inverseOf(step);
+    const { operations, members, needs, elements } = inverseOf(step);
     const belongs = (of: readonly UnitMember[]) => of.some((member) => (!own || own.has(member)) && standing[i]?.has(member));
     const slides = operations.some((op, at) => movesSlides(op) && members[at] && belongs(members[at]));
     return {
@@ -379,8 +343,8 @@ function undoing(change: AiChange, standing: Standing, own?: ReadonlySet<UnitMem
       source: step.before,
       operations,
       needs,
+      elements,
       picked: (at) => (members[at] ? belongs(members[at]) : slides),
-      follows: (at) => !members[at],
     };
   });
 }
@@ -491,20 +455,20 @@ function takeSlidesBack(
   const slides = (from: Deck): Deck => ({ ...settings, slides: from.slides.filter((slide) => ids.has(slide.id)) });
   // The person can have moved an element of the part to another slide.
   const near = slides(deck);
-  for (const op of own.flat())
-    if ("elementId" in op && !locateElement(near, op.elementId)) {
-      const found = locateElement(deck, op.elementId);
+  for (const id of steps.flatMap((step) => step.elements.filter((_, at) => step.picked(at))).flat())
+    if (!locateElement(near, id)) {
+      const found = locateElement(deck, id);
       if (found) ids.add(deck.slides[found.slideIndex]!.id);
     }
   const from = slides(deck);
   const focused = steps.map((step, i) => ({
     source: step.source,
     needs: step.needs.filter((_, at) => step.picked(at)),
+    elements: step.elements.filter((_, at) => step.picked(at)),
     before: slides(step.before),
     after: slides(step.after),
     operations: own[i]!,
     picked: () => true,
-    follows: () => false,
   }));
   if ([deck, ...focused.flatMap(({ before, after }) => [before, after])].some((at) => at.slides.some(refersToOthers))) return undefined;
   try {

@@ -557,6 +557,90 @@ describe("taking a change back", () => {
     expect(editor.deck.sections).toBeUndefined();
   });
 
+  describe("says that an edit of the person goes too", () => {
+    /** The state of the only part once the person edited the document, which must agree with what taking it back does. */
+    const after = (operations: (deck: Deck) => Operation[], edit: (deck: Deck) => Operation[], start = open(4)) => {
+      const taken = change(start, operations(start.deck));
+      person(start, ...edit(start.deck));
+      const [state, ...others] = Object.values(states(start, taken));
+      expect(others).toEqual([]);
+      return state;
+    };
+    const withTable = () => {
+      const editor = open(1);
+      const element = createTable("t", createFrame(0, 0, 900000, 900000), 2, 2);
+      person(editor, { type: "insertElement", slideId: "s1", parentId: null, index: 0, element });
+      return editor;
+    };
+    const type = (cellId: string) => (deck: Deck) => setPlainText(deck, { elementId: "t", cellId }, cellId);
+    const fill = (value: string): Operation => ({
+      type: "setElementProps",
+      elementId: "t1",
+      props: { fill: { kind: "solid", color: { kind: "rgb", value } } },
+    });
+
+    it("but not for another property of the shape or another cell", () => {
+      expect(
+        after(
+          () => [set("t1", "AI")],
+          () => [moveTo("t1", 5), fill("FF0000")],
+        ),
+      ).toBe("applied");
+      expect(after(type("t.r0c0"), type("t.r0c1"), withTable())).toBe("applied");
+      expect(
+        after(
+          () => [{ type: "setSlideProps", slideId: "s1", props: { notes: "AI" } }],
+          () => [{ type: "setSlideProps", slideId: "s1", props: { hidden: true } }],
+        ),
+      ).toBe("applied");
+    });
+
+    it("for the same property, the same cell, and the other axis of a move", () => {
+      expect(
+        after(
+          () => [fill("0000FF")],
+          () => [fill("FF0000")],
+        ),
+      ).toBe("edited");
+      expect(after(type("t.r0c0"), (deck) => setPlainText(deck, { elementId: "t", cellId: "t.r0c0" }, "mine"), withTable())).toBe("edited");
+      expect(
+        after(
+          (deck) => moveBy(deck, ["t1"], 5, 0),
+          (deck) => moveBy(deck, ["t1"], 0, 5),
+        ),
+      ).toBe("edited");
+    });
+
+    it("for a slide that the person put in another section after the change did", () => {
+      const editor = open(4);
+      person(editor, ...addSection(editor.deck, "one", "One", "s1"));
+      person(editor, ...addSection(editor.deck, "two", "Two", "s3"));
+      const sections = (first: string[], second: string[]) => [
+        { ...editor.deck.sections![0]!, slideIds: first },
+        { ...editor.deck.sections![1]!, slideIds: second },
+      ];
+      const add: Operation = { type: "insertSlide", index: 2, slide: createSlide("n") };
+      const shift: Operation = { type: "setDeckProps", props: { sections: sections(["s1"], ["s2", "n", "s3", "s4"]) } };
+      expect(
+        after(
+          () => [add, shift],
+          (deck) => addSection(deck, "mine", "Mine", "s2"),
+          editor,
+        ),
+      ).toBe("edited");
+    });
+
+    it("for a footer that the person moved on a slide of their own", () => {
+      const footer = { footer: { enabled: true, text: "AI" }, date: { enabled: false, mode: "fixed", text: "" } } as const;
+      const editor = open(1);
+      const taken = change(editor, setHeaderFooter(editor.deck, footer));
+      person(editor, ...addSlide(editor.deck, "n", 1));
+      expect(states(editor, taken)).toEqual({ "slide:s1+deck": "applied" });
+      person(editor, moveTo("n-footer", 5));
+      expect(states(editor, taken)).toEqual({ "slide:s1+deck": "edited" });
+    });
+  });
+
   it("does not take a write of another part of the change for an edit of the person", () => {
     const editor = open(4);
     person(editor, ...addSection(editor.deck, "one", "One", "s1"));

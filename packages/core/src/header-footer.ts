@@ -4,6 +4,7 @@ import type { Deck, HeaderFooter, ShapeElement, Slide, TextBody } from "./drawin
 import { documentIds, uniqueId } from "./element-traits.ts";
 import { createFrame, createParagraph, createTextBody, createTextBox, createTextRun } from "./factory.ts";
 import { slideMasterLayout } from "./masters.ts";
+import { sameJson } from "./snapshot.ts";
 
 export type HeaderFooterKind = "footer" | "date";
 
@@ -57,6 +58,13 @@ function createSlot(deck: Deck, slide: Slide, kind: HeaderFooterKind, settings: 
     placeholder: { kind, ...(source ? { sourceId: source.id } : {}) },
     ...(kind === "date" && settings.date.mode === "auto" ? { dateField: { type: DEFAULT_DATE_FIELD } } : {}),
   });
+}
+
+/** Whether the element is a footer or a date as the settings of the deck make it, which nobody changed since. */
+export function isNewHeaderFooter(deck: Deck, slide: Slide, element: ShapeElement): boolean {
+  const kind = element.placeholder?.kind;
+  if ((kind !== "footer" && kind !== "date") || !shown(deck.headerFooter, kind)) return false;
+  return sameJson({ ...createSlot(deck, slide, kind, deck.headerFooter!, new Set()), id: element.id }, element);
 }
 
 function insertSlot(deck: Deck, slide: Slide, kind: HeaderFooterKind, settings: HeaderFooter, ids: Set<string>): Operation {
