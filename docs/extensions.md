@@ -381,7 +381,7 @@ export const progressEditorExtension = {
 | Group | `children`, `arrange`, `description` |
 | Several elements | `fill`, `line`, `text`, `paragraph`, `text-box`, `arrange` |
 
-An element has only the sections that apply to it. `hiddenSections` leaves out those that your extension decides itself, such as `arrange` for an item that the layout of its group places.
+A selection has only the sections that apply to every element in it. `hiddenSections` leaves out those that your extension decides itself, such as `arrange` for an item that the layout of its group places.
 
 ## Register the extension in a host
 
