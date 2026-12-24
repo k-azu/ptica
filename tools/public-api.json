@@ -427,6 +427,7 @@
     "DragSession",
     "HandleId",
     "HandleLabels",
+    "MARKS",
     "ShapeAdjustments",
     "TransformHandle",
     "createHandles",

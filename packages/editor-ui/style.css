@@ -2501,7 +2501,9 @@ input[data-color-alpha]::-moz-color-swatch {
  * a box-shadow because Chromium rounds an outline width up to 1px, which a slide scaled up 4 times would show as 4px.
  */
 .pg-compare-changed {
-  box-shadow: 0 0 0 calc(2px / var(--pg-compare-zoom, 1)) var(--pg-accent);
+  box-shadow:
+    0 0 0 calc(2px / var(--pg-compare-zoom, 1)) var(--pg-accent),
+    0 0 0 calc(3px / var(--pg-compare-zoom, 1)) var(--pg-mark-halo);
 }
 .pg-compare-pane[data-outlines="hidden"] .pg-compare-changed {
   box-shadow: none;

@@ -482,6 +482,7 @@ body.vscode-reduce-motion .pg-theme {
   width: 100%;
   height: 100%;
   overflow: visible;
+  filter: drop-shadow(0 0 1px var(--pg-mark-halo));
 }
 .pg-freeform-tools {
   position: fixed;

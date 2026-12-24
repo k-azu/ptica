@@ -2,6 +2,7 @@ import type { CustomElement } from "@ptica/core/app-api";
 import type { GroupElement, ImageElement, ShapeElement, TableCell, TableElement } from "@ptica/core/drawing";
 import { connectorLocalPoints, isLineGeometry, shapeGeometry, supportsTransform } from "@ptica/core/engine";
 import { formatHandle, type HandleId } from "./handle-id.ts";
+import { MARKS } from "./marks.ts";
 import type { ShapeAdjustments } from "./shape-adjustments.ts";
 
 /** A handle that resizes, crops, pans or turns an element, or moves an end of a line. */
@@ -87,8 +88,12 @@ export function createHandles(
       width: `${width}px`,
       height: `${height}px`,
       padding: "0",
-      border: "1px solid #2b6cd4",
-      background: crop ? "#222" : "#fff",
+      boxSizing: "border-box",
+      border: `2px solid ${MARKS.accent}`,
+      borderRadius: "3px",
+      // The handles that crop are filled, to tell them from the ones that resize the same image.
+      background: crop ? MARKS.accent : MARKS.halo,
+      boxShadow: `0 0 0 1px ${MARKS.halo}`,
       cursor,
     });
     host.append(node);
@@ -138,7 +143,7 @@ export function createHandles(
       node.style.borderRadius = "50%";
       if (element.connections?.[end]) {
         node.dataset.connected = "true";
-        node.style.background = "#d94b64";
+        node.style.background = MARKS.accent;
       }
     }
   } else if (element.type === "shape" || element.type === "custom") {
@@ -179,12 +184,13 @@ export function createHandles(
       top: `${-distance + size / 2}px`,
       width: "1px",
       height: `${distance - size / 2}px`,
-      background: "#2b6cd4",
+      background: MARKS.accent,
+      boxShadow: `0 0 0 1px ${MARKS.halo}`,
     });
     host.append(stem);
     handle({ kind: "rotate" }, f.cx / scale / 2, -distance, "grab", size, size);
     const node = host.lastElementChild as HTMLButtonElement;
-    Object.assign(node.style, { borderRadius: "50%", display: "grid", placeItems: "center", color: "#2b6cd4" });
+    Object.assign(node.style, { borderRadius: "50%", display: "grid", placeItems: "center", color: MARKS.accent });
     const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
     for (const [key, value] of Object.entries({
       viewBox: "0 0 24 24",
@@ -218,15 +224,15 @@ export function createHandles(
       node.dataset.elementMove = element.id;
       Object.assign(node.style, {
         borderRadius: "50%",
-        boxSizing: "border-box",
         display: "grid",
         placeItems: "center",
-        color: "#2b6cd4",
+        color: MARKS.accent,
         left: "calc(50% - 12 * var(--cx-handle-unit))",
         top: "calc(100% + max(16 * var(--cx-handle-unit), 6px + 4 * var(--cx-handle-unit)))",
         width: "calc(24 * var(--cx-handle-unit))",
         height: "calc(24 * var(--cx-handle-unit))",
-        borderWidth: "var(--cx-handle-unit)",
+        borderWidth: "calc(2 * var(--cx-handle-unit))",
+        boxShadow: `0 0 0 var(--cx-handle-unit) ${MARKS.halo}`,
       });
       const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
       for (const [key, value] of Object.entries({
@@ -276,10 +282,9 @@ export function createHandles(
         node.dataset.connectorRoute = "";
         node.title = labels.connectorAdjustment;
       }
-      node.style.background = "#ffd43b";
-      node.style.border = "1px solid #8f6b00";
-      node.style.transform = "rotate(45deg)";
-      node.style.borderRadius = "1px";
+      node.style.background = MARKS.adjust;
+      node.style.border = `1px solid ${MARKS.adjustEdge}`;
+      node.style.borderRadius = "50%";
     }
   }
   return host;
@@ -340,7 +345,7 @@ function appendTableBorders(host: HTMLElement, table: TableElement, scale: numbe
               height: `${vertical ? length : 6}px`,
             });
             border.addEventListener("pointerenter", () => {
-              border.style.background = "#2b6cd433";
+              border.style.background = `${MARKS.accent}33`;
             });
             border.addEventListener("pointerleave", () => {
               border.style.background = "transparent";

@@ -2,6 +2,7 @@
 // drawn from a preview document, the handles of the element being changed, snap guides, connection sites and the
 // marquee. Clearing it removes all of that, so a cancelled or failed gesture leaves nothing behind.
 import type { Deck, Slide } from "@ptica/core/app-api";
+import { MARKS } from "@ptica/interaction";
 import type { SlideView } from "@ptica/renderer/adapter";
 
 export interface SnapGuide {
@@ -72,12 +73,13 @@ export class CanvasPreview {
     for (const node of this.#overlay.querySelectorAll(".pg-guide")) node.remove();
     for (const guide of guides) {
       const node = this.#el("pg-guide");
-      const line = guide.track ? "1px dashed #e43b79" : "";
+      const line = guide.track ? `1px dashed ${MARKS.guide}` : "";
       if (line) node.dataset.track = "true";
       Object.assign(node.style, {
         position: "absolute",
         pointerEvents: "none",
-        background: line ? "transparent" : "#e43b79",
+        background: line ? "transparent" : MARKS.guide,
+        boxShadow: `0 0 0 1px ${MARKS.halo}`,
         ...(guide.axis === "x"
           ? { left: `${guide.position / scale}px`, top: "0", width: line ? "0" : "1px", height: "100%", borderLeft: line }
           : { top: `${guide.position / scale}px`, left: "0", height: line ? "0" : "1px", width: "100%", borderTop: line }),
@@ -102,8 +104,9 @@ export class CanvasPreview {
         height: "8px",
         borderRadius: "50%",
         boxSizing: "border-box",
-        border: "1px solid #d94b64",
-        background: site.active ? "#d94b64" : "#fff",
+        border: `1px solid ${MARKS.guide}`,
+        background: site.active ? MARKS.guide : MARKS.halo,
+        boxShadow: `0 0 0 1px ${MARKS.halo}`,
       });
       this.#overlay.append(dot);
     }
@@ -118,7 +121,7 @@ export class CanvasPreview {
       top: `${box.top}px`,
       width: `${box.width}px`,
       height: `${box.height}px`,
-      background: "#2b6cd418",
+      background: `${MARKS.accent}18`,
     });
     // This layer also holds the rulers and the find box, so only the marquee is replaced.
     this.#marquee?.remove();
