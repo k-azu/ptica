@@ -28,6 +28,9 @@ export class ExtensionHost {
   /** Why the document does not open, until it does. */
   unopened: Error | undefined;
   hasGitVersion = false;
+  /** Where the person was, as the view told the extension, and as VS Code keeps it for the tab. */
+  readonly places: HostArgs<"keepPlace">[] = [];
+  tabState: Record<string, string> | undefined;
   readonly #replies = new Map<number, (reply: Reply) => void>();
   #request = 0;
   #file: Uint8Array = new Uint8Array();
@@ -123,6 +126,10 @@ export class ExtensionHost {
       return true;
     }
     if (method === "keepChoice") return true;
+    if (method === "keepPlace") {
+      this.places.push(args as HostArgs<"keepPlace">);
+      return true;
+    }
     if (method === "changes") return this.session.changes.list();
     if (method === "compareChange") return this.session.changes.compare((args as HostArgs<"compareChange">).id) ?? null;
     throw new Error(`The test host does not handle ${method}.`);
@@ -155,6 +162,12 @@ export function connectView(host: ExtensionHost): void {
   // happy-dom has no font loading, which the view watches to draw again.
   Object.defineProperty(document, "fonts", { value: Object.assign(new EventTarget(), { ready: Promise.resolve() }), configurable: true });
   Object.assign(globalThis, {
-    acquireVsCodeApi: () => ({ postMessage: (message: Request) => setTimeout(() => void host.receive(message)) }),
+    acquireVsCodeApi: () => ({
+      postMessage: (message: Request) => setTimeout(() => void host.receive(message)),
+      getState: () => host.tabState,
+      setState: (state: Record<string, string>) => {
+        host.tabState = { ...state };
+      },
+    }),
   });
 }

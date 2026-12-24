@@ -14,6 +14,7 @@ import {
   type Unsaved,
 } from "./slide-document.ts";
 import { SlideFile } from "./slide-file.ts";
+import { copyFileChoices, dropFileChoices } from "./view-choices.ts";
 
 // The custom editor of .ptica documents: VS Code's callbacks to open, save, revert and back up a document, the watching
 // of its file, and the agreement with VS Code on whether it has unsaved edits.
@@ -301,6 +302,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
       try {
         await host.settle(model);
         await model.document.saveAs(target, token);
+        await copyFileChoices(file.uri, target);
       } catch (error) {
         if (!token.isCancellationRequested) tellFailure("save-as", error, model);
         throw new vscode.CancellationError();
@@ -360,6 +362,8 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
       event.waitUntil(
         (async () => {
           for (const { oldUri, newUri } of event.files) {
+            // Before the rename, since the document opens at its new path as soon as the file is there.
+            await copyFileChoices(oldUri, newUri);
             const source = oldUri.toString();
             for (const [key, model] of [...documents]) {
               if (key !== source && !key.startsWith(`${source}/`)) continue;
@@ -390,6 +394,9 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
           }
         })(),
       );
+    }),
+    vscode.workspace.onDidRenameFiles(async ({ files }) => {
+      for (const { oldUri } of files) await dropFileChoices(oldUri);
     }),
   ];
 }

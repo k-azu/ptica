@@ -13,6 +13,8 @@ The editor keeps edits in memory and writes the file when you save. To save with
 
 When a document does not open, the editor says why, opens it again once its file changes, and offers the version of the last commit. That version opens as unsaved edits, so the file stays as it is until you save.
 
+A document opens again where you left it: its slide, zoom, tab and open panels. VS Code keeps them for the workspace, not in the document.
+
 Split the editor to see two slides of a document side by side. Both tabs show the same document and share its undo history, and each keeps the slide and the panels that it shows.
 
 Run the extension and MCP helper in the same environment, with Node.js on PATH. Run the VS Code integration tests from the repository root with `pnpm vscode:check`.

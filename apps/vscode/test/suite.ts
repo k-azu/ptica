@@ -36,7 +36,7 @@ import { checkExtensions } from "./extensions.ts";
 import { checkFileChanges } from "./file-changes.ts";
 import { checkImages } from "./images.ts";
 import { checkMoves } from "./moves.ts";
-import { checkOpening } from "./opening.ts";
+import { checkOpening, checkPlace } from "./opening.ts";
 import { checkRelease } from "./release.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
@@ -407,21 +407,16 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   await shownUnsaved();
   await rename(source, target);
   frame = await find(newName);
-  assert.equal(await frame.getByLabel("表示倍率", { exact: true }).inputValue(), "fit", "改名後は初期倍率に戻る");
-  assert.equal(
-    await frame.locator('.pg-thumb[aria-pressed="true"]').getAttribute("data-slide-id"),
-    "rename-first",
-    "改名後は先頭スライドから開く",
-  );
-  assert.equal(await frame.locator(".pg-selection").count(), 0, "図形の選択を復元しない");
-  assert.equal(
+  // The document opens again at its new path, where the person was. What was selected is not selected again.
+  const place = async () => [
+    await frame.locator(".pg-slide-marker[aria-current=true]").getAttribute("data-slide-id"),
+    await frame.getByLabel("表示倍率", { exact: true }).inputValue(),
+    await frame.locator('.pg-tab[aria-selected="true"]').textContent(),
     await frame.locator("#app").getAttribute("data-slides-collapsed"),
-    "true",
-    "A document that opens has the panels as the person left them.",
-  );
-  await frame.locator(".pg-slide-marker").first().focus();
-  await frame.page().keyboard.press("Enter");
-  await frame.locator('.pg-thumb[data-slide-id="rename-second"]').click();
+  ];
+  const left = ["rename-second", "1.5", "ノート", "true"];
+  assert.deepEqual(await place(), left);
+  assert.equal(await frame.locator(".pg-selection").count(), 0);
   await until(() => {
     const input = activeTab()?.input;
     return input instanceof vscode.TabInputCustom && input.uri.toString() === target.toString();
@@ -440,6 +435,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   frame = await find(nextName);
   assert.deepEqual(await savedNotes(nextPath), ["", "保存後の追加編集"], "改名のたびに未保存の編集を保存する");
   await saved(nextPath, "The document renamed again is saved");
+  assert.deepEqual(await place(), left, "A second rename keeps the place too");
   // Undo back to the saved version shows the document as saved in VS Code too.
   await showNotes();
   await frame.getByLabel("発表者ノート本文").fill("改名後の編集");
@@ -540,6 +536,7 @@ export async function run(): Promise<void> {
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "opening") {
+      await checkPlace(root, browser);
       await checkOpening(root, browser);
       return;
     }
@@ -1767,6 +1764,7 @@ export async function run(): Promise<void> {
     await checkSavePoint(root, browser);
     await checkFileChanges(root, browser);
     await checkSideBySide(root, browser);
+    await checkPlace(root, browser);
     await checkOpening(root, browser);
     await checkRelease(root, browser);
     await checkCommands(root, browser);

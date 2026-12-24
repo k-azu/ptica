@@ -9,6 +9,7 @@ import {
   pageMessage,
   StandardEditor,
   type StandardEditorOptions,
+  type ViewStorage,
 } from "@ptica/editor-ui";
 import type { Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { MirroredDocument, type ViewUpdate } from "@ptica/host-tools";
@@ -43,7 +44,12 @@ import {
 import { RenderCache } from "./render-cache.ts";
 import { focusOnlyInUse } from "./view-focus.ts";
 
-declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
+declare function acquireVsCodeApi(): {
+  postMessage(message: unknown): void;
+  /** The state of the tab, which a reload of the window keeps. */
+  getState(): Choices | undefined;
+  setState(state: Choices): void;
+};
 const vscode = acquireVsCodeApi();
 focusOnlyInUse(window);
 const editorUi = vscodeEditorUi();
@@ -323,8 +329,20 @@ function install(state: Snapshot): void {
 }
 /** Runs a request once the host has the edits made so far. */
 const afterEdits = <T>(run: () => Promise<T>): Promise<T> => sync.chain.then(run);
-/** What the person chose for the view, as the extension host kept it when this view opened. */
-const choices = new Map<string, string>(Object.entries(JSON.parse(document.body.dataset.viewChoices ?? "{}") as Record<string, string>));
+type Choices = Record<string, string>;
+/** What the person chose, as the extension host kept it when this view opened. */
+const kept = (name: "viewChoices" | "fileChoices") => JSON.parse(document.body.dataset[name] ?? "{}") as Choices;
+/** The host keeps a choice for the views that open later. Only this view has it when that fails, which costs the person nothing now. */
+const viewStorage = (choices: Choices, method: "keepChoice" | "keepPlace", keep?: () => void): ViewStorage => ({
+  getItem: (key) => choices[key] ?? null,
+  setItem: (key, value) => {
+    choices[key] = value;
+    keep?.();
+    void call(method, { key, value }).catch((error: unknown) => writeLog("Cannot keep a choice for the view", error));
+  },
+});
+/** Of two tabs with the document, each comes back where it was itself. */
+const place = { ...kept("fileChoices"), ...vscode.getState() };
 /** Creates the editor of the view with the first document. */
 function open(state: Snapshot): void {
   const options: StandardEditorOptions = {
@@ -337,14 +355,8 @@ function open(state: Snapshot): void {
     failureAdvice: HOST_ADVICE,
     log: { write: writeLog, open: () => void call("showLog") },
     createEditor,
-    viewStorage: {
-      getItem: (key) => choices.get(key) ?? null,
-      setItem: (key, value) => {
-        choices.set(key, value);
-        // Only this view has the choice then, which costs the person nothing now.
-        void call("keepChoice", { key, value }).catch((error: unknown) => writeLog("Cannot keep a choice for the view", error));
-      },
-    },
+    viewStorage: viewStorage(kept("viewChoices"), "keepChoice"),
+    documentViewStorage: viewStorage(place, "keepPlace", () => vscode.setState(place)),
     files: {
       owner: "application",
       conflict: {

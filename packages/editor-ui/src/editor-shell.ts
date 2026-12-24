@@ -105,6 +105,7 @@ export class EditorShell {
   #unseen = false;
   readonly #designOnly: boolean;
   readonly #choices: ViewChoices;
+  readonly #onTab: (() => void) | undefined;
   /** Which panels the person keeps open beside the slide. */
   #kept: PanelChoices;
   #narrow = false;
@@ -112,12 +113,18 @@ export class EditorShell {
   #narrowTimer: number | undefined;
   constructor(
     root: HTMLElement,
-    { designOnly = false, choices, onDockResize }: { designOnly?: boolean; choices: ViewChoices; onDockResize?: () => void },
+    {
+      designOnly = false,
+      choices,
+      onDockResize,
+      onTab,
+    }: { designOnly?: boolean; choices: ViewChoices; onDockResize?: () => void; onTab?: () => void },
   ) {
     this.#root = root;
     this.#doc = root.ownerDocument;
     this.#designOnly = designOnly;
     this.#choices = choices;
+    this.#onTab = onTab;
     const kept = designOnly ? undefined : choices.read<PanelChoices>(PANELS);
     this.#kept = { slides: kept?.slides !== false, panel: kept?.panel !== false };
     root.dataset.slidesCollapsed = String(designOnly || !this.#kept.slides);
@@ -566,6 +573,14 @@ export class EditorShell {
     for (const [name, { button }] of this.#tabs) if (button.getAttribute("aria-selected") === "true") return name;
     return "design";
   }
+  /** The tab that the person chose, which a lock gives back. */
+  get chosenTab(): string {
+    return this.#beforeLock?.tab ?? this.tab;
+  }
+  /** Shows the tab that the person had chosen when the document was open before, and leaves the inspector open or closed. */
+  restoreTab(key: unknown): void {
+    if (typeof key === "string" && this.#tabs.has(key)) this.#selectTab(key);
+  }
   /**
    * Keeps the inspector on one tab, as while the person compares a change of an agent with the document. The other tabs
    * say why they cannot be used. Pass null to release them, which shows the tab from before the lock and opens or
@@ -598,6 +613,7 @@ export class EditorShell {
     this.#setInspectorCollapsed(false);
     if (!this.#small && this.#lockedTab === undefined) this.#keep({ panel: true });
     this.#selectTab(key);
+    this.#onTab?.();
   }
   /** Shows a tab's panel without opening or closing the inspector. */
   #selectTab(key: string): void {

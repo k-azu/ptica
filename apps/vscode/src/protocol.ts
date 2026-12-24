@@ -112,6 +112,8 @@ export const hostMethods = {
   exportOther: method(None, Type.Union([ExportedFile, Type.Null()])),
   /** Keeps what the person chose for the view, such as the panels that are open, for the views that open later. */
   keepChoice: method(Type.Object({ key: Type.String(), value: Type.String() }), Done),
+  /** Keeps where the person is in the document, such as the slide, for when it opens again. */
+  keepPlace: method(Type.Object({ key: Type.String(), value: Type.String() }), Done),
   /** What agents changed, the change written last first, with what the document says about each part. */
   changes: method(None, Type.Array(Opaque<ChangeEntry>())),
   /** Historical snapshots of one change. Null when there is none. */

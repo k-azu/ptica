@@ -53,6 +53,7 @@ import { setupAI, setupNotice } from "./setup.ts";
 import { checkFileSize, encodeArchive } from "./slide-document.ts";
 import { files, registerSlideEditor, reloadCount, SLIDE_EDITOR, saveThroughVsCode } from "./slide-editor.ts";
 import type { SlideFile } from "./slide-file.ts";
+import { fileChoices, generalChoices, keepFileChoice, keepGeneralChoice, keepViewChoicesIn, openPanels } from "./view-choices.ts";
 import { applyViewEdit } from "./view-edit.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
 
@@ -96,13 +97,8 @@ async function tellOfAutoSave({ globalState, workspaceState }: vscode.ExtensionC
 }
 const AUTO_SAVE_TOLD = "autoSaveTold";
 
-/** Where the choices of a person for the view stand, under one key. A webview has a storage of its own for each document. */
-const VIEW_CHOICES = "viewChoices";
-let globalState: vscode.Memento;
-const viewChoices = () => globalState.get<Record<string, string>>(VIEW_CHOICES, {});
-
 export async function activate(context: vscode.ExtensionContext): Promise<PticaTestApi | undefined> {
-  globalState = context.globalState;
+  keepViewChoicesIn(context);
   void tellOfAutoSave(context);
   const reference = createDeckTools(new Editor(createEmptyDeck(), { extensions: documentExtensions() }));
   const workspace: HostWorkspace = {
@@ -265,7 +261,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       }
     });
     const nonce = randomBytes(16).toString("hex");
-    panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-view-choices="${attribute(JSON.stringify(viewChoices()))}"><div id="app">${editorFrame()}</div><script nonce="${nonce}" src="${js}"></script></body></html>`;
+    panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-view-choices="${attribute(JSON.stringify(generalChoices()))}" data-file-choices="${attribute(JSON.stringify(fileChoices(file.uri)))}"><div id="app">${editorFrame(openPanels(file.uri))}</div><script nonce="${nonce}" src="${js}"></script></body></html>`;
   };
   context.subscriptions.push(...registerSlideEditor({ resolveEditor, settle, idle }));
   const register = (name: string, operation: FailedOperation, run: (...args: unknown[]) => unknown) =>
@@ -714,7 +710,11 @@ const documentHandlers: {
   exportPptx: async (model) => (await exportPptx(model)) ?? null,
   exportOther: async (model) => (await exportOther(model)) ?? null,
   keepChoice: async (_, { key, value }) => {
-    await globalState.update(VIEW_CHOICES, { ...viewChoices(), [key]: value });
+    await keepGeneralChoice(key, value);
+    return true;
+  },
+  keepPlace: async ({ document }, { key, value }) => {
+    await keepFileChoice(document.uri, key, value);
     return true;
   },
   changes: async ({ session }) => session.changes.list(),

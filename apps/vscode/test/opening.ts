@@ -1,12 +1,44 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createEmptyDeck } from "@ptica/extension-office/model";
+import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { createDocument, openDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { editorFrame, findFrame, hasElement, until, untilEqual, vscodeMessages } from "./wait.ts";
+
+/** Where the person was in a document comes back in a tab opened later, and the frame that shows first has the panels so. */
+export async function checkPlace(root: vscode.Uri, browser: Browser): Promise<void> {
+  const uri = vscode.Uri.joinPath(root, "place", "Place.ptica");
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("one"), createSlide("two"), createSlide("three"));
+  await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(uri, ".."));
+  await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, {}));
+  await openDocument(uri);
+  let frame = await editorFrame(browser, "Place");
+  const zoom = () => frame.getByLabel("表示倍率", { exact: true });
+  const panel = () => frame.locator(".pg-panel-toggle");
+  if ((await panel().getAttribute("aria-expanded")) === "false") await panel().click();
+  await frame.getByRole("tab", { name: "ノート", exact: true }).click();
+  await panel().click();
+  await zoom().selectOption("2");
+  await frame.locator(".pg-canvas").focus();
+  await frame.page().keyboard.press("PageDown");
+  const marker = '.pg-slide-marker[aria-current="true"]';
+  await untilEqual(() => frame.locator(marker).getAttribute("data-slide-id"), "two", "the second slide shows");
+  assert.equal(new ScenarioDocument(await testApi(), uri).isDirty, false, "Where the person is does not change the document");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  await openDocument(uri);
+  frame = await editorFrame(browser, "Place");
+  assert.equal(await frame.locator(marker).getAttribute("data-slide-id"), "two");
+  assert.equal(await zoom().inputValue(), "2");
+  assert.equal(await panel().getAttribute("aria-expanded"), "false");
+  await panel().click();
+  assert.equal(await frame.locator('.pg-tab[aria-selected="true"]').textContent(), "ノート");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  console.log("VS Code: a document opens again at its slide, zoom, tab and panels");
+}
 
 /**
  * A document that does not open says why and offers what helps, in place of the error page of VS Code: another try, and

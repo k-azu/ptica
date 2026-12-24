@@ -9,6 +9,7 @@ import { shapeGallery } from "./shape-gallery.ts";
 
 import {
   type CanvasChange,
+  type CanvasFit,
   type CanvasKeyName,
   createDocumentEditor,
   type DocumentEditorOptions,
@@ -61,8 +62,8 @@ import { renderSelectionBubble } from "./selection-bubble.ts";
 import { SlideCheck } from "./slide-check.ts";
 import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
-import { ViewChoices, type ViewStorage } from "./view-storage.ts";
-import { ZoomControl, zoomForKey, zoomKeys } from "./zoom-control.ts";
+import { pageStorage, ViewChoices, type ViewStorage } from "./view-storage.ts";
+import { clampZoom, ZoomControl, zoomForKey, zoomKeys } from "./zoom-control.ts";
 
 export interface StandardEditorOptions
   extends Omit<
@@ -104,6 +105,11 @@ export interface StandardEditorOptions
    * localStorage of the page.
    */
   viewStorage?: ViewStorage;
+  /**
+   * Keeps where the person was in this document: the slide, the zoom, the tab and the panels that were open. They come
+   * back when the document opens again. Without it, a document opens at its first slide.
+   */
+  documentViewStorage?: ViewStorage;
   /** 選択した要素の上に、塗り・線・文字の主要な書式を変えるバブルを出す。既定は true。 */
   selectionBubble?: boolean;
   /**
@@ -126,6 +132,14 @@ export interface StandardEditorOptions
   failureAdvice?: FailureAdvice;
 }
 const VIEW_GUIDES = "view-guides";
+/** Where the person is in the document. The index stands for a slide that is gone when the document opens again. */
+interface Place {
+  slide: string | null;
+  index: number;
+  zoom: CanvasFit | number;
+  tab: string;
+}
+const PLACE = "place";
 
 export class StandardEditor {
   private _disposed = false;
@@ -184,6 +198,9 @@ export class StandardEditor {
   private readonly _doc: Document;
   private readonly _file: DocumentFile;
   private readonly _choices: ViewChoices;
+  private readonly _placeChoices: ViewChoices;
+  /** What was kept last. Undefined until the place from before is back, so that opening the document does not change it. */
+  private _keptPlace: string | undefined;
   private _closePresentation: (() => void) | undefined;
   private _colorPicker!: ColorPicker;
   private _shell!: EditorShell;
@@ -583,11 +600,14 @@ export class StandardEditor {
     this._root.addEventListener("drop", this._onFileDrop);
     // The editor lays out the canvas parts itself, and its root has the theme.
     this._canvasArea.classList.remove("pg-canvas-host", "pg-theme");
-    this._choices = new ViewChoices(this._doc, options.viewStorage);
+    const viewStorage = options.viewStorage ?? pageStorage(this._doc);
+    this._choices = new ViewChoices(viewStorage);
+    this._placeChoices = new ViewChoices(options.documentViewStorage);
     const shell = new EditorShell(root, {
       designOnly: options.designMode === true,
-      choices: this._choices,
+      choices: new ViewChoices(options.documentViewStorage, viewStorage),
       onDockResize: () => this._applyViewportInsets(),
+      onTab: () => this._keepPlace(),
     });
     this._shell = shell;
     this._applyViewportInsets();
@@ -957,6 +977,7 @@ export class StandardEditor {
 
     this.canvas.view.refresh();
     this._showZoom();
+    this._restorePlace();
   }
   private _bubble!: HTMLElement;
   private _renderBubble(): void {
@@ -1059,6 +1080,36 @@ export class StandardEditor {
     // 色見本の4px角が小数座標でぼけないよう、画面のピクセル境界に揃える。
     bubble.style.left = `${Math.round(left) - space.left}px`;
     bubble.style.top = `${Math.round(top) - space.top}px`;
+  }
+
+  /** Keeps where the person is in the document, for when it opens again. */
+  private _keepPlace(): void {
+    if (this._keptPlace === undefined) return;
+    const place = this._place();
+    const next = JSON.stringify(place);
+    if (next === this._keptPlace) return;
+    this._keptPlace = next;
+    this._placeChoices.write(PLACE, place);
+  }
+
+  private _place(): Place {
+    const { slideId, slideIndex, view } = this.canvas.state;
+    return { slide: slideId, index: slideIndex, zoom: view.fit ?? view.zoom, tab: this._shell.chosenTab };
+  }
+
+  private _restorePlace(): void {
+    const kept = this._placeChoices.read<Place>(PLACE);
+    if (kept) {
+      const { slides } = this.canvas.editor.deck;
+      const found = slides.findIndex(({ id }) => id === kept.slide);
+      const index = found >= 0 ? found : Math.min(Number.isInteger(kept.index) ? (kept.index as number) : 0, slides.length - 1);
+      if (index > 0) this.canvas.selectSlide(index);
+      const { zoom } = kept;
+      if (zoom === "fit" || zoom === "fit-width") this.canvas.view.setZoom(zoom);
+      else if (typeof zoom === "number") this.canvas.view.setZoom(clampZoom(zoom));
+      this._shell.restoreTab(kept.tab);
+    }
+    this._keptPlace = JSON.stringify(this._place());
   }
 
   private _saveViewGuides(): void {
@@ -1297,6 +1348,7 @@ export class StandardEditor {
         this._check?.update();
         this._showOverflow();
         this._positionBubble();
+        this._keepPlace();
         return;
       }
       case "text-selection":
@@ -1305,6 +1357,7 @@ export class StandardEditor {
       case "layout":
         this._showZoom();
         this._positionBubble();
+        this._keepPlace();
         return;
       case "replace":
         // Transient UI (dialogs, color picker, comparison, panel typing) belongs to the previous document when switching.

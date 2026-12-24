@@ -31,7 +31,9 @@ afterAll(() => {
 });
 
 const sent: { kind: string; id?: number; method?: string; extensions?: unknown }[] = [];
-Object.assign(globalThis, { acquireVsCodeApi: () => ({ postMessage: (message: (typeof sent)[number]) => sent.push(message) }) });
+Object.assign(globalThis, {
+  acquireVsCodeApi: () => ({ postMessage: (message: (typeof sent)[number]) => sent.push(message), getState() {}, setState() {} }),
+});
 
 function deck(text: string) {
   const deck = createEmptyDeck();
