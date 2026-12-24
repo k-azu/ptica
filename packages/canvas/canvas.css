@@ -356,10 +356,15 @@ body.vscode-reduce-motion .pg-theme {
   user-select: none;
   touch-action: none;
 }
-.pg-overlay {
+.pg-overlay,
+.pg-pointed {
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+/* While the view moves, a press selects nothing. */
+.pg-stage[data-pan] .pg-pointed {
+  visibility: hidden;
 }
 /*
  * The frame of what is selected, centered on its edge, with a halo on both sides that shows it on a shape of any color.
@@ -374,7 +379,8 @@ body.vscode-reduce-motion .pg-theme {
     0 0 0 calc(2 * var(--line)) var(--pg-mark-halo),
     inset 0 0 0 calc(2 * var(--line)) var(--pg-mark-halo);
 }
-/* Each of several elements that transform as one, and the group that the person is in. */
+/* What a press would select, each of several elements that transform as one, and the group that the person is in. */
+.pg-selection[data-pointed],
 .pg-selection[data-part],
 .pg-selection[data-open-group] {
   outline-width: var(--line);

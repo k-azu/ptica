@@ -294,3 +294,39 @@ it("offers no handle to turn several elements when a table cannot turn", () => {
   canvas.select(["e", "p1"]);
   expect(marks('[data-handle="rotate"]')).toHaveLength(1);
 });
+
+it("outlines what a press would select, and nothing while a press, a tool or typing has the pointer", () => {
+  const { canvas, slide, node, click, drag, drop } = mount();
+  const outlined = () => slide.querySelector<HTMLElement>("[data-pointed]")?.dataset.pointed;
+  const over = (target: Element, pointerType = "mouse") =>
+    target.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType }));
+  over(node("c"));
+  expect(outlined()).toBe("out");
+  click("c");
+  expect(outlined()).toBeUndefined();
+  click("c", 2);
+  // Inside the group, over what a click selects next.
+  over(node("a"));
+  expect(outlined()).toBe("a");
+  over(node("d"));
+  expect(outlined()).toBeUndefined();
+  over(node("e"));
+  expect(outlined()).toBe("e");
+  over(slide);
+  expect(outlined()).toBeUndefined();
+  over(node("e"));
+  drag(node("e"), 40, 0);
+  over(node("a"));
+  expect(outlined()).toBeUndefined();
+  drop(40, 0);
+  expect(outlined()).toBe("out");
+  canvas.startEditing("e");
+  over(node("a"));
+  expect(outlined()).toBeUndefined();
+  canvas.exitMode("text");
+  expect(outlined()).toBe("out");
+  slide.closest(".pg-stage")!.dispatchEvent(new PointerEvent("pointerleave"));
+  expect(outlined()).toBeUndefined();
+  over(node("a"), "touch");
+  expect(outlined()).toBeUndefined();
+});

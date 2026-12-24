@@ -85,6 +85,7 @@ type PointerHost = Pick<
   | "emuPerPx"
   | "hit"
   | "overlay"
+  | "outline"
   | "shownDeck"
   | "editable"
   | "render"
@@ -140,7 +141,10 @@ export class CanvasPointer {
     const before = this.gesture;
     this.#gesture = gesture;
     if (this.gesture !== before) this._h.gestureChanged();
+    this.showPointed();
   }
+  /** What a mouse or a pen is over. A finger is over nothing before it presses. */
+  #pointed: EventTarget | null = null;
   private readonly _h: PointerHost;
 
   constructor(host: PointerHost) {
@@ -196,6 +200,23 @@ export class CanvasPointer {
       this._h.render();
       this._h.showFailure(DRAG_FAILED, error);
     }
+  }
+
+  readonly onPointerOver = (e: PointerEvent): void => {
+    this.#pointed = e.pointerType === "touch" ? null : e.target;
+    this.showPointed();
+  };
+
+  readonly onPointerLeave = (): void => {
+    this.#pointed = null;
+    this.showPointed();
+  };
+
+  /** Outlines what a press here would select, unless it is selected. The canvas calls this after it drew the state. */
+  showPointed(): void {
+    const { mode, elements } = this._h.model;
+    const id = this.#pointed && !this.#gesture && mode.kind !== "draw" && mode.kind !== "text" ? this._h.hit(this.#pointed) : undefined;
+    this._h.outline(id !== undefined && !elements.ids.includes(id) ? id : undefined);
   }
 
   readonly onPointerDown = (e: PointerEvent): void => {

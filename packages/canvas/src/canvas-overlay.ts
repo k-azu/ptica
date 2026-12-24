@@ -78,11 +78,14 @@ export function overlayNodes(input: OverlayInput): HTMLElement[] {
 /** The dashed frames of the groups that the person is in. */
 export function groupFrames(doc: Document, deck: Deck, groups: readonly string[], scale: number): HTMLElement[] {
   return groups.map((id) => {
-    const node = frameNode(doc, contentFrame(locateElement(slideSpace(deck, [id]).deck, id)!.element), scale);
+    const node = frameNode(doc, slideFrame(deck, id), scale);
     node.dataset.openGroup = id;
     return node;
   });
 }
+
+/** Where a person sees an element on the slide, also one inside groups. */
+const slideFrame = (deck: Deck, id: string) => contentFrame(locateElement(slideSpace(deck, [id]).deck, id)!.element);
 
 /** The line around a frame on the slide, turned like it. scale is EMU per CSS px. */
 function frameNode(doc: Document, frame: Frame, scale: number, elementId?: string): HTMLElement {
@@ -103,6 +106,32 @@ function frameNode(doc: Document, frame: Frame, scale: number, elementId?: strin
 export function showOverlay(overlay: HTMLElement, nodes: readonly HTMLElement[]): void {
   const current = overlay.children;
   if (current.length !== nodes.length || nodes.some((node, i) => !node.isEqualNode(current[i]!))) overlay.replaceChildren(...nodes);
+}
+
+/**
+ * The outline of what a press where the pointer is would select. It comes and goes with the pointer in a layer of its
+ * own, so that neither the slide nor the frames of the selection are drawn or laid out for it.
+ */
+export class PointedOutline {
+  readonly layer: HTMLElement;
+  #shown: { deck: Deck; id: string } | undefined;
+
+  constructor(layer: HTMLElement) {
+    this.layer = layer;
+  }
+
+  /** scale is EMU per CSS px. */
+  show(deck: Deck, id: string | undefined, scale: number): void {
+    if (id === this.#shown?.id && (id === undefined || deck === this.#shown?.deck)) return;
+    this.#shown = id === undefined ? undefined : { deck, id };
+    if (id === undefined) {
+      this.layer.replaceChildren();
+      return;
+    }
+    const node = frameNode(this.layer.ownerDocument, slideFrame(deck, id), scale);
+    node.dataset.pointed = id;
+    this.layer.replaceChildren(node);
+  }
 }
 
 /** Marks the selected cells of a table in the drawn slide. It unmarks only the cells it marked, without a search. */

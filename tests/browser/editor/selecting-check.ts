@@ -169,4 +169,37 @@ test("selecting-check", async ({ page }) => {
     assert.deepEqual((await boxes()).map(round), before.map(round));
     assert.deepEqual((await state(page)).selection, ["g", "c"]);
   });
+
+  await test.step("outlines what a press would select, without laying out the slide", async () => {
+    const row = Array.from({ length: 60 }, (_, i) => createShape(`r${i}`, "rect", at(20 + i * 15, 300, 12, 60), { text: text(`${i}`) }));
+    await open(page, [createGroup("g", children(), { rot: 5400000 }), ...row]);
+    const outline = page.locator(".pg-pointed > [data-pointed]");
+    await page.mouse.move(...(await middle(element("b"))));
+    assert.equal(await outline.getAttribute("data-pointed"), "g");
+    await page.mouse.dblclick(...(await middle(element("a"))));
+    assert.equal(await outline.count(), 0, "What is selected has its frame");
+    await page.mouse.move(...(await middle(element("b"))));
+    assert.deepEqual(round((await outline.boundingBox())!), round(await boxOf(element("b"))));
+    await page.mouse.move(...(await middle(element("r0"))));
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Performance.enable");
+    const layouts = async () => (await cdp.send("Performance.getMetrics")).metrics.find(({ name }) => name === "LayoutCount")!.value;
+    const moveTo = async (x: number, y: number) => {
+      await page.mouse.move(x, y);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
+    };
+    const first = await boxOf(element("r0"));
+    const before = await layouts();
+    for (let i = 0; i < 20; i++) await moveTo(first.x + 3 + (i % 5), first.y + 5 + i);
+    assert.equal(await layouts(), before, "Moving over one element lays out nothing");
+    const browser = page.context().browser()!;
+    await browser.startTracing(page, { categories: ["devtools.timeline"] });
+    for (let i = 1; i < 10; i++) await moveTo(...(await middle(element(`r${i}`))));
+    assert.equal(await outline.getAttribute("data-pointed"), "r9");
+    const events: { name: string; args?: { beginData?: { dirtyObjects: number } } }[] = JSON.parse(
+      (await browser.stopTracing()).toString(),
+    ).traceEvents;
+    const dirty = events.flatMap(({ name, args }) => (name === "Layout" && args?.beginData ? [args.beginData.dirtyObjects] : []));
+    assert.ok(dirty.length >= 9 && Math.max(...dirty) < 30, `Only the outline and what contains it: ${dirty}`);
+  });
 });

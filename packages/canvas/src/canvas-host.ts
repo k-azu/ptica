@@ -85,6 +85,8 @@ export interface CanvasHost {
    * a group as a whole. With inside, it is one group deeper.
    */
   hit(target: EventTarget | null, inside?: boolean): string | undefined;
+  /** Outlines an element that a press would select, and nothing without an id. */
+  outline(id: string | undefined): void;
   /**
    * The frames and handles of the selection as a document of a preview shows them. frame is the one around several
    * elements while they turn.

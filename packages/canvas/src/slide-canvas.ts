@@ -110,7 +110,7 @@ import {
   outputSlidePngs,
   type PrintOptions,
 } from "./canvas-output.ts";
-import { CellHighlight, overlayNodes, showOverlay } from "./canvas-overlay.ts";
+import { CellHighlight, overlayNodes, PointedOutline, showOverlay } from "./canvas-overlay.ts";
 import { CanvasPan } from "./canvas-pan.ts";
 import { CanvasPointer } from "./canvas-pointer.ts";
 import { CanvasPreview } from "./canvas-preview.ts";
@@ -420,6 +420,7 @@ export class SlideCanvas {
   private _surface: HTMLElement;
   private _marqueeLayer: HTMLElement;
   private _overlay: HTMLElement;
+  private readonly _pointed: PointedOutline;
   /** The text host attached at the last render, used to find the edited element without searching the slide. */
   private _editingHost: HTMLElement | undefined;
   private _gridLayer: HTMLElement;
@@ -466,6 +467,7 @@ export class SlideCanvas {
     this._canvas.setAttribute("aria-label", "スライド編集領域");
     this._space = new CanvasSpace(this._el("div", "pg-canvas-space"));
     this._overlay = this._el("div", "pg-overlay");
+    this._pointed = new PointedOutline(this._el("div", "pg-pointed"));
     this._gesture = new CanvasPreview(this._doc, this._stage, this._overlay, this._marqueeLayer);
     this._gridLayer = this._el("div", "pg-grid");
     this._gridLayer.hidden = true;
@@ -530,6 +532,7 @@ export class SlideCanvas {
       renderOptions: () => this._renderOptions(),
       hit: (target, inside) => this._hit(target, inside),
       overlay: (deck, frame) => this._overlayNodes(deck, frame),
+      outline: (id) => this._pointed.show(this.shownDeck(), id, this._emuPerPx()),
       selectedTable: () => this._selectedTable(),
       selectedCells: (table) => this._selectedCells(table),
       batch: (run) => this._batch(run),
@@ -624,6 +627,8 @@ export class SlideCanvas {
     this._listen(this._surface, "contextmenu", this._onContextMenu);
     this._listen(this._surface, "pointerdown", this._pointer.onPointerDown);
     this._listen(this._surface, "pointermove", this._pointer.onPointerMove);
+    this._listen(this._surface, "pointerover", this._pointer.onPointerOver);
+    this._listen(this._surface, "pointerleave", this._pointer.onPointerLeave);
     this._listen(this._surface, "pointerup", this._pointer.onPointerUp);
     this._listen(this._surface, "pointercancel", this._pointer.onPointerCancel);
     this._listen(this._surface, "dblclick", this._pointer.onRouteDoubleClick);
@@ -1786,6 +1791,7 @@ export class SlideCanvas {
     // The marks on the slide keep their size on the screen without being drawn again.
     const unit = `${1 / this._zoom}px`;
     this._overlay.style.setProperty(HANDLE_UNIT, unit);
+    this._pointed.layer.style.setProperty(HANDLE_UNIT, unit);
     this._cellHighlight.setUnit(unit);
     for (const handles of this._overlay.querySelectorAll<HTMLElement>(".cx-handles")) fitHandles(handles, this._zoom);
     const deck = this.shownDeck();
@@ -2084,7 +2090,8 @@ export class SlideCanvas {
       // Drawing keeps the zoom and the insets. A change of either tells layout where it is made.
       this._layoutCanvas(false);
       const content = this._stage.element;
-      if (content.parentElement !== this._canvas) this._canvas.replaceChildren(content, this._gridLayer, this._finder.layer, this._overlay);
+      if (content.parentElement !== this._canvas)
+        this._canvas.replaceChildren(content, this._gridLayer, this._finder.layer, this._pointed.layer, this._overlay);
       const table = this._cells ? locateElement(deck, this._cells.tableId)?.element : undefined;
       this._cellHighlight.update(
         content,
@@ -2104,6 +2111,7 @@ export class SlideCanvas {
       this._overlay.replaceChildren();
       this._canvas.replaceChildren();
     }
+    this._pointer.showPointed();
     // Do not keep a detached text box and its shape alive after editing ends.
     if (!this._editing || !textShown) {
       this._editingHost = undefined;
@@ -2113,7 +2121,6 @@ export class SlideCanvas {
     return textShown;
   }
 
-  /** What the person can do next in a state other than the ordinary one, and how to leave it. */
   /** The frames and handles of the selection in a document. */
   private _overlayNodes(deck: Deck, frame?: Frame): HTMLElement[] {
     const { visible } = slideElements(deck, deck.slides[this._slideIndex]);
@@ -2131,6 +2138,7 @@ export class SlideCanvas {
     });
   }
 
+  /** What the person can do next in a state other than the ordinary one, and how to leave it. */
   private _guidance(): string {
     const { mode, brush, elements } = this._model;
     if (mode.kind === "draw") return this._drawing?.guidance ?? "";
