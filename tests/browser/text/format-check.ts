@@ -70,17 +70,10 @@ test("format-check", async ({ context }) => {
   assert.equal((await table()).cells[0]!.text.paragraphs[0]!.align, "center", "別の有効な項目は自動適用する");
   await setEditorProperty(page, "文字の大きさ(pt)", "24");
   await page.locator(".pg-properties").getByRole("radio", { name: "左揃え", exact: true }).click();
-  await page.evaluate(() => {
-    const pg = window.playground;
-    pg.canvas.startEditing(pg.canvas.state.selection[0]!, {
-      cellId: (
-        pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find(
-          (e) => e.id === pg.canvas.state.selection[0],
-        ) as TableElement
-      ).cells[0]!.id,
-    });
-    pg.canvas.text.setSelection(3, 3);
-  });
+  // The size is the one that the text has, so nothing changes and the focus is still in the panel.
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest(".pg-properties"))), true);
+  await cell.click();
+  await page.evaluate(() => window.playground.canvas.text.setSelection(3, 3));
   await page.keyboard.press("Control+i");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.insertText("追加");
