@@ -25,6 +25,7 @@ const deck = () => {
 const host = new ExtensionHost();
 const button = (scope: string, label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>(`${scope} button`)].find((b) => b.textContent === label)!;
+const closeNotice = () => document.querySelector<HTMLElement>(".pg-notice-close");
 const text = (id: string, value: string) => ({ type: "setPlainText", elementId: id, text: value });
 /** The figures of the comparison in words: their caption and the text of their slide. */
 const figures = () => [...document.querySelectorAll(".pg-compare-figure")].map((figure) => figure.textContent!.replaceAll("\u200b", ""));
@@ -40,6 +41,8 @@ beforeAll(async () => {
 }, 30_000);
 
 beforeEach(async () => {
+  // A failure stays until the person closes it.
+  while (closeNotice()) closeNotice()!.click();
   await host.open(deck());
   host.post({ kind: "state", state: snapshot(host.model, host.panel, true) });
   host.post({ kind: "changes" });
@@ -104,4 +107,42 @@ it("does not undo a local edit queued before a stale notice click", async () => 
   undo.click();
   await settle();
   expect([host.text("b"), host.session.editor.deck.slides.length]).toEqual(["By the agent", 4]);
+  expect(document.querySelector(".pg-notice-text")!.textContent).toContain("AI の変更を元に戻せませんでした");
+});
+
+it("tells of a change of the file once for all of its writes, and keeps the slide, the zoom and the selection that is left", async () => {
+  const place = () => ({
+    slide: document.querySelector<HTMLElement>('.pg-slide-marker[aria-current="true"]')?.dataset.slideId,
+    zoom: document.querySelector<HTMLSelectElement>(".pg-zoom select")!.value,
+    selected: document.querySelector('.pg-selection[data-element-id="b"]') !== null,
+  });
+  document.querySelector<HTMLButtonElement>('.pg-slide-marker[data-slide-id="s2"]')!.click();
+  const zoom = document.querySelector<HTMLSelectElement>(".pg-zoom select")!;
+  zoom.value = "2";
+  zoom.dispatchEvent(new Event("change", { bubbles: true }));
+  const target = document.querySelector('.pg-canvas [data-element-id="b"]')!;
+  for (const type of ["pointerdown", "pointerup"])
+    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: 5, clientY: 5 }));
+  await settle();
+  const before = place();
+  expect(before).toEqual({ slide: "s2", zoom: "2", selected: true });
+  const outside = deck();
+  outside.slides[0]!.notes = "By Git";
+  await host.changeFile(outside);
+  outside.slides[0]!.notes = "By Git, again";
+  await host.changeFile(outside);
+  await settle();
+  expect(host.session.editor.deck.slides[0]!.notes).toBe("By Git, again");
+  expect([...document.querySelectorAll(".pg-notice-text")].map((node) => node.textContent)).toEqual(["ファイルの変更を読み込みました"]);
+  expect(place()).toEqual(before);
+
+  // Without the element nothing is selected, and without the slide the one in its place shows.
+  outside.slides[1]!.elements = [];
+  await host.changeFile(outside);
+  await settle();
+  expect(place()).toEqual({ ...before, selected: false });
+  outside.slides.splice(1, 1);
+  await host.changeFile(outside);
+  await settle();
+  expect(place().slide).toBe("s3");
 });

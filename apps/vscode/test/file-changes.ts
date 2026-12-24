@@ -137,6 +137,16 @@ export async function checkFileChanges(root: vscode.Uri, browser: Browser): Prom
   await vscode.commands.executeCommand("workbench.action.files.revert");
   await gone();
   await untilEqual(() => [notes(), doc.isDirty, tabDirty()], ["theirs, a fourth time", false, false], "a revert ends the conflict");
+
+  // Without unsaved edits the document takes the change, and the view tells of all writes together.
+  const notices = frame.locator(".pg-notice-text");
+  await untilEqual(() => notices.count(), 0, "a revert that the person asked for needs no notice");
+  for (const text of ["pulled", "pulled again"]) {
+    await writeOutside(text);
+    await untilEqual(notes, text, "the document takes the change of the file");
+  }
+  await untilEqual(() => notices.allTextContents(), ["ファイルの変更を読み込みました"], "the view tells of the read");
+  assert.deepEqual([doc.isDirty, tabDirty()], [false, false]);
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   console.log("VS Code: a change of the file while there are unsaved edits is told at once, and no save writes over it unasked");
 }

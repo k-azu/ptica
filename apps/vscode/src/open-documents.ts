@@ -130,6 +130,10 @@ export function askAboutConflict(model: OpenDocument): void {
   postFileState(model);
   for (const panel of model.panels) void post(panel, { kind: "save_refused" });
 }
+/** Tells in the views that the document has what another program wrote to the file. */
+export function tellFileRead(model: OpenDocument): void {
+  for (const panel of model.panels) void post(panel, { kind: "file_read" });
+}
 export function snapshot(model: OpenDocument, panel: vscode.WebviewPanel, resetImages = false): Snapshot {
   return {
     extensions: model.session.editor.extensions.capabilities(),

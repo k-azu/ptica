@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { createDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
-import { sleep, until, untilEqual } from "./wait.ts";
+import { editorFrame, sleep, until, untilEqual, vscodeMessages } from "./wait.ts";
 
 /**
  * VS Code decides from its own undo stack whether a document has unsaved edits. It keeps the position of its save point
@@ -61,6 +61,15 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
   await until(() => /Cannot revert deck\.ptica/.test(api.failures().slice(errors).join("\n")), "The revert of the file fails");
   assert.equal(notes(), "D");
   await until(() => tab()?.isDirty === true, "VS Code keeps a document unsaved when its revert fails");
+  const failure = (await editorFrame(browser, "deck")).locator(".pg-notice-error .pg-notice-text");
+  assert.deepEqual(await failure.allTextContents(), [
+    "保存した内容に戻せませんでした。ファイルが途中で切れているか、壊れています。保存し直したものか、Git の前の版を使ってください。",
+  ]);
+  assert.deepEqual(
+    (await vscodeMessages(browser)).filter((text) => /revert/i.test(text)),
+    [],
+    "VS Code does not tell of it a second time",
+  );
   await vscode.workspace.fs.writeFile(uri, saved);
   await vscode.commands.executeCommand("workbench.action.files.revert");
   // VS Code shows the document as saved before the extension has read the file.

@@ -2,7 +2,7 @@ import { DEFAULT_MAX_DOCUMENT_BYTES } from "@ptica/document";
 import * as vscode from "vscode";
 import { tellFailure } from "./failures.ts";
 import { FileChangeReader, watchPattern } from "./file-change-reader.ts";
-import { askAboutConflict, documents, type OpenDocument } from "./open-documents.ts";
+import { askAboutConflict, documents, type OpenDocument, tellFileRead } from "./open-documents.ts";
 import type { FailedOperation } from "./protocol.ts";
 import {
   checkFileSize,
@@ -363,8 +363,10 @@ function watchFile(model: OpenDocument, host: SlideEditorHost): { changed(): voi
     async () => {
       // When the file differs from the saved version, edits still in the view reach the document first, so that they
       // count as unsaved. During IME composition, and when the view does not answer, the file is read later.
-      if (!(await document.reload(() => host.idle(model).catch(() => false)))) return false;
+      const outcome = await document.reload(() => host.idle(model).catch(() => false));
+      if (outcome === "later") return false;
       host.postFileState(model);
+      if (outcome === "read") tellFileRead(model);
       finished();
       return true;
     },

@@ -451,9 +451,9 @@ export class SlideDocument implements CustomDocument {
    * cannot be read leaves the document as it is too.
    *
    * `settle` runs before a changed file is read. It lets edits that are still on their way reach the document, which
-   * then count as unsaved. When it returns false, nothing is read and `reload` returns false, to be called again later.
+   * then count as unsaved. When it returns false, nothing is read and the result is "later", to be called again.
    */
-  async reload(settle: () => Promise<boolean> = async () => true): Promise<boolean> {
+  async reload(settle: () => Promise<boolean> = async () => true): Promise<"read" | "kept" | "later"> {
     // Whether the file holds other content while the document has no unsaved edits. In the queue of saves, so that the
     // file written by a save is not read as a change on disk.
     const changed = async (take: boolean) => {
@@ -467,10 +467,9 @@ export class SlideDocument implements CustomDocument {
     };
     // `settle` runs outside the queue, so that a view that is slow to answer does not hold up saves, and the file is
     // checked again after it.
-    if (!(await changed(false))) return true;
-    if (!(await settle())) return false;
-    await changed(true);
-    return true;
+    if (!(await changed(false))) return "kept";
+    if (!(await settle())) return "later";
+    return (await changed(true)) ? "read" : "kept";
   }
   /** The SHA-256 of the file as the document last read or wrote it. */
   #hash(disk: Uint8Array): string {

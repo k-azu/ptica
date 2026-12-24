@@ -441,7 +441,7 @@ it("writes a file that was deleted again, and keeps the document when a revert f
   await doc.revert();
   expect(notes(doc)).toBe("kept");
   expect(doc.isDirty).toBe(true);
-  expect(await doc.reload()).toBe(true);
+  expect(await doc.reload()).toBe("kept");
   expect(notes(doc)).toBe("kept");
   await doc.save();
   expect(onDisk()).toBe("kept");
@@ -454,11 +454,11 @@ it("reads a file that changed on disk while the document has no unsaved edits", 
   doc.onRestore = restore;
   const settle = vi.fn(async () => true);
   // An unchanged file is not read into the document, and the view is not asked.
-  expect(await doc.reload(settle)).toBe(true);
+  expect(await doc.reload(settle)).toBe("kept");
   expect(settle).not.toHaveBeenCalled();
   expect(restore).not.toHaveBeenCalled();
   writeOutside("from Git");
-  expect(await doc.reload(settle)).toBe(true);
+  expect(await doc.reload(settle)).toBe("read");
   expect(settle).toHaveBeenCalledTimes(1);
   expect(restore).toHaveBeenCalledWith(doc.data);
   expect(notes(doc)).toBe("from Git");
@@ -484,14 +484,14 @@ it("puts off the read of a changed file until the view is ready, and counts the 
   const { doc, writeOutside, changed, onDisk } = await setup();
   writeOutside("from Git");
   // During IME composition the view is not ready, and the caller reads the file later.
-  expect(await doc.reload(async () => false)).toBe(false);
+  expect(await doc.reload(async () => false)).toBe("later");
   expect(notes(doc)).toBe("");
   expect(
     await doc.reload(async () => {
       doc.edit(changed("typed"), {});
       return true;
     }),
-  ).toBe(true);
+  ).toBe("kept");
   expect(notes(doc)).toBe("typed");
   expect(doc.isDirty).toBe(true);
   await expect(doc.save()).rejects.toThrow("changed externally");
@@ -505,14 +505,14 @@ it("keeps unsaved edits when the file changes, and reads the file once undo retu
   doc.edit(changed("first"), {});
   doc.edit(changed("second"), {});
   writeOutside("from Git");
-  expect(await doc.reload()).toBe(true);
+  expect(await doc.reload()).toBe("kept");
   expect(notes(doc)).toBe("second");
   await expect(doc.save()).rejects.toThrow("changed externally");
   edits[1]!.undo();
   expect(changedOnDisk).not.toHaveBeenCalled();
   edits[0]!.undo();
   expect(changedOnDisk).toHaveBeenCalledTimes(1);
-  expect(await doc.reload()).toBe(true);
+  expect(await doc.reload()).toBe("read");
   expect(notes(doc)).toBe("from Git");
   expect(doc.isDirty).toBe(false);
 

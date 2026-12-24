@@ -78,7 +78,11 @@ export class Notices {
 
   show(notice: EditorNotice): void {
     const { kind = "info", text, actions = [] } = notice;
-    if (!this.#disposed) this.#set(addNotice(this.#state, { kind, text, actions, notice, left: durationOf(notice) }));
+    if (this.#disposed) return;
+    // The same thing finished again, as when a program writes a file several times, so it is told once for all of them.
+    const same = this.#state.waiting.find((entry) => entry.kind === "info" && kind === "info" && entry.text === text);
+    if (same) this.update(same.notice, { text, actions }, true);
+    else this.#set(addNotice(this.#state, { kind, text, actions, notice, left: durationOf(notice) }));
   }
 
   /** Take a notice away, also one that waits. */

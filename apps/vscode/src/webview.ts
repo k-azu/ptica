@@ -566,6 +566,8 @@ window.addEventListener("message", (event) => {
     ui?.setFileState(message);
   } else if (message.kind === "save_refused") {
     ui?.saveRefused();
+  } else if (message.kind === "file_read") {
+    ui?.notify({ text: "ファイルの変更を読み込みました" });
   } else if (message.kind === "failure") {
     hostFailed(message);
   } else if (message.kind === "exported") {

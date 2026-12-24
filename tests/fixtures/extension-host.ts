@@ -5,7 +5,7 @@ import type { DocumentSession } from "@ptica/host-tools";
 import type { Uri, WebviewPanel } from "vscode";
 import { documentSdk } from "../../apps/vscode/src/extensions.ts";
 import { ImageTransfer } from "../../apps/vscode/src/image-transfer.ts";
-import { createModel, type OpenDocument, showVersion, snapshot } from "../../apps/vscode/src/open-documents.ts";
+import { createModel, type OpenDocument, showVersion, snapshot, tellFileRead } from "../../apps/vscode/src/open-documents.ts";
 import { type HostArgs, type Reply, type Request, replyError } from "../../apps/vscode/src/protocol.ts";
 import { encodeArchive, SlideDocument, type SlideEdit } from "../../apps/vscode/src/slide-document.ts";
 import { applyViewEdit } from "../../apps/vscode/src/view-edit.ts";
@@ -19,13 +19,14 @@ export class ExtensionHost {
   readonly requests: string[] = [];
   readonly #replies = new Map<number, (reply: Reply) => void>();
   #request = 0;
+  #file: Uint8Array = new Uint8Array();
 
   /** Opens a new document, which the view shows in place of the one before. */
   async open(deck: Parameters<ReturnType<typeof documentSdk>["storeDocument"]>[0]): Promise<void> {
     const path = { path: "/deck.ptica", toString: () => "/deck.ptica" } as Uri;
-    const bytes = encodeArchive({ deck: documentSdk().storeDocument(deck), images: {} });
+    this.#file = encodeArchive({ deck: documentSdk().storeDocument(deck), images: {} });
     const document = await SlideDocument.open(path, {
-      read: async () => bytes,
+      read: async () => this.#file,
       exists: async () => true,
       write: async () => {},
       remove: async () => {},
@@ -40,6 +41,11 @@ export class ExtensionHost {
     this.done = 0;
     this.model.transfers.set(this.panel, new ImageTransfer());
     this.model.panels.add(this.panel);
+  }
+  /** Another program writes the file while the document has no unsaved edits. */
+  async changeFile(deck: Parameters<ReturnType<typeof documentSdk>["storeDocument"]>[0]): Promise<void> {
+    this.#file = encodeArchive({ deck: documentSdk().storeDocument(deck), images: {} });
+    if ((await this.model.document.reload()) === "read") tellFileRead(this.model);
   }
   get session(): DocumentSession {
     return this.model.session;

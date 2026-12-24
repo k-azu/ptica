@@ -151,3 +151,17 @@ it("auto-dismisses the next notice after a hovered notice is cleared by clicking
   vi.advanceTimersByTime(8001);
   expect(toast()).toBeNull();
 });
+
+it("tells once of what finishes several times, until some time after the last", () => {
+  vi.useFakeTimers();
+  setup();
+  ui.notify({ text: "ファイルの変更を読み込みました" });
+  const shown = toast();
+  vi.advanceTimersByTime(5000);
+  ui.notify({ text: "ファイルの変更を読み込みました" });
+  expect(toast()).toBe(shown);
+  vi.advanceTimersByTime(5000);
+  expect(toast()).toBe(shown);
+  vi.advanceTimersByTime(3001);
+  expect(toast()).toBeNull();
+});

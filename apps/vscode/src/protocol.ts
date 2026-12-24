@@ -157,6 +157,8 @@ const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("file_state"), ...FileState }),
   /** A save wrote nothing, since the file has content that the edits do not know of. */
   Type.Object({ kind: Type.Literal("save_refused") }),
+  /** The document took the content that another program wrote to the file. */
+  Type.Object({ kind: Type.Literal("file_read") }),
   /** An operation failed that the view did not ask for, or whose answer does not tell of it. */
   Type.Object({ kind: Type.Literal("failure"), operation: FailedOperation, message: Type.String(), code: Type.Optional(Type.String()) }),
   /** A command of VS Code wrote a file. */
