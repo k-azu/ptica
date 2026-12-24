@@ -595,7 +595,7 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
   assert.equal(await host.locator(".pg-save-state").textContent(), "未保存");
 });
 
-test("ノートはパネル全体に収まり、長文でもスクロールを二重にしない", async ({ page }) => {
+test("the notes fill the panel under the number of their slide, and long ones scroll in their field alone", async ({ page }) => {
   await page.goto(serverURL("playground"));
   await page.getByRole("tab", { name: "ノート", exact: true }).click();
   const panel = page.getByRole("tabpanel", { name: "ノート", exact: true });
@@ -603,8 +603,16 @@ test("ノートはパネル全体に収まり、長文でもスクロールを�
   const fits = async () => {
     const panelBox = (await panel.boundingBox())!;
     const inputBox = (await notes.boundingBox())!;
+    const titleBox = (await panel.getByRole("heading").boundingBox())!;
+    const side = 16;
+    const under = {
+      x: panelBox.x + side,
+      y: panelBox.y + titleBox.height,
+      width: panelBox.width - 2 * side,
+      height: panelBox.height - titleBox.height - side,
+    };
     for (const key of ["x", "y", "width", "height"] as const)
-      assert.ok(Math.abs(inputBox[key] - panelBox[key]) <= 1, `入力面の${key}がパネルに一致する`);
+      assert.ok(Math.abs(inputBox[key] - under[key]) <= 1, `the ${key} of the field: ${inputBox[key]}, ${under[key]}`);
     const outer = await panel.evaluate((node) => {
       const inspector = node.closest(".pg-inspector")!;
       return {
@@ -644,6 +652,7 @@ test("ノートはパネル全体に収まり、長文でもスクロールを�
   await fits();
   await page.screenshot({ path: "out/ui-notes-long.png" });
   await page.evaluate(() => window.playground.canvas.selectSlide(1));
+  await expect(panel.getByRole("heading")).toHaveText("スライド2 のノート");
   await notes.fill("2枚目のノート");
   await page.evaluate(() => window.playground.canvas.selectSlide(0));
   assert.equal(await notes.inputValue(), longNote, "スライドごとのノートを保持する");
@@ -652,7 +661,26 @@ test("ノートはパネル全体に収まり、長文でもスクロールを�
   assert.equal(await notes.inputValue(), longNote, "入力をUndoできる");
   await page.getByRole("tab", { name: "デザイン", exact: true }).click();
   await panel.waitFor({ state: "hidden" });
-  await page.getByRole("tab", { name: "ノート", exact: true }).click();
+  // A search that finds words in the notes opens them there, and marks the words under those of the field.
+  await page.evaluate(() => window.playground.canvas.find.open());
+  await page.keyboard.type("150行目：長い発表者");
+  const mark = panel.locator("mark");
+  await expect(mark).toHaveText("150行目：長い発表者");
+  await expect(mark).toBeInViewport();
+  assert.equal(
+    await notes.evaluate((node) => (node as HTMLTextAreaElement).selectionEnd! - (node as HTMLTextAreaElement).selectionStart!),
+    11,
+  );
+  const layers = await panel.evaluate((node) =>
+    ["textarea", ".pg-notes-found"].map((name) => {
+      const { scrollTop, scrollHeight, clientWidth } = node.querySelector(name)!;
+      return { scrollTop, scrollHeight, clientWidth };
+    }),
+  );
+  assert.deepEqual(layers[0], layers[1]);
+  assert.ok(layers[0]!.scrollTop > 0);
+  await page.keyboard.press("Escape");
+  await expect(mark).toHaveCount(0);
   assert.equal(await notes.inputValue(), longNote);
   await fits();
 });

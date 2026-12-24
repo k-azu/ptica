@@ -21,6 +21,7 @@ import {
   InspectorScopeBar,
   type InspectorScopeItem,
 } from "./inspector-parts.ts";
+import { NotesPanel } from "./notes-panel.ts";
 import { documentPageNumberingFields } from "./page-numbering.ts";
 import { drawSection, type PanelSection } from "./panel-section.ts";
 import { openPopovers } from "./popover.ts";
@@ -122,8 +123,7 @@ export class FormatPanel {
    */
   #fieldChange: { frame: number; focus: HTMLElement | undefined } | undefined;
   private _writingNotes = false;
-  /** The field of the notes. It stays while its slide does, so that a change of others leaves the person's caret in it. */
-  #notes: { slideId: string; field: HTMLTextAreaElement } | undefined;
+  readonly notes: NotesPanel;
   /** The field whose value the person is typing and has not applied, and whether the panel owes a redraw since. */
   #typing: { field: HTMLElement; redraw: boolean } | undefined;
   /** The panel owes a redraw that a drag held back. */
@@ -159,6 +159,7 @@ export class FormatPanel {
     });
     this.element.setAttribute("role", "region");
     this.element.setAttribute("aria-label", "選択要素の書式");
+    this.notes = new NotesPanel(host.shell.notes, (slideId, notes) => this._writeNotes(slideId, notes));
     this._inspectorParts = host.options.inspector ?? {};
     this.scopeBar = new InspectorScopeBar(this._doc, (item) => {
       if (item.elementId === undefined) this.showScope(item.scope);
@@ -414,7 +415,7 @@ export class FormatPanel {
   resetTransientState(): void {
     clearTimeout(this._propertyTimer);
     this.#typing = undefined;
-    this.#notes = undefined;
+    this.notes.reset();
     this.#redrawAfterDrag = false;
     this._propertyContext = "";
   }
@@ -467,12 +468,18 @@ export class FormatPanel {
     this._shell.design.scrollTop = scroll;
   }
 
+  /** Names what is selected, and the slide of the notes, by their place in the document. */
+  showPlace(deck = this.canvas.editor.drawingDeck()): void {
+    const { slideIndex } = this.canvas.state;
+    this.notes.update(this._options.designMode ? undefined : deck.slides[slideIndex], slideIndex);
+    this.scopeBar.update(this._scopeItems(deck));
+  }
+
   #draw(scope: InspectorScope): void {
     const deck = this.canvas.editor.drawingDeck();
     this.releaseExtension();
     this.element.replaceChildren();
-    this._renderNotes();
-    this.scopeBar.update(this._scopeItems(deck));
+    this.showPlace(deck);
     if (this._inspectorParts.scopeBar === undefined) this.element.append(this.scopeBar.element);
     if (this._inspectorParts.issues === undefined) this.element.append(this.issues.element);
     clearTimeout(this._issuesTimer);
@@ -524,39 +531,13 @@ export class FormatPanel {
     return node;
   }
 
-  private _renderNotes(): void {
-    const currentSlide = this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex];
-    if (!currentSlide || this._options.designMode) {
-      this.#notes = undefined;
-      this._shell.notes.replaceChildren();
-      return;
+  private _writeNotes(slideId: string, notes: string): void {
+    this._writingNotes = true;
+    try {
+      this._edit(() => [{ type: "setSlideProps", slideId, props: { notes } }], "ノートの編集", `notes:${slideId}`);
+    } finally {
+      this._writingNotes = false;
     }
-    if (this.#notes?.slideId === currentSlide.id) {
-      const { field } = this.#notes;
-      if (field.value === currentSlide.notes) return;
-      const { selectionStart, selectionEnd } = field;
-      field.value = currentSlide.notes;
-      field.setSelectionRange(selectionStart, selectionEnd);
-      return;
-    }
-    const text = this._doc.createElement("textarea");
-    this.#notes = { slideId: currentSlide.id, field: text };
-    text.setAttribute("aria-label", "発表者ノート本文");
-    text.value = currentSlide.notes;
-    text.placeholder = "発表者ノートを入力";
-    text.oninput = () => {
-      this._writingNotes = true;
-      try {
-        this._edit(
-          () => [{ type: "setSlideProps", slideId: currentSlide.id, props: { notes: text.value } }],
-          "ノートの編集",
-          `notes:${currentSlide.id}`,
-        );
-      } finally {
-        this._writingNotes = false;
-      }
-    };
-    this._shell.notes.replaceChildren(text);
   }
 
   /** Shows what the check of the slide found, which a slide with many elements has only after a while. */

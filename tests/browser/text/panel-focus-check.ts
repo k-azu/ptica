@@ -152,6 +152,48 @@ test("panel-focus-check", async ({ context }) => {
     ["number", "number", "none"],
   );
 
+  // A format chosen at the caret is for what is typed there next, and moving the caret drops it, as in PowerPoint.
+  const panel = page.locator(".pg-properties");
+  const runs = () =>
+    page.evaluate(() => {
+      const [paragraph] = (window.playground.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).text!.paragraphs;
+      return paragraph!.inlines.map(({ style, ...inline }) => [
+        inline.type === "text" ? inline.text : "",
+        style.bold,
+        style.size,
+        style.baseline,
+        style.fonts.eastAsian.value,
+      ]);
+    });
+  const caret = async (at: number) => {
+    await page.evaluate((at) => window.playground.canvas.text.setSelection(at, at), at);
+    await settle();
+  };
+  await caret(1);
+  const [[, bold, size, baseline, family]] = (await runs()) as [[string, boolean, number, number, string]];
+  await panel.locator('[aria-label="太字"]').locator("xpath=..").click();
+  await panel.getByLabel("文字の大きさ(pt)", { exact: true }).fill("40");
+  await panel.getByLabel("文字の大きさ(pt)", { exact: true }).press("Enter");
+  await select("フォント", 0);
+  await panel.getByRole("radio", { name: "上付き", exact: true }).click();
+  await settle();
+  assert.equal(await panel.locator('[aria-label="太字"]').isChecked(), !bold, "the panel shows what is typed next");
+  await page.keyboard.type("AB");
+  await settle();
+  assert.deepEqual(await runs(), [
+    ["一", bold, size, baseline, family],
+    ["AB", !bold, 4000, 30000, "major"],
+    ["行目", bold, size, baseline, family],
+  ]);
+  await caret(4);
+  await panel.locator('[aria-label="太字"]').locator("xpath=..").click();
+  await page.keyboard.press("ArrowRight");
+  await settle();
+  assert.equal(await panel.locator('[aria-label="太字"]').isChecked(), bold);
+  await page.keyboard.type("C");
+  await settle();
+  assert.deepEqual((await runs())[2], ["行目C", bold, size, baseline, family]);
+
   // 表のセルの編集でも同じ。
   await page.evaluate(() => {
     const p = window.playground;

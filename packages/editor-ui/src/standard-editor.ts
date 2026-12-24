@@ -1265,7 +1265,8 @@ export class StandardEditor {
         this._changes?.seen();
         this._conflict?.documentChanged();
         this._list?.update(deck, !change.orderOnly);
-        if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
+        if (change.orderOnly) this._format?.showPlace();
+        else if (!change.dragging) this._format?.renderPanels();
         this._check?.update();
         this._showOverflow();
         this._bubble?.update();
@@ -1297,6 +1298,7 @@ export class StandardEditor {
         return;
       case "find-match":
         if (change.notes) this._shell.showTab("notes");
+        this._format.notes.showMatch(change.state.slideId, change.notes);
         return;
       case "state":
         this._updateCommands();

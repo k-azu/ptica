@@ -700,8 +700,29 @@ body {
   padding: 0;
   overflow: hidden;
 }
-.ptica-editor .pg-notes > textarea:focus-visible {
-  outline-offset: -2px;
+.pg-notes-title {
+  margin: 0;
+  font: var(--pg-font-title);
+  padding: var(--pg-space-12) var(--pg-space-16) var(--pg-space-8);
+}
+.pg-notes-text {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin: 0 var(--pg-space-16) var(--pg-space-16);
+}
+/* The words that the search found, under the field that has the same text. */
+.pg-notes-found {
+  position: absolute;
+  inset: 0;
+  color: transparent;
+}
+.pg-notes-found > mark {
+  outline: 1px solid var(--pg-accent-text);
+  background: var(--pg-selected);
+  color: inherit;
+  forced-color-adjust: none;
 }
 .pg-master-slots label {
   display: flex;
@@ -722,16 +743,29 @@ body {
   min-height: 100px;
   resize: vertical;
 }
-.ptica-editor .pg-notes > textarea {
-  flex: 1;
+.ptica-editor .pg-notes-text > :is(textarea, .pg-notes-found) {
+  box-sizing: border-box;
   width: 100%;
   min-height: 0;
   margin: 0;
-  padding: var(--pg-space-16);
-  border: 0;
-  border-radius: 0;
+  padding: var(--pg-space-8) var(--pg-space-12);
+  border: 1px solid var(--pg-border-control);
   background: transparent;
+  font: var(--pg-font-body);
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
   resize: none;
+  scrollbar-gutter: stable;
+}
+.pg-notes-text > textarea {
+  position: relative;
+  flex: 1;
+}
+.pg-notes-text > .pg-notes-found {
+  overflow: hidden;
+  border-radius: var(--pg-radius-control);
+  background: var(--pg-field);
 }
 .pg-aside .pg-row {
   display: flex;
