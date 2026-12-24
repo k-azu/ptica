@@ -175,7 +175,14 @@ export class SelectionBubble {
     // A list inside the popover closed. The event does not bubble.
     this.#fields.addEventListener("toggle", () => this.#later(), true);
 
-    surface.addEventListener("scroll", () => this.#placeLater("again"), { passive: true });
+    // The bubble keeps its side while text is edited, also when typing scrolls the text into view.
+    surface.addEventListener("scroll", () => this.#placeLater(host.canvas.state.mode.kind === "text" ? "follow" : "again"), {
+      passive: true,
+    });
+    // The document has composed text only at its end. Until then the page alone shows it.
+    surface.addEventListener("input", (event) => {
+      if ((event as InputEvent).isComposing) this.#placeLater("follow");
+    });
     surface.addEventListener("pointerdown", this.#press, true);
     for (const type of ["pointerup", "pointercancel"]) this.#doc.addEventListener(type, this.#release, true);
     this.#doc.addEventListener("pointerdown", this.#outside, true);
@@ -234,6 +241,8 @@ export class SelectionBubble {
   }
 
   #clear(): void {
+    // The same element chosen again gets the place that suits it now.
+    this.#subject = undefined;
     this.#controls.clear();
     this.#groups = [];
     this.#last = [];
@@ -549,7 +558,7 @@ export class SelectionBubble {
       {
         button: anchor.getBoundingClientRect(),
         bubble: this.element.getBoundingClientRect(),
-        frame: this.#h.canvas.view.selectionRects()?.frame,
+        frame: this.#h.canvas.view.selectionRects()?.shown,
         area: { left: 0, top: 0, right, bottom },
       },
     );

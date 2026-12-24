@@ -2,6 +2,7 @@ import {
   type createDeck,
   createEmptyDeck,
   createFrame,
+  createGroup,
   createImage,
   createLine,
   createParagraph,
@@ -51,14 +52,31 @@ const focused = (page: Page) =>
 const element = (page: Page, id: string) =>
   page.evaluate((id) => window.playground.canvas.editor.deck.slides[0]!.elements.find((el) => el.id === id)!, id);
 
-/** Where the bubble is, how far from the frame, and what it covers of the frame, of its handles and of other parts. */
+/**
+ * Where the bubble is, how far from what the selection shows, and what it covers of the frame, of the text and the caret,
+ * of the handles and of other parts.
+ */
 const measure = (page: Page) =>
   page.evaluate(() => {
     const rect = (node: Element) => node.getBoundingClientRect();
     const bubble = document.querySelector<HTMLElement>(".pg-bubble")!;
     if (bubble.hidden) return undefined;
+    const { canvas } = window.playground;
     const box = rect(bubble),
-      { frame, handles, rotateHandle } = window.playground.canvas.view.selectionRects()!;
+      { frame: bare, shown: frame, handles, rotateHandle } = canvas.view.selectionRects()!;
+    const range = document.createRange();
+    const texts = canvas.state.selection.flatMap((id) => {
+      const nodes = document.createTreeWalker(
+        document.querySelector(`.pg-canvas .cx-element[data-element-id="${id}"]`)!,
+        NodeFilter.SHOW_TEXT,
+      );
+      const rects: DOMRect[] = [];
+      while (nodes.nextNode()) {
+        range.selectNodeContents(nodes.currentNode);
+        rects.push(...range.getClientRects());
+      }
+      return rects.filter(({ height }) => height > 0);
+    });
     const covers = (other: { left: number; top: number; right: number; bottom: number }) =>
       box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom;
     const parts = [...document.querySelectorAll(".pg-toolbar, .pg-find, .pg-notice")].filter((node) => rect(node).width > 0);
@@ -67,7 +85,13 @@ const measure = (page: Page) =>
       top: box.top,
       side: box.top >= frame.bottom ? "below" : box.bottom <= frame.top ? "above" : "over",
       gap: Math.round(Math.max(box.top - frame.bottom, frame.top - box.bottom)),
-      covered: [frame, ...handles, ...(rotateHandle ? [rotateHandle] : []), ...parts.map(rect)].filter(covers).length,
+      covered: [bare, ...texts, ...handles, ...(rotateHandle ? [rotateHandle] : []), ...parts.map(rect)].filter(covers).length,
+      runsOut: {
+        top: texts.some(({ top }) => top < bare.top - 20),
+        bottom: texts.some(({ bottom }) => bottom > bare.bottom + 20),
+        left: texts.some(({ left }) => left < bare.left - 20),
+        right: texts.some(({ right }) => right > bare.right + 20),
+      },
       onCanvas: ((area) => box.left >= area.left && box.right <= area.right && box.top >= area.top)(
         rect(document.querySelector(".pg-stage")!),
       ),
@@ -183,6 +207,147 @@ test("the bubble stays under the pointer while the format changes, and keeps its
   await frames(page);
   expect(await measure(page)).toMatchObject({ side: "above", covered: 0 });
   for (let i = 0; i < 9; i++) await page.keyboard.press("Backspace");
+  await frames(page);
+  expect(await measure(page)).toMatchObject({ side: "above", covered: 0 });
+});
+
+const NOWHERE = { top: false, bottom: false, left: false, right: false };
+const LONG = "継続率を上げる施策を、部門ごとに担当と期限を決めて進める。";
+
+// The person sees all of what they write, also where it runs out of the frame.
+test("the bubble stays clear of the text that runs out of the frame", async ({ page }) => {
+  const body = (value: string, props: Partial<ReturnType<typeof text>> = {}) => ({ text: { ...text(value), ...props } });
+  const narrow = (y: number) => at(400, y, 150, 40);
+  await open(page, [
+    createShape("below", "rect", narrow(120), body(LONG, { anchor: "top" })),
+    createShape("above", "rect", narrow(330), body(LONG, { anchor: "bottom" })),
+    createShape("both", "rect", narrow(220), body(LONG, { anchor: "middle" })),
+    createShape("sides", "rect", at(400, 220, 60, 40), body(LONG.slice(0, 14), { wrap: false })),
+    createShape("quarter", "rect", { ...narrow(222), rot: 90 * 60000 }, body(LONG, { anchor: "top" })),
+    createShape("over", "rect", { ...narrow(260), rot: 180 * 60000 }, body(LONG, { anchor: "top" })),
+    createShape("low", "rect", narrow(480), body(LONG, { anchor: "bottom" })),
+    createGroup("group", [createShape("inner", "rect", narrow(120), body(LONG, { anchor: "top" }))]),
+    createShape("empty", "rect", at(700, 120, 60, 8), { text: createTextBody([createParagraph([])]) }),
+  ]);
+  const places: Record<string, unknown> = {};
+  for (const id of ["below", "above", "both", "sides", "quarter", "over", "low"]) {
+    await select(page, id);
+    const chosen = (await measure(page))!;
+    await page.evaluate((id) => window.playground.canvas.startEditing(id), id);
+    await frames(page);
+    const { side, gap, covered, runsOut } = (await measure(page))!;
+    places[id] = { side, gap, covered, runsOut: Object.entries(runsOut).flatMap(([edge, out]) => (out ? edge : [])) };
+    // The bubble is there already when the person begins to write in what they selected.
+    expect(chosen, id).toMatchObject({ side, gap, covered });
+    await page.evaluate(() => window.playground.canvas.exitMode("text"));
+  }
+  await select(page, "group");
+  expect(await measure(page)).toMatchObject({ side: "below", gap: 12, covered: 0, runsOut: { bottom: true } });
+  const near = { gap: 12, covered: 0 };
+  expect(places).toEqual({
+    below: { side: "below", ...near, runsOut: ["bottom"] },
+    above: { side: "below", ...near, runsOut: ["top"] },
+    both: { side: "below", ...near, runsOut: ["top", "bottom"] },
+    sides: { side: "below", ...near, runsOut: ["right"] },
+    quarter: { side: "below", ...near, runsOut: ["left"] },
+    over: { side: "above", ...near, runsOut: ["top"] },
+    low: { side: "above", ...near, runsOut: ["top"] },
+  });
+
+  // The empty line of a shape without text shows nothing until the person writes there.
+  await select(page, "empty");
+  const { frame, shown } = await page.evaluate(() => {
+    const { frame, shown } = window.playground.canvas.view.selectionRects()!;
+    return { frame: frame.toJSON(), shown: shown.toJSON() };
+  });
+  expect(shown).toEqual(frame);
+  await page.evaluate(() => window.playground.canvas.startEditing("empty"));
+  await frames(page);
+  expect(await measure(page)).toMatchObject({ side: "below", gap: 12, covered: 0 });
+});
+
+test("the bubble keeps its distance from text that grows out of the frame, composed text too", async ({ page, context }) => {
+  await open(page, [
+    createShape("shape", "rect", at(400, 160, 150, 40), { text: { ...text("継続"), anchor: "top" } }),
+    createTable("table", at(620, 100, 200, 40), 1, 2),
+  ]);
+  const cdp = await context.newCDPSession(page);
+  const compose = (value: string) =>
+    cdp.send("Input.imeSetComposition", { text: value, selectionStart: value.length, selectionEnd: value.length });
+  await page.evaluate(() => {
+    window.playground.canvas.startEditing("shape");
+    window.playground.canvas.text.setSelection(2, 2);
+  });
+  await frames(page);
+  expect(await measure(page)).toMatchObject({ side: "below", gap: 12, covered: 0, runsOut: NOWHERE });
+  const start = (await measure(page))!;
+  // The text grows with each step of the composition, of which the document has nothing yet.
+  for (const length of [2, 9, 22]) {
+    await compose("ぶもんごとにたんとうときげんをきめてすすめる".slice(0, length));
+    await frames(page);
+    expect(await measure(page), `${length} characters`).toMatchObject({ side: "below", gap: 12, covered: 0 });
+  }
+  const composed = (await measure(page))!;
+  expect(composed).toMatchObject({ side: "below", gap: 12, covered: 0, runsOut: { bottom: true } });
+  expect(composed.top).toBeGreaterThan(start.top + 20);
+  await cdp.send("Input.insertText", { text: "部門" });
+  await frames(page);
+  expect(await measure(page)).toMatchObject({ side: "below", gap: 12, covered: 0 });
+
+  // Once the text reaches the toolbar the bubble goes above, and stays there until something else is selected.
+  let side: string | undefined = "below";
+  for (let i = 0; i < 16; i++) {
+    await page.keyboard.press("Enter");
+    await frames(page);
+    const place = (await measure(page))!;
+    expect(place, `line ${i}`).toMatchObject({ covered: 0, onCanvas: true });
+    if (side === "above") expect(place.side).toBe("above");
+    side = place.side;
+  }
+  expect(side).toBe("above");
+  for (let i = 0; i < 14; i++) await page.keyboard.press("Backspace");
+  await frames(page);
+  expect(await measure(page)).toMatchObject({ side: "above", covered: 0 });
+  await page.evaluate(() => window.playground.canvas.exitMode("text"));
+  await select(page);
+  await select(page, "shape");
+  expect(await measure(page)).toMatchObject({ side: "below", gap: 12, covered: 0 });
+
+  // A cell.
+  await page.evaluate(() => {
+    const { canvas } = window.playground;
+    const table = canvas.editor.deck.slides[0]!.elements.find(({ id }) => id === "table")!;
+    canvas.startEditing("table", { cellId: (table as unknown as { cells: { id: string }[] }).cells[0]!.id });
+  });
+  await frames(page);
+  await compose("ぶもんごとにたんとうときげんをきめてすすめる");
+  await frames(page);
+  expect(await measure(page)).toMatchObject({ covered: 0 });
+  await cdp.send("Input.insertText", { text: LONG });
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
+  await frames(page);
+  expect(await measure(page)).toMatchObject({ covered: 0 });
+});
+
+test("the bubble stays above the text being edited when the slide scrolls", async ({ page }) => {
+  await open(page, [createShape("shape", "rect", at(200, 200, 150, 40), { text: { ...text("継続"), anchor: "top" } })]);
+  await page.evaluate(() => window.playground.canvas.view.setZoom(1.5));
+  await select(page, "shape");
+  expect(await measure(page)).toMatchObject({ side: "below", gap: 12, covered: 0 });
+  await page.evaluate(() => {
+    window.playground.canvas.startEditing("shape");
+    window.playground.canvas.text.setSelection(2, 2);
+  });
+  const lines = 9;
+  for (let i = 0; i < lines; i++) await page.keyboard.press("Enter");
+  await frames(page);
+  expect(await measure(page)).toMatchObject({ side: "above", covered: 0, onCanvas: true });
+  for (let i = 0; i < lines; i++) await page.keyboard.press("Backspace");
+  const scrollTop = () => page.evaluate(() => window.playground.canvas.view.layout.surface.scrollTop);
+  const before = await scrollTop();
+  await page.mouse.move(700, 400);
+  await page.mouse.wheel(0, 20);
+  await expect.poll(scrollTop).toBe(before + 20);
   await frames(page);
   expect(await measure(page)).toMatchObject({ side: "above", covered: 0 });
 });

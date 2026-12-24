@@ -1,5 +1,5 @@
 // The element that shows the text being edited in the drawn slide, and its measured extent.
-import { drawnElement, drawnElementId, drawnText } from "@ptica/renderer/engine";
+import { drawnElement, drawnElementId, drawnText, drawnTexts } from "@ptica/renderer/engine";
 
 /** Where the edited text is: an element, a cell of a table, or a named text slot of an element. */
 interface TextHostTarget {
@@ -44,6 +44,27 @@ export function measureTextHost(doc: Document, slide: HTMLElement, host: HTMLEle
     cx: rect.width * emuPerPx,
     cy: rect.height * emuPerPx,
   };
+}
+
+/** The box around some boxes on the screen, or undefined without any. */
+export function boxAround(boxes: readonly DOMRect[]): DOMRect | undefined {
+  if (!boxes.length) return undefined;
+  const left = Math.min(...boxes.map((box) => box.left)),
+    top = Math.min(...boxes.map((box) => box.top));
+  return new DOMRect(left, top, Math.max(...boxes.map((box) => box.right)) - left, Math.max(...boxes.map((box) => box.bottom)) - top);
+}
+
+/**
+ * The boxes on the screen of the texts that a drawn element shows, which can run out of its frame. The text in host is
+ * being edited: the caret can be in it where it shows nothing.
+ */
+export function shownTextBoxes(element: Element, host: HTMLElement | undefined): DOMRect[] {
+  const range = element.ownerDocument.createRange();
+  return drawnTexts(element).flatMap((text) => {
+    if (text !== host && !/[^\s\u200b]/u.test(text.textContent)) return [];
+    range.selectNodeContents(text);
+    return range.getBoundingClientRect();
+  });
 }
 
 export const sameBox = (a: EmuBox | undefined, b: EmuBox | undefined): boolean =>

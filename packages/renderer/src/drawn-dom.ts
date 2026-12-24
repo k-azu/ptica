@@ -58,6 +58,11 @@ export function drawnText(element: Element, place: DrawnTextPlace = {}): HTMLEle
   return owner?.querySelector<HTMLElement>(":scope > .cx-text") ?? null;
 }
 
+/** The text boxes in the node drawn for an element: its own, and those of its cells, text slots and children. */
+export function drawnTexts(element: Element): readonly HTMLElement[] {
+  return [...element.querySelectorAll<HTMLElement>(".cx-text")];
+}
+
 const INTERACTIVE_CUSTOM = '[data-custom-interactive="true"]';
 
 /** Whether target is inside a custom element that takes input itself, so that its events are not the editor's. */

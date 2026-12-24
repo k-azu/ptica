@@ -132,7 +132,7 @@ import {
   slideElements,
 } from "./canvas-state.ts";
 import { CanvasStore } from "./canvas-store.ts";
-import { findTextHost, measureTextHost } from "./canvas-text-host.ts";
+import { boxAround, findTextHost, measureTextHost, shownTextBoxes } from "./canvas-text-host.ts";
 import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
 import { changedPlace } from "./changed-place.ts";
@@ -715,17 +715,8 @@ export class SlideCanvas {
   }
 
   /** Where the elements are on the screen, or undefined when none of them is drawn. */
-  private _screenBox(ids: readonly string[]): { left: number; top: number; width: number; height: number } | undefined {
-    const boxes = ids.flatMap((id) => this._elementAnchor(id)?.getBoundingClientRect() ?? []);
-    if (!boxes.length) return undefined;
-    const left = Math.min(...boxes.map((box) => box.left)),
-      top = Math.min(...boxes.map((box) => box.top));
-    return {
-      left,
-      top,
-      width: Math.max(...boxes.map((box) => box.right)) - left,
-      height: Math.max(...boxes.map((box) => box.bottom)) - top,
-    };
+  private _screenBox(ids: readonly string[]): DOMRect | undefined {
+    return boxAround(ids.flatMap((id) => this._elementAnchor(id)?.getBoundingClientRect() ?? []));
   }
 
   /** Scrolls no further than it takes to show the elements, or as much of them as fits. */
@@ -1352,8 +1343,10 @@ export class SlideCanvas {
       else handles.push(rect);
     }
     const elements = this._selection.flatMap((id) => locateElement(this.editor.deck, id)?.element ?? []);
+    const drawn = this._selection.flatMap((id) => drawnElement(this._canvas, id) ?? []);
     return {
-      frame: new DOMRect(frame.left, frame.top, frame.width, frame.height),
+      frame,
+      shown: boxAround([frame, ...drawn.flatMap((element) => shownTextBoxes(element, this._editingHost))])!,
       turns: elements.every((element) => supportsTransform(element) && (elements.length > 1 || !frameCapabilities(element).line)),
       ...(rotateHandle ? { rotateHandle } : {}),
       ...(moveHandle ? { moveHandle } : {}),

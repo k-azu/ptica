@@ -6,8 +6,20 @@ const AREA: Box = { left: 0, top: 0, right: 1000, bottom: 700 };
 const box = (left: number, top: number, width: number, height: number): Box => ({ left, top, right: left + width, bottom: top + height });
 const around = (center: { x: number; y: number }, radius: number): Box => box(center.x - radius, center.y - radius, 2 * radius, 2 * radius);
 
-/** What the screen shows around a selected rectangle: its handles, and the rotate handle 20px out from its top edge. */
-function selected(frame: Box, { degrees = 0, turns = true, covers = [] as Box[], area = AREA } = {}): BubbleSurroundings {
+/**
+ * What the screen shows around a selected rectangle: its handles, and the rotate handle 20px out from its top edge. The
+ * box of its text on the screen is there when the text runs out of it.
+ */
+function selected(
+  frame: Box,
+  {
+    degrees = 0,
+    turns = true,
+    covers = [] as Box[],
+    area = AREA,
+    text,
+  }: Partial<BubbleSurroundings> & { degrees?: number; text?: Box } = {},
+): BubbleSurroundings {
   const angle = (degrees * Math.PI) / 180;
   const width = frame.right - frame.left,
     height = frame.bottom - frame.top;
@@ -18,12 +30,19 @@ function selected(frame: Box, { degrees = 0, turns = true, covers = [] as Box[],
   });
   const handles = [-0.5, 0, 0.5].flatMap((x) => [-0.5, 0, 0.5].filter((y) => x || y).map((y) => around(point(x * width, y * height), 5)));
   const corners = [-0.5, 0.5].flatMap((x) => [-0.5, 0.5].map((y) => point(x * width, y * height)));
+  const turned = {
+    left: Math.min(...corners.map(({ x }) => x)),
+    top: Math.min(...corners.map(({ y }) => y)),
+    right: Math.max(...corners.map(({ x }) => x)),
+    bottom: Math.max(...corners.map(({ y }) => y)),
+  };
   return {
-    frame: {
-      left: Math.min(...corners.map(({ x }) => x)),
-      top: Math.min(...corners.map(({ y }) => y)),
-      right: Math.max(...corners.map(({ x }) => x)),
-      bottom: Math.max(...corners.map(({ y }) => y)),
+    frame: turned,
+    shown: {
+      left: Math.min(turned.left, text?.left ?? Infinity),
+      top: Math.min(turned.top, text?.top ?? Infinity),
+      right: Math.max(turned.right, text?.right ?? -Infinity),
+      bottom: Math.max(turned.bottom, text?.bottom ?? -Infinity),
     },
     turns,
     ...(turns ? { rotateHandle: around(point(0, -height / 2 - 20), 8) } : {}),
@@ -61,6 +80,23 @@ describe("the place of the bubble", () => {
     expect(placed(selected(box(400, 40, 200, 100), { turns: false }))).toEqual({ side: "below", gap: 12, center: 500 });
   });
 
+  test("keeps the same distance from text that runs out of the frame, on every edge", () => {
+    const frame = box(400, 200, 200, 100);
+    const place = (text: Box, options = {}) => {
+      const { left, top, side } = placeBubble(SIZE, selected(frame, { text, ...options }));
+      return { side, top, center: left + SIZE.width / 2 };
+    };
+    expect(place(box(410, 200, 180, 180))).toEqual({ side: "below", top: 392, center: 500 });
+    expect(place(box(410, 120, 180, 180))).toEqual({ side: "below", top: 312, center: 500 });
+    expect(place(box(410, 240, 390, 20))).toEqual({ side: "below", top: 312, center: 600 });
+    // Above, when the toolbar is right below the text, over a rotate handle that the text covers or not.
+    const area = { ...AREA, bottom: 400 };
+    expect(place(box(410, 200, 180, 180), { area })).toEqual({ side: "above", top: 126, center: 500 });
+    expect(place(box(410, 120, 180, 270), { area })).toEqual({ side: "above", top: 70, center: 500 });
+    // Turned over, the bubble goes above also where the text runs out past the rotate handle.
+    expect(place(box(410, 200, 180, 180), { degrees: 180 })).toEqual({ side: "above", top: 150, center: 500 });
+  });
+
   test("goes 8px outside the button that moves an empty text box", () => {
     const frame = box(400, 200, 200, 30);
     const place = placeBubble(SIZE, { ...selected(frame), moveHandle: box(488, 244, 24, 24) });
@@ -69,6 +105,11 @@ describe("the place of the bubble", () => {
 
   test("goes to the top of the visible part when the selection fills it", () => {
     expect(placeBubble(SIZE, selected(box(100, -200, 800, 1200)))).toEqual({ left: 350, top: 8, side: "top" });
+  });
+
+  test("goes beside a selection that is as high as the visible part, where the canvas is wide enough", () => {
+    expect(placeBubble(SIZE, selected(box(400, -200, 200, 1200)))).toEqual({ left: 92, top: 8, side: "top" });
+    expect(placeBubble(SIZE, selected(box(100, -200, 500, 1200)))).toEqual({ left: 608, top: 8, side: "top" });
   });
 
   test("stays inside the canvas at its side edges", () => {
@@ -155,6 +196,14 @@ describe("a change of the selection", () => {
   test("moves the bubble that it would reach, or that it left far away", () => {
     expect(stays(box(400, 200, 200, 140))).toBe(false);
     expect(stays(box(400, 200, 200, 20))).toBe(false);
+  });
+
+  test("leaves the bubble where it is when the text runs out on another side, unless it reaches the bubble", () => {
+    const left = selected(frame, { text: box(300, 240, 300, 20) });
+    const right = selected(frame, { text: box(400, 240, 300, 20) });
+    expect(staysPlaced(placeBubble(SIZE, left), SIZE, right, frame)).toBe(true);
+    expect(stays(frame, { text: box(400, 200, 200, 110) })).toBe(true);
+    expect(stays(frame, { text: box(400, 200, 200, 130) })).toBe(false);
   });
 
   test("takes the bubble along when the element moved", () => {
