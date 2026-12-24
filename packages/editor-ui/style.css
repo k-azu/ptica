@@ -1501,6 +1501,8 @@ input[data-color-alpha]::-moz-color-swatch {
 .ptica-editor .pg-toggle > input[type="checkbox"] {
   position: absolute;
   inset: 0;
+  /* In forced colors too, where the other check boxes take the look of the system. */
+  appearance: none;
   width: auto;
   height: auto;
   border: 0;

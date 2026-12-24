@@ -344,3 +344,15 @@ for (const setting of ["the system", "VS Code"])
     assert.equal(await scrolled(), at);
     await still("scrolling the slide list");
   });
+
+test("a narrow window keeps every control of the search inside its panel", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, "light");
+  await page.locator(".pg-canvas").focus();
+  await page.keyboard.press("Control+h");
+  const panel = (await page.locator(".pg-find").boundingBox())!;
+  for (const control of await page.locator(".pg-find :is(button, input)").all()) {
+    const box = (await control.boundingBox())!;
+    assert.ok(box.x >= panel.x && box.x + box.width <= panel.x + panel.width, (await control.getAttribute("aria-label")) ?? "check box");
+  }
+});

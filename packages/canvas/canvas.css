@@ -442,6 +442,8 @@ body.vscode-reduce-motion .pg-theme {
   right: 12px;
   z-index: 5;
   display: grid;
+  /* The fields give way in a narrow window, so that every button stays inside. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--pg-space-8);
   width: 340px;
   max-width: calc(100% - 24px);
