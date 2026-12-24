@@ -27,7 +27,7 @@ import {
   selectionFormat,
   setElementFrame,
 } from "@ptica/core/engine";
-import { colorEdit, enableColorAlpha } from "./color-picker.ts";
+import { colorEdit, enableColorAlpha, markColorMixed } from "./color-picker.ts";
 import {
   convertFill,
   FILL_KIND_OPTIONS,
@@ -414,6 +414,19 @@ const DEFAULT_LINE: Line = {
   tailEnd: { type: "none", width: "med", length: "med" },
 };
 
+/** The parts of the lines of several elements that differ. */
+type MixedLine = ReadonlySet<"color" | "width" | "dash">;
+export function mixedLine(elements: readonly SlideElement[]): MixedLine {
+  const lines = elements.flatMap((el) => (el.type === "shape" || el.type === "image" ? [el.line] : []));
+  const differs = (part: (line: Extract<Line, { kind: "solid" }>) => unknown) =>
+    new Set(lines.map((line) => JSON.stringify(line.kind === "solid" ? part(line) : null))).size > 1;
+  return new Set([
+    ...(differs((line) => line.color) ? (["color"] as const) : []),
+    ...(differs((line) => line.width) ? (["width"] as const) : []),
+    ...(differs((line) => line.dash) ? (["dash"] as const) : []),
+  ]);
+}
+
 export const LINE_DASHES = [
   ["solid", "実線"],
   ["dash", "破線"],
@@ -422,7 +435,7 @@ export const LINE_DASHES = [
   ["dashDot", "一点鎖線"],
   ["lgDash", "長い破線"],
 ] as const;
-const LINE_ENDS = [
+export const LINE_ENDS = [
   ["none", "なし"],
   ["triangle", "三角"],
   ["arrow", "矢印"],
@@ -442,8 +455,8 @@ function linePatch(fields: PropertyFields): LinePatch {
 }
 
 /**
- * The color, width, dash and ends of a line, for the panel and the bubble. Returns the edit that a change of a field makes,
- * which changes only what the person changed.
+ * The color, width, dash and ends of a line, for the panel and the bubble. What is in mixed shows no value. Returns the
+ * edit that a change of a field makes, which changes only what the person changed.
  */
 export function lineFields(
   fields: PropertyFields,
@@ -451,11 +464,11 @@ export function lineFields(
   deck: Deck,
   arrows: boolean,
   {
-    color = true,
+    mixed,
     fold,
     set,
   }: {
-    color?: boolean;
+    mixed?: MixedLine;
     /** Puts the dash and the ends into a fold of this name. */
     fold?: string;
     /** Puts a button that adds or removes the line into the heading, instead of the check box. */
@@ -468,20 +481,25 @@ export function lineFields(
     );
     if (line.kind === "none") return () => (own) => own;
   }
-  if (color)
-    enableColorAlpha(
-      fields.input("line", "線の色", line.kind === "solid" ? rgb(line.color, deck) : "#000000", "color", { caption: "色" }),
-      line.kind === "solid" ? line.color : undefined,
-    );
-  const width = line.kind === "solid" ? line.width / EMU_PER_POINT : 1;
-  fields.input("lineWidth", "線の太さ(pt)", width, "number", { caption: "太さ(pt)" }).min = "0";
+  const color = fields.input("line", "線の色", line.kind === "solid" ? rgb(line.color, deck) : "#000000", "color", { caption: "色" });
+  enableColorAlpha(color, line.kind === "solid" ? line.color : undefined);
+  if (mixed?.has("color")) markColorMixed(color);
+  const width = fields.input("lineWidth", "線の太さ(pt)", line.kind === "solid" ? line.width / EMU_PER_POINT : 1, "number", {
+    caption: "太さ(pt)",
+  });
+  width.min = "0";
+  if (mixed?.has("width")) {
+    width.value = "";
+    width.placeholder = "混在";
+  }
   if (!set)
     fields
       .input("lineNone", "線なし", line.kind === "none", "checkbox")
       .closest("label")!
       .classList.add("pg-field-wide");
   if (fold) fields.details(fold, "lineDetails");
-  fields.line("dash", "線の種類", LINE_DASHES, line.kind === "solid" ? line.dash : "solid", { caption: "種類" });
+  const dash = mixed?.has("dash") ? "" : line.kind === "solid" ? line.dash : "solid";
+  fields.line("dash", "線の種類", LINE_DASHES, dash, { caption: "種類" });
   fields.fields.get("dash")!.closest("label")!.classList.add("pg-field-wide");
   if (arrows)
     for (const [key, label] of [

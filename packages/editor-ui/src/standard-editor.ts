@@ -31,14 +31,12 @@ import {
   type Deck,
   EMU_PER_CM,
   type FontCheckOptions,
-  getTextBody,
-  locateElement,
   type Operation,
   OperationError,
   themedDeck,
 } from "@ptica/core/app-api";
-import { mixedTextKeys, resolvePosition, styleAt } from "@ptica/core/engine";
 import { createImageStore, saveDocument } from "@ptica/document";
+import { type BubbleContext, bubbleContents } from "./bubble-controls.ts";
 import { AiChanges } from "./changes/ai-changes.ts";
 import type { EditorChangeSource } from "./changes/change-source.ts";
 import { CompareView } from "./changes/compare-view.ts";
@@ -58,7 +56,7 @@ import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, 
 import { type EditorNotice, Notices } from "./notices.ts";
 import { pageMessage } from "./page-message.ts";
 import { present } from "./presentation.ts";
-import { renderSelectionBubble } from "./selection-bubble.ts";
+import { SelectionBubble } from "./selection-bubble.ts";
 import { SlideCheck } from "./slide-check.ts";
 import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
@@ -214,6 +212,7 @@ export class StandardEditor {
   private _openLayoutChange?: () => void;
   private _openMasters?: () => void;
   private _notices!: Notices;
+  private _bubble: SelectionBubble | undefined;
   /** Stands in place of the slide while the document has none. */
   private _noSlides: HTMLElement | undefined;
   /** The editor whose dialog holds this one, which shows the notices of both. */
@@ -247,8 +246,6 @@ export class StandardEditor {
     this._root.removeEventListener("dragover", this._onFileDragOver);
     this._root.removeEventListener("drop", this._onFileDrop);
     this._file?.dispose();
-    if (this._bubbleFrame !== undefined) this._doc.defaultView?.cancelAnimationFrame(this._bubbleFrame);
-    this._bubbleFrame = undefined;
     try {
       // Close and detach any modal dialogs (such as the master library or section name editor) so their close handlers
       // clean up nested editors and preview resources without one failing dialog blocking teardown.
@@ -263,6 +260,7 @@ export class StandardEditor {
       }
       this._format?.releaseExtension();
       for (const teardown of [
+        () => this._bubble?.dispose(),
         () => this._notices?.dispose(),
         () => this._changes?.dispose(),
         () => this._compare?.dispose(),
@@ -372,6 +370,13 @@ export class StandardEditor {
       return;
     }
     if (this._keyList.contains(event.target as Node)) return;
+    if (editorKeys.find(event) === "bubble" && !event.isComposing && this._canvasArea.contains(event.target as Node)) {
+      if (this._bubble?.focus()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     if (!this._owns(event.target)) {
       if (this._canvasArea.contains(event.target as Node)) this._zoomByKey(event);
       return;
@@ -537,7 +542,6 @@ export class StandardEditor {
   }
 
   readonly aside: HTMLElement;
-  private _formatBrushButton!: HTMLButtonElement;
   /**
    * What the application reports of its file: the name, whether it lacks changes, whether it is being saved, and what it
    * holds that the unsaved edits do not know of, or null when there is nothing such.
@@ -589,7 +593,10 @@ export class StandardEditor {
       canvas: this.canvas,
       edit: (run, label) =>
         this.canvas.editStructure(() => this.canvas.editor.storeDrawingOperations(run(this.canvas.editor.drawingDeck())), { label }),
-      selectTab: (id, tab) => this._format.selectElementTab(id, tab),
+      selectTab: (id, tab) => {
+        this._shell.showTab("design");
+        this._format.selectElementTab(id, tab);
+      },
     };
     this.canvas.subscribe((change) => this._canvasChanged(change));
     this._doc.addEventListener("keydown", this._onKeyDown);
@@ -687,15 +694,6 @@ export class StandardEditor {
       this._button(shell.slideActions, "レイアウトから追加", "", () => this._openSlideLayout?.(this.canvas.state.slideIndex + 1));
     }
     this._button(toolbar, "テキストを挿入", "", () => this.canvas.insertBasic("text"));
-    // 1回押すと次の1回、2回押すとEscまで続けて貼り付ける（PowerPointの書式のコピーと同じ）。
-    const brush = this._button(this._doc.createElement("div"), "書式のコピー", "", () => {
-      if (this.canvas.state.brush) this.canvas.setFormatBrush(null);
-      else this.canvas.copyFormat("once");
-    });
-    this._formatBrushButton = brush;
-    decorateButton(brush, "brush");
-    brush.ondblclick = () => this.canvas.copyFormat("sticky");
-    this.canvas.subscribe(() => brush.setAttribute("aria-pressed", String(this.canvas.state.brush !== null)));
     shapeMenu.classList.add("pg-shape-menu");
     // 未使用の187種類のプレビューを各編集画面で作らず、初回表示時にだけ生成する。
     const shapeDetails = shapeMenu.closest<HTMLDetailsElement>("details")!;
@@ -761,10 +759,8 @@ export class StandardEditor {
       options: this._options,
       fonts: () => this._fonts,
       shell,
-      bubble: () => this._bubble,
       colorPicker: () => this._colorPicker,
       propertyEditing: () => propertyEditing(root),
-      renderBubble: () => this._renderBubble(),
       openLayoutChange: () => this._openLayoutChange?.(),
       openMasters: () => this._openMasters?.(),
       failed: this._failed,
@@ -831,30 +827,43 @@ export class StandardEditor {
     });
     this.canvas.view.layout.status.hidden = false;
     this.aside = shell.assistant;
-    this._bubble = this._el("div", "pg-bubble");
-    this._bubble.setAttribute("role", "toolbar");
-    this._bubble.setAttribute("aria-label", "選択要素のクイック書式");
-    this._bubble.hidden = true;
-    // 文字の編集中にボタンを押しても、編集中の文字の選択を保つ。
-    this._bubble.addEventListener("mousedown", (event) => {
-      if ((event.target as Element).closest(".pg-toggle, .pg-segments button")) event.preventDefault();
-    });
-    for (const container of [this._format.element, this._bubble]) this._format.watchChanges(container);
-    this.canvas.view.layout.surface.addEventListener("scroll", () => this._positionBubble(), { passive: true });
-    this.canvas.view.layout.surface.addEventListener("pointerdown", () => {
-      this._bubble.hidden = true;
-    });
-    for (const type of ["pointerup", "pointercancel"]) this.canvas.view.layout.surface.addEventListener(type, () => this._positionBubble());
+    this._format.watchChanges();
     shell.design.append(this._format.element);
     shell.slidePanel.append(this._list.element);
     shell.workspace.prepend(this._canvasArea);
-    this._notices = new Notices(this._doc, () => {
-      const cover = this._cover();
-      if (cover) (cover.querySelector<HTMLElement>("button:not(:disabled)") ?? cover).focus();
-      else if (this._compare?.showing) this._compare.focus();
-      else this.canvas.focus();
-    });
-    shell.workspace.append(...(this._noSlides ? [this._noSlides] : []), this._bubble, this._notices.element);
+    this._notices = new Notices(
+      this._doc,
+      () => {
+        const cover = this._cover();
+        if (cover) (cover.querySelector<HTMLElement>("button:not(:disabled)") ?? cover).focus();
+        else if (this._compare?.showing) this._compare.focus();
+        else this.canvas.focus();
+      },
+      () => this._bubble?.surroundingsChanged(),
+    );
+    if (this._noSlides) shell.workspace.append(this._noSlides);
+    if (options.selectionBubble !== false) {
+      const context: BubbleContext = {
+        canvas: this.canvas,
+        edit: this._ui.edit,
+        pen: this._format.borderPen,
+        penChanged: () => {
+          this._format.renderPanels();
+          this._bubble?.update();
+        },
+        extension: (element) => this._format.bubbleControls(element),
+        styled: (element) => this._format.styled(element),
+      };
+      this._bubble = new SelectionBubble({
+        canvas: this.canvas,
+        workspace: shell.workspace,
+        contents: () => (this._compare?.showing ? undefined : bubbleContents(context)),
+        colorPicker: () => this._colorPicker,
+        dockHeight: () => (options.designMode ? 0 : shell.dockHeight),
+        covers: () => [this.canvas.find.panel, ...this._notices.element.children],
+      });
+    }
+    shell.workspace.append(this._notices.element);
     const overflowLabel = this._el("span", "pg-overflow-label");
     overflowLabel.textContent = "はみ出し";
     this._overflow = iconButton(this._doc, "はみ出し", [icon(this._doc, "warning"), overflowLabel, this._el("span", "")], () =>
@@ -902,6 +911,12 @@ export class StandardEditor {
           this.canvas.state.cells,
           this._format.inspectorScope,
         ]),
+      // Escape goes back to the text that the color is for, as after any other field of the panel.
+      takeFocus: (opener) => {
+        if (this.canvas.state.mode.kind !== "text" || !this._format.element.contains(opener)) return false;
+        this.canvas.text.focus();
+        return true;
+      },
     });
     const loadSource = options.files?.loadDocumentSource?.bind(options.files);
     const loadDocumentSource =
@@ -979,107 +994,6 @@ export class StandardEditor {
     this._showZoom();
     this._restorePlace();
   }
-  private _bubble!: HTMLElement;
-  private _renderBubble(): void {
-    const el =
-      this.canvas.state.selection.length === 1
-        ? locateElement(this.canvas.editor.deck, this.canvas.state.selection[0]!)?.element
-        : undefined;
-    const targets = el ? this.canvas.text.targets() : [];
-    const target = targets[0];
-    let text: Parameters<typeof renderSelectionBubble>[1]["text"];
-    if (target) {
-      const body = getTextBody(this.canvas.editor.deck, target.elementId, target.cellId, target.textSlot);
-      const pos = target.from ?? 0;
-      // While typing, the style of the next character.
-      const typing = this.canvas.state.mode.kind === "text" ? this.canvas.text.currentFormat()?.style : undefined;
-      text = {
-        style: typing ?? styleAt(body, pos),
-        paragraph: body.paragraphs[resolvePosition(body, pos).index]!,
-        body,
-        mixed: mixedTextKeys(this.canvas.editor.deck, targets),
-      };
-    }
-    // 線のオプションなどを開いたまま値を変えたときは、作り直した後も開いたままにする。
-    // キャンバスのクリックなどでフォーカスがバブルの外へ移った後は開き直さない。開き直すとメニューの
-    // ボタンがフォーカスを奪い、直後にブラウザが外側のクリックとして閉じるので、フォーカスが本文から外れる。
-    const open = this._bubble.contains(this._doc.activeElement)
-      ? this._bubble.querySelector(".pg-popover:popover-open")?.getAttribute("aria-label")
-      : undefined;
-    const shown =
-      this._options.selectionBubble !== false &&
-      !!el &&
-      renderSelectionBubble(this._bubble, {
-        element: el,
-        deck: themedDeck(this.canvas.editor.deck, this.canvas.state.slideId),
-        text,
-        apply: (run, label) => this.canvas.editStructure(() => run(this.canvas.editor.deck), { label }),
-        ...(el?.type === "table" ? { tableActions: this._format.tableActions(el), tableCells: this._format.tableCellControls(el) } : {}),
-        formatTextColor: (map) => this.canvas.text.formatColor(map),
-        formatText: (style, paragraph, anchor) => {
-          try {
-            this.canvas.text.format(style, paragraph, anchor);
-          } catch (error) {
-            this.showFailure(editFailed("文字の書式"), error);
-          }
-        },
-      });
-    if (!shown) this._bubble.replaceChildren();
-    else this._bubble.append(this._formatBrushButton);
-    this._positionBubble();
-    if (open && !this._bubble.hidden)
-      this._bubble.querySelector<HTMLButtonElement>(`button[aria-haspopup][aria-label="${CSS.escape(open)}"]`)?.click();
-  }
-  /** 選択枠の上に置く。上に入らなければ下に、どちらにも入らなければ表示領域の上端に置く。 */
-  private _positionBubble(): void {
-    const bubble = this._bubble;
-    if (!bubble) return;
-    const { gesture, mode } = this.canvas.state;
-    const busy = gesture !== null || mode.kind === "draw" || mode.kind === "crop" || this._compare?.showing === true;
-    const anchor = this._bubbleAnchor();
-    if (!anchor || busy || !bubble.childElementCount) {
-      bubble.hidden = true;
-      return;
-    }
-    bubble.hidden = false;
-    // 位置はレイアウトを確定させないと求められない。文字の入力などで描画するたびに同期で求めると、
-    // 要素の多いスライドで入力ごとにスライド全体のレイアウトが何度も走るため、次のフレームの前にまとめる。
-    if (this._bubbleFrame !== undefined) return;
-    const win = this._doc.defaultView;
-    if (!win?.requestAnimationFrame) {
-      this._placeBubble();
-      return;
-    }
-    this._bubbleFrame = win.requestAnimationFrame(() => {
-      this._bubbleFrame = undefined;
-      // 待つ間に選択や描画が変わっていれば、その時点の対象で求め直す。
-      const current = this._bubbleAnchor();
-      if (current && !bubble.hidden) this._placeBubble();
-    });
-  }
-  private _bubbleFrame: number | undefined;
-  private _bubbleAnchor(): HTMLElement | null {
-    const id = this.canvas.state.selection.length === 1 ? this.canvas.state.selection[0]! : undefined;
-    return id ? this.canvas.view.elementAnchor(id) : null;
-  }
-  private _placeBubble(): void {
-    const bubble = this._bubble,
-      selection = this.canvas.view.selectionRects();
-    if (!selection) return;
-    const { frame, rotateHandle, moveHandle } = selection;
-    const space = this._shell.workspace.getBoundingClientRect(),
-      view = this.canvas.view.layout.surface.getBoundingClientRect(),
-      size = bubble.getBoundingClientRect();
-    // Clear of the handles on the frame and outside it. A turned element can have the rotate handle on any side.
-    let top = Math.min(frame.top - 8, rotateHandle?.top ?? Infinity) - 8 - size.height;
-    if (top < view.top + 8) top = Math.max(frame.bottom + 8, rotateHandle?.bottom ?? 0, moveHandle?.bottom ?? 0) + 8;
-    if (top + size.height > view.bottom - 8) top = view.top + 8;
-    const left = Math.max(view.left + 8, Math.min(frame.left + frame.width / 2 - size.width / 2, view.right - size.width - 8));
-    // 色見本の4px角が小数座標でぼけないよう、画面のピクセル境界に揃える。
-    bubble.style.left = `${Math.round(left) - space.left}px`;
-    bubble.style.top = `${Math.round(top) - space.top}px`;
-  }
-
   /** Keeps where the person is in the document, for when it opens again. */
   private _keepPlace(): void {
     if (this._keptPlace === undefined) return;
@@ -1278,7 +1192,7 @@ export class StandardEditor {
     // and the tab keeps showing what the host put there.
     this.aside.toggleAttribute("data-comparing", comparing && this._compare?.narrow !== true);
     this._conflict?.comparisonChanged();
-    this._positionBubble();
+    this._bubble?.update();
     this._slideShown();
     this._updateCommands();
   }
@@ -1345,16 +1259,17 @@ export class StandardEditor {
         if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
         this._check?.update();
         this._showOverflow();
-        this._positionBubble();
+        this._bubble?.update();
         this._keepPlace();
         return;
       }
       case "text-selection":
         this._format?.renderPanels();
+        this._bubble?.update();
         return;
       case "layout":
         this._showZoom();
-        this._positionBubble();
+        this._bubble?.update();
         this._keepPlace();
         return;
       case "replace":
@@ -1376,6 +1291,7 @@ export class StandardEditor {
         return;
       case "state":
         this._updateCommands();
+        this._bubble?.update();
         return;
     }
   }

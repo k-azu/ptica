@@ -22,6 +22,7 @@ const barChartUi: EditorUiExtension = {
         "棒グラフの挿入",
       ),
   },
+  bubble: (element, ui) => [{ id: "data", label: "データを編集", icon: "table", run: () => ui.selectTab(element.id, "data") }],
   customElement: {
     version: 1,
     tabs: [{ id: "data", label: "データ" }],

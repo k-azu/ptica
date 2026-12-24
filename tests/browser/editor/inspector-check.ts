@@ -63,6 +63,7 @@ test("inspector-check", async ({ context }) => {
   assert.match(await color.locator("..").locator(".pg-color-code").innerText(), /^#[0-9A-F]{6}$/);
   await color.click();
   await page.getByRole("button", { name: "テーマ色 アクセント 2", exact: true }).click();
+  await page.keyboard.press("Escape");
   await settle();
   await setColorOpacity(page, "塗りの色", "51");
   await settle();

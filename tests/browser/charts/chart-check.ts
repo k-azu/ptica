@@ -29,7 +29,9 @@ test("chart-check", async ({ context }) => {
       };
     });
   for (const kind of ["bar", "line", "pie"]) {
-    await (await revealEditorControl(page, page.getByLabel("グラフの種類", { exact: true }))).selectOption(kind);
+    await (
+      await revealEditorControl(page, page.getByRole("toolbar", { name: "挿入ツール" }).getByLabel("グラフの種類", { exact: true }))
+    ).selectOption(kind);
     await click("グラフを挿入");
     assert.ok(await page.locator('.pg-canvas [data-extension="ptica.chart"] svg').count());
     // TSV欄ではTabキーで列の区切りを入力でき、フォーカスを外すと確定する。

@@ -55,8 +55,9 @@ function open(options: Partial<StandardEditorOptions> = {}): void {
   ui = new StandardEditor(root, { deck: sample(), sdk: createEditorSdk(officeEditorExtension), ...options });
   ui.canvas.selectSlide(1);
 }
-function press(target: Element, { key, mod, shift }: KeyPress): boolean {
-  const event = new KeyboardEvent("keydown", { key, ctrlKey: !!mod, shiftKey: shift === true, bubbles: true, cancelable: true });
+function press(target: Element, { key, mod, shift, alt }: KeyPress): boolean {
+  const keys = { ctrlKey: !!mod, shiftKey: shift === true, altKey: !!alt };
+  const event = new KeyboardEvent("keydown", { key, ...keys, bubbles: true, cancelable: true });
   target.dispatchEvent(event);
   return event.defaultPrevented;
 }

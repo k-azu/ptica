@@ -14,6 +14,7 @@ export type { ApplicationFiles, EditorFiles, FileTransfers, StandardEditorFiles 
 export { createEditorSdk, type EditorExtension, type EditorSdk } from "./editor-sdk.ts";
 export type { ExportedFile, PptxExport } from "./export-report.ts";
 export type {
+  EditorUiBubbleControl,
   EditorUiContext,
   EditorUiCustomElement,
   EditorUiElementScope,

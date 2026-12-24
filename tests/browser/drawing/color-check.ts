@@ -53,6 +53,8 @@ test("color-check", async ({ context }) => {
   const choose = async (field: string, color: string, scope = page.locator(".pg-inspector").first()) => {
     await (await revealProperty(scope.getByLabel(field, { exact: true }))).click();
     await page.getByRole("button", { name: color, exact: true }).click();
+    // The picker stays open for another color until Escape.
+    await page.keyboard.press("Escape");
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   };
   await select("shape");
@@ -78,7 +80,6 @@ test("color-check", async ({ context }) => {
   assert.deepEqual(await cellFill(), { kind: "none" });
   // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
   assert.equal(await (await panelField(page, "セルの塗りの色")).locator("..").locator(".pg-color-code").innerText(), "塗りなし");
-  await (await panelField(page, "セルの塗りの色")).click();
   assert.ok(
     await page.locator(".pg-color-picker").getByLabel("不透明度(%)", { exact: true }).isDisabled(),
     "色なしの間は不透明度を変えられない",
@@ -157,6 +158,7 @@ test("color-check", async ({ context }) => {
     kind: "solid",
     color: { kind: "rgb", value: "123ABC" },
   });
+  await page.keyboard.press("Escape");
   await page.evaluate(() => window.playground.canvas.undo());
   assert.deepEqual(await state(), before);
   await (await panelField(page, "塗りの色")).focus();

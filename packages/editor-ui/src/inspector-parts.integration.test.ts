@@ -347,13 +347,13 @@ it("keeps the focus in a field whose change draws the edited text again", async 
   await frame();
 });
 
-it("表の構造の操作は書式バブルに置き、バブルを出さないホストでは書式パネルに置く", () => {
+it("has the rows and columns of a table in the bubble, and in the panel where the host shows no bubble", () => {
   const root = editor();
   ui!.canvas.select(["table"]);
-  const bubble = root.querySelector<HTMLElement>(".pg-bubble")!;
-  expect(bubble.querySelector('[aria-label="内容に合わせて行高を調整"]')).not.toBeNull();
+  root.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="行と列"]')!.click();
+  expect(root.querySelector(".pg-bubble-popover")!.textContent).toContain("内容に合わせて行高を調整");
   expect(root.querySelector('.pg-properties [aria-label="内容に合わせて行高を調整"]')).toBeNull();
-  // 操作方法の長い説明は書式パネルに置かない。
+  // The panel holds no long instructions.
   expect(root.querySelector(".pg-properties")!.textContent).not.toContain("セルをドラッグして");
   ui!.dispose();
   const plain = editor({ selectionBubble: false });

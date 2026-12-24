@@ -174,7 +174,9 @@ test("slide-options-check", async ({ context }) => {
   assert.ok(canvasText?.includes(`${today.getFullYear()}/${today.getMonth() + 1}/${today.getDate()}`), "表示の時点の日付で描く");
 
   // グラフの凡例・データラベル・軸
-  await (await revealEditorControl(page, page.getByLabel("グラフの種類", { exact: true }))).selectOption("bar");
+  await (
+    await revealEditorControl(page, page.getByRole("toolbar", { name: "挿入ツール" }).getByLabel("グラフの種類", { exact: true }))
+  ).selectOption("bar");
   await clickEditorButton(page, "グラフを挿入");
   const chart = async () => (await selected<ChartElement>(page)).data;
   await (await revealEditorControl(page, page.getByLabel("凡例", { exact: true }))).selectOption("none");

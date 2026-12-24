@@ -1,5 +1,5 @@
 import { type Deck, locateElement, type Operation, themedDeck } from "@ptica/core/app-api";
-import { chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
+import { changeChartKind, chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
 import { type EditorExtension, type EditorUiContext, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
 import { chartRenderExtension } from "./chart.ts";
 import { CHART_KIND_OPTIONS, chartFields, chartWithData, selectedOption } from "./chart-fields.ts";
@@ -52,6 +52,8 @@ function chartData(parent: HTMLElement, el: ChartElement, ui: EditorUiContext): 
   fields.parent.append(input, help);
 }
 
+const chartKindName = (kind: ChartElement["data"]["kind"], label: string) => (kind === "scatter" ? label : `${label}グラフ`);
+
 /** ネイティブグラフ（extension-chart）の挿入メニューと、スタイル・データの欄。 */
 const chartUi: EditorUiExtension = {
   id: CHART_ID,
@@ -69,6 +71,28 @@ const chartUi: EditorUiExtension = {
       if (tabs.data) chartData(tabs.data, el, ui);
     },
   },
+  bubble(element, ui) {
+    const { kind } = (element as ChartElement).data;
+    const items = CHART_KIND_OPTIONS.map(([value, label]) => [value, chartKindName(value, label)] as const);
+    return [
+      {
+        id: "kind",
+        label: "グラフの種類",
+        icon: "chart",
+        text: items.find(([value]) => value === kind)![1],
+        options: {
+          value: kind,
+          items,
+          choose: (value) =>
+            ui.edit(
+              editChart(element.id, (chart) => changeChartKind(chart, value as typeof kind)),
+              "グラフの更新",
+            ),
+        },
+      },
+      { id: "data", label: "データを編集", icon: "table", run: () => ui.selectTab(element.id, "data") },
+    ];
+  },
   toolbarMenus: [
     {
       label: "グラフ",
@@ -79,7 +103,7 @@ const chartUi: EditorUiExtension = {
         fields.select(
           "chart",
           "グラフの種類",
-          CHART_KIND_OPTIONS.map(([value, label]) => [value, value === "scatter" ? label : `${label}グラフ`] as const),
+          CHART_KIND_OPTIONS.map(([value, label]) => [value, chartKindName(value, label)] as const),
           "bar",
         );
         fields.button("グラフを挿入", () =>

@@ -160,7 +160,7 @@ body.vscode-reduce-motion .pg-theme {
   cursor: pointer;
   transition: background-color var(--pg-motion);
 }
-.pg-theme :is(button, summary, select):not(:where(.cx-slide *, .pg-overlay *)):hover:not(:disabled) {
+.pg-theme :is(button, summary, select):not(:where(.cx-slide *, .pg-overlay *)):hover:not(:disabled, [aria-disabled="true"]) {
   background-image: linear-gradient(var(--pg-hover), var(--pg-hover));
 }
 /* What is on, chosen or open looks the same everywhere: a tab, a toggle, an item of a list and the button of a menu. */
@@ -182,7 +182,7 @@ body.vscode-reduce-motion .pg-theme {
   border-color: var(--pg-border-control);
   background-color: var(--pg-field);
 }
-.pg-theme button:not(:where(.cx-slide *, .pg-overlay *)):disabled {
+.pg-theme button:not(:where(.cx-slide *, .pg-overlay *)):is(:disabled, [aria-disabled="true"]) {
   color: var(--pg-disabled);
   cursor: default;
 }

@@ -19,7 +19,7 @@ const slide = (value: number) => {
   range.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
-it("任意色の履歴を重複排除して保存し、キャンセルは入力値や文書を変更しない", () => {
+it("stores a chosen color once, and Escape changes neither the field nor the document", () => {
   const root = document.createElement("div"),
     input = document.createElement("input");
   input.type = "color";
@@ -30,8 +30,8 @@ it("任意色の履歴を重複排除して保存し、キャンセルは入力�
   picker = new ColorPicker(root, () => createEmptyDeck().theme);
   let changes = 0;
   input.addEventListener("change", () => changes++);
+  input.click();
   for (let i = 0; i < 2; i++) {
-    input.click();
     const custom = field("その他の色");
     custom.value = "#aabbcc";
     custom.dispatchEvent(new Event("change", { bubbles: true }));
@@ -64,7 +64,7 @@ it("テーマ色への変更でも不透明度を保持し、任意色を同じR
   expect(colorValue(input, previous, theme)).toEqual({ kind: "rgb", value: theme.colors.accent1, alpha: 40000 });
 });
 
-it("濃淡の参照を履歴にも残し、別の濃淡や基本色へ変更すると前の変換を持ち越さない", () => {
+it("remembers a tint as a reference, and another color drops the tint", () => {
   const root = document.createElement("div"),
     input = document.createElement("input"),
     theme = createEmptyDeck().theme;
@@ -89,7 +89,6 @@ it("濃淡の参照を履歴にも残し、別の濃淡や基本色へ変更す�
   input.click();
   button("最近使った色 アクセント 1・明るさ +40%").click();
   expect(colorValue(input, tone)).toEqual(tone);
-  input.click();
   button("テーマ色 アクセント 2").click();
   expect(colorValue(input, tone)).toEqual({ kind: "theme", value: "accent2", alpha: 50000 });
 });
@@ -118,7 +117,7 @@ it("子の編集画面の色選択を親が重複処理せず、子のテーマ�
   }
 });
 
-it("色パネルは直前の操作に関係なく今回の変更を通知する", () => {
+it("tells of each change apart while it stays open, and a press on its field closes it", () => {
   const root = document.createElement("div"),
     input = document.createElement("input");
   input.type = "color";
@@ -133,7 +132,6 @@ it("色パネルは直前の操作に関係なく今回の変更を通知する"
   input.click();
   slide(30);
   button("テーマ色 アクセント 2").click();
-  input.click();
   slide(70);
   document.querySelector<HTMLButtonElement>(".pg-color-none")!.click();
   expect(edits).toEqual([
@@ -142,4 +140,8 @@ it("色パネルは直前の操作に関係なく今回の変更を通知する"
     { kind: "alpha", alpha: 70000 },
     { kind: "none" },
   ]);
+  expect(document.querySelector(".pg-color-none")!.getAttribute("aria-pressed")).toBe("true");
+  input.click();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(input.getAttribute("aria-expanded")).toBe("false");
 });

@@ -346,6 +346,7 @@
     "EditorNotice",
     "EditorNoticeAction",
     "EditorSdk",
+    "EditorUiBubbleControl",
     "EditorUiContext",
     "EditorUiCustomElement",
     "EditorUiElementScope",
@@ -2044,6 +2045,7 @@
   "@ptica/renderer/engine": [
     "MeasuredTextBox",
     "StaticImageCache",
+    "cssFill",
     "domFromTextPosition",
     "drawnCell",
     "drawnCellAt",
