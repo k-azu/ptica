@@ -144,3 +144,26 @@ it("leaves the focus in a menu while it is open", () => {
   key(summary, "Escape");
   expect([menu.open, document.activeElement]).toEqual([false, summary]);
 });
+
+it("keeps the control that is pressed while the value of the field before it applies", async () => {
+  ui.canvas.exitMode("text");
+  await frame();
+  const size = panel<HTMLInputElement>("文字の大きさ(pt)");
+  const centered = panel("中央揃え");
+  const init = { bubbles: true, button: 0 };
+  size.focus();
+  size.value = "33";
+  size.dispatchEvent(new Event("input", { bubbles: true }));
+  centered.dispatchEvent(new PointerEvent("pointerdown", init));
+  size.dispatchEvent(new Event("change", { bubbles: true }));
+  size.blur();
+  await frame();
+  expect(centered.isConnected).toBe(true);
+  centered.dispatchEvent(new PointerEvent("pointerup", init));
+  centered.click();
+  const element = ui.canvas.editor.deck.slides[0]!.elements[0]!;
+  expect(element).toMatchObject({ text: { paragraphs: [{ align: "center", inlines: [{ style: { size: 3300 } }] }] } });
+  await frame();
+  await frame();
+  expect(centered.isConnected).toBe(false);
+});

@@ -111,6 +111,42 @@ export class PropertyEditSession {
   }
 }
 
+/** What draws all its controls again after a change of the document. */
+const REDRAWN = ".pg-properties, .pg-popover";
+
+/**
+ * Holds back the redraws of the panel and the popovers while the pointer presses one of their controls and leaves a field
+ * with a typed value. The field applies the value then, and a redraw for that would take away the pressed control, and the
+ * press with it. Returns what stops this.
+ */
+export function holdDuringPress(root: HTMLElement): () => void {
+  const view = root.ownerDocument.defaultView!;
+  const listening = new AbortController();
+  const options = { capture: true, signal: listening.signal };
+  let typed: EventTarget | null = null;
+  const input = ({ target }: Event) => {
+    typed = target;
+  };
+  const change = () => {
+    typed = null;
+  };
+  const press = ({ target, button }: PointerEvent) => {
+    const node = target as HTMLElement;
+    if (button !== 0 || !typed || typed === node || !node.closest(REDRAWN) || editorRoot(node) !== root) return;
+    const session = new PropertyEditSession(node);
+    const release = () => {
+      for (const type of ["pointerup", "pointercancel"]) view.removeEventListener(type, release, true);
+      // The click comes in the same task. What it asks for in the next frame, such as the focus of a new field, comes after this.
+      view.requestAnimationFrame(() => session.end());
+    };
+    for (const type of ["pointerup", "pointercancel"]) view.addEventListener(type, release, true);
+  };
+  root.addEventListener("input", input, options);
+  root.addEventListener("change", change, options);
+  root.addEventListener("pointerdown", press, options);
+  return () => listening.abort();
+}
+
 /** Runs stop when Escape is pressed, before anything else gets the key. Returns what ends that. */
 export function onEscape(doc: Document, stop: () => void): () => void {
   const key = (event: KeyboardEvent) => {

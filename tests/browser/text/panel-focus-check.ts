@@ -491,3 +491,37 @@ for (const [name, id, selection] of [
         if (selection.focus !== selection.anchor && [TEXT, "太字"].includes(focus)) expect(shown, way).toBe("甲乙丙");
       }
   });
+
+for (const [name, selection] of [
+  ["while text is edited", { anchor: 0, focus: 3 }],
+  ["of a selected element", undefined],
+] as const)
+  test(`a press on a control applies after the value typed before it ${name}`, async ({ page }) => {
+    await page.goto(serverURL("playground"));
+    await page.waitForFunction(() => window.playground);
+    await open(page, "box", selection);
+    const style = () =>
+      page.evaluate(() => {
+        const [paragraph] = (window.playground.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).text!.paragraphs;
+        const { size, color } = paragraph!.inlines[0]!.style;
+        return { align: paragraph!.align, size, color: color.value };
+      });
+    const panel = page.locator(".pg-properties");
+    await panel.getByLabel("文字の大きさ(pt)", { exact: true }).click();
+    await page.keyboard.type("33");
+    await panel.getByRole("radio", { name: "中央揃え", exact: true }).hover();
+    await page.mouse.down();
+    // The person holds the button down for longer than the panel takes to show the size.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    await settled(page);
+    await page.mouse.up();
+    await expect.poll(style).toMatchObject({ align: "center", size: 3300 });
+
+    await drawnAgain(page);
+    await panel.getByLabel("文字の色", { exact: true }).click();
+    const colors = page.locator(".pg-color-picker");
+    await colors.getByLabel("色コード", { exact: true }).fill("#FF0000");
+    await colors.getByRole("radio", { name: "テーマの色 アクセント 2", exact: true }).click();
+    await expect.poll(style).toMatchObject({ color: "accent2" });
+    expect(await focused(page)).toBe("テーマの色 アクセント 2");
+  });

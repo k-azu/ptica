@@ -40,8 +40,11 @@ test("smartart-check", async ({ page }) => {
     await (await revealEditorControl(page, page.getByRole("button", { name, exact: true }))).click();
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   };
+  // The person writes an item and goes on with the next one.
+  await (await revealEditorControl(page, page.getByLabel("SmartArtの項目1", { exact: true }))).fill("企画");
   await click("項目を足す");
   assert.equal(await count(), 2);
+  await expect(page.getByLabel("SmartArtの項目1", { exact: true })).toHaveValue("企画");
   await expect(page.getByLabel("SmartArtの項目2", { exact: true })).toBeFocused();
   const two = await state();
   await (await revealEditorControl(page, page.getByRole("button", { name: "項目2を上へ", exact: true }))).focus();

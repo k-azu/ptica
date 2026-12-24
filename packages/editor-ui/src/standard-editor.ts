@@ -2,7 +2,7 @@ import type { Editor, Slide } from "@ptica/core/app-api";
 import type { InspectorIssues, InspectorScope, InspectorScopeBar } from "./inspector-parts.ts";
 import { openLayoutPicker, openMasterLibrary } from "./master-library.ts";
 import { openPopovers } from "./popover.ts";
-import { applyEdit, connectPropertyEdits, PROPERTY_EDIT_END, propertyEditing } from "./property-edit.ts";
+import { applyEdit, connectPropertyEdits, holdDuringPress, PROPERTY_EDIT_END, propertyEditing } from "./property-edit.ts";
 import { shapeGallery } from "./shape-gallery.ts";
 
 // プレイグラウンドの画面。描画は @ptica/renderer に任せ、文書の変更はすべて Editor に Operation を渡して行う。
@@ -208,6 +208,7 @@ export class StandardEditor {
   private _closePresentation: (() => void) | undefined;
   private _colorPicker!: ColorPicker;
   private _textFocus: TextFocus | undefined;
+  private _releasePresses: (() => void) | undefined;
   private _shell!: EditorShell;
   private _shapeMenu!: HTMLElement;
   private _shapeGalleryReady = false;
@@ -289,6 +290,7 @@ export class StandardEditor {
       this._list?.dispose();
       this._slideImport?.dispose();
       this._textFocus?.dispose();
+      this._releasePresses?.();
       this._colorPicker?.dispose();
       this._shell?.dispose();
     }
@@ -916,6 +918,7 @@ export class StandardEditor {
       cancel: (key) => this.canvas.cancelEdits(key),
       focusText: () => this._textFocus?.take() ?? false,
     });
+    this._releasePresses = holdDuringPress(root);
     this._colorPicker = new ColorPicker(root, () => themedDeck(this.canvas.editor.deck, this.canvas.state.slideId).theme, {
       choices: this._choices,
       subject: () =>
