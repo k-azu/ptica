@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import type { Browser, Frame, Page } from "playwright";
+import * as vscode from "vscode";
 
 /** How long `until` waits before it fails. Generous, since concurrent checks slow VS Code several times. */
 const TIMEOUT_MS = 10_000;
@@ -47,6 +48,9 @@ export const vscodeMessages = async (browser: Browser): Promise<string[]> => {
     await Promise.all(pages.map((page) => page.locator(".notifications-toasts .notification-list-item-message").allTextContents()))
   ).flat();
 };
+
+/** Closes the messages so far. VS Code keeps one, such as that of an import, for as long as the pointer rests on it. */
+export const clearVscodeMessages = () => vscode.commands.executeCommand("notifications.clearAll");
 
 export const hasElement = (selector: string) => async (frame: Frame) => (await frame.locator(selector).count()) > 0;
 

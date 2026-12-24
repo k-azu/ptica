@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { createDocument, openDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
-import { editorFrame, findFrame, hasElement, until, untilEqual, vscodeMessages } from "./wait.ts";
+import { clearVscodeMessages, editorFrame, findFrame, hasElement, until, untilEqual, vscodeMessages } from "./wait.ts";
 
 /** Where the person was in a document comes back in a tab opened later, and the frame that shows first has the panels so. */
 export async function checkPlace(root: vscode.Uri, browser: Browser): Promise<void> {
@@ -61,6 +61,7 @@ export async function checkOpening(root: vscode.Uri, browser: Browser): Promise<
 
   const cut = whole.slice(0, whole.length / 2);
   await vscode.workspace.fs.writeFile(uri, cut);
+  await clearVscodeMessages();
   await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
   const unopened = () =>
     findFrame(browser, hasElement(".pg-page-message .pg-page-title"), "the editor says that the document does not open");
@@ -72,8 +73,8 @@ export async function checkOpening(root: vscode.Uri, browser: Browser): Promise<
   ]);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("詳しい記録").waitFor();
-  const messages = (await vscodeMessages(browser)).filter((message) => !message.startsWith("AI integration:"));
-  assert.deepEqual(messages, [], "VS Code tells nothing beside the editor");
+  const messages = await vscodeMessages(browser);
+  assert.deepEqual(messages, [], `VS Code tells nothing beside the editor, not: ${messages.join(" / ")}`);
   // An agent learns the reason too.
   await assert.rejects(
     () => bridgeRequest(root.fsPath, "/call", { name: "open_document", arguments: { document: uri.toString() } }),
