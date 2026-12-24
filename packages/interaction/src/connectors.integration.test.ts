@@ -36,7 +36,8 @@ it.each(PRESET_NAMES.filter(isLineGeometry))("%s shows the connector handles of 
   expect(handles.querySelector('[data-handle^="shape:"]')).toBeNull();
   expect(handles.querySelectorAll('[data-handle^="segment:"]')).toHaveLength(/^bentConnector[2-5]$/.test(geometry) ? 2 : 0);
   expect([...handles.children].every((el) => /^(line:|adjust:|segment:)/.test((el as HTMLElement).dataset.handle!))).toBe(true);
-  if (geometry === "lineInv") expect((handles.querySelector('[data-handle="line:start"]') as HTMLElement).style.top).toBe("94px");
+  if (geometry === "lineInv")
+    expect((handles.querySelector('[data-handle="line:start"]') as HTMLElement).style.top).toMatch(/^calc\(100px - /);
 });
 
 it.each([5, 20])("倍率に応じた8pxの吸着・クリック位置のずれ・Alt解除・取消を扱う (%iEMU/px)", (scale) => {

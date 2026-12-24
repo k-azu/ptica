@@ -347,12 +347,18 @@ body.vscode-reduce-motion .pg-theme {
   inset: 0;
   pointer-events: none;
 }
-/* The frame of what is selected, with a halo on both sides that shows it on a shape of any color. */
+/*
+ * The frame of what is selected, centered on its edge, with a halo on both sides that shows it on a shape of any color.
+ * --cx-handle-unit is one pixel of the screen on the zoomed slide. The marquee is not on the slide.
+ */
 .pg-selection {
+  --line: var(--cx-handle-unit, 1px);
   position: absolute;
-  outline: 2px solid var(--pg-accent);
-  outline-offset: 1px;
-  box-shadow: 0 0 0 4px var(--pg-mark-halo);
+  outline: calc(2 * var(--line)) solid var(--pg-accent);
+  outline-offset: calc(-1 * var(--line));
+  box-shadow:
+    0 0 0 calc(2 * var(--line)) var(--pg-mark-halo),
+    inset 0 0 0 calc(2 * var(--line)) var(--pg-mark-halo);
 }
 .pg-canvas [contenteditable="true"] {
   user-select: text;

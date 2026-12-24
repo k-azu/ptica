@@ -110,6 +110,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
+  "handles-check": { file: "tests/browser/editor/handles-check.ts", place: "A", servers: ["playground"] },
   "marquee-check": {
     file: "tests/browser/editor/marquee-check.ts",
     place: "A",

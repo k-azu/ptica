@@ -201,8 +201,16 @@ export interface CanvasViewApi {
   renderOptions(): RenderOptions;
   /** The element on the screen that shows an element of the slide, to place host UI next to it. */
   elementAnchor(id: string): HTMLElement | null;
-  /** Where the move handle of the selection is on the screen. */
-  moveHandleRect(): DOMRect | undefined;
+  /** Where the selection is on the screen, for host UI that must not cover it. undefined while nothing is selected. */
+  selectionRects(): CanvasSelectionRects | undefined;
+}
+
+/** The selection in client coordinates: its frame, and the marks of the handles that lie outside it. */
+export interface CanvasSelectionRects {
+  readonly frame: DOMRect;
+  readonly rotateHandle?: DOMRect;
+  /** The button under an empty text box that moves it. */
+  readonly moveHandle?: DOMRect;
 }
 
 /** Space, in CSS px, that host UI covers at an edge of the canvas surface. */

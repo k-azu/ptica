@@ -1047,14 +1047,14 @@ export class StandardEditor {
     if (this._bubbleFrame !== undefined) return;
     const win = this._doc.defaultView;
     if (!win?.requestAnimationFrame) {
-      this._placeBubble(anchor);
+      this._placeBubble();
       return;
     }
     this._bubbleFrame = win.requestAnimationFrame(() => {
       this._bubbleFrame = undefined;
       // 待つ間に選択や描画が変わっていれば、その時点の対象で求め直す。
       const current = this._bubbleAnchor();
-      if (current && !bubble.hidden) this._placeBubble(current);
+      if (current && !bubble.hidden) this._placeBubble();
     });
   }
   private _bubbleFrame: number | undefined;
@@ -1062,21 +1062,19 @@ export class StandardEditor {
     const id = this.canvas.state.selection.length === 1 ? this.canvas.state.selection[0]! : undefined;
     return id ? this.canvas.view.elementAnchor(id) : null;
   }
-  private _placeBubble(anchor: HTMLElement): void {
-    const bubble = this._bubble;
+  private _placeBubble(): void {
+    const bubble = this._bubble,
+      selection = this.canvas.view.selectionRects();
+    if (!selection) return;
+    const { frame, rotateHandle, moveHandle } = selection;
     const space = this._shell.workspace.getBoundingClientRect(),
       view = this.canvas.view.layout.surface.getBoundingClientRect(),
-      rect = anchor.getBoundingClientRect(),
       size = bubble.getBoundingClientRect();
-    // 回転ハンドル（枠の28px上、直径18px）と重ならない高さに置く。
-    const gap = 46;
-    let top = rect.top - gap - size.height;
-    if (top < view.top + 8) {
-      const move = this.canvas.view.moveHandleRect();
-      top = Math.max(rect.bottom + 16, move ? move.bottom + 8 : 0);
-    }
+    // Clear of the handles on the frame and outside it. A turned element can have the rotate handle on any side.
+    let top = Math.min(frame.top - 8, rotateHandle?.top ?? Infinity) - 8 - size.height;
+    if (top < view.top + 8) top = Math.max(frame.bottom + 8, rotateHandle?.bottom ?? 0, moveHandle?.bottom ?? 0) + 8;
     if (top + size.height > view.bottom - 8) top = view.top + 8;
-    const left = Math.max(view.left + 8, Math.min(rect.left + rect.width / 2 - size.width / 2, view.right - size.width - 8));
+    const left = Math.max(view.left + 8, Math.min(frame.left + frame.width / 2 - size.width / 2, view.right - size.width - 8));
     // 色見本の4px角が小数座標でぼけないよう、画面のピクセル境界に揃える。
     bubble.style.left = `${Math.round(left) - space.left}px`;
     bubble.style.top = `${Math.round(top) - space.top}px`;

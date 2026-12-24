@@ -8,6 +8,7 @@ export type {
   CanvasMessage,
   CanvasMode,
   CanvasOutputApi,
+  CanvasSelectionRects,
   CanvasState,
   CanvasTableApi,
   CanvasTextApi,

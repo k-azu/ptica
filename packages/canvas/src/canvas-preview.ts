@@ -2,7 +2,7 @@
 // drawn from a preview document, the handles of the element being changed, snap guides, connection sites and the
 // marquee. Clearing it removes all of that, so a cancelled or failed gesture leaves nothing behind.
 import type { Deck, Slide } from "@ptica/core/app-api";
-import { MARKS } from "@ptica/interaction";
+import { HANDLE_UNIT, MARKS } from "@ptica/interaction";
 import type { SlideView } from "@ptica/renderer/adapter";
 
 export interface SnapGuide {
@@ -22,6 +22,9 @@ export interface ConnectionSiteMark {
   /** The site that the line end connects to now. */
   active: boolean;
 }
+
+/** A length on the screen, whatever the zoom. */
+const units = (n: number) => `calc(${n} * var(${HANDLE_UNIT}))`;
 
 export class CanvasPreview {
   readonly #doc: Document;
@@ -73,16 +76,15 @@ export class CanvasPreview {
     for (const node of this.#overlay.querySelectorAll(".pg-guide")) node.remove();
     for (const guide of guides) {
       const node = this.#el("pg-guide");
-      const line = guide.track ? `1px dashed ${MARKS.guide}` : "";
-      if (line) node.dataset.track = "true";
+      if (guide.track) node.dataset.track = "true";
+      const line = `${units(1)} ${guide.track ? "dashed" : "solid"} ${MARKS.guide}`;
       Object.assign(node.style, {
         position: "absolute",
         pointerEvents: "none",
-        background: line ? "transparent" : MARKS.guide,
-        boxShadow: `0 0 0 1px ${MARKS.halo}`,
+        boxShadow: `0 0 0 ${units(1)} ${MARKS.halo}`,
         ...(guide.axis === "x"
-          ? { left: `${guide.position / scale}px`, top: "0", width: line ? "0" : "1px", height: "100%", borderLeft: line }
-          : { top: `${guide.position / scale}px`, left: "0", height: line ? "0" : "1px", width: "100%", borderTop: line }),
+          ? { left: `${guide.position / scale}px`, top: "0", width: "0", height: "100%", borderLeft: line }
+          : { top: `${guide.position / scale}px`, left: "0", height: "0", width: "100%", borderTop: line }),
       });
       this.#overlay.append(node);
     }
@@ -98,15 +100,15 @@ export class CanvasPreview {
       Object.assign(dot.style, {
         position: "absolute",
         pointerEvents: "none",
-        left: `${site.x / scale - 4}px`,
-        top: `${site.y / scale - 4}px`,
-        width: "8px",
-        height: "8px",
+        left: `calc(${site.x / scale}px - ${units(4)})`,
+        top: `calc(${site.y / scale}px - ${units(4)})`,
+        width: units(8),
+        height: units(8),
         borderRadius: "50%",
         boxSizing: "border-box",
-        border: `1px solid ${MARKS.guide}`,
+        border: `${units(1)} solid ${MARKS.guide}`,
         background: site.active ? MARKS.guide : MARKS.halo,
-        boxShadow: `0 0 0 1px ${MARKS.halo}`,
+        boxShadow: `0 0 0 ${units(1)} ${MARKS.halo}`,
       });
       this.#overlay.append(dot);
     }

@@ -18,6 +18,8 @@ test("marquee-check", async ({ context }) => {
     await (await panelField(page, "表示倍率")).selectOption(zoom);
     for (const mode of ["inside", "outside", "beyond", "reverse", "partial", "partial-reverse"]) {
       const outside = mode === "outside";
+      // The bubble and the handles of a selected element can cover the point where the marquee starts.
+      await page.evaluate(() => window.playground.canvas.select([]));
       const canvas = (await page.locator(".pg-canvas").boundingBox())!;
       const stage = (await page.locator(".pg-stage").boundingBox())!;
       let start = { x: canvas.x + (outside ? -12 : 12), y: canvas.y + (outside ? -12 : 12) };

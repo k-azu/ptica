@@ -1,6 +1,6 @@
 import type { ResizeDirection } from "@ptica/core/engine";
 
-type Corner = "nw" | "ne" | "sw" | "se";
+export type Corner = "nw" | "ne" | "sw" | "se";
 export type CropEdge = "left" | "right" | "top" | "bottom";
 
 /** What a handle drags. createHandles writes it to data-handle in the form that formatHandle gives. */

@@ -58,7 +58,7 @@ import {
   wholeTableRange,
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
-import { type HandleLabels, tableSelectionRange } from "@ptica/interaction";
+import { fitHandles, HANDLE_UNIT, type HandleLabels, tableSelectionRange } from "@ptica/interaction";
 import { createSlideView, measureTextBody, type RenderLabels, type SlideView } from "@ptica/renderer/adapter";
 import {
   drawnCellAt,
@@ -81,6 +81,7 @@ import type {
   CanvasMessage,
   CanvasMode,
   CanvasOutputApi,
+  CanvasSelectionRects,
   CanvasState,
   CanvasTableApi,
   CanvasTextApi,
@@ -300,7 +301,7 @@ export class SlideCanvas {
       refresh: () => this._refresh(),
       renderOptions: () => this._renderOptions(),
       elementAnchor: (id) => this._elementAnchor(id),
-      moveHandleRect: () => this._moveHandleRect(),
+      selectionRects: () => this._selectionRects(),
     };
   })();
 
@@ -760,8 +761,6 @@ export class SlideCanvas {
       this._pointer.cancel();
       this._fit = typeof value === "number" ? null : value;
       if (typeof value === "number") this._zoom = value;
-      // Handles are drawn for the zoom.
-      this._round.draw = true;
       this._fitCanvas();
     });
   }
@@ -1319,9 +1318,17 @@ export class SlideCanvas {
     return this._overlay.querySelector<HTMLElement>(`.pg-selection[data-element-id="${CSS.escape(id)}"]`) ?? drawnElement(this._canvas, id);
   }
 
-  /** 選択枠の移動ハンドルの位置。 */
-  private _moveHandleRect(): DOMRect | undefined {
-    return this._overlay.querySelector<HTMLElement>("[data-element-move]")?.getBoundingClientRect();
+  private _selectionRects(): CanvasSelectionRects | undefined {
+    const frame = this._screenBox(this._selection);
+    if (!frame) return undefined;
+    const mark = (selector: string) => this._overlay.querySelector(`${selector} > .cx-mark`)?.getBoundingClientRect();
+    const rotateHandle = mark('[data-handle="rotate"]'),
+      moveHandle = mark("[data-element-move]");
+    return {
+      frame: new DOMRect(frame.left, frame.top, frame.width, frame.height),
+      ...(rotateHandle ? { rotateHandle } : {}),
+      ...(moveHandle ? { moveHandle } : {}),
+    };
   }
 
   /** 選択中の文字の書式。入力中は、次に入力する文字の書式を返す。対象がなければnull。 */
@@ -1766,8 +1773,11 @@ export class SlideCanvas {
   // 描画
 
   private _layoutCanvas(notify = true): void {
-    for (const handles of this._overlay.querySelectorAll<HTMLElement>(".cx-handles"))
-      handles.style.setProperty("--cx-handle-unit", `${1 / this._zoom}px`);
+    // The marks on the slide keep their size on the screen without being drawn again.
+    const unit = `${1 / this._zoom}px`;
+    this._overlay.style.setProperty(HANDLE_UNIT, unit);
+    this._cellHighlight.setUnit(unit);
+    for (const handles of this._overlay.querySelectorAll<HTMLElement>(".cx-handles")) fitHandles(handles, this._zoom);
     const deck = this.shownDeck();
     // 拡大時に等倍の合成レイヤーを引き伸ばさず、文字・図形を表示倍率の解像度で描く。
     this._stage.element.style.willChange = this._zoom > 1 ? "auto" : "transform";
@@ -2064,6 +2074,7 @@ export class SlideCanvas {
         this._overlay,
         overlayNodes({
           doc: this._doc,
+          deck,
           visible,
           parents,
           selection: this._selection,

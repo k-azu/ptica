@@ -68,9 +68,10 @@ test("editing-check", async ({ context }) => {
   const child = await page.locator(".pg-canvas .cx-element[data-type='group'] .cx-element").first().boundingBox();
   assert.ok(child);
   await page.keyboard.down("Alt");
-  await page.mouse.move(child.x + 10, child.y + 10);
+  // Clear of the area that a press on the corner handle reaches.
+  await page.mouse.move(child.x + 30, child.y + 30);
   await page.mouse.down();
-  await page.mouse.move(child.x + 30, child.y + 10, { steps: 3 });
+  await page.mouse.move(child.x + 50, child.y + 30, { steps: 3 });
   await page.mouse.up();
   await page.keyboard.up("Alt");
   assert.equal(

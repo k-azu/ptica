@@ -1,13 +1,14 @@
 // The overlay over the slide: selection frames and handles.
 // It is built as a list of nodes from the state and applied only where it differs from what is shown: typing redraws
 // the edited text box, and laying out the overlay in the same pass would relay out every element on the slide.
-import { isLineGeometry, type SlideElement, visualBounds } from "@ptica/core/engine";
-import { createHandles, type HandleLabels, MARKS, type ShapeAdjustments } from "@ptica/interaction";
+import { contentFrame, type Deck, type Frame, isLineGeometry, locateElement, type SlideElement, slideSpace } from "@ptica/core/engine";
+import { createHandles, frameTransform, HANDLE_UNIT, type HandleLabels, MARKS, type ShapeAdjustments } from "@ptica/interaction";
 import { drawnCell, drawnElement } from "@ptica/renderer/engine";
 import type { ModeState } from "./canvas-state.ts";
 
 interface OverlayInput {
   readonly doc: Document;
+  readonly deck: Deck;
   /** Visible elements on the slide, nested ones included. */
   readonly visible: ReadonlyMap<string, SlideElement>;
   /** The group that contains each nested visible element. */
@@ -33,31 +34,13 @@ export function handleMode(mode: ModeState, elementId: string): "normal" | "crop
 
 /** The nodes of the overlay for the state. */
 export function overlayNodes(input: OverlayInput): HTMLElement[] {
-  const { doc, visible, parents, selection, scale, mode } = input;
-  const frame = (bounds: { x: number; y: number; cx: number; cy: number }) => {
-    const box = doc.createElement("div");
-    box.className = "pg-selection";
-    Object.assign(box.style, {
-      left: `${bounds.x / scale}px`,
-      top: `${bounds.y / scale}px`,
-      width: `${bounds.cx / scale}px`,
-      height: `${bounds.cy / scale}px`,
-    });
-    return box;
-  };
+  const { doc, visible, parents, scale, mode } = input;
+  const selection = input.selection.filter((id) => visible.has(id));
+  const { deck } = slideSpace(input.deck, selection);
   const nodes: HTMLElement[] = [];
   for (const id of selection) {
-    const selected = visible.get(id);
-    if (!selected) continue;
-    let transformed = selected;
-    // The frame of a child turns and flips with each of its groups in turn.
-    for (let parentId = parents.get(id); parentId; parentId = parents.get(parentId)) {
-      const parent = visible.get(parentId)!;
-      if (parent.type === "group") transformed = { ...parent, children: [transformed] };
-    }
-    const box = frame(visualBounds(transformed));
-    box.dataset.elementId = id;
-    if (!(selected.type === "shape" && isLineGeometry(selected.geometry))) nodes.push(box);
+    const selected = locateElement(deck, id)!.element;
+    if (!(selected.type === "shape" && isLineGeometry(selected.geometry))) nodes.push(frameNode(doc, contentFrame(selected), scale, id));
     // An element selected inside a group is selected to format it. The group's handles resize it as a whole.
     if (!parents.has(id) && mode.kind !== "draw" && !(mode.kind === "custom" && mode.elementId === id) && hasHandles(selected)) {
       const handles = createHandles(doc, selected, {
@@ -74,6 +57,21 @@ export function overlayNodes(input: OverlayInput): HTMLElement[] {
   return nodes;
 }
 
+/** The line around a frame on the slide, turned like it. scale is EMU per CSS px. */
+function frameNode(doc: Document, frame: Frame, scale: number, elementId: string): HTMLElement {
+  const box = doc.createElement("div");
+  box.className = "pg-selection";
+  box.dataset.elementId = elementId;
+  Object.assign(box.style, {
+    left: `${frame.x / scale}px`,
+    top: `${frame.y / scale}px`,
+    width: `${frame.cx / scale}px`,
+    height: `${frame.cy / scale}px`,
+  });
+  if (frame.rot) box.style.transform = frameTransform(frame);
+  return box;
+}
+
 /** Shows the nodes in the overlay, unless it shows equal nodes already. */
 export function showOverlay(overlay: HTMLElement, nodes: readonly HTMLElement[]): void {
   const current = overlay.children;
@@ -83,9 +81,17 @@ export function showOverlay(overlay: HTMLElement, nodes: readonly HTMLElement[])
 /** Marks the selected cells of a table in the drawn slide. It unmarks only the cells it marked, without a search. */
 export class CellHighlight {
   readonly #nodes = new Set<HTMLElement>();
+  #unit = "1px";
+
+  /** Keeps the width of the marks on the screen. `unit` is one screen pixel, as in HANDLE_UNIT. */
+  setUnit(unit: string): void {
+    this.#unit = unit;
+    for (const node of this.#nodes) node.style.setProperty(HANDLE_UNIT, unit);
+  }
 
   update(content: HTMLElement, tableId: string | undefined, cellIds: ReadonlySet<string>): void {
     for (const node of this.#nodes) {
+      node.style.removeProperty(HANDLE_UNIT);
       node.removeAttribute("data-cell-selected");
       node.style.outline = "";
       node.style.outlineOffset = "";
@@ -98,9 +104,11 @@ export class CellHighlight {
       const node = table && drawnCell(table, cellId);
       if (!node) continue;
       node.setAttribute("data-cell-selected", "");
-      node.style.outline = `2px solid ${MARKS.accent}`;
-      node.style.outlineOffset = "-2px";
-      node.style.boxShadow = `0 0 0 1px ${MARKS.halo}, inset 0 0 0 3px ${MARKS.halo}`;
+      const line = (n: number) => `calc(${n} * var(${HANDLE_UNIT}))`;
+      node.style.setProperty(HANDLE_UNIT, this.#unit);
+      node.style.outline = `${line(2)} solid ${MARKS.accent}`;
+      node.style.outlineOffset = line(-2);
+      node.style.boxShadow = `0 0 0 ${line(1)} ${MARKS.halo}, inset 0 0 0 ${line(3)} ${MARKS.halo}`;
       this.#nodes.add(node);
     }
   }
