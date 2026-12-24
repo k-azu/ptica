@@ -274,6 +274,7 @@ it("shows a format that differs in the selection as 混在, in its field and bes
     "line",
     "text",
     "paragraph",
+    "text-box",
     "arrange",
   ]);
   const size = () => panel.querySelector<HTMLInputElement>('[aria-label="文字の大きさ(pt)"]')!;

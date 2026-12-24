@@ -83,7 +83,7 @@ it("has the sections of what is selected in one column, the most used first and 
   expect(shown(["line"])).toBe("*line *line-ends *arrange description");
   expect(shown(["table"])).toBe("*table *cell *borders text paragraph arrange description");
   expect(shown(["group"])).toBe("*children *arrange description");
-  expect(shown(["a", "b"])).toBe("*fill *line *text paragraph *arrange");
+  expect(shown(["a", "b"])).toBe("*fill *line *text paragraph text-box *arrange");
   expect(shown([])).toBe("*layout *background *visibility");
   ui.showScope("document");
   expect(outline(panel)).toBe("*theme-colors *theme-fonts *page-numbering *header-footer *masters");
@@ -115,6 +115,19 @@ it("says beside each closed title the value that its fields show", async () => {
   expect([...panel.querySelectorAll(".pg-scope")].map((node) => node.textContent)).toEqual(["文書", "スライド1", "グループ", "図形"]);
   panel.querySelectorAll<HTMLButtonElement>(".pg-scope")[2]!.click();
   expect(ui.canvas.state.selection).toEqual(["group"]);
+});
+
+it("has the direction of the text of several elements beside the title of 枠と文字, and changes it for all of them", async () => {
+  const panel = setup();
+  ui.canvas.select(["a"]);
+  const direction = () => panel.querySelector<HTMLSelectElement>('[aria-label="文字の方向"]')!;
+  await setField(direction(), "eaVert");
+  ui.canvas.select(["a", "b"]);
+  expect(shownValue(panel, "text-box")).toBe("混在");
+  await setField(direction(), "vert270");
+  expect(shownValue(panel, "text-box")).toBe("左へ90度回転");
+  const elements = ui.canvas.editor.deck.slides[0]!.elements.filter(({ id }) => id === "a" || id === "b");
+  expect(elements.map((element) => element.type === "shape" && element.text!.vertical)).toEqual(["vert270", "vert270"]);
 });
 
 it("remembers for each kind which sections the person left open", () => {

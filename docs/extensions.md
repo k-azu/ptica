@@ -322,7 +322,7 @@ const progressUi: EditorUiExtension = {
 
 - `id` is the ID of the element's extension when the part has `customElement`.
 - `customElement.version` is the data version that the panel edits. `createEditorSdk` throws when no registered extension has the element at this version.
-- `sections` returns the sections that the format panel shows when one of your elements is selected. They come above those that the editor adds for every element: `text` and `paragraph` when the element has text, then `arrange` and `description`. A section has an `id`, a `title`, and a `render` that fills it. `summary` is what stands beside the title, such as the value that holds, so that a person reads it without opening the section. `open` tells whether the section is open until the person closes it. The editor remembers what the person opened and closed, and asks for the sections again after each change. When `render` returns a function, the editor calls it before it draws the section again.
+- `sections` returns the sections that the format panel shows when one of your elements is selected. They come above those that the editor adds for every element: `text`, `paragraph` and `text-box` when the element has text, then `arrange` and `description`. A section has an `id`, a `title`, and a `render` that fills it. `summary` is what stands beside the title, such as the value that holds, so that a person reads it without opening the section. `open` tells whether the section is open until the person closes it. The editor remembers what the person opened and closed, and asks for the sections again after each change. When `render` returns a function, the editor calls it before it draws the section again.
 - A section with the `id` of a built-in one goes to the top of that one, such as one with the ID `arrange` for an extension that places its elements itself. The built-in IDs are listed in [Sections of the format panel](#sections-of-the-format-panel).
 - `PropertyFields` builds fields that look like the rest of the panel. `number` takes and gives a value as the document stores it: name its `unit`, such as `cm`, and the field shows centimeters, steps with the arrow keys, says the range below when a number is outside `min` and `max`, and gives EMU from `stored`. `onChange` runs after a field changes, unless that field holds no value to apply. The panel then says why below the field and keeps what the person typed. For a check of your own, call `showFieldProblem(field, reason)`, and call it with `undefined` once the value is good. When something else fails, call `canvas.showFailure(what, error)`, which shows a notice.
 - When one of these functions throws, the panel says so in the place of that section. The other sections go on working.
@@ -379,7 +379,7 @@ export const progressEditorExtension = {
 | Image | `image`, `line`, `arrange`, `description` |
 | Table or its cells | `table`, `cell`, `borders`, `text`, `paragraph`, `rows-and-columns`, `arrange`, `description` |
 | Group | `children`, `arrange`, `description` |
-| Several elements | `fill`, `line`, `text`, `paragraph`, `arrange` |
+| Several elements | `fill`, `line`, `text`, `paragraph`, `text-box`, `arrange` |
 
 An element has only the sections that apply to it. `hiddenSections` leaves out those that your extension decides itself, such as `arrange` for an item that the layout of its group places.
 

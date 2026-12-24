@@ -34,7 +34,7 @@ import {
   tableBorderFields,
   tablePresetField,
 } from "./table-properties.ts";
-import { autofitSummary, textBoxFields, verticalField } from "./text-box-properties.ts";
+import { autofitSummary, textBoxFields, verticalField, verticalSummary } from "./text-box-properties.ts";
 import { characterFields, characterSummary, paragraphFields, paragraphSummary, type TextFields } from "./text-properties.ts";
 
 /** What the sections need of the panel. */
@@ -96,9 +96,9 @@ const SECTIONS: Readonly<Record<ElementKind, { readonly order: readonly SectionN
     open: ["table", "cell", "borders", "rows-and-columns"],
   },
   group: { order: ["children", "arrange", "description"], open: ["children", "arrange"] },
-  several: { order: ["fill", "line", "text", "paragraph", "arrange"], open: ["fill", "line", "text", "arrange"] },
+  several: { order: ["fill", "line", "text", "paragraph", "text-box", "arrange"], open: ["fill", "line", "text", "arrange"] },
   // The sections of the extension come first.
-  custom: { order: ["text", "paragraph", "arrange", "description"], open: [] },
+  custom: { order: ["text", "paragraph", "text-box", "arrange", "description"], open: [] },
   // While text is edited, its format comes first.
   text: {
     order: [
@@ -259,15 +259,17 @@ const BUILDERS = {
         }),
     };
   },
-  "text-box"({ element, canvas, edit }) {
-    if (element?.type !== "shape" || !element.text) return undefined;
-    const { text } = element;
+  "text-box"({ element, text, canvas, edit }) {
+    // A table has the direction of its text beside the fill of its cells.
+    if (!text || element?.type === "table") return undefined;
+    const direction = [text.format.body.vertical ?? "horz", text.fields.mixed.has("vertical")] as const;
+    const shape = element?.type === "shape" ? element : undefined;
     return {
       title: "枠と文字",
-      summary: autofitSummary(text),
+      summary: shape?.text ? autofitSummary(shape.text) : verticalSummary(...direction),
       render: (host) => {
-        textBoxFields(host, element, edit);
-        verticalField(host, text.vertical ?? "horz", false, (vertical) => setVertical(canvas, edit, vertical));
+        if (shape?.text) textBoxFields(host, shape, edit);
+        verticalField(host, ...direction, (vertical) => setVertical(canvas, edit, vertical));
       },
     };
   },

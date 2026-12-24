@@ -21,9 +21,12 @@ const RARE_VERTICALS: Partial<Record<string, string>> = { wordArtVert: "縦積�
 export const autofitSummary = (text: TextBody): string => AUTOFITS.find(([kind]) => kind === text.autofit.kind)![1];
 
 type Vertical = NonNullable<TextBody["vertical"]>;
+const unlistedVertical = (vertical: Vertical): string => RARE_VERTICALS[vertical] ?? vertical;
+export const verticalSummary = (vertical: Vertical, mixed: boolean): string =>
+  mixed ? "混在" : (VERTICALS.find(([value]) => value === vertical)?.[1] ?? unlistedVertical(vertical));
 export function verticalField(parent: HTMLElement, vertical: Vertical, mixed: boolean, apply: (vertical: Vertical) => void): void {
   const fields = new PropertyFields(parent);
-  fields.select("vertical", "文字の方向", VERTICALS, vertical, { mixed, unlisted: RARE_VERTICALS[vertical] ?? vertical });
+  fields.select("vertical", "文字の方向", VERTICALS, vertical, { mixed, unlisted: unlistedVertical(vertical) });
   fields.onChange(() => apply(fields.value("vertical") as Vertical));
 }
 
