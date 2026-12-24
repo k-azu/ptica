@@ -117,6 +117,18 @@ it("says beside each closed title the value that its fields show", async () => {
   expect(ui.canvas.state.selection).toEqual(["group"]);
 });
 
+it("has only the sections that apply to every selected element", () => {
+  const panel = setup();
+  const shown = (ids: string[]) => {
+    ui.canvas.select(ids);
+    return outline(panel);
+  };
+  expect(shown(["a", "line"])).toBe("*line *arrange");
+  expect(shown(["a", "rect"])).toBe("*fill *line *arrange");
+  expect(shown(["a", "group"])).toBe("*arrange");
+  expect(shown(["a", "table"])).toBe("*text paragraph text-box *arrange");
+});
+
 it("has the direction of the text of several elements beside the title of 枠と文字, and changes it for all of them", async () => {
   const panel = setup();
   ui.canvas.select(["a"]);

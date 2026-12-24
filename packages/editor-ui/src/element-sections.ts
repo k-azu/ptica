@@ -146,7 +146,7 @@ export function elementSections(context: SectionsContext, elements: readonly Sli
     element: elements.length === 1 ? elements[0] : undefined,
     kind,
     deck,
-    text: selectedText(context, deck),
+    text: selectedText(context, elements, deck),
   };
   const { order, open } = SECTIONS[kind];
   return order.flatMap((id) => {
@@ -155,10 +155,15 @@ export function elementSections(context: SectionsContext, elements: readonly Sli
   });
 }
 
-/** The format of the text that is selected, and the edits of its fields. */
-function selectedText({ canvas, splitFonts, setSplitFonts, fonts }: SectionsContext, deck: Deck): Selection["text"] {
+/** The format of the text that is selected, and the edits of its fields. An element without text has none to share. */
+function selectedText(
+  { canvas, splitFonts, setSplitFonts, fonts }: SectionsContext,
+  elements: readonly SlideElement[],
+  deck: Deck,
+): Selection["text"] {
   const targets = canvas.text.targets();
-  const format = targets.length ? canvas.text.currentFormat() : null;
+  const withText = new Set(targets.map(({ elementId }) => elementId));
+  const format = withText.size && elements.every(({ id }) => withText.has(id)) ? canvas.text.currentFormat() : null;
   if (!format) return undefined;
   const fields: TextFields = {
     format: () => canvas.text.currentFormat(),
