@@ -163,6 +163,8 @@ test("context-check", async ({ context }) => {
   assert.equal((await state()).deck.slides[0]!.elements.length, 3);
   await undo();
   await undo();
+  assert.deepEqual((await state()).selection, ["a", "b"], "The undo selects the elements that came back.");
+  await object("a").click();
   await object("a").click({ button: "right" });
   await item("重なり順").click();
   await item("前面へ").click();

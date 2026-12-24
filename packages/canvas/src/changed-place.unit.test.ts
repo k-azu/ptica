@@ -32,15 +32,15 @@ function sample(): Deck {
   return editor.deck;
 }
 /** Where an undo of the operations shows, from the slide that is shown. */
-function undone(shownId: string, operations: (deck: Deck) => Operation[]) {
+function undone(shownId: string, operations: (deck: Deck) => Operation[], selected: string[] = []) {
   const editor = new Editor(sample());
   const result = editor.transact({ operations: operations(editor.deck) });
   expect(result.ok).toBe(true);
   const before = editor.deck;
   editor.undo();
   // A host can give a copy of the document, which shares no objects with the one before.
-  const place = changedPlace(before, editor.deck, shownId);
-  expect(changedPlace(structuredClone(before), editor.deck, shownId)).toEqual(place);
+  const place = changedPlace(before, editor.deck, shownId, new Set(selected));
+  expect(changedPlace(structuredClone(before), editor.deck, shownId, new Set(selected))).toEqual(place);
   return place;
 }
 
@@ -63,6 +63,14 @@ describe("the place that shows a change", () => {
       slideId: "s1",
       elementIds: [],
     });
+  });
+
+  it("takes the selected one of two neighbors that swapped places, since either can be the one that moved", () => {
+    const forward = (): Operation[] => [{ type: "moveElement", elementId: "a", slideId: "s1", parentId: null, index: 1 }];
+    expect(undone("s1", forward, ["a"])).toEqual({ slideId: "s1", elementIds: ["a"] });
+    expect(undone("s1", forward, ["line"])).toEqual({ slideId: "s1", elementIds: ["a", "b"] });
+    const both = (): Operation[] => [move("b"), ...forward()];
+    expect(undone("s1", both, ["a"])).toEqual({ slideId: "s1", elementIds: ["a", "b"] });
   });
 
   it("is a slide that came back or changed places, or the neighbor of one that is gone", () => {

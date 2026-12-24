@@ -1374,7 +1374,8 @@ export class SlideCanvas {
   showChange(before: Deck): void {
     const { deck } = this.editor;
     const { slideId } = this._model;
-    const place = changedPlace(before, deck, slideId);
+    const selectedNow = () => new Set(this._selection.map((id) => canvasState.topLevelId(this.shownDeck(), this._slideIndex, id)));
+    const place = changedPlace(before, deck, slideId, selectedNow());
     if (!place || !this._movable()) return;
     this._batch(() => {
       if (place.slideId !== slideId) this.selectSlide(deck.slides.findIndex(({ id }) => id === place.slideId));
@@ -1383,7 +1384,7 @@ export class SlideCanvas {
       const shown = this.shownDeck();
       const { visible } = slideElements(shown, shown.slides[this._slideIndex]);
       const changed = place.elementIds.filter((id) => visible.has(id));
-      const selected = new Set(this._selection.map((id) => canvasState.topLevelId(shown, this._slideIndex, id)));
+      const selected = selectedNow();
       // What is selected inside a group or a table stays selected when it is what changed.
       if (selected.size !== changed.length || changed.some((id) => !selected.has(id))) this.select(changed);
       this._reveal(changed);
