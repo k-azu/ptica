@@ -19,7 +19,8 @@ export class CanvasPan {
     surface.addEventListener("pointermove", this.#move, true);
     for (const type of ["pointerup", "pointercancel"] as const) surface.addEventListener(type, this.#up, true);
     for (const type of ["click", "dblclick"] as const) surface.addEventListener(type, this.#click, true);
-    // A middle press starts the browser's own scrolling, and on Linux its release pastes the selected text.
+    // A middle press starts the browser's own scrolling, and on Linux its release pastes the selected text. A canceled
+    // pointerdown sends no mouse events, and the paste comes all the same, so a middle press is canceled only here.
     for (const type of ["mousedown", "mouseup"] as const) surface.addEventListener(type, this.#middle, true);
     surface.ownerDocument.addEventListener("keyup", this.#keyUp, true);
     surface.ownerDocument.defaultView?.addEventListener("blur", this.#release);
@@ -42,7 +43,7 @@ export class CanvasPan {
     if (this.#pan || inInteractiveCustom(event.target)) return;
     if (event.button !== 1 && !(event.button === 0 && this.#held)) return;
     this.#panned = true;
-    event.preventDefault();
+    if (event.button === 0) event.preventDefault();
     event.stopImmediatePropagation();
     this.#pan = {
       id: event.pointerId,

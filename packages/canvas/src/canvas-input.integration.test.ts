@@ -576,6 +576,17 @@ describe("moving the view with the middle button, or with Space held", () => {
     expect(canvas.state.selection).toEqual(["s"]);
   });
 
+  it("cancels the mouse events of a middle press, whose release pastes on Linux", () => {
+    const { root } = mount();
+    const target = elementNode(root, "s");
+    const canceled = (event: MouseEvent) => !target.dispatchEvent(event);
+    const init = { bubbles: true, cancelable: true, button: 1 };
+    // A canceled pointerdown would send neither mousedown nor mouseup.
+    expect(canceled(new PointerEvent("pointerdown", { ...init, pointerId: 1, pointerType: "mouse" }))).toBe(false);
+    expect(canceled(new MouseEvent("mousedown", init))).toBe(true);
+    expect(canceled(new MouseEvent("mouseup", init))).toBe(true);
+  });
+
   it("leaves Space to a text being edited, a focused button, an input method and a custom element", () => {
     const { canvas, root, slide } = mount();
     const surface = surfaceOf(canvas);

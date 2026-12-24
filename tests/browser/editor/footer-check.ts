@@ -132,6 +132,7 @@ test("footer-check: Space or the middle button moves the view, and Space still t
   await page.evaluate((deck) => {
     window.playground.replaceDocument(deck, {});
     window.playground.canvas.view.setZoom(2);
+    document.addEventListener("paste", () => document.body.toggleAttribute("data-pasted", true), true);
   }, deck);
   const stage = page.locator(".pg-stage");
   await stage.evaluate((node) => node.scrollTo(200, 200));
@@ -153,6 +154,9 @@ test("footer-check: Space or the middle button moves the view, and Space still t
   const deckBefore = await page.evaluate(() => window.playground.canvas.editor.deck);
   await drag("middle");
   assert.deepEqual(await scrolled(page), { left: 260, top: 240 });
+  // The paste of a middle press comes after the events of its release.
+  await page.waitForTimeout(200);
+  await expect(page.locator("body"), "the release pasted nothing").not.toHaveAttribute("data-pasted");
   await page.keyboard.down("Space");
   await expect(stage).toHaveAttribute("data-pan", "ready");
   await drag("left");
