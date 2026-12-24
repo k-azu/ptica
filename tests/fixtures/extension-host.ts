@@ -115,6 +115,14 @@ function textOf(deck: Stored, id: string): string | undefined {
   return element.text?.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n");
 }
 
+/**
+ * Lets every message on its way arrive and every reply come back. A message takes a task, and a request that leads to
+ * another one takes several, so this waits in many short steps: on a busy machine one long wait can end after few tasks.
+ */
+export async function settle(): Promise<void> {
+  for (let step = 0; step < 30; step++) await new Promise((resolve) => setTimeout(resolve, 4));
+}
+
 /** Gives the view the message API of VS Code, answered by `host`. */
 export function connectView(host: ExtensionHost): void {
   // happy-dom has no font loading, which the view watches to draw again.

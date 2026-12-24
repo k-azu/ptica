@@ -15,7 +15,7 @@ import {
   type Operation,
 } from "@ptica/extension-office/model";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { connectView, ExtensionHost } from "../../../tests/fixtures/extension-host.ts";
+import { connectView, ExtensionHost, settle } from "../../../tests/fixtures/extension-host.ts";
 import { snapshot } from "./open-documents.ts";
 
 const box = (id: string, text: string, y = 0) =>
@@ -35,8 +35,6 @@ const moveTo = (elementId: string, x: number): Operation => ({
 
 const host = new ExtensionHost();
 
-/** Lets every message on its way arrive, every reply come back and a view that waits for the person look again. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
 const shape = (id: string) => document.querySelector<HTMLElement>(`.pg-canvas .cx-element[data-element-id="${id}"]`)!;
 /** The text that the view draws, without the zero-width space that keeps an empty line's height. */
 const shown = (id: string) => shape(id)?.querySelector(".cx-text")?.textContent?.replaceAll("\u200b", "");
