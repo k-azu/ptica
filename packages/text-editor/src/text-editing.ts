@@ -60,9 +60,14 @@ export interface TextEditingLabels {
   readonly listLevel: string;
 }
 
+/** A command of the text being edited that has a key. */
+export type TextEditingKey = "bold" | "italic" | "underline" | "undo" | "redo" | "indent" | "outdent" | "pastePlain" | "finish";
+
 interface TextEditingOptions {
   editor: Editor;
   labels: TextEditingLabels;
+  /** The command of a key press, from the keys that the host shows a person. */
+  keyOf(event: KeyboardEvent): TextEditingKey | undefined;
   elementId: string;
   cellId?: string;
   textSlot?: string;
@@ -505,33 +510,31 @@ export class TextEditing {
     const backward = isVerticalText(body) ? (body.vertical === "vert270" ? "ArrowDown" : "ArrowUp") : "ArrowLeft";
     const forward = isVerticalText(body) ? (body.vertical === "vert270" ? "ArrowUp" : "ArrowDown") : "ArrowRight";
     // ブラウザの Undo の履歴は空なので（入力はすべて止めている）、Editor の Undo を直接呼ぶ。
-    if (!mod && !e.altKey && key === "Tab" && this.#tabListLevel(e.shiftKey ? -1 : 1)) {
+    const command = this.#options.keyOf(e);
+    if ((command === "indent" || command === "outdent") && this.#tabListLevel(command === "outdent" ? -1 : 1)) {
       e.preventDefault();
-    } else if (!mod && !e.altKey && !e.shiftKey && key === "Tab" && !this.busy) {
+    } else if (command === "indent" && !this.busy) {
       e.preventDefault();
       if (!this.busy) {
         this.selection = this.#readSelection() ?? this.selection;
         this.#replace(Math.min(this.selection.anchor, this.selection.focus), Math.max(this.selection.anchor, this.selection.focus), "\t");
       }
-    } else if (mod && !e.altKey && !e.shiftKey && ["b", "i", "u"].includes(key)) {
+    } else if (command === "bold" || command === "italic" || command === "underline") {
       e.preventDefault();
       // Ctrl+A直後などはselectionchangeの通知を待たず、現在のDOM選択へ書式を適用する。
       this.selection = this.#readSelection() ?? this.selection;
       this.format(
-        key === "b"
+        command === "bold"
           ? { bold: !this.currentStyle.bold }
-          : key === "i"
+          : command === "italic"
             ? { italic: !this.currentStyle.italic }
             : { underline: this.currentStyle.underline === "none" ? "single" : "none" },
       );
-    } else if (mod && !e.altKey && key === "z") {
+    } else if (command === "undo" || command === "redo") {
       e.preventDefault();
-      if (e.shiftKey) this.#editor.redo();
+      if (command === "redo") this.#editor.redo();
       else this.#editor.undo();
-    } else if (mod && !e.altKey && !e.shiftKey && key === "y") {
-      e.preventDefault();
-      this.#editor.redo();
-    } else if (key === "Escape") {
+    } else if (command === "finish") {
       e.preventDefault();
       this.#options.onExit?.();
     } else if (!mod && !e.altKey && (key === backward || key === forward)) {

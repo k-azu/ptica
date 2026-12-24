@@ -1,0 +1,125 @@
+// The keys of the editor's commands. A handler finds the command of a key press in a table, and the tooltips and the
+// key list read the same table, so that they cannot name keys that do nothing.
+
+/** One press of a key. */
+export interface KeyPress {
+  /** KeyboardEvent.key, in lower case for a letter. */
+  readonly key: string;
+  /** With Ctrl, or ⌘ on a Mac. */
+  readonly mod?: true;
+  /** With Shift, or "any" when Shift changes nothing. */
+  readonly shift?: true | "any";
+  /** Another key of the command, which the tooltips and the key list leave out. */
+  readonly alias?: true;
+}
+
+const NAMES: Record<string, string> = {
+  " ": "Space",
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
+  Escape: "Esc",
+  "-": "−",
+};
+
+/** A key press as the person's keyboard names it, such as "Ctrl+Shift+Z", or "⇧⌘Z" on a Mac. */
+export function keyLabel({ key, mod, shift }: KeyPress, platform: string): string {
+  const name = NAMES[key] ?? (key.length === 1 ? key.toUpperCase() : key);
+  return /^(Mac|iP)/.test(platform)
+    ? `${shift === true ? "⇧" : ""}${mod ? "⌘" : ""}${name}`
+    : `${mod ? "Ctrl+" : ""}${shift === true ? "Shift+" : ""}${name}`;
+}
+
+export class KeyTable<Name extends string = string> {
+  readonly #entries: readonly (readonly [Name, readonly KeyPress[]])[];
+
+  constructor(keys: Readonly<Record<Name, readonly KeyPress[]>>) {
+    this.#entries = Object.entries(keys) as [Name, readonly KeyPress[]][];
+  }
+
+  /** The command of a key press. Alt belongs to no command. */
+  find(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): Name | undefined {
+    if (event.altKey) return undefined;
+    const pressed = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const withMod = event.ctrlKey || event.metaKey;
+    const matches = ({ key, mod, shift }: KeyPress) =>
+      key === pressed && !!mod === withMod && (shift === "any" || !!shift === event.shiftKey);
+    return this.#entries.find(([, presses]) => presses.some(matches))?.[0];
+  }
+
+  /** The keys to show a person of the commands, in their order. Without names, those of the whole table. */
+  presses(...names: Name[]): KeyPress[] {
+    const shown = names.length ? names : this.#entries.map(([name]) => name);
+    return shown.flatMap((name) => this.#entries.find(([own]) => own === name)![1].filter(({ alias }) => !alias));
+  }
+
+  /** The first key of a command, for a tooltip. */
+  label(name: Name, platform: string): string {
+    return keyLabel(this.presses(name)[0]!, platform);
+  }
+}
+
+const mod = (key: string): KeyPress => ({ key, mod: true });
+const modShift = (key: string): KeyPress => ({ key, mod: true, shift: true });
+const plain = (key: string): KeyPress => ({ key, shift: "any" });
+
+const CANVAS_KEYS = {
+  undo: [mod("z")],
+  redo: [modShift("z"), { ...mod("y"), alias: true }],
+  // The browser runs these three, as clipboard events.
+  cut: [mod("x")],
+  copy: [mod("c")],
+  paste: [mod("v")],
+  copyFormat: [modShift("c")],
+  pasteFormat: [modShift("v")],
+  duplicate: [mod("d")],
+  delete: [plain("Delete"), { ...plain("Backspace"), alias: true }],
+  selectAll: [mod("a")],
+  bold: [mod("b")],
+  italic: [mod("i")],
+  underline: [mod("u")],
+  find: [mod("f")],
+  replace: [mod("h")],
+  editText: [plain("Enter"), plain("F2")],
+  nudge: [plain("ArrowUp"), plain("ArrowDown"), plain("ArrowLeft"), plain("ArrowRight")],
+  escape: [plain("Escape")],
+  objectMenu: [
+    { key: "F10", shift: true },
+    { ...plain("ContextMenu"), alias: true },
+  ],
+  nextCell: [{ key: "Tab" }],
+  previousCell: [{ key: "Tab", shift: true }],
+  previousSlide: [plain("PageUp")],
+  nextSlide: [plain("PageDown")],
+  pan: [{ key: " " }],
+} as const satisfies Record<string, readonly KeyPress[]>;
+
+/** A command of the canvas that has a key. */
+export type CanvasKeyName = keyof typeof CANVAS_KEYS;
+
+/** The keys on the canvas. While text is being edited, `textKeys` come first. */
+export const canvasKeys = new KeyTable<CanvasKeyName>(CANVAS_KEYS);
+
+const TEXT_KEYS = {
+  bold: CANVAS_KEYS.bold,
+  italic: CANVAS_KEYS.italic,
+  underline: CANVAS_KEYS.underline,
+  undo: CANVAS_KEYS.undo,
+  redo: CANVAS_KEYS.redo,
+  indent: [{ key: "Tab" }],
+  outdent: [{ key: "Tab", shift: true }],
+  // The browser runs this one, unless a format was copied.
+  pastePlain: [modShift("v")],
+  finish: [plain("Escape")],
+} as const satisfies Record<string, readonly KeyPress[]>;
+
+/** The keys in text that is being edited. */
+export const textKeys = new KeyTable<keyof typeof TEXT_KEYS>(TEXT_KEYS);
+
+/** The keys in the search box. */
+export const findKeys = new KeyTable({
+  next: [{ key: "Enter" }],
+  previous: [{ key: "Enter", shift: true }],
+  close: [plain("Escape")],
+});

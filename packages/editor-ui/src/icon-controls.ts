@@ -1,4 +1,4 @@
-import { type ShortcutName, shortcutLabel } from "@ptica/canvas";
+import { type CanvasKeyName, canvasKeys, type KeyPress, keyLabel } from "@ptica/canvas";
 
 type BorderEdge = "top" | "bottom" | "left" | "right" | "horizontal" | "vertical";
 /** A 2×2 cell grid with the chosen edges as lines and the rest as dots, as in PowerPoint's Borders menu. */
@@ -115,13 +115,14 @@ export function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGEleme
   return strokeIcon(doc, paths[name], 16);
 }
 
-/** The keys that do what a control does: a shortcut of the canvas, or the text to show for a key of another part. */
-export type ControlKeys = ShortcutName | { readonly text: string };
+/** The keys that do what a control does: a command of the canvas, or a key of another part. */
+export type ControlKeys = CanvasKeyName | KeyPress;
 
 /** What a tooltip says of a control: its name, then the keys that do the same. */
 export function tooltip(doc: Document, name: string, keys?: ControlKeys): string {
   if (!keys) return name;
-  return `${name}　${typeof keys === "string" ? shortcutLabel(keys, doc.defaultView!.navigator.platform) : keys.text}`;
+  const { platform } = doc.defaultView!.navigator;
+  return `${name}　${typeof keys === "string" ? canvasKeys.label(keys, platform) : keyLabel(keys, platform)}`;
 }
 
 /** Names a control that shows an icon in place of words: for a screen reader, and in a tooltip with the keys it has. */

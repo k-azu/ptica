@@ -1,5 +1,7 @@
 // The SDK of the standard editor, which registers the bundles of the extensions with their parts of the UI.
 
+// The table with which a tool of a UI extension matches its keys, so that the key list shows the same ones.
+export { type KeyPress, KeyTable } from "@ptica/canvas";
 // What a host tells the editor of the changes that agents made in the document.
 export type {
   EditorChange,
@@ -32,6 +34,8 @@ export {
   type InspectorTab,
   InspectorTabs,
 } from "./inspector-parts.ts";
+// What an application and a UI extension add to the key list.
+export type { KeyListGroup, KeyListRow } from "./key-list.ts";
 // What a host tells the person at the foot of the editing area, in place of a notification of its own application.
 export type { EditorNotice, EditorNoticeAction } from "./notices.ts";
 export { detailsBlock, type FieldOptions, PropertyFields } from "./property-fields.ts";

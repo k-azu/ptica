@@ -1,9 +1,11 @@
 // Historical comparison of an uninterrupted run of AI edits. The live editor remains locked while the comparison is open.
+import { KeyTable } from "@ptica/canvas";
 import type { ChangePart, Deck } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { sameJson } from "@ptica/core/engine";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
 import { isSmall } from "../breakpoints.ts";
+import { tooltip } from "../icon-controls.ts";
 import type { EditorChangeComparison } from "./change-source.ts";
 import { CompareDetails } from "./compare-details.ts";
 import {
@@ -29,6 +31,11 @@ import { reconcile, setText } from "./parts.ts";
 /** The width each slide is drawn at before CSS scales it, as the canvas draws it. */
 const SLIDE_WIDTH = 960;
 
+export const compareKeys = new KeyTable({
+  outlines: [{ key: "h", shift: "any" }],
+  close: [{ key: "Escape", shift: "any" }],
+});
+
 interface CompareViewOptions {
   /** The editor element, which carries the state of the comparison for the style sheet. */
   root: HTMLElement;
@@ -45,6 +52,8 @@ interface CompareViewOptions {
   leave: () => void;
   /** The comparison shows other slides, or the cards scrolled. */
   moved: () => void;
+  /** A button that opens the key list. */
+  keyListButton: () => HTMLElement;
 }
 
 interface Frame {
@@ -250,14 +259,15 @@ export class CompareView {
 
   /** The keys of the comparison. Returns whether it used the key. */
   handleKey(event: KeyboardEvent): boolean {
-    if (!this.#comparison || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
+    if (!this.#comparison || event.isComposing) return false;
+    const key = compareKeys.find(event);
     const typing = !!(event.target as Element | null)?.closest?.("textarea, select, input");
-    if ((event.key === "h" || event.key === "H") && !typing) {
+    if (key === "outlines" && !typing) {
       this.#setOutlines(!this.#outlines);
       return true;
     }
     if (this.#one?.keydown(event)) return true;
-    if (event.key !== "Escape" || typing) return false;
+    if (key !== "close" || typing) return false;
     this.close();
     return true;
   }
@@ -344,7 +354,7 @@ export class CompareView {
     const button = this.#el("button", "pg-compare-switch");
     button.type = "button";
     button.setAttribute("role", "switch");
-    button.title = "変更箇所の枠の表示を切り替え (H)";
+    button.title = tooltip(this.#doc, "変更箇所の枠の表示を切り替え", compareKeys.presses("outlines")[0]);
     const track = this.#el("span", "pg-compare-track");
     track.append(this.#el("span", "pg-compare-knob"));
     button.append(track, this.#text("span", "", "変更箇所を囲む"));
@@ -493,6 +503,7 @@ export class CompareView {
           this.#views.delete(element);
         },
         close: () => this.#backToCards(),
+        keyListButton: this.#options.keyListButton,
         shown: (id) => {
           const { view, slideId } = this.#entry(id)!;
           this.#oneSlide = slideId;

@@ -41,6 +41,7 @@ function open() {
     close,
     shown,
     rows: () => undefined,
+    keyListButton: () => document.createElement("button"),
   };
   focus = new CompareSlide(panel, options, { entry: "first", side: "now", zoom: 1, scrollLeft: 0, scrollTop: 0 });
   // The comparison puts the controls in its bar.

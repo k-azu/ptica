@@ -10,6 +10,8 @@
     "export type CanvasFit = \"fit\" | \"fit-width\"",
     "export type CanvasGesture = \"move\" | \"resize\" | \"marquee\" | \"cells\"",
     "export interface CanvasImagesApi { readonly store: ImageStore; bytes(id: string): Uint8Array | undefined; choose(replaceId?: string): void; chooseFill(size: { cx: number; cy: number }, target: (fill: Fill)=> Operation[]): void; insert(file: File, replaceId?: string): Promise<boolean>; setLayout(id: string, width: number, crop: ImageElement[\"crop\"]): void }",
+    "export type CanvasKeyName = keyof typeof CANVAS_KEYS",
+    "export declare const canvasKeys: KeyTable<\"bold\" | \"copy\" | \"copyFormat\" | \"cut\" | \"delete\" | \"duplicate\" | \"editText\" | \"escape\" | \"find\" | \"italic\" | \"nextCell\" | \"nextSlide\" | \"nudge\" | \"objectMenu\" | \"pan\" | \"paste\" | \"pasteFormat\" | \"previousCell\" | \"previousSlide\" | \"redo\" | \"replace\" | \"selectAll\" | \"underline\" | \"undo\">",
     "export interface CanvasMessage { kind: \"info\" | \"error\"; text: string }",
     "export type CanvasMode = { readonly kind: \"select\" }| { readonly kind: \"text\"; readonly elementId: string; readonly cellId?: string; readonly textSlot?: string; readonly selection: { readonly anchor: number; readonly focus: number }; readonly composing: boolean }| { readonly kind: \"crop\" | \"vertices\" | \"custom\"; readonly elementId: string }| { readonly kind: \"draw\" }",
     "export interface CanvasOutputApi { exportPdf(width?: number, onProgress?: (current: number, total: number)=> void): Promise<Uint8Array>; print(options?: PrintOptions): Promise<void>; createPrintDocument(options?: PrintOptions): Promise<string>; renderSlidePng(slideId?: string, width?: number): Promise<Uint8Array>; renderSlidePngs(width?: number, onProgress?: (current: number, total: number)=> void): Promise< { slideId: string; data: Uint8Array }[]>; inspectSlide(slideId?: string): ReturnType<typeof outputSlideInspection>; drawStaticImages: DrawStaticImages }",
@@ -27,10 +29,14 @@
     "export declare class ContextMenu",
     "export declare function createDocumentEditor(deck: BasicDeck, options: DocumentEditorOptions & { createEditor?: never }): BasicEditor export declare function createDocumentEditor<D extends Deck>(deck: D, options: DocumentEditorOptions<D>): Editor",
     "export interface DocumentEditorOptions<D extends Deck = Deck> { document: Document; createEditor?: (deck: D, options: EditorOptions)=> Editor }",
+    "export declare const findKeys: KeyTable<\"close\" | \"next\" | \"previous\">",
     "export interface FontChoice { family: string; supported: boolean; group: string; status: \"available\" | \"unavailable\" | \"unknown\" }",
     "export interface FontChoiceOptions { catalog?: FontCatalog }",
     "export declare function getFontChoices(doc: Document, currentFamilies?: readonly string[], options?: FontChoiceOptions): Promise<FontChoice[]>",
     "export declare function imageMatchesAsset(image: Pick<ImageAsset, \"mimeType\" | \"pixelWidth\" | \"pixelHeight\">, asset: Pick<ImageAsset, \"mimeType\" | \"pixelWidth\" | \"pixelHeight\">): boolean",
+    "export declare function keyLabel({ key, mod, shift }: KeyPress, platform: string): string",
+    "export interface KeyPress { readonly key: string; readonly mod?: true; readonly shift?: true | \"any\"; readonly alias?: true }",
+    "export declare class KeyTable<Name extends string = string>",
     "export interface MenuItem { id?: string; label: string; disabled?: boolean; shortcut?: string; run?: ()=> void; children?: (MenuItem | null)[] }",
     "export interface PrintOptions { includeHidden?: boolean; title?: string }",
     "export declare function queryLocalFontFamilies(win: Window): Promise< { family: string; aliases: string[] }[]>",
@@ -38,10 +44,9 @@
     "export declare function readInsertableImage(file: File, doc: Document, validateSvg?: (bytes: Uint8Array)=> void): Promise< { bytes: Uint8Array<ArrayBuffer>; mimeType: \"image/gif\" | \"image/jpeg\" | \"image/png\"; pixelWidth: number; pixelHeight: number; vector: undefined }| { bytes: Uint8Array<ArrayBufferLike>; mimeType: \"image/png\"; pixelWidth: number; pixelHeight: number; vector: { bytes: Uint8Array<ArrayBuffer>; mimeType: \"image/svg+xml\"; pixelWidth: number; pixelHeight: number } }>",
     "export interface ShapeAdjustments { handles(shape: ShapeElement): readonly ShapeHandle[]; move(shape: ShapeElement, index: number, point: { x: number; y: number }): Operation[] }",
     "export interface ShapeHandle { index: number; kind: \"xy\" | \"polar\" | \"vertex\"; x: number; y: number; controls: readonly { axis: \"x\" | \"y\" | \"radius\" | \"angle\" }[] }",
-    "export declare function shortcutLabel(name: ShortcutName, platform: string): string",
-    "export type ShortcutName = keyof typeof SHORTCUTS",
     "export declare class SlideCanvas",
     "export interface SlideCanvasOptions { adjustments?: ShapeAdjustments; configureRendering?: (options: RenderOptions)=> RenderOptions; documentCodec?: CanvasDocumentCodec; plugins?: readonly CanvasPlugin[]; onPluginError?: (id: string, error: unknown)=> void; customRenderers?: CustomRendererRegistry; drawStaticImagesAhead?: boolean; translate?: (text: string)=> string; contextMenu?: false |((items: (MenuItem | null)[])=>(MenuItem | null)[]); onMessage?: (message: CanvasMessage)=> void; findPanel?: boolean; editor: Editor; designMode?: boolean; images?: ImageStore; width?: number; title?: string; fitToViewport?: boolean; writeClipboard?: (content: ClipboardContent)=> Promise<void> }",
+    "export declare const textKeys: KeyTable<\"bold\" | \"finish\" | \"indent\" | \"italic\" | \"outdent\" | \"pastePlain\" | \"redo\" | \"underline\" | \"undo\">",
     "export interface ViewGuides { rulers: boolean; grid: boolean; snapToGrid: boolean; gridSpacing: number }",
     "export declare function whenPersonIdle({ busy, settle, timeoutMs, }: { busy: ()=> boolean; settle?: ()=> Promise<unknown>; timeoutMs?: number }): Promise<boolean>"
   ],
@@ -338,7 +343,7 @@
     "export interface EditorUiCustomElement { version: number; tabs?: readonly InspectorTab[]; properties(host: HTMLElement, element: CustomElement, ui: EditorUiContext, tabs: Readonly<Record<string, HTMLElement>>): (()=> void)| undefined }",
     "export interface EditorUiElementScope { header?(host: HTMLElement, ui: EditorUiContext): void; hideStyle?: boolean; hideArrange?: boolean }",
     "export interface EditorUiElementTab { tab: InspectorTab; when(element: SlideElement): boolean; render(host: HTMLElement, element: SlideElement, ui: EditorUiContext): void }",
-    "export interface EditorUiExtension { id: string; label: string; customElement?: EditorUiCustomElement; insert?: EditorUiMenuItem; elementTabs?: readonly EditorUiElementTab[]; elementScope?(element: SlideElement, parent: SlideElement | undefined): EditorUiElementScope | undefined; elementLabel?(element: SlideElement): string | undefined; shapeMenu?: readonly EditorUiMenuItem[]; geometries?(ui: EditorUiContext): readonly PresetGeometry[]; toolbarMenus?: readonly EditorUiToolbarMenu[] }",
+    "export interface EditorUiExtension { id: string; label: string; customElement?: EditorUiCustomElement; insert?: EditorUiMenuItem; elementTabs?: readonly EditorUiElementTab[]; elementScope?(element: SlideElement, parent: SlideElement | undefined): EditorUiElementScope | undefined; elementLabel?(element: SlideElement): string | undefined; shapeMenu?: readonly EditorUiMenuItem[]; geometries?(ui: EditorUiContext): readonly PresetGeometry[]; keys?(ui: EditorUiContext): readonly KeyListGroup[]; toolbarMenus?: readonly EditorUiToolbarMenu[] }",
     "export interface EditorUiMenuItem { label: string; title?: string; available?(ui: EditorUiContext): boolean; run(ui: EditorUiContext): void }",
     "export interface EditorUiToolbarMenu { label: string; icon: IconName; available?(ui: EditorUiContext): boolean; render(host: HTMLElement, ui: EditorUiContext): void }",
     "export type ExportedFile = PptxExport | { format: string }",
@@ -352,13 +357,17 @@
     "export interface InspectorScopeItem { scope: InspectorScope; label: string }",
     "export interface InspectorTab { id: string; label: string }",
     "export declare class InspectorTabs",
+    "export interface KeyListGroup { readonly title: string; readonly rows: readonly KeyListRow[] }",
+    "export interface KeyListRow { readonly keys: readonly KeyPress[]; readonly action: string; readonly when?: string }",
+    "export interface KeyPress { readonly key: string; readonly mod?: true; readonly shift?: true | \"any\"; readonly alias?: true }",
+    "export declare class KeyTable<Name extends string = string>",
     "export interface PptxExport { deck: Deck; diagnostics: readonly Diagnostic[] }",
     "export declare class PropertyFields",
     "export declare function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGElement",
     "export type PropertyIconName = keyof typeof paths",
     "export declare class StandardEditor",
     "export type StandardEditorFiles = ApplicationFiles | EditorFiles",
-    "export interface StandardEditorOptions extends Omit<SlideCanvasOptions, \"editor\" | \"images\" | \"customRenderers\" | \"configureRendering\" | \"documentCodec\" | \"plugins\" | \"onMessage\"> { deck: Deck; images?: Record<string, Uint8Array>; sdk?: EditorSdk; toolbarInsertions?: readonly string[]; createEditor?: NonNullable<DocumentEditorOptions<StoredDeck>[\"createEditor\"]>; files?: StandardEditorFiles; viewStorage?: ViewStorage; selectionBubble?: boolean; inspector?: { scopeBar?: HTMLElement | false; issues?: HTMLElement | false }; fonts?: FontCheckOptions }",
+    "export interface StandardEditorOptions extends Omit<SlideCanvasOptions, \"editor\" | \"images\" | \"customRenderers\" | \"configureRendering\" | \"documentCodec\" | \"plugins\" | \"onMessage\"> { deck: Deck; images?: Record<string, Uint8Array>; sdk?: EditorSdk; toolbarInsertions?: readonly string[]; createEditor?: NonNullable<DocumentEditorOptions<StoredDeck>[\"createEditor\"]>; files?: StandardEditorFiles; keys?: { readonly groups?: readonly KeyListGroup[]; readonly opensKeyList?: boolean }; viewStorage?: ViewStorage; selectionBubble?: boolean; inspector?: { scopeBar?: HTMLElement | false; issues?: HTMLElement | false }; fonts?: FontCheckOptions }",
     "export type ViewStorage = Pick<Storage, \"getItem\" | \"setItem\">"
   ],
   "@ptica/example-kpi": [
@@ -1646,6 +1655,12 @@
     "dispose(): void",
     "open(items: (MenuItem | null)[], x: number, y: number, focus: HTMLElement, label: string): void"
   ],
+  "@ptica/canvas#KeyTable": [
+    "constructor(keys: Readonly<Record<Name, readonly KeyPress[]>>)",
+    "find(event: Pick<KeyboardEvent, \"key\" | \"ctrlKey\" | \"metaKey\" | \"altKey\" | \"shiftKey\">): Name | undefined",
+    "label(name: Name, platform: string): string",
+    "presses(...names: Name[]): KeyPress[]"
+  ],
   "@ptica/canvas#SlideCanvas": [
     "batch(run: ()=> void, options?: { mergeKey?: string }): void",
     "canExecute(command: \"undo\" | \"redo\" | \"delete\" | \"format\" | \"edit\"): boolean",
@@ -1722,6 +1737,12 @@
     "setTabs(tabs: readonly InspectorTab[], active?: string): Record<string, HTMLElement>",
     "show(id: string, notify?: boolean): void"
   ],
+  "@ptica/editor-ui#KeyTable": [
+    "constructor(keys: Readonly<Record<Name, readonly KeyPress[]>>)",
+    "find(event: Pick<KeyboardEvent, \"key\" | \"ctrlKey\" | \"metaKey\" | \"altKey\" | \"shiftKey\">): Name | undefined",
+    "label(name: Name, platform: string): string",
+    "presses(...names: Name[]): KeyPress[]"
+  ],
   "@ptica/editor-ui#PropertyFields": [
     "button(label: string, run: ()=> void): HTMLButtonElement",
     "changedColor(key: string, event: Event | undefined, previous: Color): Color | undefined",
@@ -1766,7 +1787,8 @@
     "showExport(made: ExportedFile): void",
     "showInspectorTab(id: string): void",
     "showScope(scope: InspectorScope): void",
-    "showSlideSettings(section?: \"page-numbering\"): void"
+    "showSlideSettings(section?: \"page-numbering\"): void",
+    "toggleKeyList(): void"
   ],
   "@ptica/host-tools#DocumentSession": [
     "apply(operations: Operation[], baseVersion: number, options?: { mergeKey?: string; origin?: string }): Promise<AppliedEdit>",

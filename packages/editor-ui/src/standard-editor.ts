@@ -9,12 +9,12 @@ import { shapeGallery } from "./shape-gallery.ts";
 
 import {
   type CanvasChange,
+  type CanvasKeyName,
   createDocumentEditor,
   type DocumentEditorOptions,
   imageMatchesAsset,
   type MenuItem,
   readImageFile,
-  type ShortcutName,
   SlideCanvas,
   type SlideCanvasOptions,
   type ViewGuides,
@@ -47,6 +47,7 @@ import type { ExportedFile } from "./export-report.ts";
 import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
+import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENTATION_KEYS } from "./key-list.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { present } from "./presentation.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
@@ -54,7 +55,7 @@ import { SlideCheck } from "./slide-check.ts";
 import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
 import { ViewChoices, type ViewStorage } from "./view-storage.ts";
-import { ZoomControl, zoomForKey } from "./zoom-control.ts";
+import { ZoomControl, zoomForKey, zoomKeys } from "./zoom-control.ts";
 
 export interface StandardEditorOptions
   extends Omit<
@@ -81,6 +82,16 @@ export interface StandardEditorOptions
    * undo history and its commands. Without it the editor shows them, and the browser opens and downloads the files.
    */
   files?: StandardEditorFiles;
+  /** The keys that the application takes itself. */
+  keys?: {
+    /** What they do, for the key list. */
+    readonly groups?: readonly KeyListGroup[];
+    /**
+     * The application opens the key list, with toggleKeyList and a key that the person can change. Without this the
+     * editor opens it with Ctrl+/ (⌘/ on a Mac).
+     */
+    readonly opensKeyList?: boolean;
+  };
   /**
    * Keeps what the person chose for the view, such as the panels that are open, for the next document. Default: the
    * localStorage of the page.
@@ -177,6 +188,7 @@ export class StandardEditor {
   private _compare: CompareView | undefined;
   private _export!: ExportMenu;
   private _zoom!: ZoomControl;
+  private _keyList!: KeyList;
   private _check: SlideCheck | undefined;
   /** The number of texts of the slide that overflow. Pressing it selects them one after another. */
   private _overflow: HTMLButtonElement | undefined;
@@ -245,7 +257,7 @@ export class StandardEditor {
     return el;
   }
   /** tip says what the label does not, or names the shortcut that does the same. */
-  private _button(parent: HTMLElement, label: string, tip: string | { shortcut: ShortcutName }, onClick: () => void): HTMLButtonElement {
+  private _button(parent: HTMLElement, label: string, tip: string | { shortcut: CanvasKeyName }, onClick: () => void): HTMLButtonElement {
     const button = this._el("button", "");
     button.type = "button";
     button.textContent = label;
@@ -316,6 +328,13 @@ export class StandardEditor {
    * a focused toolbar button.
    */
   private _onKeyDown = (event: KeyboardEvent): void => {
+    if (this._opensKeyList(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      this._keyList.toggle();
+      return;
+    }
+    if (this._keyList.contains(event.target as Node)) return;
     if (!this._owns(event.target)) {
       if (this._canvasArea.contains(event.target as Node)) this._zoomByKey(event);
       return;
@@ -330,13 +349,46 @@ export class StandardEditor {
       return;
     }
     if (this.canvas.handleStateKey(event)) return;
-    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    if (this._list?.handleKey(event, key, event.ctrlKey || event.metaKey)) {
+    if (this._list?.handleKey(event)) {
       this._zoomByKey(event);
       return;
     }
     if (!this.canvas.handleShortcut(event)) this._zoomByKey(event);
   };
+
+  /** Anywhere in the editor, also in a field and in the master editor, whose own editor leaves the key to this one. */
+  private _opensKeyList(event: KeyboardEvent): boolean {
+    if (this._options.keys?.opensKeyList || this._options.designMode || event.isComposing) return false;
+    return editorKeys.find(event) === "keyList" && this._root.contains(event.target as Node);
+  }
+
+  /** Opens the list of the keys that work now, or closes it when it is open. */
+  toggleKeyList(): void {
+    if (!this._disposed) this._keyList.toggle();
+  }
+
+  private _keyListButton(): HTMLButtonElement {
+    const button = iconButton(
+      this._doc,
+      "キーの一覧",
+      [icon(this._doc, "help")],
+      () => this._keyList.toggle(),
+      editorKeys.presses("keyList")[0],
+    );
+    button.classList.add("pg-icon-button");
+    return button;
+  }
+
+  private _keyGroups(): KeyListGroup[] {
+    if (this._doc.querySelector(".pg-presentation")) return [PRESENTATION_KEYS];
+    if (this._compare?.showing) return [...COMPARISON_KEYS];
+    return [
+      ...EDITING_KEYS,
+      ...(this._options.keys?.groups ?? []),
+      ...this._sdk.ui.flatMap((extension) => extension.keys?.(this._ui) ?? []),
+      ...(this._options.designMode ? [] : [PRESENTATION_KEYS]),
+    ];
+  }
 
   /**
    * The keys of the zoom, as in the one-slide view of a comparison, where nothing else takes them: the canvas has seen
@@ -350,7 +402,8 @@ export class StandardEditor {
     if (dialog && this._root.contains(dialog)) return false;
     const zoom = zoomForKey(event, this.canvas.state.view.zoom);
     if (zoom === undefined) return false;
-    if (typeof zoom === "string" || event.key === "1" || zoom !== this.canvas.state.view.zoom) this.canvas.view.setZoom(zoom);
+    if (typeof zoom === "string" || zoomKeys.find(event) === "actual" || zoom !== this.canvas.state.view.zoom)
+      this.canvas.view.setZoom(zoom);
     event.preventDefault();
     event.stopPropagation();
     return true;
@@ -591,7 +644,8 @@ export class StandardEditor {
       },
       { selected: () => this.canvas.state.selection.length > 0, zoomTo: () => this.canvas.view.zoomToSelection() },
     );
-    footerEnd.append(this._zoom.element);
+    this._keyList = new KeyList(root, () => this._keyGroups());
+    footerEnd.append(this._zoom.element, this._keyListButton());
     const guideButton = (label: string, key: "rulers" | "grid" | "snapToGrid") => {
       const node = this._button(viewMenu, label, "", () => {
         this.canvas.view.setGuides({ [key]: !this.canvas.state.view.guides[key] });
@@ -977,6 +1031,7 @@ export class StandardEditor {
       changed: () => this._comparisonChanged(),
       leave: () => this.canvas.focus(),
       moved: () => this._slideShown(),
+      keyListButton: () => this._keyListButton(),
     });
     this._compare = compare;
     this._changes = new AiChanges(this._doc, {

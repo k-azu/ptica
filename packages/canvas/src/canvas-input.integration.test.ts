@@ -122,7 +122,8 @@ const key = (type: "keydown" | "keyup", target: Element, name: string) => {
   target.dispatchEvent(event);
   return event;
 };
-const escapeKey = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+const escapeKey = (held: KeyboardEventInit = {}) =>
+  new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...held });
 const overlayHandles = (canvas: SlideCanvas) =>
   [...surfaceOf(canvas).querySelectorAll<HTMLElement>(".pg-overlay [data-handle]")].map((node) => node.dataset.handle).sort();
 const elementNode = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`.cx-element[data-element-id="${id}"]`)!;
@@ -211,13 +212,32 @@ describe("pointer gestures", () => {
   });
 
   it("cancels a move, a resize or a marquee with Escape, and leaves a range of cells to the next key handler", () => {
-    const taken: Record<string, [boolean, CanvasGesture | null]> = {};
-    for (const kind of GESTURES) {
-      const mounted = mount();
-      startGesture(kind, mounted);
-      taken[kind] = [mounted.canvas.handleStateKey(escapeKey()), mounted.canvas.state.gesture];
+    // Ctrl and Alt can be held for the drag.
+    for (const held of [{}, { ctrlKey: true }, { altKey: true }]) {
+      const taken: Record<string, [boolean, CanvasGesture | null]> = {};
+      for (const kind of GESTURES) {
+        const mounted = mount();
+        startGesture(kind, mounted);
+        taken[kind] = [mounted.canvas.handleStateKey(escapeKey(held)), mounted.canvas.state.gesture];
+      }
+      expect(taken).toEqual({ move: [true, null], resize: [true, null], marquee: [true, null], cells: [false, "cells"] });
     }
-    expect(taken).toEqual({ move: [true, null], resize: [true, null], marquee: [true, null], cells: [false, "cells"] });
+  });
+
+  it("keeps typing and the canvas shortcuts in the find panel, and lets other keys with Ctrl reach the application", () => {
+    const { canvas } = mount();
+    canvas.find.open();
+    const query = canvas.view.layout.marqueeLayer.querySelector(".pg-find input")!;
+    const seen: string[] = [];
+    const listen = (event: KeyboardEvent) => seen.push(event.key);
+    document.addEventListener("keydown", listen);
+    try {
+      for (const init of [{ key: "a" }, { key: "Delete" }, { key: "z", ctrlKey: true }, { key: "s", ctrlKey: true }])
+        query.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    } finally {
+      document.removeEventListener("keydown", listen);
+    }
+    expect(seen).toEqual(["s"]);
   });
 
   it("keeps Alt and Shift with a move or a resize, and gives plugins no keys during a move, a resize or a marquee", () => {

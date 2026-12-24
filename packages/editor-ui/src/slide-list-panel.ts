@@ -17,7 +17,7 @@ import { editSectionName } from "./sections.ts";
 // プレイグラウンドの画面。描画は @ptica/renderer に任せ、文書の変更はすべて Editor に Operation を渡して行う。
 // 選択・変形は interaction に任せ、イベントと画面の接続は利用側で行う。
 
-import { ContextMenu, type MenuItem, type SlideCanvas } from "@ptica/canvas";
+import { ContextMenu, canvasKeys, KeyTable, type MenuItem, type SlideCanvas } from "@ptica/canvas";
 import { addSlide, type Deck, type Operation } from "@ptica/core/app-api";
 import { createSlideView, type SlideView } from "@ptica/renderer";
 import { onFontsChange } from "@ptica/renderer/engine";
@@ -32,6 +32,15 @@ const THUMB_WIDTH = 160;
 const FIRST_DRAW_SLICE_MS = 8;
 /** Space left between the current slide and the edge of the list when the list scrolls to show it. */
 const REVEAL_MARGIN = 8;
+
+/** The keys that only the slide list has. The others are those of the canvas, for slides. */
+export const slideListKeys = new KeyTable({
+  move: [
+    { key: "ArrowUp", shift: "any" },
+    { key: "ArrowDown", shift: "any" },
+  ],
+  add: [{ key: "Enter" }],
+});
 
 /** スライド一覧が標準UIから受け取るもの。 */
 interface SlideListPanelHost {
@@ -213,11 +222,13 @@ export class SlideListPanel {
     this._menu.open(this._slideItems(index), event.clientX, event.clientY, thumbnail ?? this.element, "スライドの操作");
   };
 
-  handleKey(e: KeyboardEvent, key: string, mod: boolean): boolean {
+  handleKey(e: KeyboardEvent): boolean {
     const thumbnail = (e.target as Element | null)?.closest?.<HTMLElement>(".pg-thumb");
     if (!thumbnail) return false;
     const index = this.canvas.editor.deck.slides.findIndex((s) => s.id === thumbnail.dataset.slideId);
-    if (key === "ContextMenu" || (key === "F10" && e.shiftKey)) {
+    const own = slideListKeys.find(e);
+    const shared = canvasKeys.find(e);
+    if (shared === "objectMenu") {
       if (this.canvas.state.busy) return true;
       e.preventDefault();
       e.stopPropagation();
@@ -226,7 +237,7 @@ export class SlideListPanel {
       this._menu.open(this._slideItems(index), bounds.left + 16, bounds.top + 16, thumbnail, "スライドの操作");
       return true;
     }
-    if (key === "Enter" && !mod && !e.altKey && !e.shiftKey) {
+    if (own === "add") {
       if (e.isComposing || e.keyCode === 229 || this.canvas.state.busy) return true;
       const selected = new Set(this.canvas.state.slides.ids);
       const last = this.canvas.editor.deck.slides.findLastIndex((slide) => selected.has(slide.id));
@@ -243,27 +254,25 @@ export class SlideListPanel {
         );
         this._thumbs.get(this.canvas.state.slideId ?? "")?.button.focus();
       }
-    } else if (mod && !e.altKey && !e.shiftKey && key === "a") {
+    } else if (shared === "selectAll") {
       this.canvas.selectSlides(this.canvas.editor.deck.slides.map((slide) => slide.id));
-    } else if ((key === "ArrowUp" || key === "ArrowDown") && !mod && !e.altKey) {
-      this.canvas.selectSlide(index + (key === "ArrowUp" ? -1 : 1), { range: e.shiftKey });
+    } else if (own === "move") {
+      this.canvas.selectSlide(index + (e.key === "ArrowUp" ? -1 : 1), { range: e.shiftKey });
       this._thumbs.get(this.canvas.state.slideId ?? "")?.button.focus({ preventScroll: false });
-    } else if ((key === "Delete" || key === "Backspace") && !mod && !e.altKey) {
+    } else if (shared === "delete") {
       const ids = [...this.canvas.state.slides.ids];
       this.canvas.editStructure(() => ids.map((slideId) => ({ type: "deleteSlide", slideId })), {
         label: "スライドの削除",
         keepSlides: ids,
       });
       this._thumbs.get(this.canvas.editor.deck.slides[this.canvas.state.slideIndex]?.id ?? "")?.button.focus();
-    } else if (mod && !e.altKey && !e.shiftKey && key === "d") {
+    } else if (shared === "duplicate") {
       const ids = [...this.canvas.state.slides.ids];
       this.canvas.editStructure(() => duplicateSlides(this.canvas.editor.deck, ids), { label: "スライドの複製", keepSlides: ids });
       this._thumbs.get(this.canvas.state.slideId ?? "")?.button.focus();
-    } else if (!mod || e.altKey || !["z", "y"].includes(key) || (key === "y" && e.shiftKey)) return true;
-    else {
-      if (key === "y" || e.shiftKey) this.canvas.redo();
-      else this.canvas.undo();
-    }
+    } else if (shared === "undo") this.canvas.undo();
+    else if (shared === "redo") this.canvas.redo();
+    else return true;
     e.preventDefault();
     e.stopPropagation();
     return true;

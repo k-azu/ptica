@@ -1,5 +1,24 @@
 import type { CanvasDrawingContext } from "@ptica/canvas";
+import { KeyTable } from "@ptica/editor-ui";
 import { createFreeform, type FreeformNode } from "./freeform.ts";
+
+export const freeformKeys = new KeyTable({
+  finish: [{ key: "Enter", shift: "any" }],
+  close: [{ key: "c", shift: "any" }],
+  addPoint: [{ key: " ", shift: "any" }],
+  move: [
+    { key: "ArrowUp", shift: "any" },
+    { key: "ArrowDown", shift: "any" },
+    { key: "ArrowLeft", shift: "any" },
+    { key: "ArrowRight", shift: "any" },
+  ],
+  removePoint: [
+    { key: "Backspace", shift: "any" },
+    { key: "Delete", shift: "any", alias: true },
+    { key: "z", mod: true },
+  ],
+  cancel: [{ key: "Escape", shift: "any" }],
+});
 
 export function drawFreeform(context: CanvasDrawingContext) {
   const drawing = new FreeformDrawing({
@@ -146,25 +165,18 @@ class FreeformDrawing {
   };
   private key = (e: KeyboardEvent) => {
     if (e.isComposing || e.altKey) return;
-    if (e.ctrlKey || e.metaKey) {
-      if (e.key.toLowerCase() !== "z" || e.shiftKey) return;
-      this.nodes.pop();
-      this.dragging = undefined;
-      this.render();
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      return;
-    }
+    const command = freeformKeys.find(e);
+    if ((e.ctrlKey || e.metaKey) && !command) return;
     const control = (e.target as Element).closest("[data-freeform-controls]");
     if (control && ["Enter", " ", "Tab"].includes(e.key)) return;
     const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (e.key === "Escape") this.cancel();
-    else if (e.key === "Enter") this.finish(false);
-    else if (e.key.toLowerCase() === "c") this.finish(true);
-    else if (e.key === "Backspace" || e.key === "Delete") {
+    if (command === "cancel") this.cancel();
+    else if (command === "finish") this.finish(false);
+    else if (command === "close") this.finish(true);
+    else if (command === "removePoint") {
       this.nodes.pop();
       this.dragging = undefined;
-    } else if (e.key === " " && this.nodes.length < 1000) this.nodes.push({ ...this.cursor });
+    } else if (command === "addPoint" && this.nodes.length < 1000) this.nodes.push({ ...this.cursor });
     else if (delta) {
       const step = this.canvasScale() * (e.shiftKey ? 10 : 1);
       this.cursor = { x: Math.round(this.cursor.x + delta[0]! * step), y: Math.round(this.cursor.y + delta[1]! * step) };

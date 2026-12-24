@@ -18,6 +18,7 @@ import {
 import { renderSlide } from "@ptica/renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TextEditing, type TextEditingLabels } from "./index.ts";
+import type { TextEditingKey } from "./text-editing.ts";
 
 const labels: TextEditingLabels = {
   typing: "Typing",
@@ -25,6 +26,19 @@ const labels: TextEditingLabels = {
   paragraphFormat: "Paragraph format",
   listLevel: "List level",
 };
+
+const KEYS: Record<string, TextEditingKey> = {
+  Tab: "indent",
+  "Shift+Tab": "outdent",
+  "Ctrl+b": "bold",
+  "Ctrl+i": "italic",
+  "Ctrl+u": "underline",
+  "Ctrl+z": "undo",
+  "Ctrl+y": "redo",
+  Escape: "finish",
+};
+const keyOf = (e: KeyboardEvent) =>
+  e.altKey ? undefined : KEYS[`${e.ctrlKey || e.metaKey ? "Ctrl+" : ""}${e.shiftKey ? "Shift+" : ""}${e.key}`];
 
 let editor: Editor;
 let session: TextEditing;
@@ -64,7 +78,7 @@ beforeEach(() => {
     createSlide("s", [createTextBox("t", createFrame(0, 0, 1000, 500), createTextBody([createParagraph([createTextRun("あいう")])]))]),
   );
   editor = new Editor(deck);
-  session = new TextEditing({ labels, editor, elementId: "t", selection: { anchor: 3, focus: 3 }, onSettled: render });
+  session = new TextEditing({ labels, keyOf, editor, elementId: "t", selection: { anchor: 3, focus: 3 }, onSettled: render });
   editor.subscribe((event) => {
     session.documentChanged(event);
     render();
@@ -344,7 +358,7 @@ describe("TextEditing", () => {
       const table = createTable("table", createFrame(0, 0, 3000000, 1500000), 1, 2);
       deck.slides.push(createSlide("s", [table]));
       editor = new Editor(deck);
-      session = new TextEditing({ labels, editor, elementId: "table", cellId: table.cells[0]!.id });
+      session = new TextEditing({ labels, keyOf, editor, elementId: "table", cellId: table.cells[0]!.id });
       editor.subscribe(render);
       render();
       input("insertText", "-");
@@ -664,7 +678,7 @@ it("入力書式を段落内改行・改段落後にも引き継ぎ、CRLF貼り
 it("clears busy state when the edited element is deleted during IME composition", async () => {
   const settled = vi.fn();
   session.detach();
-  session = new TextEditing({ labels, editor, elementId: "t", onSettled: settled });
+  session = new TextEditing({ labels, keyOf, editor, elementId: "t", onSettled: settled });
   session.attach(root());
 
   composition("compositionstart");
@@ -680,7 +694,7 @@ it("clears busy state when the edited element is deleted during IME composition"
 it("cancels the pending settle timer when detached right after compositionend", async () => {
   const settled = vi.fn();
   session.detach();
-  session = new TextEditing({ labels, editor, elementId: "t", onSettled: settled });
+  session = new TextEditing({ labels, keyOf, editor, elementId: "t", onSettled: settled });
   session.attach(root());
 
   composition("compositionstart");
@@ -696,7 +710,7 @@ it("cancels the pending settle timer when detached right after compositionend", 
 it("clamps stale composition ranges when concurrent edits shorten text and skips settle timer on sync detach", async () => {
   const settled = vi.fn();
   session.detach();
-  session = new TextEditing({ labels, editor, elementId: "t", onSettled: settled });
+  session = new TextEditing({ labels, keyOf, editor, elementId: "t", onSettled: settled });
   session.attach(root());
   session.selection = { anchor: 3, focus: 3 };
   render();

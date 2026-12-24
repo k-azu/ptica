@@ -1175,6 +1175,77 @@ input[data-color-alpha]::-moz-color-swatch {
   color: var(--pg-text);
   box-shadow: var(--pg-shadow-float);
 }
+.pg-key-list {
+  width: min(880px, calc(100vw - 24px));
+  max-height: min(720px, calc(100vh - 48px));
+  padding: 0;
+  border: 1px solid var(--pg-border-control);
+  border-radius: var(--pg-radius-float);
+  background: var(--pg-raised);
+  color: var(--pg-text);
+  box-shadow: var(--pg-shadow-float);
+  overflow: hidden;
+}
+.pg-key-list[open] {
+  display: flex;
+  flex-direction: column;
+}
+.pg-key-list > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--pg-space-8) var(--pg-space-8) var(--pg-space-8) var(--pg-space-16);
+  border-bottom: 1px solid var(--pg-border);
+}
+.pg-key-list h2 {
+  margin: 0;
+  font: var(--pg-font-title);
+}
+.pg-key-groups {
+  min-height: 0;
+  padding: var(--pg-space-16);
+  overflow-y: auto;
+  columns: 2 280px;
+  column-gap: var(--pg-space-24);
+}
+.pg-key-groups > section {
+  margin-bottom: var(--pg-space-16);
+  break-inside: avoid;
+}
+.pg-key-groups h3 {
+  margin: 0 0 var(--pg-space-4);
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+}
+.pg-key-groups dl {
+  margin: 0;
+}
+.pg-key-groups dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--pg-space-8);
+  padding-block: var(--pg-space-4);
+}
+.pg-key-groups dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: var(--pg-space-4);
+}
+.pg-key-groups dd {
+  margin: 0;
+}
+.pg-key-groups kbd {
+  padding: 0 var(--pg-space-4);
+  border: 1px solid var(--pg-border-control);
+  border-radius: var(--pg-radius-control);
+  background: var(--pg-field);
+  font: var(--pg-font-label);
+  white-space: nowrap;
+}
+.pg-key-when {
+  color: var(--pg-muted);
+}
 .ptica-editor .pg-section-name label {
   display: grid;
   gap: var(--pg-space-8);
@@ -2224,6 +2295,10 @@ input[data-color-alpha]::-moz-color-swatch {
   min-height: 24px;
   padding: 0 var(--pg-space-8);
   font: var(--pg-font-label);
+}
+.ptica-editor .pg-footer-end > .pg-icon-button {
+  width: 24px;
+  min-height: 24px;
 }
 .ptica-editor .pg-footer-end .pg-zoom select {
   max-width: 124px;

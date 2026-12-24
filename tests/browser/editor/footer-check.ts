@@ -173,3 +173,39 @@ test("footer-check: Space or the middle button moves the view, and Space still t
   await page.keyboard.press("Space");
   assert.ok((await state(page)).view.zoom > zoom, "Space presses the focused button");
 });
+
+test("footer-check: opens the key list over the text being edited, and goes back to the text", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("s", [createTextBox("text", createFrame(500000, 500000, 3000000, 600000), text("AB"))])];
+  await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+  await page.evaluate(() => {
+    window.playground.canvas.startEditing("text");
+    window.playground.canvas.text.setSelection(1, 1);
+  });
+  const list = page.getByRole("dialog", { name: "キーの一覧", exact: true });
+  await page.keyboard.press("ControlOrMeta+/");
+  await expect(list).toBeVisible();
+  for (const [width, height] of [
+    [1280, 800],
+    [320, 480],
+  ] as const) {
+    await resizeEditor(page, width, height);
+    const size = await box(page, ".pg-key-list");
+    assert.ok(size.x >= 0 && size.x + size.width <= width && size.y >= 0 && size.y + size.height <= height, `the list fits ${width}px`);
+    const wide = await page.locator(".pg-key-groups").evaluate((node) => node.scrollWidth - node.clientWidth);
+    assert.equal(wide, 0, `the list needs no scroll to the side at ${width}px`);
+  }
+  // The arrow keys scroll the list, and nothing behind it changes.
+  await page.keyboard.press("End");
+  await expect.poll(() => page.locator(".pg-key-groups").evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press("Delete");
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  await page.keyboard.insertText("x");
+  await expect(page.locator('.pg-canvas [contenteditable="true"]')).toHaveText("AxB");
+  await page.getByRole("button", { name: "キーの一覧", exact: true }).click();
+  await expect(list).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+/");
+  await expect(list).toBeHidden();
+});

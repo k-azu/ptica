@@ -132,6 +132,7 @@ import { CanvasZoom } from "./canvas-zoom.ts";
 import { changedPlace } from "./changed-place.ts";
 import { ContextMenu } from "./context-menu.ts";
 import type { CanvasDocumentData } from "./document-codec.ts";
+import { textKeys } from "./key-table.ts";
 import { handleLabels, renderLabels, TEXT_EDITING_LABELS } from "./labels.ts";
 import { failureText, refusalText } from "./refusal.ts";
 import { CanvasRulers } from "./rulers.ts";
@@ -1960,6 +1961,7 @@ export class SlideCanvas {
     const editing = new TextEditing({
       editor: this.editor,
       labels: TEXT_EDITING_LABELS,
+      keyOf: (event) => textKeys.find(event),
       elementId: mode.elementId,
       ...(mode.cellId ? { cellId: mode.cellId } : {}),
       ...(mode.textSlot ? { textSlot: mode.textSlot } : {}),

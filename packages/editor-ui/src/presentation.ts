@@ -1,6 +1,25 @@
+import { KeyTable } from "@ptica/canvas";
 import type { Deck, Slide } from "@ptica/core/app-api";
 import { type RenderOptions, refreshTextLayout, renderSlide, type SlideView } from "@ptica/renderer/adapter";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
+
+export const presentationKeys = new KeyTable({
+  next: [
+    { key: "ArrowRight", shift: "any" },
+    { key: "ArrowDown", shift: "any" },
+    { key: "PageDown", shift: "any" },
+    { key: " ", shift: "any" },
+  ],
+  previous: [
+    { key: "ArrowLeft", shift: "any" },
+    { key: "ArrowUp", shift: "any" },
+    { key: "PageUp", shift: "any" },
+  ],
+  first: [{ key: "Home", shift: "any" }],
+  last: [{ key: "End", shift: "any" }],
+  blank: [{ key: "b", shift: "any" }],
+  end: [{ key: "Escape", shift: "any" }],
+});
 
 interface PresentationOptions {
   /** Opens with the view for the presenter: the current and the next slide, the notes and the timer. */
@@ -203,14 +222,15 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     draw();
   };
   const onKey = (event: KeyboardEvent) => {
-    if (inInteractiveCustom(event.target) && event.key !== "Escape") return;
+    const key = presentationKeys.find(event);
+    if (inInteractiveCustom(event.target) && key !== "end") return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
-    if (event.key === "Escape") close();
-    else if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(event.key)) go(1);
-    else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) go(-1);
-    else if (event.key === "Home") go(1, -1);
-    else if (event.key === "End") go(-1, deck.slides.length);
-    else if (event.key === "b" || event.key === "B") {
+    if (key === "end") close();
+    else if (key === "next") go(1);
+    else if (key === "previous") go(-1);
+    else if (key === "first") go(1, -1);
+    else if (key === "last") go(-1, deck.slides.length);
+    else if (key === "blank") {
       blank = !blank;
       draw();
     } else if (event.key === "Tab") {

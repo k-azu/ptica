@@ -1,6 +1,7 @@
 // One slide of a comparison in the whole view. It zooms and pans, and switches between the slide as it was and as it is
 // now without moving.
-import { type CanvasFit, CanvasZoom } from "@ptica/canvas";
+import { type CanvasFit, CanvasZoom, KeyTable } from "@ptica/canvas";
+import { tooltip } from "../icon-controls.ts";
 import { clampZoom, MAX_ZOOM, ZoomControl, zoomForKey } from "../zoom-control.ts";
 
 interface Size {
@@ -20,6 +21,13 @@ export const FIT_MARGIN = 24;
 const CHANGE_MARGIN = 48;
 /** The class that marks an element that the change added or changed on a drawn slide. */
 export const CHANGED_CLASS = "pg-compare-changed";
+
+export const compareSlideKeys = new KeyTable({
+  previous: [{ key: "ArrowLeft", shift: "any" }],
+  next: [{ key: "ArrowRight", shift: "any" }],
+  side: [{ key: " ", shift: "any" }],
+  close: [{ key: "Escape", shift: "any" }],
+});
 
 /** The zoom that shows `content` whole in `view` with `margin` on every side. Empty content takes the largest zoom. */
 export function fitZoom(view: Size, content: Size, margin: number): number {
@@ -97,6 +105,8 @@ interface CompareSlideOptions {
   shown(entry: string): void;
   /** The change rows of a slide, which the view shows open below it whichever side it shows. */
   rows(entry: string): HTMLElement | undefined;
+  /** A button that opens the key list, for the end of the footer. */
+  keyListButton(): HTMLElement;
 }
 
 interface Layer {
@@ -136,22 +146,24 @@ export class CompareSlide {
     this.#doc = doc;
     this.#options = options;
     this.element = this.#el("div", "pg-compare-one");
-    const back = this.#button(`‹ ${options.title}`, "一覧に戻る (Esc)", () => options.close(), `「${options.title}」の一覧に戻る`);
+    const tip = (name: string, ...of: Parameters<typeof compareSlideKeys.presses>) =>
+      tooltip(doc, name, compareSlideKeys.presses(...of)[0]);
+    const back = this.#button(`‹ ${options.title}`, tip("一覧に戻る", "close"), () => options.close(), `「${options.title}」の一覧に戻る`);
     back.classList.add("pg-compare-back");
     const separator = this.#el("span", "pg-compare-muted");
     separator.textContent = "›";
     separator.setAttribute("aria-hidden", "true");
     this.#title = this.#el("h3", "");
     this.#position = this.#el("span", "pg-compare-position");
-    this.#previous = this.#button("‹", "前のスライド (←)", () => this.move(-1), "前のスライド");
-    this.#next = this.#button("›", "次のスライド (→)", () => this.move(1), "次のスライド");
+    this.#previous = this.#button("‹", tip("前のスライド", "previous"), () => this.move(-1), "前のスライド");
+    this.#next = this.#button("›", tip("次のスライド", "next"), () => this.move(1), "次のスライド");
     const moves = this.#el("div", "pg-compare-moves");
     moves.append(this.#position, this.#previous, this.#next);
     const sides = this.#el("div", "pg-compare-sides");
     sides.setAttribute("role", "group");
     sides.setAttribute("aria-label", "表示する版");
     for (const side of ["before", "now"] as const) {
-      const button = this.#button(SIDE_LABELS[side], "変更前と変更後を切り替え (Space)", () => this.setSide(side));
+      const button = this.#button(SIDE_LABELS[side], tip("変更前と変更後を切り替え", "side"), () => this.setSide(side));
       this.#sideButtons.set(side, button);
       sides.append(button);
     }
@@ -169,7 +181,7 @@ export class CompareSlide {
     this.#toChanges = this.#button("変更箇所へ", "変更した要素が収まるように拡大", () => this.zoomToChanges());
     this.#zoomControl = new ZoomControl(doc, (zoom) => this.setZoom(zoom));
     const end = this.#el("div", "pg-footer-end");
-    end.append(this.#toChanges, this.#zoomControl.element);
+    end.append(this.#toChanges, this.#zoomControl.element, options.keyListButton());
     footer.append(this.#footerPosition, end);
     this.element.append(this.#viewport, this.#rows, footer);
     parent.append(this.element);
@@ -257,18 +269,19 @@ export class CompareSlide {
 
   /** Handles a key of the view. Returns whether the key was used. */
   keydown(event: KeyboardEvent): boolean {
-    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
-    if (event.key === "Escape") {
+    if (event.isComposing) return false;
+    const key = compareSlideKeys.find(event);
+    if (key === "close") {
       this.#options.close();
       return true;
     }
     const target = event.target as Element | null;
     if (target?.closest?.("select, input, textarea")) return false;
-    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-      this.move(event.key === "ArrowLeft" ? -1 : 1);
+    if (key === "previous" || key === "next") {
+      this.move(key === "previous" ? -1 : 1);
       return true;
     }
-    if (event.key === " ") {
+    if (key === "side") {
       // Space presses a focused button.
       if (target?.closest?.("button")) return false;
       this.setSide(this.#side === "before" ? "now" : "before");

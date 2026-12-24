@@ -1,0 +1,196 @@
+// The list of the keys that work now. Its keys come from the tables that the handlers match.
+import { canvasKeys, findKeys, type KeyPress, KeyTable, keyLabel, textKeys } from "@ptica/canvas";
+import { compareSlideKeys } from "./changes/compare-slide.ts";
+import { compareKeys } from "./changes/compare-view.ts";
+import { iconButton } from "./icon-controls.ts";
+import { presentationKeys } from "./presentation.ts";
+import { slideListKeys } from "./slide-list-panel.ts";
+import { zoomKeys } from "./zoom-control.ts";
+
+/** Keys that belong together, such as those of undo and redo, and what they do. */
+export interface KeyListRow {
+  readonly keys: readonly KeyPress[];
+  readonly action: string;
+  /** When the keys work, where the title of the group does not say it. */
+  readonly when?: string;
+}
+
+/** A group of the key list. Groups with the same title show as one. */
+export interface KeyListGroup {
+  readonly title: string;
+  readonly rows: readonly KeyListRow[];
+}
+
+export const editorKeys = new KeyTable({ keyList: [{ key: "/", mod: true, shift: "any" }] });
+
+const row = (keys: readonly KeyPress[], action: string, when?: string): KeyListRow => ({ keys, action, ...(when && { when }) });
+
+export const EDITING_KEYS: readonly KeyListGroup[] = [
+  {
+    title: "文書",
+    rows: [
+      row(canvasKeys.presses("undo", "redo"), "元に戻す、やり直す"),
+      row(canvasKeys.presses("find", "replace"), "検索、置換"),
+      row(findKeys.presses("next", "previous"), "次、前を検索", "検索の窓"),
+      row(findKeys.presses("close"), "検索を閉じる", "検索の窓"),
+      row(editorKeys.presses("keyList"), "キーの一覧"),
+    ],
+  },
+  {
+    title: "選んだもの",
+    rows: [
+      row(canvasKeys.presses("copy", "cut", "paste"), "コピー、切り取り、貼り付け"),
+      row(canvasKeys.presses("duplicate"), "複製"),
+      row(canvasKeys.presses("delete"), "削除"),
+      row(canvasKeys.presses("nudge"), "1px 動かす。Shift で 10px"),
+      row(canvasKeys.presses("copyFormat", "pasteFormat"), "書式をコピー、貼り付け"),
+      row(canvasKeys.presses("editText"), "文字を編集する", "テキスト"),
+      row(canvasKeys.presses("nextCell", "previousCell"), "次、前のセル", "表のセル"),
+      row(canvasKeys.presses("objectMenu"), "右クリックのメニュー"),
+      row(canvasKeys.presses("selectAll"), "スライドのものをすべて選ぶ"),
+      row(canvasKeys.presses("escape"), "選択を外す。途中の操作をやめる"),
+    ],
+  },
+  {
+    title: "文字",
+    rows: [
+      row(textKeys.presses("bold", "italic", "underline"), "太字、斜体、下線", "文字のあるもの、編集中"),
+      row(textKeys.presses("indent", "outdent"), "箇条書きの段を下げる、上げる", "編集中"),
+      row(textKeys.presses("pastePlain"), "書式なしで貼り付け", "編集中"),
+      row(textKeys.presses("finish"), "編集を終える", "編集中"),
+    ],
+  },
+  {
+    title: "見え方",
+    rows: [
+      row(zoomKeys.presses("in", "out"), "拡大、縮小", "テキストを選んでいないとき"),
+      row(zoomKeys.presses("fit", "actual"), "画面に合わせる、100%", "テキストを選んでいないとき"),
+      row(canvasKeys.presses("pan"), "押しながらドラッグで、見える場所を動かす"),
+      row(canvasKeys.presses("previousSlide", "nextSlide"), "前、次のスライド"),
+    ],
+  },
+  {
+    title: "スライド一覧",
+    rows: [
+      row(slideListKeys.presses("move"), "前、次のスライド。Shift で範囲を選ぶ"),
+      row(slideListKeys.presses("add"), "スライドを追加"),
+      row(canvasKeys.presses("copy", "cut", "paste"), "コピー、切り取り、貼り付け"),
+      row(canvasKeys.presses("duplicate"), "複製"),
+      row(canvasKeys.presses("delete"), "削除"),
+      row(canvasKeys.presses("selectAll"), "すべてのスライドを選ぶ"),
+      row(canvasKeys.presses("objectMenu"), "右クリックのメニュー"),
+    ],
+  },
+];
+
+export const PRESENTATION_KEYS: KeyListGroup = {
+  title: "発表",
+  rows: [
+    row(presentationKeys.presses("next"), "次のスライド"),
+    row(presentationKeys.presses("previous"), "前のスライド"),
+    row(presentationKeys.presses("first", "last"), "最初、最後のスライド"),
+    row(presentationKeys.presses("blank"), "画面を黒くする、戻す"),
+    row(presentationKeys.presses("end"), "発表を終える"),
+  ],
+};
+
+/** While a comparison takes the place of the canvas, only these work. */
+export const COMPARISON_KEYS: readonly KeyListGroup[] = [
+  {
+    title: "変更の比較",
+    rows: [
+      row(compareKeys.presses("outlines"), "変更箇所を囲む"),
+      row(compareKeys.presses("close"), "閉じる"),
+      row(editorKeys.presses("keyList"), "キーの一覧"),
+    ],
+  },
+  {
+    title: "1枚で表示しているとき",
+    rows: [
+      row(compareSlideKeys.presses("previous", "next"), "前、次のスライド"),
+      row(compareSlideKeys.presses("side"), "変更前と変更後を切り替える"),
+      row(zoomKeys.presses("in", "out"), "拡大、縮小"),
+      row(zoomKeys.presses("fit", "actual"), "画面に合わせる、100%"),
+      row(compareSlideKeys.presses("close"), "一覧に戻る"),
+    ],
+  },
+];
+
+export class KeyList {
+  readonly #root: HTMLElement;
+  readonly #groups: () => readonly KeyListGroup[];
+  #dialog: HTMLDialogElement | undefined;
+
+  constructor(root: HTMLElement, groups: () => readonly KeyListGroup[]) {
+    this.#root = root;
+    this.#groups = groups;
+  }
+
+  contains(node: Node): boolean {
+    return this.#dialog?.contains(node) === true;
+  }
+
+  /** Opens the list, or closes it when it is open. */
+  toggle(): void {
+    if (this.#dialog) {
+      this.#dialog.close();
+      return;
+    }
+    const doc = this.#root.ownerDocument;
+    const { platform } = doc.defaultView!.navigator;
+    const dialog = doc.createElement("dialog");
+    dialog.className = "pg-key-list";
+    const heading = doc.createElement("h2");
+    heading.id = `pg-key-list-${crypto.randomUUID()}`;
+    heading.textContent = "キーの一覧";
+    dialog.setAttribute("aria-labelledby", heading.id);
+    const close = iconButton(doc, "閉じる", "close", () => dialog.close(), { key: "Escape" });
+    close.classList.add("pg-icon-button");
+    const header = doc.createElement("header");
+    header.append(heading, close);
+    const body = doc.createElement("div");
+    body.className = "pg-key-groups";
+    // Takes the focus, so that the arrow keys scroll the list.
+    body.tabIndex = 0;
+    body.autofocus = true;
+    const rows = new Map<string, KeyListRow[]>();
+    for (const group of this.#groups()) rows.set(group.title, [...(rows.get(group.title) ?? []), ...group.rows]);
+    for (const [title, own] of rows) body.append(section(doc, title, own, platform));
+    dialog.append(header, body);
+    dialog.addEventListener("close", () => {
+      this.#dialog = undefined;
+      dialog.remove();
+    });
+    this.#dialog = dialog;
+    this.#root.append(dialog);
+    dialog.showModal();
+  }
+}
+
+function section(doc: Document, title: string, rows: readonly KeyListRow[], platform: string): HTMLElement {
+  const element = doc.createElement("section");
+  const heading = doc.createElement("h3");
+  heading.textContent = title;
+  const list = doc.createElement("dl");
+  for (const { keys, action, when } of rows) {
+    const line = doc.createElement("div");
+    const term = doc.createElement("dt");
+    for (const key of keys) {
+      const node = doc.createElement("kbd");
+      node.textContent = keyLabel(key, platform);
+      term.append(node, " ");
+    }
+    const text = doc.createElement("dd");
+    text.textContent = action;
+    if (when) {
+      const note = doc.createElement("span");
+      note.className = "pg-key-when";
+      note.textContent = `（${when}）`;
+      text.append(note);
+    }
+    line.append(term, text);
+    list.append(line);
+  }
+  element.append(heading, list);
+  return element;
+}

@@ -2,7 +2,7 @@
 // The keys handle the state first, such as a drag or an adjustment handle.
 import { duplicateElements, getTextBody, locateElement, styleAt } from "@ptica/core/engine";
 import type { CanvasHost } from "./canvas-host.ts";
-import { shortcutOf } from "./shortcut-keys.ts";
+import { canvasKeys } from "./key-table.ts";
 
 /** What the shortcuts use of the canvas. */
 export type ShortcutHost = Pick<
@@ -26,22 +26,24 @@ export type ShortcutHost = Pick<
  * propagation. When the key starts typing, it stops only the propagation and returns false, so that the first character
  * goes to the native input.
  */
-export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent, key: string, mod: boolean): boolean {
-  const plainKey = !mod && !e.altKey;
+export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): boolean {
+  const plainKey = !e.ctrlKey && !e.metaKey && !e.altKey;
+  const shortcut = canvasKeys.find(e);
   const control = (e.target as Element | null)?.closest?.("button, summary, a");
   const selection = canvas.model.elements.ids;
   if (
     canvas.model.mode.kind !== "text" &&
     !control &&
     selection.length === 1 &&
-    ((plainKey && (e.key.length === 1 || key === "Enter" || key === "F2" || key === "Dead" || key === "Process" || e.keyCode === 229)) ||
+    (shortcut === "editText" ||
+      (plainKey && (e.key.length === 1 || e.key === "Dead" || e.key === "Process" || e.keyCode === 229)) ||
       (e.getModifierState("AltGraph") && e.key.length === 1))
   ) {
     const element = locateElement(canvas.editor.deck, selection[0]!)?.element;
     if (element?.type === "shape" && element.textBox && element.text && !element.pageNumber) {
       canvas.startEditing(element.id);
       // 最初の文字もネイティブのbeforeinput/IMEへ渡し、既存の入力処理で末尾へ挿入する。
-      if (key === "Enter" || key === "F2") e.preventDefault();
+      if (shortcut === "editText") e.preventDefault();
       e.stopPropagation();
       return false;
     }
@@ -55,7 +57,6 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent, key
     ArrowDown: [0, step],
   };
   const slideIndex = canvas.model.slideIndex;
-  const shortcut = shortcutOf(e);
   if ((shortcut === "bold" || shortcut === "italic" || shortcut === "underline") && canvas.textTargets().length) {
     const target = canvas.textTargets()[0]!;
     const style = styleAt(getTextBody(canvas.editor.deck, target.elementId, target.cellId, target.textSlot), target.from ?? 0);
@@ -72,10 +73,10 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent, key
   else if (shortcut === "undo") canvas.undo();
   else if (shortcut === "redo") canvas.redo();
   else if (shortcut === "delete") canvas.deleteSelection();
-  else if (plainKey && key === "Escape") canvas.select([]);
-  else if (plainKey && key === "PageDown") canvas.selectSlide(slideIndex + 1);
-  else if (plainKey && key === "PageUp") canvas.selectSlide(slideIndex - 1);
-  else if (plainKey && arrows[key] && selection.length) canvas.nudge(...arrows[key]);
+  else if (shortcut === "escape") canvas.select([]);
+  else if (shortcut === "nextSlide") canvas.selectSlide(slideIndex + 1);
+  else if (shortcut === "previousSlide") canvas.selectSlide(slideIndex - 1);
+  else if (shortcut === "nudge" && selection.length) canvas.nudge(...arrows[e.key]!);
   else return false;
   return true;
 }

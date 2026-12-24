@@ -3,6 +3,7 @@ import type { CustomElement } from "@ptica/core";
 import type { Deck, Operation, PresetGeometry, SlideElement } from "@ptica/core/app-api";
 import type { IconName } from "./editor-shell.ts";
 import type { InspectorTab } from "./inspector-parts.ts";
+import type { KeyListGroup } from "./key-list.ts";
 
 /** What every hook of a UI extension receives. Operations are made against the drawing form (canvas.editor.drawingDeck()). */
 export interface EditorUiContext {
@@ -87,6 +88,8 @@ export interface EditorUiExtension {
   shapeMenu?: readonly EditorUiMenuItem[];
   /** The geometries that the shape gallery offers besides the basic ones. */
   geometries?(ui: EditorUiContext): readonly PresetGeometry[];
+  /** The keys of the extension's own tools, for the key list. Give the keys that the tool matches, such as those of a KeyTable. */
+  keys?(ui: EditorUiContext): readonly KeyListGroup[];
   /** Menus at the end of the toolbar. */
   toolbarMenus?: readonly EditorUiToolbarMenu[];
 }

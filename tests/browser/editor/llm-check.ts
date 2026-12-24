@@ -485,10 +485,11 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
     );
     return box;
   };
-  // The zoom ends the footer, which sits below the slide alone.
+  // The zoom and the key list end the footer, which sits below the slide alone.
   const footer = await inside(".pg-footer");
+  const footerEnd = await inside(".pg-footer .pg-footer-end");
   const zoom = await inside(".pg-footer .pg-zoom");
-  assert.ok(footer.x + footer.width - (zoom.x + zoom.width) <= 24);
+  assert.ok(footer.x + footer.width - (footerEnd.x + footerEnd.width) <= 24);
   assert.equal(await page.locator(".pg-thumb[data-unseen]").count(), 1, "The slide on screen gets no dot");
   await page.locator(".pg-notice").getByRole("button", { name: "確認する" }).click();
   await page.locator(".pg-compare-card").nth(1).waitFor();
@@ -497,11 +498,12 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   assert.equal(Math.round(pane.y + pane.height), 800, "The comparison covers the footer");
   const outline = page.locator(".pg-compare-changed").first();
   assert.notEqual(await outline.evaluate((node) => getComputedStyle(node).boxShadow), "none");
-  // One slide: a bar in one line, and the footer of the editor with the same zoom.
+  // One slide: a bar in one line, and a footer like that of the editor.
   await page.locator(".pg-compare-open").nth(1).click();
   const bar = await inside(".pg-compare-bar");
   assert.ok(bar.height <= 50, `The bar takes one line: ${bar.height}`);
-  await inside(".pg-compare-footer .pg-zoom");
+  const oneZoom = await inside(".pg-compare-footer .pg-zoom");
+  assert.equal(oneZoom.x + oneZoom.width, zoom.x + zoom.width, "The zoom ends where it does in the editor");
   const slideWidth = async () => (await page.locator(".pg-compare-page").boundingBox())!.width;
   const fitted = await slideWidth();
   await page.getByRole("button", { name: "変更箇所へ", exact: true }).click();
