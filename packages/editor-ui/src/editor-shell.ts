@@ -73,7 +73,6 @@ export class EditorShell {
   readonly design: HTMLElement;
   readonly notes: HTMLElement;
   readonly assistant: HTMLElement;
-  readonly context: HTMLElement;
   readonly count: HTMLElement;
   readonly position: HTMLElement;
   readonly #root: HTMLElement;
@@ -187,7 +186,7 @@ export class EditorShell {
     const tabs = el("div", "pg-tabs");
     tabs.setAttribute("role", "tablist");
     tabs.setAttribute("aria-label", "編集パネルの切替");
-    this.design = el("div", "pg-tab-panel");
+    this.design = el("div", "pg-tab-panel pg-design");
     this.notes = el("div", "pg-tab-panel pg-notes");
     this.assistant = el("div", "pg-tab-panel pg-aside");
     const unique = `pg-${crypto.randomUUID()}`;
@@ -226,8 +225,6 @@ export class EditorShell {
       this.#tabs.set(key, { button, panel });
       tabs.append(button);
     }
-    this.context = el("div", "pg-context-title", "スライド");
-    this.design.append(this.context);
     this.inspector.append(tabs, this.design, this.notes, this.assistant);
     this.#selectTab("design");
     this.#syncToggles();

@@ -30,7 +30,7 @@ test("shape-adjustments-check", async ({ context }) => {
   const state = () => page.evaluate(() => window.playground.canvas.editor.drawingDeck());
   const select = (id: string) => page.evaluate((id) => window.playground.canvas.select([id]), id);
   await select("round");
-  await setEditorProperty(page, "角丸半径(短辺の%)", "25");
+  await setEditorProperty(page, "角の丸み", "25");
   assert.equal(((await state()).slides[0]!.elements[0] as ShapeElement).adjustments.adj, 25000);
   const before = await state();
   const drag = async (dx: number, dy: number, cancel = false) => {
@@ -62,14 +62,14 @@ test("shape-adjustments-check", async ({ context }) => {
     (keyed.slides[0]!.elements[0] as ShapeElement).adjustments.adj! > (changed.slides[0]!.elements[0] as ShapeElement).adjustments.adj!,
   );
   assert.deepEqual(keyed.slides[0]!.elements[0]!.frame, changed.slides[0]!.elements[0]!.frame);
-  await page.getByRole("button", { name: "図形の調整をリセット", exact: true }).click();
+  await page.getByRole("button", { name: "形を元に戻す", exact: true }).click();
   assert.deepEqual(((await state()).slides[0]!.elements[0] as ShapeElement).adjustments, {});
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), keyed);
   await select("arrow");
-  await setEditorProperty(page, "調整点1の縦方向(%)", "30");
+  await setEditorProperty(page, "軸の太さ", "30");
   await select("arc");
-  await setEditorProperty(page, "調整点2の角度(度)", "300");
+  await setEditorProperty(page, "終わりの角度", "300");
   const saved = await state();
   await page.evaluate(async () => {
     const ui = window.playground;

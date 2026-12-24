@@ -66,7 +66,7 @@ it("releases the previews of a source when another source replaces it and when t
     await vi.waitFor(() => expect(root.querySelector('[aria-label="取り込む: Counted"]')).not.toBeNull());
   };
 
-  button("マスター編集").click();
+  button("マスターを編集").click();
   button("別のファイルから取り込む").click();
   expect(live.size).toBe(0);
   await choose();

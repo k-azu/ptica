@@ -65,7 +65,7 @@ function setupImport() {
   });
   const before = ui.canvas.editor.deck;
   const importOnce = async () => {
-    button(root, "マスター編集").click();
+    button(root, "マスターを編集").click();
     const dialog = root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
     button(dialog, "別のファイルから取り込む").click();
     button(dialog, "Pticaファイルを選ぶ").click();
@@ -118,7 +118,7 @@ it("画像が欠落した原本は一部だけ取り込まず、原本編集に�
   source.masters![0]!.elements.push(createImage("logo", "image", createFrame(0, 0, 100, 100)));
   const root = setup({ owner: "application" as const, loadDocumentSource: async () => ({ deck: source, images: {} }) });
   const before = ui.canvas.editor.deck;
-  button(root, "マスター編集").click();
+  button(root, "マスターを編集").click();
   button(root, "別のファイルから取り込む").click();
   button(root, "Pticaファイルを選ぶ").click();
   await vi.waitFor(() => expect(root.querySelector('[aria-label="取り込む: 標準マスター"]')).not.toBeNull());
@@ -136,7 +136,7 @@ it("寸法違い・マスターなし・読み込み中のキャンセルでは�
   const load = vi.fn(async () => data);
   const root = setup({ owner: "application" as const, loadDocumentSource: load });
   const before = ui.canvas.editor.deck;
-  button(root, "マスター編集").click();
+  button(root, "マスターを編集").click();
   button(root, "別のファイルから取り込む").click();
   button(root, "Pticaファイルを選ぶ").click();
   await vi.waitFor(() => expect(ui.notice?.text).toContain("スライドの寸法が違います"));
@@ -261,7 +261,7 @@ it("原本の画像や別ページを含む文書から、入力枠だけを独�
 });
 
 function open(root: HTMLElement) {
-  button(root, "マスター編集").click();
+  button(root, "マスターを編集").click();
   return root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
 }
 function choose(dialog: HTMLElement, label: string) {
@@ -592,17 +592,20 @@ it("leaves every dialog when another document opens, so that nothing goes into t
     deck.masters![0]!.name = "Other";
     return deck;
   };
-  for (const open of ["マスター編集", "レイアウトから追加"]) {
+  for (const [open, name] of [
+    ["マスターを編集", "マスター編集"],
+    ["レイアウトから追加", "レイアウトから追加"],
+  ] as const) {
     button(root, open).click();
-    const dialog = root.querySelector<HTMLDialogElement>(`dialog[open][aria-label="${open}"]`)!;
-    if (open === "マスター編集") button(dialog, "マスターを追加").click();
+    const dialog = root.querySelector<HTMLDialogElement>(`dialog[open][aria-label="${name}"]`)!;
+    if (name === "マスター編集") button(dialog, "マスターを追加").click();
     ui.replaceDocument(other(), {});
-    expect(root.querySelector("dialog[open]"), open).toBeNull();
+    expect(root.querySelector("dialog[open]"), name).toBeNull();
   }
   expect(ui.canvas.editor.deck.masters!.map((master) => master.name)).toEqual(["Other"]);
 
   // An update of the same document leaves the person's work in the dialog.
-  button(root, "マスター編集").click();
+  button(root, "マスターを編集").click();
   const dialog = root.querySelector<HTMLDialogElement>('dialog[open][aria-label="マスター編集"]')!;
   button(dialog, "マスターを追加").click();
   ui.replaceDocument(ui.canvas.editor.deck, {}, { preserveView: true });
@@ -665,7 +668,7 @@ describe("saves the masters when others changed what the person's work refers to
 
 it("tells of a failure in the editor of the masters above its dialog, and keeps it when the dialog closes", async () => {
   const root = setup();
-  button(root, "マスター編集").click();
+  button(root, "マスターを編集").click();
   const dialog = root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
   const data = new DataTransfer();
   data.items.add(new File(["broken"], "clipboard.png", { type: "image/png" }));

@@ -15,22 +15,30 @@ const progressUi: EditorUiExtension = {
       canvas.insertCustomElement(PROGRESS_ID, input);
     },
   },
-  bubble: ({ id }, { selectTab }) => [{ id: "values", label: "Edit values", icon: "edit", run: () => selectTab(id, "style") }],
-  customElement: {
-    version: 1,
-    properties(host, element: CustomElement<ProgressData>, { canvas }) {
-      const fields = new PropertyFields(host, "Progress");
-      fields.input("label", "Label", element.data.label, "text", { wide: true });
-      const percent = fields.input("percent", "Percent", element.data.percent, "number");
-      // fields.onChange skips a change while a field fails validation, such as an empty percent.
-      Object.assign(percent, { required: true, min: "0", max: "100" });
-      fields.onChange(() => {
-        canvas.executeCommand("acme.progress.update", {
-          elementId: element.id,
-          data: { ...element.data, label: fields.value("label"), percent: fields.number("percent") },
-        });
-      });
-    },
+  bubble: ({ id }, { showSection }) => [{ id: "values", label: "Edit values", icon: "edit", run: () => showSection(id, "progress") }],
+  customElement: { version: 1 },
+  sections(element, { canvas }) {
+    const { id, data } = element as CustomElement<ProgressData>;
+    return [
+      {
+        id: "progress",
+        title: "Progress",
+        summary: `${data.percent} %`,
+        open: true,
+        render(host) {
+          const fields = new PropertyFields(host);
+          fields.input("label", "Label", data.label);
+          // fields.onChange skips a change while a field holds no value to apply, such as an empty percent.
+          fields.number("percent", "Percent", data.percent, { min: 0, max: 100 });
+          fields.onChange(() => {
+            canvas.executeCommand("acme.progress.update", {
+              elementId: id,
+              data: { ...data, label: fields.value("label"), percent: fields.stored("percent") },
+            });
+          });
+        },
+      },
+    ];
   },
 };
 

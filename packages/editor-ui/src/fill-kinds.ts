@@ -1,23 +1,8 @@
 import { applyColorEdit, type Color, type Deck, type Fill, PATTERN_PRESETS, type PatternPreset } from "@ptica/core/engine";
-import { colorValue } from "./color-picker.ts";
+import { cssFill } from "@ptica/renderer/engine";
+import { choiceGrid } from "./choice-grid.ts";
+import { colorEdit, type PaintKind } from "./color-field.ts";
 import type { PropertyFields } from "./property-fields.ts";
-
-/** 設定欄の「塗りの種類」。線形・円形などの違いは、グラデーションの形の欄で選ぶ。 */
-export type FillKindChoice = "solid" | "gradient" | "pattern" | "image";
-export const FILL_KIND_OPTIONS = [
-  ["solid", "単色"],
-  ["gradient", "グラデーション"],
-  ["pattern", "柄"],
-] as const;
-/** 画像を選べるホストでだけ出す。 */
-export const FILL_KIND_OPTIONS_WITH_IMAGE = [...FILL_KIND_OPTIONS, ["image", "画像"]] as const;
-
-export function fillKindChoice(fill: Fill): FillKindChoice {
-  if (fill.kind === "pattern") return "pattern";
-  if (fill.kind === "gradient") return "gradient";
-  if (fill.kind === "image") return "image";
-  return "solid";
-}
 
 const firstColor = (fill: Fill): Color =>
   fill.kind === "solid"
@@ -29,10 +14,10 @@ const firstColor = (fill: Fill): Color =>
         : { kind: "theme", value: "accent1" };
 export const CENTER_FOCUS = { left: 50000, top: 50000, right: 50000, bottom: 50000 };
 
-/** 種類を切り替えるとき、元の色をできるだけ引き継ぐ。 */
-export function convertFill(fill: Fill, kind: FillKindChoice): Fill {
-  // 画像は選ぶ操作が要るので、種類の切り替えだけでは作らない。
-  if ((fillKindChoice(fill) === kind && fill.kind !== "none") || kind === "image") return fill;
+/** Another kind of fill with the colors of this one. An image has to be chosen, so none is made here. */
+export function convertFill(fill: Fill, kind: PaintKind): Fill {
+  if (fill.kind === kind || kind === "image") return fill;
+  if (kind === "none") return { kind };
   const color = firstColor(fill);
   if (kind === "solid") return { kind: "solid", color };
   if (kind === "pattern")
@@ -112,36 +97,42 @@ const PATTERN_LABELS: Record<PatternPreset, string> = {
 };
 
 type Pattern = Extract<Fill, { kind: "pattern" }>;
+const COLUMNS = 9;
+const SAMPLE = 24;
 
-/** Changes only what the person changed. The rest, such as the opacity of the colors, stays as each pattern has it. */
-function patternEdit(fields: PropertyFields, fill: Pattern, deck: Deck): (pattern: Pattern) => Pattern {
-  const color = (key: string, first: Color, own: Color) => {
-    if (!fields.dirty.has(key)) return own;
-    const input = fields.fields.get(key) as HTMLInputElement;
-    return applyColorEdit(own, { kind: "color", color: colorValue(input, first, deck.theme) });
-  };
-  return (pattern) => ({
-    kind: "pattern",
-    preset: (fields.dirty.has("patternPreset") ? fields.value("patternPreset") : pattern.preset) as PatternPreset,
-    foreground: color("patternForeground", fill.foreground, pattern.foreground),
-    background: color("patternBackground", fill.background, pattern.background),
-  });
-}
-
-/** The fields of a pattern. Returns the edit that their changes make. */
+/** The pattern and its two colors. Returns the edit that a change makes. The colors keep the opacity they have. */
 export function patternFields(
   fields: PropertyFields,
   fill: Pattern,
-  deck: Deck,
-  rgb: (color: Color) => string,
-): () => (pattern: Pattern) => Pattern {
-  fields.select(
-    "patternPreset",
+  { theme }: Deck,
+  run: (edit: (pattern: Pattern) => Pattern) => void,
+): (event?: Event) => (pattern: Pattern) => Pattern {
+  const doc = fields.parent.ownerDocument;
+  const grid = choiceGrid(
+    doc,
     "柄",
-    PATTERN_PRESETS.map((name) => [name, PATTERN_LABELS[name]] as const),
-    fill.preset,
+    COLUMNS,
+    PATTERN_PRESETS.map((preset) => ({
+      label: PATTERN_LABELS[preset],
+      checked: preset === fill.preset,
+      dress: (cell) => {
+        cell.style.background = cssFill({ ...fill, preset }, theme, SAMPLE, SAMPLE, 0.75) ?? "";
+      },
+      choose: () => run((pattern) => ({ ...pattern, preset })),
+    })),
   );
-  fields.input("patternForeground", "前景の色", rgb(fill.foreground), "color");
-  fields.input("patternBackground", "背景の色", rgb(fill.background), "color");
-  return () => patternEdit(fields, fill, deck);
+  grid.classList.add("pg-pattern-samples");
+  fields.append(grid);
+  const colors = [
+    ["foreground", fields.color("patternForeground", "線の色", fill.foreground, theme)],
+    ["background", fields.color("patternBackground", "地の色", fill.background, theme)],
+  ] as const;
+  return (event) => (pattern) => {
+    const next = { ...pattern };
+    for (const [key, input] of colors) {
+      const edit = colorEdit(event, input);
+      if (edit && edit.kind !== "none") next[key] = applyColorEdit(pattern[key], edit);
+    }
+    return next;
+  };
 }

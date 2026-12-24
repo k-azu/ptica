@@ -39,7 +39,7 @@ it("Playgroundの書式パネルで棒グラフを編集し、ダウンロード
   try {
     pg.canvas.select(["chart"]);
     const input = () => root.querySelector<HTMLInputElement>('input[aria-label="前期"]')!;
-    expect(input().valueAsNumber).toBe(2);
+    expect(input().value).toBe("2");
     input().value = "";
     input().dispatchEvent(new Event("change", { bubbles: true }));
     expect(pg.canvas.editor.canUndo).toBe(false);

@@ -15,8 +15,9 @@ import {
 } from "@ptica/extension-office/model";
 import { CustomRendererRegistry } from "@ptica/renderer";
 import { afterEach, expect, it, vi } from "vitest";
+import { colorPickers, nextFrame as frame, openColorPicker, setField } from "../../../tests/fixtures/panel.ts";
 import { createEditorSdk } from "./editor-sdk.ts";
-import { InspectorIssues, InspectorScopeBar, InspectorTabs, PropertyFields } from "./index.ts";
+import { InspectorIssues, InspectorScopeBar, PropertyFields } from "./index.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 let ui: StandardEditor | undefined;
@@ -25,60 +26,68 @@ afterEach(() => {
   ui = undefined;
   document.body.replaceChildren();
 });
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const text = (s: string) => createTextBody([createParagraph([createTextRun(s)])]);
 
-it("タブは閉じた中身をDOMに残して隠し、矢印キーで切り替える", () => {
-  const changed = vi.fn();
-  const tabs = new InspectorTabs(document, changed);
-  document.body.append(tabs.element);
-  const panels = tabs.setTabs(
-    [
-      { id: "style", label: "スタイル" },
-      { id: "arrange", label: "配置" },
-    ],
-    "arrange",
-  );
-  expect(tabs.active).toBe("arrange");
-  expect(panels.style!.hidden).toBe(true);
-  expect(panels.arrange!.hidden).toBe(false);
-  const [style, arrange] = [...tabs.element.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-  expect(arrange!.getAttribute("aria-selected")).toBe("true");
-  arrange!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-  expect(tabs.active).toBe("style");
-  expect(changed).toHaveBeenCalledWith("style");
-  expect(style!.tabIndex).toBe(0);
-  // 1つしかないときはタブの列を出さない。
-  tabs.setTabs([{ id: "arrange", label: "配置" }]);
-  expect(tabs.element.querySelector<HTMLElement>('[role="tablist"]')!.hidden).toBe(true);
-});
-
-it("範囲の階層は現在の範囲を示し、押した範囲を知らせる", () => {
+it("names the path to what is edited, marks its place, and tells which one was pressed", () => {
   const selected = vi.fn();
   const bar = new InspectorScopeBar(document, selected);
-  bar.update(
-    [
-      { scope: "document", label: "文書" },
-      { scope: "slide", label: "スライド2" },
-      { scope: "element", label: "図形" },
-    ],
-    "element",
-  );
+  const group = { scope: "element", label: "グループ", elementId: "g" } as const;
+  bar.update([
+    { scope: "document", label: "文書" },
+    { scope: "slide", label: "スライド2" },
+    group,
+    { scope: "element", label: "図形", current: true },
+  ]);
   const buttons = [...bar.element.querySelectorAll<HTMLButtonElement>("button")];
-  expect(buttons.map((b) => b.textContent)).toEqual(["文書", "スライド2", "図形"]);
-  expect(buttons[2]!.getAttribute("aria-current")).toBe("page");
-  buttons[0]!.click();
-  expect(selected).toHaveBeenCalledWith("document");
+  expect(buttons.map((b) => b.textContent)).toEqual(["文書", "スライド2", "グループ", "図形"]);
+  expect(buttons.map((b) => b.getAttribute("aria-current"))).toEqual([null, null, null, "page"]);
+  buttons[2]!.click();
+  expect(selected).toHaveBeenCalledWith(group);
 });
 
-it("問題の通知の帯は、問題があるときだけ出し、直す操作を呼ぶ", () => {
+it("shortens the path from the left until it fits, and keeps the full names for a screen reader", async () => {
+  const bar = new InspectorScopeBar(document, vi.fn());
+  document.body.append(bar.element);
+  const list = bar.element.querySelector("ol")!;
+  // happy-dom has no layout: a letter is 10 wide here.
+  Object.defineProperty(list, "scrollWidth", { get: () => (list.textContent ?? "").length * 10 });
+  Object.defineProperty(bar.element, "clientWidth", { value: 130 });
+  bar.update([
+    { scope: "document", label: "文書" },
+    { scope: "slide", label: "スライド12" },
+    { scope: "element", label: "グループ", elementId: "g" },
+    { scope: "element", label: "テキスト", current: true },
+  ]);
+  await frame();
+  const buttons = [...bar.element.querySelectorAll("button")];
+  expect(buttons.map((b) => b.textContent)).toEqual(["…", "…", "グループ", "テキスト"]);
+  expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["文書", "スライド12", null, null]);
+});
+
+it("shows one problem in one line with what corrects it, and the others on a press", () => {
   const strip = new InspectorIssues(document);
+  document.body.append(strip.element);
   expect(strip.element.hidden).toBe(true);
   const run = vi.fn();
-  strip.update([{ key: "a", severity: "error", message: "はみ出し", actions: [{ label: "直す", run }] }]);
+  const first = { key: "a", severity: "error", message: "はみ出し", actions: [{ label: "直す", run }] } as const;
+  strip.update([first]);
   expect(strip.element.hidden).toBe(false);
+  expect(strip.element.querySelector(".pg-issues-others")).toBeNull();
   strip.element.querySelector("button")!.click();
   expect(run).toHaveBeenCalled();
+  strip.update([first, { key: "b", severity: "warning", message: "読めない", actions: [] }]);
+  const messages = () => [...strip.element.querySelectorAll(".pg-issue-message")].map((node) => node.textContent);
+  const others = () => strip.element.querySelector<HTMLButtonElement>(".pg-issues-others")!;
+  expect([messages(), others().textContent]).toEqual([["はみ出し"], "ほか1件"]);
+  others().focus();
+  others().click();
+  expect(messages()).toEqual(["はみ出し", "読めない"]);
+  // They stay in view while the document changes, until one is left.
+  strip.update([first, { key: "b", severity: "warning", message: "まだ読めない", actions: [] }]);
+  expect(messages()).toEqual(["はみ出し", "まだ読めない"]);
+  expect(document.activeElement).toBe(others());
+  strip.update([first]);
+  expect(messages()).toEqual(["はみ出し"]);
 });
 
 /** A slide with so many elements that it is checked in parts. Only the first element is outside the slide. */
@@ -168,7 +177,7 @@ function editor(options: Partial<ConstructorParameters<typeof StandardEditor>[1]
 }
 const shape = (id: string) => ui!.canvas.editor.deck.slides[0]!.elements.find((el) => el.id === id) as ShapeElement;
 
-it("範囲の階層と問題の通知は、ホストが指定した場所に置ける", () => {
+it("puts the path and the problems where the host wants them, or leaves them out", () => {
   const scopeHost = document.createElement("div"),
     issuesHost = document.createElement("div");
   document.body.append(scopeHost, issuesHost);
@@ -184,7 +193,7 @@ it("範囲の階層と問題の通知は、ホストが指定した場所に置�
   expect(hidden.querySelector(".pg-issues")).toBeNull();
 });
 
-it("スライドの外に出た要素は、問題の通知から内側へ移動できる", async () => {
+it("moves an element from outside the slide into it by the button of the problem", async () => {
   const root = editor();
   ui!.canvas.editor.transact({
     operations: [{ type: "setElementProps", elementId: "rect", props: { frame: createFrame(-500000, 2000000, 1000000, 1000000) } }],
@@ -198,23 +207,30 @@ it("スライドの外に出た要素は、問題の通知から内側へ移動�
   expect(root.querySelector(".pg-issue")).toBeNull();
 });
 
-it("塗りと線は見出しの＋・−で追加・削除し、色なしのときは欄を出さない", async () => {
+it("takes away the line and the fill by the color field, and brings them back by it", async () => {
   const root = editor();
   ui!.canvas.select(["rect"]);
-  const panel = root.querySelector<HTMLElement>(".pg-properties")!;
-  expect(panel.querySelector('[aria-label="線の色"]')).toBeNull();
-  panel.querySelector<HTMLButtonElement>('[aria-label="線を追加"]')!.click();
+  const field = (label: string) => root.querySelector<HTMLInputElement>(`.pg-properties [aria-label="${label}"]`)!;
+  const section = (id: string) => root.querySelector<HTMLElement>(`.pg-properties [data-section="${id}"]`)!;
+  // Without a line there is nothing else to set of it.
+  expect([field("線の太さ(pt)"), section("line").querySelector(".pg-section-value")!.textContent]).toEqual([null, "なし"]);
+  openColorPicker(field("線の色")).querySelector<HTMLButtonElement>('[aria-label="テーマの色"] [role="radio"]')!.click();
   await frame();
   expect(shape("rect").line.kind).toBe("solid");
-  expect(panel.querySelector('[aria-label="線の色"]')).not.toBeNull();
-  panel.querySelector<HTMLButtonElement>('[aria-label="塗りを削除"]')!.click();
+  expect(field("線の太さ(pt)")).not.toBeNull();
+  const kind = (name: string) =>
+    [...openColorPicker(field("塗りの色")).querySelectorAll<HTMLElement>('[role="radio"]')].find((tab) => tab.textContent === name)!;
+  kind("なし").click();
   await frame();
   expect(shape("rect").fill).toEqual({ kind: "none" });
-  expect(panel.querySelector('[aria-label="塗りの色"]')).toBeNull();
-  expect(panel.querySelector('[aria-label="塗りを追加"]')).not.toBeNull();
+  expect(section("fill").querySelector(".pg-section-value")!.textContent).toBe("なし");
+  expect(colorPickers()).toHaveLength(1);
+  kind("単色").click();
+  await frame();
+  expect(shape("rect").fill.kind).toBe("solid");
 });
 
-it("日本語と欧文が同じフォントなら1つの欄にまとめ、分けることもできる", async () => {
+it("has one field for a font that Japanese and English share, and splits it on request", async () => {
   const root = editor();
   ui!.canvas.text.format({}, {});
   ui!.canvas.select(["a"]);
@@ -244,29 +260,32 @@ it("日本語と欧文が同じフォントなら1つの欄にまとめ、分け
   expect(panel.querySelector('[aria-label="日本語フォント"]')).toBeNull();
   [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "日本語と欧文を分ける")!.click();
   expect(panel.querySelector('[aria-label="日本語フォント"]')).not.toBeNull();
-  // 行間は値と単位を1つの欄に並べる。
-  const spacing = panel.querySelector('[aria-label="行間"]')!.closest("label")!;
-  expect(spacing.querySelector('[aria-label="行間の単位"]')).not.toBeNull();
 });
 
-it("複数選択では共通の書式をタブで出し、揃っていない値は「混在」と示して全体に適用する", async () => {
+it("shows a format that differs in the selection as 混在, in its field and beside the closed title, and sets it for all of them", async () => {
   const root = editor();
   ui!.canvas.select(["a"]);
   ui!.canvas.text.format({ size: 2400 });
   ui!.canvas.select(["a", "b"]);
   const panel = root.querySelector<HTMLElement>(".pg-properties")!;
-  expect([...panel.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["スタイル", "テキスト", "配置"]);
-  const size = panel.querySelector<HTMLInputElement>('[aria-label="文字の大きさ(pt)"]')!;
-  expect(size.value).toBe("");
-  expect(size.placeholder).toBe("混在");
-  size.value = "21";
-  size.dispatchEvent(new Event("input", { bubbles: true }));
-  size.dispatchEvent(new Event("change", { bubbles: true }));
-  await frame();
+  const value = (id: string) => panel.querySelector(`[data-section="${id}"] .pg-section-value`)!.textContent;
+  expect([...panel.querySelectorAll<HTMLElement>(".pg-section")].map((node) => node.dataset.section)).toEqual([
+    "fill",
+    "line",
+    "text",
+    "paragraph",
+    "arrange",
+  ]);
+  const size = () => panel.querySelector<HTMLInputElement>('[aria-label="文字の大きさ(pt)"]')!;
+  expect([size().value, size().placeholder, value("text")]).toEqual(["", "混在", "混在"]);
+  await setField(size(), "21");
   for (const id of ["a", "b"]) expect(shape(id).text!.paragraphs[0]!.inlines[0]!.style.size).toBe(2100);
-  panel.querySelector<HTMLButtonElement>('[aria-label="グループ化"]')!.click();
-  await frame();
-  expect(ui!.canvas.editor.deck.slides[0]!.elements.some((el) => el.type === "group")).toBe(true);
+  expect(value("text")).toContain("21 pt");
+  // The places differ as well, and one field sets them.
+  const y = () => panel.querySelector<HTMLInputElement>('[aria-label="位置Y(cm)"]')!;
+  expect([y().value, y().placeholder]).toEqual(["", "混在"]);
+  await setField(y(), "1");
+  expect(["a", "b"].map((id) => shape(id).frame.y)).toEqual([360000, 360000]);
 });
 
 it("marks a toggle whose value differs in the selection, and turns it on for all of them", async () => {
@@ -361,21 +380,26 @@ it("has the rows and columns of a table in the bubble, and in the panel where th
   expect(plain.querySelector('.pg-properties [aria-label="内容に合わせて行高を調整"]')).not.toBeNull();
 });
 
-it("位置の記号を左右にドラッグして数値を変える", async () => {
+it("changes a number by a drag of its name", async () => {
   const root = editor();
   ui!.canvas.select(["rect"]);
   const input = root.querySelector<HTMLInputElement>('[aria-label="位置X(cm)"]')!;
-  const prefix = input.closest("label")!.querySelector<HTMLElement>(".pg-field-prefix")!;
-  expect(prefix.classList.contains("pg-scrub")).toBe(true);
-  prefix.dispatchEvent(new PointerEvent("pointerdown", { button: 0, clientX: 100, pointerId: 1, bubbles: true }));
-  prefix.dispatchEvent(new PointerEvent("pointermove", { clientX: 120, pointerId: 1, bubbles: true }));
-  prefix.dispatchEvent(new PointerEvent("pointerup", { clientX: 120, pointerId: 1, bubbles: true }));
+  const name = [...input.closest(".pg-field")!.querySelectorAll<HTMLElement>(".pg-scrub")].find((node) => node.textContent === "X")!;
+  name.dispatchEvent(new PointerEvent("pointerdown", { button: 0, clientX: 100, pointerId: 1, bubbles: true }));
+  name.dispatchEvent(new PointerEvent("pointermove", { clientX: 120, pointerId: 1, bubbles: true }));
+  // The slide follows, and the whole drag is one step of undo. 2px are 0.1 cm.
   await frame();
-  // 2pxで0.1cm。20px右へ動かすと1cm増える。
   expect(shape("rect").frame.x).toBe(360000);
+  name.dispatchEvent(new PointerEvent("pointermove", { clientX: 140, pointerId: 1, bubbles: true }));
+  name.dispatchEvent(new PointerEvent("pointerup", { clientX: 140, pointerId: 1, bubbles: true }));
+  await frame();
+  expect(shape("rect").frame.x).toBe(720000);
+  ui!.canvas.undo();
+  expect(shape("rect").frame.x).toBe(0);
+  expect(ui!.canvas.editor.canUndo).toBe(false);
 });
 
-it("UI拡張が宣言したタブに設定欄を出し、配置のタブを共通で加える", async () => {
+it("puts the sections of an extension above those that the editor adds for every element", async () => {
   const { ExtensionRegistry, JsonValue } = await import("@ptica/extension-office/app-api");
   const deck = createEmptyDeck();
   deck.slides = [
@@ -396,7 +420,6 @@ it("UI拡張が宣言したタブに設定欄を出し、配置のタブを共�
   ];
   const root = document.createElement("div");
   document.body.append(root);
-  const received: string[] = [];
   ui = new StandardEditor(root, {
     deck,
     sdk: createEditorSdk({
@@ -411,27 +434,31 @@ it("UI拡張が宣言したタブに設定欄を出し、配置のタブを共�
           label: "部品",
           customElement: {
             version: 1,
-            tabs: [
-              { id: "main", label: "部品" },
-              { id: "data", label: "データ" },
-            ],
-            properties(host, _element, _ui, tabs) {
-              received.push(...Object.keys(tabs));
-              expect(host).toBe(tabs.main);
-              tabs.data!.append(document.createTextNode("データの欄"));
-              new PropertyFields(tabs.data!).textarea("pending", "適用前の入力", "", { rebuildOnChange: false });
-            },
           },
+          sections: () => [
+            {
+              id: "widget-data",
+              title: "データ",
+              summary: "3件",
+              open: true,
+              render: (host) => {
+                new PropertyFields(host).textarea("pending", "適用前の入力", "", { rebuildOnChange: false });
+              },
+            },
+            // With the ID of a built-in section, it goes to the top of that one.
+            { id: "arrange", title: "", render: (host) => host.append("データの欄") },
+          ],
         },
       ],
     }),
   });
   ui.canvas.select(["custom"]);
-  expect([...root.querySelectorAll('[role="tab"].pg-inspector-tab')].map((t) => t.textContent)).toEqual(["部品", "データ", "配置"]);
-  expect(received).toEqual(["main", "data"]);
-  expect(root.querySelector('[data-inspector-tab="data"]')!.textContent).toContain("データの欄");
+  const sections = [...root.querySelectorAll<HTMLElement>(".pg-properties .pg-section")];
+  expect(sections.map((node) => node.dataset.section)).toEqual(["widget-data", "arrange", "description"]);
+  expect(sections[0]!.querySelector(".pg-section-value")!.textContent).toBe("3件");
+  expect(sections[1]!.querySelector(".pg-section-body")!.textContent).toMatch(/^データの欄/);
   expect(root.querySelector('.pg-scope-bar [aria-current="page"]')!.textContent).toBe("部品");
-  // 別の適用ボタンで反映する欄は、確定（change）しても描き直さず、入力を保つ。
+  // A field that a button applies keeps what the person typed: leaving it does not draw the panel again.
   const pending = root.querySelector<HTMLTextAreaElement>('[aria-label="適用前の入力"]')!;
   pending.value = "入力中";
   pending.dispatchEvent(new Event("change", { bubbles: true }));
@@ -440,7 +467,7 @@ it("UI拡張が宣言したタブに設定欄を出し、配置のタブを共�
   expect(pending.value).toBe("入力中");
 });
 
-it("文字の編集中は、ボタン・ラジオ・タブを押してもフォーカスを移さず、数値欄の確定のEnterを文字に送らない", () => {
+it("leaves the focus in the edited text on a press on a button, a choice or a section, and keeps the Enter of a field out of the text", () => {
   const root = editor();
   ui!.canvas.select(["a"]);
   ui!.canvas.startEditing("a");
@@ -451,22 +478,45 @@ it("文字の編集中は、ボタン・ラジオ・タブを押してもフォ�
   };
   const panel = root.querySelector<HTMLElement>(".pg-properties")!;
   expect(mousedown(panel.querySelector('[role="radio"][aria-label="記号の箇条書き"]')!)).toBe(true);
-  expect(mousedown(panel.querySelector('[role="tab"]')!)).toBe(true);
+  expect(mousedown(panel.querySelector(".pg-section-head")!)).toBe(true);
   expect(mousedown(panel.querySelector("details > summary")!)).toBe(true);
-  // 入力欄・選択欄はフォーカスが要るので止めない。
+  // A field needs the focus.
   expect(mousedown(panel.querySelector('[aria-label="文字の大きさ(pt)"]')!)).toBe(false);
-  expect(mousedown(panel.querySelector("select")!)).toBe(false);
   const size = panel.querySelector<HTMLInputElement>('[aria-label="文字の大きさ(pt)"]')!;
   const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
   size.dispatchEvent(enter);
   expect(enter.defaultPrevented).toBe(true);
-  // 編集していないときは、通常どおりフォーカスを移す。
+  // Without edited text, the focus moves as usual.
   ui!.canvas.exitMode("text");
   ui!.canvas.select(["a"]);
   expect(mousedown(root.querySelector('.pg-properties [role="radio"][aria-label="記号の箇条書き"]')!)).toBe(false);
 });
 
-it("shows and changes where a child of a turned group is on the slide, and joins children in their group", async () => {
+it("goes on editing the text while its paragraphs and its box change", async () => {
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("s", [createShape("a", "rect", createFrame(0, 0, 4000000, 2000000), { text: text("本文") })])];
+  ui = new StandardEditor(document.body, { deck });
+  const field = <T extends HTMLElement>(label: string) => document.querySelector<T>(`.pg-inspector [aria-label="${label}"]`)!;
+  ui.canvas.select(["a"]);
+  ui.canvas.startEditing("a");
+  await frame();
+  const shape = () => locateElement(ui!.canvas.editor.deck, "a")!.element as ShapeElement;
+  field("記号の箇条書き").click();
+  await frame();
+  field("箇条書きの階層を下げる").click();
+  await frame();
+  expect(shape().text!.paragraphs[0]!.level).toBe(1);
+  await setField(field<HTMLSelectElement>("自動調整"), "resizeShape");
+  await setField(field<HTMLSelectElement>("文字の方向"), "eaVert");
+  document.querySelector<HTMLElement>('.pg-bubble [aria-label="箇条書き"]')!.click();
+  await frame();
+  document.querySelector<HTMLElement>('.pg-bubble-popover [aria-label="箇条書きの階層を上げる"]')!.click();
+  await frame();
+  expect(shape().text).toMatchObject({ autofit: { kind: "resizeShape" }, vertical: "eaVert", paragraphs: [{ level: 0 }] });
+  expect(ui.canvas.state.mode).toMatchObject({ kind: "text" });
+});
+
+it("shows and changes where a child of a turned group is on the slide", async () => {
   const root = editor();
   const { canvas } = ui!;
   const { deck } = canvas.editor;
@@ -501,9 +551,4 @@ it("shows and changes where a child of a turned group is on the slide, and joins
   // The fields of the group tell the frame that a person sees.
   canvas.select(["g"]);
   expect(["位置X(cm)", "横幅(cm)", "高さ(cm)"].map((label) => Number(field(label).value))).toEqual([1, 10, 3]);
-  canvas.select(["c1", "c2"]);
-  field("グループ化").click();
-  await frame();
-  const [joined] = canvas.state.selection;
-  expect(locateElement(canvas.editor.deck, joined!)).toMatchObject({ parentId: "g", element: { type: "group" } });
 });

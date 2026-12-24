@@ -61,6 +61,9 @@ const paths = {
   rotate: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
   lineStyle: "M4 6h16M4 12h3M10 12h4M17 12h3M4 18h1M8 18h1M12 18h1M16 18h1M19 18h1",
   chevron: "m7 10 5 5 5-5",
+  check: "M5 12.5 9.5 17 19 7.5",
+  pickColor: "M13 7l4 4M15 5l4 4-9 9-5 1 1-5zM4 20h.01",
+  link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   image: "M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6M15.5 8.5h.01",
   outdent: "M4 5h16M11 10h9M11 14h9M4 19h16M8 9l-4 3 4 3",
   indent: "M4 5h16M11 10h9M11 14h9M4 19h16M4 9l4 3-4 3",
@@ -73,8 +76,21 @@ const paths = {
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
   bringFront: "M8 8h12v12H8zM4 4h10v3M4 4v10h3",
   sendBack: "M4 4h12v12H4zM20 8v12H8v-3M20 20h-3",
+  bringForward: "M8 8h12v12H8zM4 14V4h10",
+  sendBackward: "M4 4h12v12H4zM20 10v10H10",
+  shape: "M5 6h14v12H5z",
+  textBox: "M5 6h14M12 6v13",
+  arrow: "M4 12h16M14 6l6 6-6 6",
   group: "M3 3h4M3 3v4M21 3h-4M21 3v4M3 21h4M3 21v-4M21 21h-4M21 21v-4M7 7h6v6H7zM11 11h6v6h-6z",
   ungroup: "M4 4h7v7H4zM13 13h7v7h-7z",
+  chartBar: "M4 20h16M7 20v-7M12 20V5M17 20v-10",
+  chartLine: "M4 4v16h16M7 15l4-5 3 3 5-7",
+  chartArea: "M4 20h16V9l-5 4-5-7-6 8z",
+  chartPie: "M12 3a9 9 0 1 0 9 9h-9zM15 3.5a9 9 0 0 1 5.5 5.5H15z",
+  chartDoughnut: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 3v5M20 16l-4.5-2",
+  chartRadar: "M12 3l9 6.5L17.5 20h-11L3 9.5zM12 8l4.5 3-1.5 5H9l-1.5-5z",
+  chartScatter: "M4 4v16h16M8 15h.01M10 9h.01M14 13h.01M16 7h.01M19 11h.01",
+  chartBubble: "M4 4v16h16M9.5 12a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM16 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   table: "M3 5h18v14H3zM3 10h18M3 15h18M9 5v14M15 5v14",
   fitRows: "M3 5h18v14H3zM3 12h18M12 7v3M12 14v3M10 8.5 12 7l2 1.5M10 15.5l2 1.5 2-1.5",
   distributeRows: "M3 4h18v16H3zM3 9.3h18M3 14.7h18",
@@ -120,6 +136,13 @@ export function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGEleme
   return strokeIcon(doc, paths[name], 16);
 }
 
+/** The mark of a field that opens something. */
+export function fieldChevron(doc: Document): SVGSVGElement {
+  const icon = propertyIcon(doc, "chevron");
+  icon.classList.add("pg-chevron");
+  return icon;
+}
+
 /** The keys that do what a control does: a command of the canvas, or a key of another part. */
 export type ControlKeys = CanvasKeyName | KeyPress;
 
@@ -152,7 +175,7 @@ export function iconButton(
   return button;
 }
 
-/** 文字のアイコン（B・I・U・S）。字形そのものが意味を表すので、SVGではなく文字で描く。 */
+/** A letter as an icon, such as B for bold. */
 export function glyph(doc: Document, text: string, style: Partial<CSSStyleDeclaration> = {}): HTMLElement {
   const span = doc.createElement("span");
   span.className = "pg-glyph";
@@ -162,14 +185,14 @@ export function glyph(doc: Document, text: string, style: Partial<CSSStyleDeclar
   return span;
 }
 
-/**
- * selectを値の受け渡しに残したまま、候補をアイコンのラジオボタンで並べる。
- * 既存の変更処理（selectのchange）をそのまま使えるように、選んだときはselectにchangeを送る。
- */
-export function iconSegments(
-  select: HTMLSelectElement,
-  items: Record<string, { icon: PropertyIconName | (() => Node); label: string }>,
-): HTMLElement {
+/** One of the values that icons stand for. */
+export interface SegmentItem {
+  readonly icon: PropertyIconName | (() => Node);
+  readonly label: string;
+}
+
+/** Shows the options of a select as icons. The select stays: it holds the value and sends its change event. */
+export function iconSegments(select: HTMLSelectElement, items: Readonly<Record<string, SegmentItem>>): HTMLElement {
   const doc = select.ownerDocument,
     label = select.getAttribute("aria-label") ?? "";
   const group = doc.createElement("span");
@@ -233,11 +256,10 @@ export function iconToggle(
     input.replaceWith(label);
     label.append(input);
   }
-  for (const node of [...label.childNodes]) if (node.nodeType === 3) node.remove();
   label.className = "pg-toggle";
   const name = input.getAttribute("aria-label") ?? "";
   label.title = tooltip(input.ownerDocument, mixed ? `${name}（混在）` : name, keys);
-  label.append(content);
+  label.replaceChildren(input, content);
   if (mixed) {
     input.checked = false;
     input.indeterminate = true;
@@ -249,63 +271,7 @@ export function iconToggle(
   return label;
 }
 
-/** 入力欄の見出しを短い記号にし、正式な名前はaria-labelとtitleに残す。 */
-export function shortLabel(input: HTMLElement, text: string | Node): void {
-  const label = input.closest("label");
-  if (!label) return;
-  for (const node of [...label.childNodes]) if (node.nodeType === 3) node.remove();
-  label.classList.add("pg-field-inline");
-  label.title = input.getAttribute("aria-label") ?? "";
-  const prefix = input.ownerDocument.createElement("span");
-  prefix.className = "pg-field-prefix";
-  prefix.setAttribute("aria-hidden", "true");
-  prefix.append(text);
-  label.prepend(prefix);
-  if (input instanceof input.ownerDocument.defaultView!.HTMLInputElement && input.type === "number") scrubbable(prefix, input);
-}
-
-/**
- * Figmaと同じく、欄の前の記号を左右にドラッグして数値を変える。2pxごとに1刻み（Shiftで10刻み）。
- * ドラッグ中は input を、離したときに change を送り、キーボードで入力したときと同じ処理で適用する。
- */
-function scrubbable(handle: HTMLElement, input: HTMLInputElement): void {
-  handle.classList.add("pg-scrub");
-  handle.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || input.disabled || input.readOnly) return;
-    const start = Number(input.value);
-    if (!input.value.trim() || !Number.isFinite(start)) return;
-    event.preventDefault();
-    const doc = input.ownerDocument,
-      view = doc.defaultView!;
-    const increment = Number(input.dataset.increment ?? (input.step && input.step !== "any" ? input.step : "1"));
-    const min = input.min === "" ? -Infinity : Number(input.min),
-      max = input.max === "" ? Infinity : Number(input.max);
-    const x = event.clientX;
-    let moved = false;
-    handle.setPointerCapture?.(event.pointerId);
-    const move = (e: PointerEvent) => {
-      const steps = Math.trunc((e.clientX - x) / 2) * (e.shiftKey ? 10 : 1);
-      if (!steps && !moved) return;
-      moved = true;
-      const next = Math.max(min, Math.min(max, Number((start + steps * increment).toPrecision(12))));
-      if (String(next) === input.value) return;
-      input.value = String(next);
-      input.dispatchEvent(new view.Event("input", { bubbles: true }));
-    };
-    const end = () => {
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", end);
-      handle.removeEventListener("pointercancel", end);
-      if (moved && Number(input.value) !== start) input.dispatchEvent(new view.Event("change", { bubbles: true }));
-      else input.focus();
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
-  });
-}
-
-/** 横揃え・縦揃えのアイコン。サイドパネルとバブルで同じものを使う。 */
+/** The ways to align text, for the panel and the bubble. */
 export const TEXT_ALIGN_ITEMS = {
   left: { icon: "textLeft", label: "左揃え" },
   center: { icon: "textCenter", label: "中央揃え" },

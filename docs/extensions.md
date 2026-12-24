@@ -292,31 +292,42 @@ const progressUi: EditorUiExtension = {
       canvas.insertCustomElement(PROGRESS_ID, input);
     },
   },
-  bubble: ({ id }, { selectTab }) => [{ id: "values", label: "Edit values", icon: "edit", run: () => selectTab(id, "style") }],
-  customElement: {
-    version: 1,
-    properties(host, element: CustomElement<ProgressData>, { canvas }) {
-      const fields = new PropertyFields(host, "Progress");
-      fields.input("label", "Label", element.data.label, "text", { wide: true });
-      const percent = fields.input("percent", "Percent", element.data.percent, "number");
-      // fields.onChange skips a change while a field fails validation, such as an empty percent.
-      Object.assign(percent, { required: true, min: "0", max: "100" });
-      fields.onChange(() => {
-        canvas.executeCommand("acme.progress.update", {
-          elementId: element.id,
-          data: { ...element.data, label: fields.value("label"), percent: fields.number("percent") },
-        });
-      });
-    },
+  bubble: ({ id }, { showSection }) => [{ id: "values", label: "Edit values", icon: "edit", run: () => showSection(id, "progress") }],
+  customElement: { version: 1 },
+  sections(element, { canvas }) {
+    const { id, data } = element as CustomElement<ProgressData>;
+    return [
+      {
+        id: "progress",
+        title: "Progress",
+        summary: `${data.percent} %`,
+        open: true,
+        render(host) {
+          const fields = new PropertyFields(host);
+          fields.input("label", "Label", data.label);
+          // fields.onChange skips a change while a field holds no value to apply, such as an empty percent.
+          fields.number("percent", "Percent", data.percent, { min: 0, max: 100 });
+          fields.onChange(() => {
+            canvas.executeCommand("acme.progress.update", {
+              elementId: id,
+              data: { ...data, label: fields.value("label"), percent: fields.stored("percent") },
+            });
+          });
+        },
+      },
+    ];
   },
 };
 ```
 
 - `id` is the ID of the element's extension when the part has `customElement`.
 - `customElement.version` is the data version that the panel edits. `createEditorSdk` throws when no registered extension has the element at this version.
-- `properties` fills the format panel when one of your elements is selected. `PropertyFields` builds fields that look like the rest of the panel. Its `onChange` runs after a field changes, unless that field fails its HTML validation or is a number field without a number. The format panel then says why below the field and keeps what the person typed. For a check of your own, call `showFieldProblem(field, reason)`, and call it with `undefined` once the value is good. When something else fails, call `canvas.showFailure(what, error)`, which shows a notice.
+- `sections` returns the sections that the format panel shows when one of your elements is selected. They come above those that the editor adds for every element: `text` and `paragraph` when the element has text, then `arrange` and `description`. A section has an `id`, a `title`, and a `render` that fills it. `summary` is what stands beside the title, such as the value that holds, so that a person reads it without opening the section. `open` tells whether the section is open until the person closes it. The editor remembers what the person opened and closed, and asks for the sections again after each change. When `render` returns a function, the editor calls it before it draws the section again.
+- A section with the `id` of a built-in one goes to the top of that one, such as one with the ID `arrange` for an extension that places its elements itself. The built-in IDs are listed in [Sections of the format panel](#sections-of-the-format-panel).
+- `PropertyFields` builds fields that look like the rest of the panel. `number` takes and gives a value as the document stores it: name its `unit`, such as `cm`, and the field shows centimeters, steps with the arrow keys, says the range below when a number is outside `min` and `max`, and gives EMU from `stored`. `onChange` runs after a field changes, unless that field holds no value to apply. The panel then says why below the field and keeps what the person typed. For a check of your own, call `showFieldProblem(field, reason)`, and call it with `undefined` once the value is good. When something else fails, call `canvas.showFailure(what, error)`, which shows a notice.
+- When one of these functions throws, the panel says so in the place of that section. The other sections go on working.
 - `insert` adds a button to the toolbar.
-- `bubble` returns the one to three controls that come first in the bubble beside a selected element, the most used first. A control runs something, or opens a list of `options`. Give a `reason` while it cannot be used: the bubble then shows it as disabled with the reason. The bubble adds its own controls for the text, when every text slot of the element has text, and the menu of the element after yours. `selectTab` opens the format panel at a tab.
+- `bubble` returns the one to three controls that come first in the bubble beside a selected element, the most used first. A control runs something, or opens a list of `options`. Give a `reason` while it cannot be used: the bubble then shows it as disabled with the reason. The bubble adds its own controls for the text, when every text slot of the element has text, and the menu of the element after yours. `showSection` selects the element, opens one of its sections and moves the focus there.
 - `keys` adds the keys of your own tool to the key list. Let the tool match its key presses with a `KeyTable`, and give the list the keys of that table, so that both stay the same.
 
 A canvas plugin (`CanvasPlugin` from `@ptica/canvas`) handles input on the canvas and can draw on a layer above the slide. This plugin changes the selected progress bar with the keyboard:
@@ -359,6 +370,18 @@ export const progressEditorExtension = {
   canvas: { plugins: [progressKeys] },
 } satisfies EditorExtension;
 ```
+
+### Sections of the format panel
+
+| What is selected | IDs of the built-in sections |
+|---|---|
+| Text box, shape or line | `page-number`, `fill`, `line`, `line-ends`, `shape`, `text`, `paragraph`, `text-box`, `arrange`, `description` |
+| Image | `image`, `line`, `arrange`, `description` |
+| Table or its cells | `table`, `cell`, `borders`, `text`, `paragraph`, `rows-and-columns`, `arrange`, `description` |
+| Group | `children`, `arrange`, `description` |
+| Several elements | `fill`, `line`, `text`, `paragraph`, `arrange` |
+
+An element has only the sections that apply to it. `hiddenSections` leaves out those that your extension decides itself, such as `arrange` for an item that the layout of its group places.
 
 ## Register the extension in a host
 

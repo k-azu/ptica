@@ -157,8 +157,16 @@ it.each([
 
 it("names colors, text sizes, corners and shadows in the token table alone", () => {
   // What stands for the content of a slide keeps its color in every theme: the checkerboard behind a color that lets
-  // the slide through, a search hit and the grid. The shade behind a dialog and a mask are black in every theme too.
-  const content = [".pg-find-hit", ".pg-gradient-track", ".ptica-editor .pg-color-control input[data-color-alpha]"];
+  // the slide through, a search hit, the grid and where a color is made. The shade behind a dialog and a mask are black in
+  // every theme too.
+  const content = [
+    ".pg-find-hit",
+    ".pg-gradient-track",
+    ".pg-color-sample",
+    ".pg-color-area",
+    ".pg-color-hue",
+    ":is(.pg-color-area, .pg-color-hue) > i",
+  ];
   const shade = /::backdrop$|^\.pg-slide-markers\[data-overflow|^\.ptica-editor \.pg-primary:hover/;
   const table = /^(\.pg-theme|body\.vscode-[\w-]+ \.pg-theme.*|body\.vscode-dark \.pg-theme, \.pg-presentation)$/;
   const found = [...rules(canvasCss), ...rules(editorCss)]

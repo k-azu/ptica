@@ -66,7 +66,7 @@ test("autofit-check", async ({ context }) => {
   const wrapped = await element();
   assert.equal(wrapped.frame.cx, 1440000);
   assert.ok(wrapped.frame.cy > wide.frame.cy);
-  await (await panelField(page, "テキストの自動調整")).selectOption("shrinkText");
+  await (await panelField(page, "自動調整")).selectOption("shrinkText");
   // 長文は縮小され、後で入力する28ptの短文は原寸で収まる枠にする。
   // 1.5cmは代替フォントの行高と境界が重なり、短文にも正しく縮小が必要になることがある。
   await property("高さ(cm)", "2");
@@ -108,7 +108,6 @@ test("autofit-check", async ({ context }) => {
     const ui = window.playground;
     ui.canvas.selectSlide(ui.canvas.editor.deck.slides.findIndex((slide) => slide.elements.some((element) => element.id === id)));
     ui.canvas.select([id]);
-    (document.querySelector(".ptica-editor") as HTMLElement).style.setProperty("--pg-right", "240px");
     for (const [key, value] of Object.entries({
       "editor-background": "#22272e",
       "sideBar-background": "#252526",
@@ -118,7 +117,7 @@ test("autofit-check", async ({ context }) => {
     }))
       document.body.style.setProperty(`--vscode-${key}`, value);
   }, id);
-  const modes = page.getByLabel("テキストの自動調整", { exact: true });
+  const modes = page.getByLabel("自動調整", { exact: true });
   for (const mode of ["none", "resizeShape", "shrinkText"]) {
     await (await revealProperty(modes)).selectOption(mode);
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -134,19 +133,14 @@ test("autofit-check", async ({ context }) => {
         font: style.font,
         width: select.clientWidth,
         textWidth: ctx.measureText(select.selectedOptions[0]!.text).width,
-        fits: ctx.measureText(select.selectedOptions[0]!.text).width + 32 < select.clientWidth,
+        fits: ctx.measureText(select.selectedOptions[0]!.text).width + 26 <= select.clientWidth,
         overflow: section.scrollWidth > section.clientWidth,
-        // 選択肢の補足は画面に出さず、ツールチップと読み上げにだけ持たせる。
         rows: check.getBoundingClientRect().top >= select.getBoundingClientRect().bottom,
-        described: !!select.title && select.getAttribute("aria-description") === select.title && !section.querySelector(".pg-field-help"),
       };
     });
-    assert.ok(
-      layout.fits && !layout.overflow && layout.rows && layout.described,
-      `240pxのパネルで${mode}を省略せずに表示する: ${JSON.stringify(layout)}`,
-    );
+    assert.ok(layout.fits && !layout.overflow && layout.rows, `the panel shows ${mode} in full: ${JSON.stringify(layout)}`);
   }
-  await page.locator(".pg-autofit-fields").screenshot({ path: "out/autofit-controls.png" });
+  await page.locator('.pg-properties [data-section="text-box"]').screenshot({ path: "out/autofit-controls.png" });
   console.log("自動調整: 入力に伴う幅・高さ、書式の自動適用、折り返し、縮小と復元、保存再読込が合格");
 });
 

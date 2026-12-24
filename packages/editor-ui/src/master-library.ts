@@ -505,9 +505,8 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   const themeButton = button("配色・フォント", () => {
     const source = selected();
     if (source && "masterId" in source) select(source.masterId);
-    // 配色・フォントは原本編集の「テーマ」の範囲にある。
     child?.showScope("document");
-    host.querySelector<HTMLElement>('.pg-properties [data-section="theme"]')?.scrollIntoView({ block: "nearest" });
+    child?.showSection("theme-colors");
   });
   themeButton.className = "pg-master-theme";
   finish.append(
@@ -650,7 +649,7 @@ export function openLayoutPicker(root: HTMLElement, options: Options, insertionI
   }
   if (!current.deck.masterLayouts?.length) {
     const empty = doc.createElement("p");
-    empty.textContent = "この文書にはレイアウトがありません。「マスター編集」で追加してください。";
+    empty.textContent = "この文書にはレイアウトがありません。「マスターを編集」で追加してください。";
     dialog.append(empty);
   }
   dialog.append(button("閉じる", () => dialog.close()));

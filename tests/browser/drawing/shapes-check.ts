@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createEmptyDeck, createSlide, type ShapeElement } from "@ptica/extension-office/model";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
-import { panelField } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 import { deck as shapes } from "../../visual/shapes-deck.ts";
 
@@ -26,7 +25,7 @@ test("shapes-check", async ({ context }) => {
   assert.equal(await page.locator(".pg-shape-gallery button").count(), 188);
   assert.equal(await page.locator(".pg-shape-gallery select").count(), 0);
   await page.screenshot({ path: "out/shape-gallery.png" });
-  await (await panelField(page, "図形を検索")).fill("右矢印");
+  await page.getByLabel("図形を検索", { exact: true }).fill("右矢印");
   await page.getByRole("button", { name: "右矢印を挿入", exact: true }).click();
   const current = () => page.evaluate(() => window.playground.canvas.editor.drawingDeck());
   assert.equal(((await current()).slides[0]!.elements[0] as ShapeElement).geometry, "rightArrow");
@@ -36,8 +35,8 @@ test("shapes-check", async ({ context }) => {
   await page.getByRole("button", { name: "やり直す", exact: true }).click();
   assert.equal((await current()).slides[0]!.elements.length, 1);
   await menu.click();
-  await (await panelField(page, "図形を検索")).fill("cloud");
-  await (await panelField(page, "図形を検索")).press("ArrowDown");
+  await page.getByLabel("図形を検索", { exact: true }).fill("cloud");
+  await page.getByLabel("図形を検索", { exact: true }).press("ArrowDown");
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "雲を挿入");
   await page.keyboard.press("Enter");
   assert.equal(((await current()).slides[0]!.elements.at(-1) as ShapeElement).geometry, "cloud");

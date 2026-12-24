@@ -3,7 +3,7 @@ import { createEmptyDeck, createFrame, createShape, createSlide, type ShapeEleme
 import { expect, it } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
 
-it("黄色いハンドルと数値入力を表示し、変更・リセット・Undoを行える", () => {
+it("changes the outline by a handle on the slide or a number in the panel, puts it back, and undoes both", async () => {
   const deck = createEmptyDeck(),
     root = document.createElement("div");
   deck.slides.push(createSlide("s", [createShape("r", "roundRect", createFrame(0, 0, 2000000, 1000000))]));
@@ -12,13 +12,18 @@ it("黄色いハンドルと数値入力を表示し、変更・リセット・U
   try {
     ui.canvas.select(["r"]);
     expect(root.querySelector('[data-handle="adjust:0"]')).not.toBeNull();
-    const field = root.querySelector<HTMLInputElement>('[aria-label="角丸半径(短辺の%)"]')!;
-    expect(field.min).toBe("0");
-    expect(field.max).toBe("50");
-    field.value = "25";
-    field.dispatchEvent(new Event("change", { bubbles: true }));
+    const field = root.querySelector<HTMLInputElement>('.pg-properties [aria-label="角の丸み"]')!;
+    const type = (value: string) => {
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    type("60");
+    expect(root.querySelector(".pg-field-problem")!.textContent).toBe("0〜50 % の範囲で入力してください");
+    type("25");
     expect((ui.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).adjustments).toEqual({ adj: 25000 });
-    const reset = [...root.querySelectorAll("button")].find((b) => b.textContent === "図形の調整をリセット")!;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const reset = [...root.querySelectorAll("button")].find((b) => b.textContent === "形を元に戻す")!;
     reset.click();
     expect((ui.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).adjustments).toEqual({});
     ui.canvas.undo();
@@ -30,7 +35,7 @@ it("黄色いハンドルと数値入力を表示し、変更・リセット・U
     root.remove();
   }
 });
-it("調整がない図形にはハンドル・数値欄を表示しない", () => {
+it("shows neither a handle nor a number for a shape without adjustments", () => {
   const deck = createEmptyDeck(),
     root = document.createElement("div");
   deck.slides.push(createSlide("s", [createShape("r", "rect", createFrame(0, 0, 2000000, 1000000))]));
@@ -39,7 +44,7 @@ it("調整がない図形にはハンドル・数値欄を表示しない", () =
   try {
     ui.canvas.select(["r"]);
     expect(root.querySelector('[data-handle^="adjust:"]')).toBeNull();
-    expect(root.textContent).not.toContain("図形の調整をリセット");
+    expect(root.querySelector('[data-section="shape"]')).toBeNull();
   } finally {
     ui.dispose();
     root.remove();

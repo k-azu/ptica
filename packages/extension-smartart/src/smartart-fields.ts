@@ -3,13 +3,13 @@ import { iconButton, PropertyFields, type PropertyIconName } from "@ptica/editor
 import { readSmartArt } from "./binding.ts";
 import { deleteSmartArtNode, insertSmartArtNode, moveSmartArtNode } from "./smartart.ts";
 
-/** データ点の編集。表示上の図形を手動で並べる操作とは別に、グラフの順序と自動配置を更新する。 */
+/** The items of a diagram. A change of their order moves their shapes, which the layout places. */
 export function smartArtFields(
   parent: HTMLElement,
   group: GroupElement,
   deck: () => Deck,
   apply: (run: () => Operation[], label: string) => void,
-  editStyle?: (id: string, tab: "style" | "text") => void,
+  editStyle?: (id: string, section: "fill" | "text") => void,
 ): void {
   const art = readSmartArt(group);
   if (!art) return;
@@ -18,50 +18,31 @@ export function smartArtFields(
     doc.defaultView!.requestAnimationFrame(() => {
       const current = locateElement(deck(), group.id)?.element;
       const target = modelId ?? (current?.type === "group" ? readSmartArt(current)?.nodes.at(-1)?.modelId : undefined);
-      // 並び替えで番号が変わっても同じ項目を追う。別の図へ選択が移っていればフォーカスを奪わない。
+      // Follow the item, whose number a move changes. Once another diagram is selected, leave the focus where it is.
       [...doc.querySelectorAll<HTMLTextAreaElement>("textarea[data-smart-art-node]")]
         .find((field) => field.dataset.smartArtNode === target && field.dataset.smartArtGroup === group.id)
         ?.focus();
     });
   };
-  const header = new PropertyFields(parent, "SmartArt");
-  const count = doc.createElement("span");
-  count.className = "pg-field-help";
-  count.textContent = `${art.nodes.length} / ${art.layout.maxChildren} 項目`;
-  const heading = header.heading!;
-  heading.classList.add("pg-section-head");
-  heading.append(count);
   for (const [i, node] of art.nodes.entries()) {
-    const fields = new PropertyFields(parent, `項目${i + 1}`);
+    const fields = new PropertyFields(parent);
     const body = getTextBody(deck(), node.textId);
     const text = body.paragraphs.map((p) => p.inlines.map((r) => (r.type === "text" ? r.text : "\n")).join("")).join("\n");
-    const input = fields.textarea("text", `SmartArtの項目${i + 1}`, text, { rows: 3, wide: true, caption: "本文" });
+    const input = fields.textarea("text", `SmartArtの項目${i + 1}`, text, { rows: 2, caption: `項目${i + 1}` });
     input.dataset.smartArtNode = node.modelId;
     input.dataset.smartArtGroup = group.id;
     input.addEventListener("change", () =>
       apply(() => setPlainText(deck(), { elementId: node.textId }, input.value), "SmartArtの本文を変更"),
     );
-    if (editStyle) {
-      const styles = doc.createElement("div");
-      styles.className = "pg-button-row";
-      for (const [text, id, tab] of [
-        ["図形の書式", node.shapeId, "style"],
+    const bar = fields.row("", () => {
+      for (const [text, id, section] of [
+        ["図形の書式", node.shapeId, "fill"],
         ["文字の書式", node.textId, "text"],
-      ] as const) {
-        const control = doc.createElement("button");
-        control.type = "button";
-        control.className = "pg-link-button";
-        control.textContent = text;
-        control.setAttribute("aria-label", `項目${i + 1}の${text}`);
-        control.onclick = () => editStyle(id, tab);
-        styles.append(control);
-      }
-      fields.parent.append(styles);
-    }
-    const actions = doc.createElement("div");
-    actions.className = "pg-icon-row";
-    actions.setAttribute("role", "group");
-    actions.setAttribute("aria-label", `項目${i + 1}の操作`);
+      ] as const)
+        if (editStyle) fields.link(text, () => editStyle(id, section)).setAttribute("aria-label", `項目${i + 1}の${text}`);
+    });
+    bar.classList.add("pg-row-links");
+    bar.setAttribute("aria-label", `項目${i + 1}の操作`);
     const button = (name: string, icon: PropertyIconName, disabled: boolean, run: () => Operation[], focusId = node.modelId) => {
       const control = iconButton(doc, name, icon, () => {
         apply(run, name);
@@ -69,7 +50,7 @@ export function smartArtFields(
       });
       control.className = "pg-icon-action";
       control.disabled = disabled;
-      actions.append(control);
+      bar.querySelector(".pg-row-fields")!.append(control);
     };
     button(`項目${i + 1}を上へ`, "arrowUp", i === 0, () => moveSmartArtNode(deck(), group.id, node.modelId, i - 1));
     button(`項目${i + 1}を下へ`, "arrowDown", i === art.nodes.length - 1, () => moveSmartArtNode(deck(), group.id, node.modelId, i + 1));
@@ -80,10 +61,9 @@ export function smartArtFields(
       () => deleteSmartArtNode(deck(), group.id, node.modelId),
       (art.nodes[i + 1] ?? art.nodes[i - 1])?.modelId,
     );
-    fields.parent.append(actions);
   }
   const add = new PropertyFields(parent);
-  const addButton = add.button("SmartArtの項目を追加", () => {
+  const addButton = add.link("項目を足す", () => {
     apply(() => {
       let number = 1;
       while (locateElement(deck(), `smartart-item-${number}-shape`) || locateElement(deck(), `smartart-item-${number}-text`)) number++;
@@ -92,4 +72,5 @@ export function smartArtFields(
     focusItem();
   });
   addButton.disabled = art.nodes.length >= art.layout.maxChildren;
+  if (addButton.disabled) addButton.title = `この図の項目は${art.layout.maxChildren}個までです`;
 }

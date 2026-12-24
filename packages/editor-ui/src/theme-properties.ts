@@ -1,58 +1,56 @@
 import type { FontChoiceOptions } from "@ptica/canvas";
 import type { Theme } from "@ptica/core/engine";
-import { THEME_COLOR_LABELS } from "./color-picker.ts";
+import { THEME_COLOR_LABELS } from "./color-field.ts";
 import { PropertyFields } from "./property-fields.ts";
 
-/**
- * 配色とフォント。適用先は範囲の階層（文書・マスター）で示すので、ここでは説明文を置かない。
- * 色の見本を並べ、フォントは見出し・本文を先に見せる。テーマ名は詳細に入れる。
- */
-export function themeProperties(
-  parent: HTMLElement,
-  theme: Theme,
-  /** Applies an edit to the theme as it is at that moment, which can be newer than the one the fields show. */
-  apply: (edit: (theme: Theme) => Theme) => void,
-  title = "配色・フォント",
-  fonts: FontChoiceOptions = {},
-): void {
-  const fields = new PropertyFields(parent, title, fonts);
-  fields.parent.dataset.section = "theme";
-  // 配色は見本を並べ、名前はツールチップと読み上げに持たせる（12色を2列で並べると縦に長くなる）。
-  const colors = parent.ownerDocument.createElement("div");
-  colors.className = "pg-theme-colors";
-  colors.setAttribute("role", "group");
+/** Applies an edit to the theme as it is at that moment, which can be newer than the one the fields show. */
+type ApplyTheme = (edit: (theme: Theme) => Theme) => void;
+
+/** The colors of the theme as samples, which name themselves in a tooltip and to a screen reader. */
+export function themeColorFields(parent: HTMLElement, theme: Theme, apply: ApplyTheme): void {
+  const fields = new PropertyFields(parent);
+  const colors = fields.row("", () => {
+    for (const [key, value] of Object.entries(theme.colors))
+      fields.color(key, THEME_COLOR_LABELS[key as keyof Theme["colors"]], { kind: "rgb", value }, theme, { opaque: true });
+  });
+  colors.classList.add("pg-theme-colors");
   colors.setAttribute("aria-label", "配色");
-  fields.parent.append(colors);
-  for (const [key, value] of Object.entries(theme.colors)) {
-    const label = THEME_COLOR_LABELS[key as keyof Theme["colors"]];
-    const wrap = fields.input(key, label, `#${value}`, "color").closest("label")!;
-    for (const node of [...wrap.childNodes]) if (node.nodeType === 3) node.remove();
-    wrap.title = label;
-    wrap.classList.add("pg-theme-swatch");
-    colors.append(wrap);
-  }
-  for (const role of ["major", "minor"] as const)
-    for (const script of ["latin", "eastAsian"] as const)
-      fields.font(
-        `${role}.${script}`,
-        `${role === "major" ? "見出し" : "本文"} ${script === "latin" ? "欧文" : "日本語"}フォント`,
-        theme.fonts[role][script],
-      );
-  fields.details("テーマの詳細", "themeDetails");
-  fields.input("name", "テーマ名", theme.name);
-  fields.onChange(() => apply(edit));
-  const edit = (own: Theme): Theme => {
-    const next: Theme = {
-      ...own,
-      colors: { ...own.colors },
-      fonts: { major: { ...own.fonts.major }, minor: { ...own.fonts.minor } },
-    };
-    if (fields.dirty.has("name")) next.name = fields.value("name");
-    for (const key of Object.keys(next.colors) as (keyof Theme["colors"])[])
-      if (fields.dirty.has(key)) next.colors[key] = fields.value(key).slice(1).toUpperCase();
-    for (const role of ["major", "minor"] as const)
-      for (const script of ["latin", "eastAsian"] as const)
-        if (fields.dirty.has(`${role}.${script}`)) next.fonts[role][script] = fields.value(`${role}.${script}`);
-    return next;
-  };
+  fields.onChange(() =>
+    apply((own) => {
+      const next = { ...own.colors };
+      for (const key of Object.keys(next) as (keyof Theme["colors"])[])
+        if (fields.dirty.has(key)) next[key] = fields.value(key).slice(1).toUpperCase();
+      return { ...own, colors: next };
+    }),
+  );
+}
+
+export const themeFontSummary = ({ fonts }: Theme): string => [...new Set([fonts.major.eastAsian, fonts.minor.eastAsian])].join("・");
+
+const ROLES = [
+  ["major", "見出し"],
+  ["minor", "本文"],
+] as const;
+/** The fonts of headings and of the text. One field changes both scripts until they have fonts of their own. */
+export function themeFontFields(parent: HTMLElement, theme: Theme, apply: ApplyTheme, fonts: FontChoiceOptions = {}): void {
+  const fields = new PropertyFields(parent, undefined, fonts);
+  const split = ROLES.some(([role]) => theme.fonts[role].latin !== theme.fonts[role].eastAsian);
+  for (const [role, name] of ROLES)
+    fields.font(`${role}.eastAsian`, `${name} 日本語フォント`, theme.fonts[role].eastAsian, { caption: name });
+  if (!split) fields.details("欧文を分ける", "latinFonts");
+  for (const [role, name] of ROLES)
+    fields.font(`${role}.latin`, `${name} 欧文フォント`, theme.fonts[role].latin, { caption: `${name}欧文` });
+  fields.onChange(() =>
+    apply((own) => {
+      const next = { major: { ...own.fonts.major }, minor: { ...own.fonts.minor } };
+      for (const [role] of ROLES) {
+        if (fields.dirty.has(`${role}.eastAsian`)) {
+          next[role].eastAsian = fields.value(`${role}.eastAsian`);
+          if (!split) next[role].latin = next[role].eastAsian;
+        }
+        if (fields.dirty.has(`${role}.latin`)) next[role].latin = fields.value(`${role}.latin`);
+      }
+      return { ...own, fonts: next };
+    }),
+  );
 }

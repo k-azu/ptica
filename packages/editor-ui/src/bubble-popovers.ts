@@ -1,5 +1,6 @@
-// The contents that several popovers of the bubble have in common: values and options to choose from, and actions.
-import { iconButton, iconSegments, type PropertyIconName } from "./icon-controls.ts";
+// The contents that several popovers of the bubble have in common: icons of which one holds, and actions.
+import { iconButton, type SegmentItem } from "./icon-controls.ts";
+import { PropertyFields } from "./property-fields.ts";
 import type { IconItem } from "./table-properties.ts";
 
 /** Moves the focus between the buttons of a list or a grid, in the order of the document. */
@@ -25,71 +26,16 @@ function part(host: HTMLElement, className: string, role: string, label: string)
   return node;
 }
 
-export interface BubbleOption {
-  readonly value: string;
-  readonly label: string;
-  readonly picture?: (doc: Document) => Node;
-}
-
-/** Options of which one holds. No option is chosen when value is undefined. */
-export function optionList(
-  host: HTMLElement,
-  label: string,
-  options: readonly BubbleOption[],
-  value: string | undefined,
-  choose: (value: string) => void,
-): void {
-  const list = part(host, "pg-bubble-list", "listbox", label);
-  for (const option of options) {
-    const button = list.ownerDocument.createElement("button");
-    button.type = "button";
-    button.setAttribute("role", "option");
-    button.setAttribute("aria-selected", String(option.value === value));
-    if (option.picture) button.append(option.picture(list.ownerDocument));
-    button.append(option.label);
-    button.onclick = () => choose(option.value);
-    list.append(button);
-  }
-}
-
-/** Numbers that are used often, below the field for any other. */
-export function valueGrid(
-  host: HTMLElement,
-  label: string,
-  values: readonly number[],
-  value: number | undefined,
-  choose: (value: number) => void,
-): void {
-  const grid = part(host, "pg-bubble-values", "listbox", label);
-  for (const number of values) {
-    const button = grid.ownerDocument.createElement("button");
-    button.type = "button";
-    button.setAttribute("role", "option");
-    button.setAttribute("aria-selected", String(number === value));
-    button.textContent = String(number);
-    button.onclick = () => choose(number);
-    grid.append(button);
-  }
-}
-
 /** Icons of which one is pressed, as in the panel. None is when value is undefined. */
 export function segments<T extends string>(
   host: HTMLElement,
   label: string,
-  items: Readonly<Record<T, { icon: PropertyIconName | (() => Node); label: string }>>,
+  items: Readonly<Record<T, SegmentItem>>,
   value: T | undefined,
   choose: (value: T) => void,
 ): void {
-  const select = host.ownerDocument.createElement("select");
-  select.setAttribute("aria-label", label);
-  for (const key of Object.keys(items)) {
-    const option = host.ownerDocument.createElement("option");
-    option.value = option.textContent = key;
-    select.append(option);
-  }
-  select.value = value ?? "";
-  host.append(select);
-  iconSegments(select, items);
+  const fields = new PropertyFields(host);
+  const select = fields.segments(label, label, items, value);
   select.addEventListener("change", () => choose(select.value as T));
 }
 

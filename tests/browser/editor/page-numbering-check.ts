@@ -42,29 +42,30 @@ test("page-numbering-check", async ({ context }) => {
   await openSettings(".pg-thumb");
   // The settings are in the panel beside the slide, where the number on it stays in view.
   const field = (label: string) => page.getByLabel(label, { exact: true });
+  const slideNumber = page.locator('.pg-properties [data-scope="slide"]').getByRole("checkbox", { name: "ページ番号", exact: true });
   assert.equal(await page.getByRole("dialog").count(), 0, "モーダルで隠さない");
   const scope = (name: "document" | "slide") => page.locator(`.pg-scope-bar button[data-scope="${name}"]`).click();
   // 文書で番号を使っていない間は、スライドの範囲に欄を出さず、文書の設定へ移るボタンを置く。
   await scope("slide");
-  assert.equal(await field("このスライドに番号を表示").count(), 0, "文書の番号が無効な間はスライドの欄を出さない");
+  assert.equal(await slideNumber.count(), 0, "文書の番号が無効な間はスライドの欄を出さない");
   await page.getByRole("button", { name: "ページ番号を設定", exact: true }).click();
   await page.getByRole("button", { name: "表紙の番号を隠し、2枚目を1にする", exact: true }).click();
   assert.equal(await field("1枚目の番号").inputValue(), "0");
   assert.match((await page.locator('[data-section="page-numbering"]').textContent())!, /1枚目: なし \/ 2枚目: 1/);
   await scope("slide");
-  assert.equal(await field("このスライドに番号を表示").isChecked(), false);
-  await field("このスライドに番号を表示").check();
+  assert.equal(await slideNumber.isChecked(), false);
+  await slideNumber.check();
   assert.equal(await page.locator('.pg-canvas [data-element-id*="page-number"]').count(), 1);
   await scope("document");
-  await field("ページ番号を表示").uncheck();
+  await field("ページ番号を付ける").uncheck();
   assert.equal(await page.locator('.pg-canvas [data-element-id*="page-number"]').count(), 0);
-  await field("ページ番号を表示").check();
+  await field("ページ番号を付ける").check();
   assert.equal(await page.locator('.pg-canvas [data-element-id*="page-number"]').count(), 1);
   await field("1枚目の番号").fill("5");
   await field("1枚目の番号").press("Tab");
   assert.match((await page.locator('.pg-canvas [data-element-id*="page-number"]').textContent())!, /5/);
   await page.getByRole("button", { name: "表紙の番号を隠し、2枚目を1にする", exact: true }).click();
-  assert.equal(await page.getByRole("button", { name: "表紙の番号を隠し、2枚目を1にする（設定済み）", exact: true }).isDisabled(), true);
+  assert.equal(await page.getByRole("button", { name: "表紙の番号を隠し、2枚目を1にする", exact: true }).count(), 0);
   await page.screenshot({ path: "out/page-numbering-settings.png", fullPage: true });
   const result = await page.evaluate(async () => {
     const ui = window.playground;
@@ -104,7 +105,7 @@ test("page-numbering-check", async ({ context }) => {
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());
   await pinSlideSidebar(page);
   await openSettings(".pg-slides");
-  assert.equal(await page.getByRole("button", { name: "表紙の番号を隠し、2枚目を1にする", exact: true }).isDisabled(), true);
-  assert.equal(await page.getByLabel("このスライドに番号を表示", { exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "表紙の番号を隠し、2枚目を1にする", exact: true }).count(), 0);
+  assert.equal(await slideNumber.count(), 0);
   console.log(JSON.stringify({ slides: 40, medianMs: median, sameDom: result.sameDom, protectedText: result.protectedText, saved: true }));
 });

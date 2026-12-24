@@ -78,7 +78,7 @@ it("draws the pen on edges of the whole table and removes a line that is already
   // Changing the pen changes no border, and the edges no longer have the pen's line.
   const before = table();
   await change(control(panel(root), "罫線の太さ(pt)"), "3");
-  await change(control<HTMLSelectElement>(panel(root), "罫線の種類の値"), "sysDot");
+  await change(control<HTMLSelectElement>(panel(root), "罫線の種類"), "sysDot");
   expect(table()).toEqual(before);
   expect(pressed(panel(root))).toEqual([]);
 

@@ -5,12 +5,10 @@ import {
   applyColorEdit,
   applyFillEdit,
   applyTablePreset,
-  type Color,
   EMU_PER_POINT,
   type Fill,
   locateElement,
   type PaintEdit,
-  resolveColor,
   sameJson,
   setTableCellSize,
   TABLE_BORDER_DASHES,
@@ -24,13 +22,12 @@ import {
   themedDeck,
   wholeTableRange,
 } from "@ptica/core/engine";
-import { colorEdit, enableColorAlpha, markColorMixed } from "./color-picker.ts";
+import { attachPaint, colorEdit, type PaintSource } from "./color-field.ts";
+import { convertFill } from "./fill-kinds.ts";
+import { DEFAULT_SHAPE_FILL } from "./fill-properties.ts";
 import { iconButton, type PropertyIconName } from "./icon-controls.ts";
-import { linePicker } from "./line-picker.ts";
-import { propertyNumber } from "./property-controls.ts";
+import { dashPicture, LINE_DASHES, WIDTH_ITEMS } from "./line-properties.ts";
 import { PropertyFields } from "./property-fields.ts";
-import { LINE_DASHES } from "./shape-properties.ts";
-import { EMU_PER_CM } from "./units.ts";
 
 /** The table as it is now. The one that a control was drawn from can be older. */
 function currentTable(canvas: SlideCanvas, id: string): TableElement | undefined {
@@ -38,9 +35,9 @@ function currentTable(canvas: SlideCanvas, id: string): TableElement | undefined
   return element?.type === "table" ? element : undefined;
 }
 
-/** Style tab: the table preset, and the fill and borders of the selected cells, or of every cell when none are selected. */
-export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table: TableElement, pen: TableBorderPen): void {
-  const fields = new PropertyFields(parent, "表");
+/** Gives the whole table one of the looks that Ptica has. The table does not keep which one it was. */
+export function tablePresetField(parent: HTMLElement, canvas: SlideCanvas, table: TableElement): void {
+  const fields = new PropertyFields(parent);
   fields.select(
     "preset",
     "表の書式",
@@ -49,32 +46,41 @@ export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table
       ["header", "見出し付き"],
       ["banded", "見出しと縞模様"],
     ],
-    "header",
+    "",
+    { caption: "書式", unlisted: "選んで付ける" },
   );
   fields.onChange(() =>
     canvas.editStructure(() => applyTablePreset(canvas.editor.deck, table.id, fields.value("preset") as "plain" | "header" | "banded"), {
       label: "表の書式",
     }),
   );
-  const cells = new PropertyFields(parent, "セル");
+}
+
+/** The fill of the selected cells, or of every cell when none are selected. */
+export function cellFillField(parent: HTMLElement, canvas: SlideCanvas, table: TableElement): void {
+  const fields = new PropertyFields(parent);
+  const deck = themedDeck(canvas.editor.drawingDeck(), canvas.state.slideId);
   const fills = cellFills(canvas, table);
   const fill = fills[0]!;
-  const input = cells.input("cellFill", "セルの塗りの色", fill.kind === "solid" ? hexColor(canvas, fill.color) : "#ffffff", "color", {
-    caption: "塗りの色",
+  const input = fields.color("cellFill", "セルの塗りの色", fill.kind === "solid" ? fill.color : undefined, deck.theme, {
+    caption: "塗り",
+    mixed: fills.length > 1,
   });
-  input.dataset.colorNone = "塗りなし";
-  if (fill.kind === "none") input.dataset.empty = "true";
-  enableColorAlpha(input, fill.kind === "solid" ? fill.color : undefined);
-  if (fills.length > 1) markColorMixed(input);
-  cells.onChange((event) => {
+  attachPaint(input, cellFillSource(canvas, table.id, fill));
+  fields.onChange((event) => {
     const edit = colorEdit(event, input);
     if (edit) editCellFill(canvas, table.id, edit);
   });
-  tableBorderFields(new PropertyFields(parent, "罫線"), canvas, table, pen);
 }
-
-const hexColor = (canvas: SlideCanvas, color: Color) =>
-  `#${resolveColor(color, themedDeck(canvas.editor.deck, canvas.state.slideId).theme)}`;
+/** What the color popover offers for the fill of cells, which PowerPoint fills with one color or none here. */
+export const cellFillSource = (canvas: SlideCanvas, tableId: string, fill: Fill): PaintSource => ({
+  kind: fill.kind,
+  kinds: ["none", "solid"],
+  choose: (kind) =>
+    canvas.tables.setCellStyle(tableId, (cell) => ({
+      fill: kind === "none" ? { kind } : cell.fill.kind === "none" ? DEFAULT_SHAPE_FILL : convertFill(cell.fill, kind),
+    })),
+});
 
 /** Changes the fill of the selected cells, or of every cell when none are selected. */
 export function editCellFill(canvas: SlideCanvas, tableId: string, edit: PaintEdit): void {
@@ -140,7 +146,7 @@ export class TableBorderPen {
 /** The widest table border, in points. PPTX writes each side as a:lnL and the like, whose ST_LineWidth allows 20116800 EMU. */
 const MAX_BORDER_POINTS = 20116800 / EMU_PER_POINT;
 
-const TABLE_DASHES = TABLE_BORDER_DASHES.map((dash) => [dash, LINE_DASHES.find(([value]) => value === dash)?.[1] ?? dash] as const);
+const TABLE_DASHES = LINE_DASHES.filter(([dash]) => (TABLE_BORDER_DASHES as readonly string[]).includes(dash));
 
 /**
  * Border fields, as in PowerPoint: the color, width and dash of the line to draw, then buttons that draw it on edges of
@@ -157,22 +163,16 @@ export function tableBorderFields(
   const doc = fields.parent.ownerDocument;
   const range = canvas.tables.formatRange(table);
   const line = pen.line(table, range);
-  const color = fields.input("borderColor", "罫線の色", hexColor(canvas, line.color), "color", { caption: "色" });
-  enableColorAlpha(color, line.color);
-  const width = fields.input("borderWidth", "罫線の太さ(pt)", line.width / EMU_PER_POINT, "number", { caption: "太さ(pt)" });
-  width.min = "0.25";
-  width.max = String(MAX_BORDER_POINTS);
-  const dash = fields.select("borderDash", "罫線の種類", TABLE_DASHES, line.dash, { caption: "種類" });
-  dash.closest("label")!.classList.add("pg-field-wide");
-  linePicker(dash, "dash");
+  const { theme } = themedDeck(canvas.editor.drawingDeck(), canvas.state.slideId);
+  const color = fields.color("borderColor", "罫線の色", line.color, theme, { caption: "色" });
+  fields.row("太さ・種類", () => {
+    fields.number("borderWidth", "罫線の太さ(pt)", line.width, { unit: "pt", min: 0.25, max: MAX_BORDER_POINTS, list: WIDTH_ITEMS });
+    fields.select("borderDash", "罫線の種類", TABLE_DASHES, line.dash, { picture: dashPicture });
+  });
 
   const cells = new Map(table.cells.map((cell) => [cell.id, cell]));
   const bordersOn = (target: TableBorderTarget) =>
     tableBorderSides(table, range, target).map(({ cellId, side }) => cells.get(cellId)!.borders[side]);
-  const row = doc.createElement("div");
-  row.className = "pg-field pg-field-wide pg-border-draw";
-  const caption = doc.createElement("span");
-  caption.textContent = "位置";
   const grid = doc.createElement("div");
   grid.className = "pg-border-targets";
   grid.setAttribute("role", "group");
@@ -203,8 +203,7 @@ export function tableBorderFields(
     }
     grid.append(button);
   }
-  row.append(caption, grid);
-  fields.parent.append(row);
+  fields.row("位置", () => fields.append(grid));
 
   fields.onChange((event) => {
     const own = currentTable(canvas, table.id);
@@ -212,53 +211,42 @@ export function tableBorderFields(
     const currentRange = canvas.tables.formatRange(own);
     const edit = colorEdit(event, color);
     if (edit && edit.kind !== "none") pen.change(own, currentRange, { color: applyColorEdit(pen.line(own, currentRange).color, edit) });
-    else if (event.target === width) {
-      // A width the document cannot store would make every button fail, so the pen keeps its width instead.
-      const points = width.value.trim() ? propertyNumber(width) : Number.NaN;
-      if (Number.isFinite(points) && points > 0 && points <= MAX_BORDER_POINTS)
-        pen.change(own, currentRange, { width: Math.round(points * EMU_PER_POINT) });
-    } else if (event.target === dash) pen.change(own, currentRange, { dash: dash.value as TableLine["dash"] });
+    else if (fields.dirty.has("borderWidth")) pen.change(own, currentRange, { width: fields.stored("borderWidth") });
+    else if (fields.dirty.has("borderDash")) pen.change(own, currentRange, { dash: fields.value("borderDash") as TableLine["dash"] });
+    fields.dirty.clear();
     penChanged?.();
   });
 }
 
-/** The rows and columns of the arrange tab. Where the host shows no bubble, the operations on them are here too. */
-export function tablePropertyFields(parent: HTMLElement, canvas: SlideCanvas, table: TableElement, bubble: boolean): void {
-  const focus = canvas.state.cells?.focus;
-  const format = focus ? tableCellFormat(table, focus) : null;
-  if (!format && bubble) return;
-  const fields = new PropertyFields(parent, "行と列");
+/** The size of the selected cell. Where the host shows no bubble, the operations on the rows and the columns are here too. */
+export function rowsAndColumnsFields(parent: HTMLElement, canvas: SlideCanvas, table: TableElement, bubble: boolean): void {
+  const fields = new PropertyFields(parent);
   if (!bubble) {
     const doc = parent.ownerDocument;
-    const row = doc.createElement("div");
-    row.className = "pg-icon-row pg-icon-row-wrap";
-    row.setAttribute("role", "group");
+    const row = fields.row("", () => {
+      for (const action of tableActions(canvas)) {
+        if (!action) continue;
+        const node = iconButton(doc, action.label, action.icon, action.run);
+        node.disabled = action.disabled === true;
+        if (action.reason) node.title += `（${action.reason}）`;
+        fields.append(node);
+      }
+    });
     row.setAttribute("aria-label", "表の操作");
-    for (const action of tableActions(canvas)) {
-      if (!action) continue;
-      const node = iconButton(doc, action.label, action.icon, action.run);
-      node.className = "pg-icon-action";
-      node.disabled = action.disabled === true;
-      if (action.reason) node.title += `（${action.reason}）`;
-      row.append(node);
-    }
-    fields.parent.append(row);
   }
+  const focus = canvas.state.cells?.focus;
+  const format = focus ? tableCellFormat(table, focus) : null;
   if (!format) return;
-  const width = fields.input("columnWidth", "列幅(cm)", format.columnWidth / EMU_PER_CM, "number");
-  const height = fields.input("rowHeight", "行高(cm)", format.rowHeight / EMU_PER_CM, "number");
-  for (const input of [width, height]) {
-    input.step = "0.1";
-    input.min = "0.1";
-  }
+  fields.number("columnWidth", "列幅(cm)", format.columnWidth, { unit: "cm", min: 0.1, caption: "列の幅" });
+  fields.number("rowHeight", "行高(cm)", format.rowHeight, { unit: "cm", min: 0.1, caption: "行の高さ" });
   fields.onChange(() =>
     canvas.editStructure(
       () => {
         const own = currentTable(canvas, table.id);
         if (!own?.cells.some((cell) => cell.id === format.cell.id)) return [];
         return setTableCellSize(own, format.cell.id, {
-          ...(fields.dirty.has("columnWidth") && { width: Math.round(propertyNumber(width) * EMU_PER_CM) }),
-          ...(fields.dirty.has("rowHeight") && { height: Math.round(propertyNumber(height) * EMU_PER_CM) }),
+          ...(fields.dirty.has("columnWidth") && { width: fields.stored("columnWidth") }),
+          ...(fields.dirty.has("rowHeight") && { height: fields.stored("rowHeight") }),
         });
       },
       { label: "セルの寸法変更" },

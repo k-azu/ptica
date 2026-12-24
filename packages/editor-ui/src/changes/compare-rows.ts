@@ -4,7 +4,7 @@
 
 import type { ChangePart, Color, Deck, Fill, FontRef, Paragraph, Slide, SlideElement, TextBody, TextStyle } from "@ptica/core/app-api";
 import { sameJson, slideTheme } from "@ptica/core/engine";
-import { THEME_COLOR_LABELS } from "../color-picker.ts";
+import { THEME_COLOR_LABELS } from "../color-field.ts";
 import { OPAQUE } from "../units.ts";
 
 /**

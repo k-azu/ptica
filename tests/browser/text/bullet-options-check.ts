@@ -93,8 +93,8 @@ test("bullet-options-check", async ({ context }) => {
   assert.deepEqual(await page.locator('.pg-canvas [data-element-id="t"] .cx-bullet').allTextContents(), ["iv.", "v.", "vi.", "vii."]);
   await change("記号・番号の大きさ", "75");
   assert.equal((getTextBody(await state(), "t").paragraphs[0]!.bullet as { size: number }).size, 75000);
-  await change("本文位置 (pt)", "30");
-  await change("記号・1行目の位置 (pt)", "12");
+  await change("本文位置(pt)", "30");
+  await change("記号・1行目の位置(pt)", "12");
   await change("段落前の間隔", "6");
   assert.equal(getTextBody(await state(), "t").paragraphs[0]!.indent, -points(18));
   await page.locator(".pg-properties").getByRole("radio", { name: "記号の箇条書き", exact: true }).click();

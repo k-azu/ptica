@@ -49,7 +49,7 @@ test("freeform-check", async ({ page }) => {
     ui.replaceDocument(deck, {});
     ui.canvas.select(["curve"]);
   }, deck);
-  await clickEditorButton(page, "頂点を編集");
+  await clickEditorButton(page, "点を編集");
   const state = () => page.evaluate(() => window.playground.canvas.editor.drawingDeck());
   const before = await state();
   const control = page.locator('[data-handle="adjust:1"]');

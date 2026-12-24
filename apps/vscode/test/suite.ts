@@ -357,7 +357,7 @@ async function openMasterEditor(frame: Frame): Promise<void> {
   if ((await frame.locator(".pg-panel-toggle").getAttribute("aria-expanded")) === "false") await frame.locator(".pg-panel-toggle").click();
   await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
   await frame.locator('.pg-scope-bar [data-scope="document"]').click();
-  await frame.getByRole("button", { name: "マスター編集", exact: true }).click();
+  await frame.getByRole("button", { name: "マスターを編集", exact: true }).click();
 }
 
 async function checkRename(root: vscode.Uri, browser: import("playwright").Browser): Promise<void> {

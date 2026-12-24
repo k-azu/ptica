@@ -94,13 +94,13 @@ test("panel-focus-check", async ({ context }) => {
         await page.getByLabel("行間", { exact: true }).press("Enter");
       },
     ],
-    ["配置のタブ", () => page.locator(".pg-inspector-tab", { hasText: "配置" }).click()],
-    ["テキストのタブ", () => page.locator(".pg-inspector-tab", { hasText: "テキスト" }).click()],
+    ["a section that closes", () => page.locator('.pg-properties [data-section="text-box"] .pg-section-head').click()],
+    ["a section that opens", () => page.locator('.pg-properties [data-section="text-box"] .pg-section-head').click()],
     [
       "文字の色",
       async () => {
         await page.locator(".pg-inspector").getByLabel("文字の色", { exact: true }).click();
-        await page.getByRole("button", { name: "テーマ色 アクセント 2", exact: true }).click();
+        await page.locator(".pg-color-picker").getByRole("radio", { name: "テーマの色 アクセント 2", exact: true }).click();
         // The picker stays open for another color until Escape.
         await page.keyboard.press("Escape");
       },

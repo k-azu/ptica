@@ -2,21 +2,35 @@
 
 import { SlideCanvas } from "@ptica/canvas";
 import type { EditorUiContext } from "@ptica/editor-ui";
-import { createDeck, createFrame, createSlide, Editor, type JsonValue, locateElement } from "@ptica/extension-office/app-api";
+import {
+  createDeck,
+  createFrame,
+  createSlide,
+  Editor,
+  type JsonValue,
+  locateElement,
+  type SlideElement,
+} from "@ptica/extension-office/app-api";
 import { CustomRendererRegistry } from "@ptica/renderer/adapter";
 import { afterEach, expect, it, vi } from "vitest";
 import { createVegaLite, createVegaLiteExtensions, sampleVegaLiteSpec, VEGA_LITE_ID } from "./index.ts";
 import { vegaLiteEditorExtension } from "./ui.ts";
 
 let canvas: SlideCanvas;
-/** The format panel of Vega-Lite charts, as StandardEditor calls it for any custom element of the extension. */
-const panel = vegaLiteEditorExtension.ui[0]!.customElement!;
+/** The sections of Vega-Lite charts in the format panel, as StandardEditor asks for them. */
+const extension = vegaLiteEditorExtension.ui[0]!;
+function draw(host: HTMLElement, element: SlideElement): () => void {
+  const releases = extension.sections!(element, uiOf(canvas))!.map((section) => section.render(host));
+  return () => {
+    for (const release of releases) release?.();
+  };
+}
 let dispose: (() => void) | undefined;
-/** The editing context that StandardEditor gives the properties of a UI extension. */
+/** The editing context that StandardEditor gives the sections of a UI extension. */
 const uiOf = (canvas: SlideCanvas): EditorUiContext => ({
   canvas,
   edit: (run, label) => canvas.editStructure(() => canvas.editor.storeDrawingOperations(run(canvas.editor.drawingDeck())), { label }),
-  selectTab: () => {},
+  showSection: () => {},
 });
 afterEach(() => {
   dispose?.();
@@ -45,39 +59,46 @@ function setup(captureData: () => Promise<JsonValue> = async () => ({ spec: samp
     ]),
   });
   canvas.select([element.id]);
-  dispose = panel.properties(host, element, uiOf(canvas), { chart: host, data: host });
-  const button = (name: string) => [...host.querySelectorAll("button")].find((node) => node.textContent === name)!;
+  dispose = draw(host, element);
+  const button = (name: string) =>
+    [...host.querySelectorAll("button")].find((node) => (node.getAttribute("aria-label") ?? node.textContent) === name)!;
   return {
     host,
     button,
     data: () => {
       const current = locateElement(canvas.editor.deck, element.id)!.element;
-      if (current.type !== "custom") throw new Error("グラフがありません");
+      if (current.type !== "custom") throw new Error("No chart");
       return current.data;
     },
   };
 }
-it("配置中は保存・復元を無効にし、操作モードを一つのボタンで切り替える", () => {
+it("keeps and restores what the chart shows only while the person operates it, which one button turns on and off", () => {
   const { host, button } = setup();
-  expect(button("現在の状態を保存").disabled).toBe(true);
-  expect(button("保存した状態に戻す").disabled).toBe(true);
-  expect([...host.querySelectorAll("details")].every((node) => !node.open)).toBe(true);
+  expect(button("今の表示を保つ").disabled).toBe(true);
+  expect(button("保った表示に戻す").disabled).toBe(true);
+  expect(
+    extension.sections!(locateElement(canvas.editor.deck, "chart")!.element, uiOf(canvas))!.map(({ title, open }) => [title, !!open]),
+  ).toEqual([
+    ["グラフ", true],
+    ["初めの値", true],
+    ["仕様（JSON）", false],
+  ]);
   button("グラフを操作").click();
   expect(canvas.state.mode).toEqual({ kind: "custom", elementId: "chart" });
-  expect(button("グラフの操作を終了").getAttribute("aria-pressed")).toBe("true");
-  expect(button("現在の状態を保存").disabled).toBe(false);
-  // 説明は画面に置かず、ボタンのツールチップと読み上げに持たせる。
-  expect(button("グラフの操作を終了").title).toBe("グラフ内を直接操作できます。終了すると未保存の変更は戻ります");
+  expect(button("グラフの操作を終える").getAttribute("aria-pressed")).toBe("true");
+  expect(button("今の表示を保つ").disabled).toBe(false);
+  // What it does is in the tooltip and for a screen reader, and takes no place in the panel.
+  expect(button("グラフの操作を終える").title).toBe("グラフの中を直接操作できます。終えると、保っていない操作は元に戻ります");
   expect(host.querySelector(".pg-field-help")).toBeNull();
-  button("グラフの操作を終了").click();
+  button("グラフの操作を終える").click();
   expect(canvas.state.mode).toEqual({ kind: "select" });
-  expect(button("現在の状態を保存").disabled).toBe(true);
+  expect(button("今の表示を保つ").disabled).toBe(true);
   canvas.startCustomInteraction("chart");
-  expect(button("グラフの操作を終了")).toBeDefined();
+  expect(button("グラフの操作を終える")).toBeDefined();
   canvas.exitMode("custom");
   expect(button("グラフを操作")).toBeDefined();
 });
-it("取得中の重複保存を防ぎ、保存した状態はUndoで戻せる", async () => {
+it("keeps the view once while it is being read, and undoes it", async () => {
   let resolve!: (value: JsonValue) => void;
   const capture = vi.fn(
     () =>
@@ -88,26 +109,26 @@ it("取得中の重複保存を防ぎ、保存した状態はUndoで戻せる", 
   const { button, data } = setup(capture);
   button("グラフを操作").click();
   const before = data();
-  button("現在の状態を保存").click();
-  button("状態を保存中…").click();
+  button("今の表示を保つ").click();
+  button("表示を保存中…").click();
   expect(capture).toHaveBeenCalledTimes(1);
-  expect(button("グラフの操作を終了").disabled).toBe(true);
-  expect(button("保存した状態に戻す").disabled).toBe(true);
+  expect(button("グラフの操作を終える").disabled).toBe(true);
+  expect(button("保った表示に戻す").disabled).toBe(true);
   const next = structuredClone(sampleVegaLiteSpec);
   next.params = [{ name: "minimum", value: 30 }];
   resolve({ spec: next });
-  await vi.waitFor(() => expect(button("現在の状態を保存")?.disabled).toBe(false));
+  await vi.waitFor(() => expect(button("今の表示を保つ")?.disabled).toBe(false));
   expect(data()).toEqual({ spec: next });
   canvas.undo();
   expect(data()).toEqual(before);
 });
 it("tells of a state that could not be captured, and lets the person save again", async () => {
   const { button } = setup(async () => {
-    throw new Error("複数ビューの選択は保存できません");
+    throw new Error("Cannot keep a selection of several views");
   });
   button("グラフを操作").click();
-  button("現在の状態を保存").click();
-  await vi.waitFor(() => expect(button("現在の状態を保存")?.disabled).toBe(false));
+  button("今の表示を保つ").click();
+  await vi.waitFor(() => expect(button("今の表示を保つ")?.disabled).toBe(false));
   expect(canvas.view.layout.status.textContent).toContain("グラフの表示状態を保存できませんでした");
 });
 it("keeps the document and the typed text when it is not JSON, and applies it once it is corrected", () => {
@@ -120,7 +141,7 @@ it("keeps the document and the typed text when it is not JSON, and applies it on
   expect(host.querySelector(".pg-field-problem")!.textContent).toContain("JSON として読めません");
   expect(input.value).toBe("{");
   expect(data()).toEqual(before);
-  const next = { ...sampleVegaLiteSpec, title: "更新したグラフ" };
+  const next = { ...sampleVegaLiteSpec, title: "Updated" };
   input.value = JSON.stringify(next);
   button("仕様を適用").click();
   expect(input.hasAttribute("aria-invalid")).toBe(false);
@@ -162,8 +183,7 @@ it("builds the panel again without writing out an unchanged specification", () =
   const build = () => {
     const host = document.createElement("div");
     document.body.append(host);
-    const close = panel.properties(host, element, uiOf(canvas), { chart: host, data: host });
-    close?.();
+    draw(host, element)();
     return host.querySelector<HTMLTextAreaElement>("textarea.pg-chart-data")!.value;
   };
   const text = build();
@@ -185,8 +205,7 @@ it("shows the current specification when it is not frozen all the way down or is
   const build = (spec: unknown) => {
     const host = document.createElement("div");
     document.body.append(host);
-    const close = panel.properties(host, { ...element, data: { spec } } as typeof element, uiOf(canvas), { chart: host, data: host });
-    close?.();
+    draw(host, { ...element, data: { spec } } as typeof element)();
     return host.querySelector<HTMLTextAreaElement>("textarea.pg-chart-data")!.value;
   };
   // A specification frozen only at the top can still change inside.

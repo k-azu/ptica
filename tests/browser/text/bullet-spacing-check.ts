@@ -215,8 +215,8 @@ test("bullet-spacing-check", async ({ context }) => {
   assert.ok((await placement("number"))[0]!.body > (await placement("number"))[0]!.margin, "長い番号は1行目の本文だけを後ろへ送る");
   assert.equal(await adjust.count(), 0, "長い番号も調整ボタンなしで描画する");
   const before = await state();
-  await (await revealProperty(page.getByLabel("本文位置 (pt)", { exact: true }))).fill("80");
-  await (await panelField(page, "本文位置 (pt)")).press("Enter");
+  await (await revealProperty(page.getByLabel("本文位置(pt)", { exact: true }))).fill("80");
+  await (await panelField(page, "本文位置(pt)")).press("Enter");
   await settle();
   const after = await state();
   const paragraphs = getTextBody(after, "number").paragraphs;

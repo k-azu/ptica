@@ -69,8 +69,7 @@ it("names every control that shows only an icon, and says the name in its toolti
     }
   }
   expect(seen.size).toBeGreaterThan(40);
-  for (const name of ["元に戻す", "太字", "左揃え", "セルの塗り", "分岐点を追加", "折りたたむ: はじめに", "拡大"])
-    expect(seen).toContain(name);
+  for (const name of ["元に戻す", "太字", "左揃え", "セルの塗り", "左右反転", "折りたたむ: はじめに", "拡大"]) expect(seen).toContain(name);
 });
 
 it("adds the keys of a control to its tooltip, as the keyboard of the platform names them", { timeout: HEAVY_TEST_TIMEOUT }, () => {

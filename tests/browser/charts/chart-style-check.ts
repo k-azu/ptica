@@ -22,27 +22,23 @@ test("chart-style-check", async ({ page }) => {
   const state = () => page.evaluate(() => window.playground.canvas.editor.deck);
   const data = async () => ((await state()).slides[0]!.elements[0] as ChartElement).data;
   const before = await state();
-  await setEditorProperty(page, "スタイル番号 (1〜48)", "29");
-  await setEditorProperty(page, "拡張番号 (101〜148)", "129");
-  assert.deepEqual((await data()).style, { legacy: 29, modern: 129 });
-  const details = page.locator('details[data-details="PowerPointのスタイル"]');
-  assert.match((await details.textContent()) ?? "", /プレビューに反映されません/);
-  await setEditorProperty(page, "グラフの形式", "line");
-  assert.deepEqual((await data()).style, { legacy: 29, modern: 129 });
+  // The panel has no field for the style numbers of PowerPoint, since the slide does not show them. They stay in the
+  // document through changes of the kind and of the data, and go back to PowerPoint.
+  assert.equal(
+    await page
+      .locator(".pg-inspector")
+      .getByLabel(/スタイル番号|拡張番号/)
+      .count(),
+    0,
+  );
+  await setEditorProperty(page, "グラフの種類", "line");
+  assert.deepEqual((await data()).style, { legacy: 18, modern: 118 });
   const input = await revealEditorControl(page, page.getByLabel("グラフのデータ(TSV)", { exact: true }));
   await input.fill("項目\t売上\nA\t15\nB\t25");
   await input.dispatchEvent("change");
-  assert.deepEqual((await data()).style, { legacy: 29, modern: 129 });
   const changed = await state();
-  const check = async (label: string, value: boolean) =>
-    (await revealEditorControl(page, page.getByLabel(label, { exact: true }))).setChecked(value);
-  await check("拡張スタイルを使う", false);
-  assert.deepEqual((await data()).style, { legacy: 29 });
-  await check("スタイル番号を指定", false);
-  assert.equal((await data()).style, undefined);
-  await page.getByRole("button", { name: "元に戻す", exact: true }).click();
-  await page.getByRole("button", { name: "元に戻す", exact: true }).click();
-  assert.deepEqual(await state(), changed);
+  assert.deepEqual((await data()).style, { legacy: 18, modern: 118 });
+  assert.deepEqual((await data()).series[0]!.values, [15, 25]);
   assert.deepEqual(loadDocument(officeSdk.saveDocument(changed, {})).deck, changed);
   const output = await exportPptx(changed),
     back = importPptx(output.data);
@@ -51,17 +47,8 @@ test("chart-style-check", async ({ page }) => {
     back.diagnostics.map((d) => d.code),
     ["unsupported-chart-style"],
   );
-  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "元に戻す", exact: true }).click();
+  for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), before);
-  await check("スタイル番号を指定", false);
-  await check("スタイル番号を指定", true);
-  assert.deepEqual((await data()).style, { legacy: 2 });
-  await check("拡張スタイルを使う", true);
-  assert.deepEqual((await data()).style, { legacy: 2, modern: 102 });
-  const invalid = await revealEditorControl(page, page.getByLabel("拡張番号 (101〜148)", { exact: true }));
-  await invalid.fill("149");
-  await invalid.dispatchEvent("change");
-  assert.deepEqual((await data()).style, { legacy: 2, modern: 102 }, "範囲外の番号は文書に入れない");
   writeFileSync("out/chart-style-native.pptx", output.data);
   assert.deepEqual(errors, []);
 });

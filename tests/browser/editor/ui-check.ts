@@ -56,13 +56,13 @@ test("the swatches of the bubble show a color, a gradient, an opacity of 0% and 
 
   const choose = async (name: string, color: string) => {
     await page.locator(`.pg-bubble [aria-label="${name}"]`).click();
-    await page.getByRole("button", { name: color, exact: true }).click();
+    await page.locator(".pg-color-picker").getByRole("radio", { name: color, exact: true }).click();
     await page.keyboard.press("Escape");
   };
-  await choose("塗り", "テーマ色 アクセント 2");
+  await choose("塗り", "テーマの色 アクセント 2");
   const accent = await swatch("塗り");
   assert.deepEqual([accent.light, accent.dark], [accent.middle, accent.middle], "one color fills it");
-  await choose("塗り", "塗りなし");
+  await choose("塗り", "なし");
   assert.deepEqual(await swatch("塗り"), none);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await swatch("塗り"), accent, "undo brings the color back");
@@ -91,6 +91,10 @@ test("the swatches of the bubble show a color, a gradient, an opacity of 0% and 
   // A line is a ring: the middle keeps the ground of the bubble.
   const noLine = await swatch("線");
   await page.locator('.pg-bubble [aria-label="線"]').click();
+  // A color brings a line, and with it the field for its width.
+  await page.locator('.pg-bubble-popover [aria-label="線の色"]').click();
+  await page.locator(".pg-color-picker").getByRole("radio", { name: "テーマの色 濃色 1", exact: true }).click();
+  await page.keyboard.press("Escape");
   await page.locator('.pg-bubble-popover [aria-label="線の太さ(pt)"]').fill("2");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
@@ -161,7 +165,7 @@ test("表示・グラフメニューの文字と入力欄が揃い、重なら�
     await chart.locator("summary").click();
     const kind = chart.getByRole("combobox", { name: "グラフの種類" });
     const button = chart.getByRole("button", { name: "グラフを挿入" });
-    const kindBox = (await kind.boundingBox())!;
+    const kindBox = (await chart.locator(".pg-field").boundingBox())!;
     const buttonBox = (await button.boundingBox())!;
     const panelBox = (await chart.locator(".pg-menu-panel").boundingBox())!;
     const fields = await chart.locator(".pg-fields").evaluate((node) => ({

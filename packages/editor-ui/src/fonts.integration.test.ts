@@ -4,8 +4,8 @@ import { createEmptyDeck, createParagraph, createTextBody, createTextStyle } fro
 import { Window as HappyWindow } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
 import { fontPicker } from "./font-picker.ts";
-import { textProperties } from "./text-properties.ts";
-import { themeProperties } from "./theme-properties.ts";
+import { characterFields, paragraphFields, type TextFields } from "./text-properties.ts";
+import { themeFontFields } from "./theme-properties.ts";
 
 function environment(available = ["Arial", "Meiryo", "NotoSansJP-Regular"]) {
   const win = new HappyWindow(),
@@ -40,28 +40,31 @@ describe("端末のフォントの取得", () => {
   });
 });
 
-const plainFormat = () => ({ style: createTextStyle(), paragraph: createParagraph([]), body: createTextBody([]) });
+const plainText = (apply: TextFields["apply"]): TextFields => ({
+  format: () => ({ style: createTextStyle(), paragraph: createParagraph([]), body: createTextBody([]) }),
+  mixed: new Set(),
+  theme: createEmptyDeck().theme,
+  apply,
+});
 
-describe("書式の選択式フォント欄", () => {
-  it("非同期の候補更新では書式を変えず、選択した項目だけを即時適用する", async () => {
+describe("the font fields of the panel", () => {
+  it("changes nothing when the fonts of the device arrive, and applies the one that the person chooses", async () => {
     const { doc, win } = environment(),
       apply = vi.fn();
-    textProperties(doc.body, plainFormat, createEmptyDeck().theme, apply);
+    characterFields(doc.body, { ...plainText(apply), splitFonts: true });
     const field = doc.querySelector<HTMLSelectElement>('[aria-label="日本語フォント"]')!;
     expect(field.tagName).toBe("SELECT");
     await vi.waitFor(() => expect(field.getAttribute("aria-busy")).toBe("false"));
     expect(apply).not.toHaveBeenCalled();
-    // happy-domの小数step判定を避け、ここではフォントによる部分更新を検証する。
-    for (const input of doc.querySelectorAll<HTMLInputElement>('input[type="number"]')) input.step = "any";
     field.value = "Noto Sans JP";
     field.dispatchEvent(new win.Event("change", { bubbles: true }) as unknown as Event);
-    expect(apply).toHaveBeenCalledWith({ fonts: { eastAsian: { kind: "name", value: "Noto Sans JP" } } }, {}, undefined);
+    expect(apply).toHaveBeenCalledWith({ fonts: { eastAsian: { kind: "name", value: "Noto Sans JP" } } }, {});
   });
-  it("テーマの見出し・本文の欧文・日本語も選択式で、他の設定を保持する", async () => {
+  it("changes one font of the theme and keeps the others", async () => {
     const { doc, win } = environment(),
       theme = createEmptyDeck().theme,
       apply = vi.fn();
-    themeProperties(doc.body, theme, (edit) => apply(edit(theme)));
+    themeFontFields(doc.body, theme, (edit) => apply(edit(theme)));
     const fields = doc.querySelectorAll<HTMLSelectElement>("select[data-ptica-font]");
     expect(fields).toHaveLength(4);
     const field = doc.querySelector<HTMLSelectElement>('[aria-label="本文 日本語フォント"]')!;
@@ -87,15 +90,15 @@ it.each(["Yu Gothic", "YuGothic", "游ゴシック体"])("%s を検出して共�
   expect(select.selectedOptions[0]!.disabled).toBe(false);
 });
 
-it("無効な文字サイズを編集中でも横揃えだけを変更できる", () => {
+it("aligns the text while the field of its size holds a wrong value", () => {
   const { doc } = environment();
   const apply = vi.fn();
-  textProperties(doc.body, plainFormat, createEmptyDeck().theme, apply);
+  characterFields(doc.body, plainText(apply));
+  paragraphFields(doc.body, plainText(apply), {});
   const size = doc.querySelector<HTMLInputElement>('[aria-label="文字の大きさ(pt)"]')!;
   size.value = "0";
   size.dispatchEvent(new doc.defaultView!.Event("change", { bubbles: true }));
   expect(apply).not.toHaveBeenCalled();
-  // 横揃えはアイコンのラジオボタンで選ぶ。
   doc.querySelector<HTMLButtonElement>('[aria-label="横揃え"] [role="radio"][aria-label="中央揃え"]')!.click();
   expect(apply).toHaveBeenLastCalledWith({}, { align: "center" }, undefined);
   expect(doc.querySelector('[role="radio"][aria-label="中央揃え"]')!.getAttribute("aria-checked")).toBe("true");

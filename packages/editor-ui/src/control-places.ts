@@ -1,4 +1,6 @@
 // Where a control is among the others, so that a redraw can give the focus back to the control that takes its place.
+import { openPopovers } from "./popover.ts";
+import { editorRoot } from "./property-edit.ts";
 
 /**
  * The key of each field of root, unique in root. A field is a control that its code marks with data-field-key, as
@@ -38,6 +40,33 @@ export function controlPlaces(root: HTMLElement): Map<string, HTMLElement> {
 }
 
 /** The place of a control in root, or undefined when it is not one of its controls. */
-export function placeOf(root: HTMLElement, control: Element | null | undefined): string | undefined {
+function placeOf(root: HTMLElement, control: Element | null | undefined): string | undefined {
   return control && root.contains(control) ? [...controlPlaces(root)].find(([, other]) => other === control)?.[0] : undefined;
+}
+
+/**
+ * Draws the controls of root again. The focus, the text cursor and the open popovers go to the controls that take the
+ * places of those that had them. A popover whose control is gone closes.
+ */
+export function redrawControls(root: HTMLElement, draw: () => void): void {
+  const doc = root.ownerDocument;
+  const active = doc.activeElement;
+  const focused = placeOf(root, active);
+  const cursor = active instanceof doc.defaultView!.HTMLInputElement ? [active.selectionStart, active.selectionEnd] : [];
+  const popovers = openPopovers(editorRoot(root))
+    .filter(({ opener }) => root.contains(opener))
+    .map((popover) => [popover, placeOf(root, popover.opener)] as const);
+  draw();
+  if (focused === undefined && !popovers.length) return;
+  const places = controlPlaces(root);
+  for (const [popover, place] of popovers) {
+    const next = place === undefined ? undefined : places.get(place);
+    if (next) popover.follow(next);
+    else popover.close();
+  }
+  const next = focused === undefined ? undefined : places.get(focused);
+  if (!next || next.contains(doc.activeElement)) return;
+  next.focus({ preventScroll: true });
+  if (next instanceof doc.defaultView!.HTMLInputElement && typeof cursor[0] === "number" && typeof cursor[1] === "number")
+    next.setSelectionRange(cursor[0], cursor[1]);
 }

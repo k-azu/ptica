@@ -21,7 +21,7 @@ To write an extension of your own, follow [Write a Ptica extension](../../docs/e
 	- `example.kpi.update` checks the card with `findCustomElement` before it writes the new data.
 	- `kpiJsonExporter` is in `exporters`. Hosts list it in `sdk.exporters` and run it with `sdk.exportAs`.
 - [`src/renderer.ts`](src/renderer.ts) draws the card as HTML. It scales its padding and font sizes from EMU with `ctx.scale`.
-- [`src/ui.ts`](src/ui.ts) adds a UI extension with a format panel. The panel builds its fields with `PropertyFields`, and runs `example.kpi.update` when a field changes. The value field is required, so an empty value writes nothing.
+- [`src/ui.ts`](src/ui.ts) adds a UI extension with one section for the format panel. The section builds its fields with `PropertyFields`, and runs `example.kpi.update` when a field changes. The value field is required, so an empty value writes nothing.
 
 The KPI card uses a UI extension because its controls belong in the format panel. The [text card](../example-text-card/README.md) uses a canvas plugin instead, because it reacts to a key on the canvas.
 

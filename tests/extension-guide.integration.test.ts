@@ -87,7 +87,9 @@ it("inserts a progress bar with the toolbar button and edits it in the format pa
 
   editor.canvas.select(["p1"]);
   root.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="Edit values"]')!.click();
-  expect(root.querySelector('.pg-inspector-tab[aria-selected="true"]')!.getAttribute("data-tab")).toBe("style");
+  // The section of the bar comes first, and its first field has the focus.
+  expect(root.querySelector<HTMLElement>(".pg-properties .pg-section")!.dataset.section).toBe("progress");
+  expect(document.activeElement).toBe(root.querySelector('input[aria-label="Label"]'));
   const percent = root.querySelector<HTMLInputElement>('input[aria-label="Percent"]')!;
   const change = (value: string) => {
     percent.value = value;

@@ -5,6 +5,7 @@ import { insertionFrame } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { officeEditorExtension } from "@ptica/extension-office/ui";
 import { afterEach, expect, it } from "vitest";
+import { nextFrame as frame, setField } from "../../../tests/fixtures/panel.ts";
 import { CHART_ID, type ChartElement, createChart } from "./index.ts";
 
 let ui: StandardEditor;
@@ -12,15 +13,10 @@ afterEach(() => {
   ui?.dispose();
   document.body.replaceChildren();
 });
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 async function change(root: ParentNode, label: string, value: string | boolean) {
   const node = root.querySelector<HTMLInputElement>(`.pg-inspector [aria-label="${label}"]`)!;
   expect(node, label).not.toBeNull();
-  if (typeof value === "boolean") node.checked = value;
-  else node.value = value;
-  node.dispatchEvent(new Event("input", { bubbles: true }));
-  node.dispatchEvent(new Event("change", { bubbles: true }));
-  await frame();
+  await setField(node, value);
 }
 
 it("inserts a chart of the chosen kind through create at its aspect ratio, adding the first slide of an empty document", () => {
@@ -47,7 +43,7 @@ it("inserts a chart of the chosen kind through create at its aspect ratio, addin
   expect(ui.canvas.state.selection).toEqual([chart!.id]);
 });
 
-it("系列別のラベルを編集し、全体の設定へ戻せる", async () => {
+it("gives one series labels of its own, hides them, and goes back to those of the chart", async () => {
   const deck = createEmptyDeck();
   const color = { kind: "theme", value: "accent1" } as const;
   deck.slides.push(
@@ -75,9 +71,9 @@ it("系列別のラベルを編集し、全体の設定へ戻せる", async () =
   expect(root.querySelector('.cx-element[data-element-id="c"] svg')).not.toBeNull();
   expect(root.textContent).not.toContain("未対応の要素");
   const chart = () => (ui.canvas.editor.deck.slides[0]!.elements[0] as ChartElement).data;
-  expect(root.querySelector('[aria-label="甲の値を表示"]')!.closest("[hidden]")).not.toBeNull();
+  expect(root.querySelector('[aria-label="甲の値を表示"]')).toBeNull();
   await change(root, "甲のラベル設定", "custom");
-  expect(root.querySelector('[aria-label="甲の値を表示"]')!.closest("[hidden]")).toBeNull();
+  expect(root.querySelector('[aria-label="甲の値を表示"]')).not.toBeNull();
   await change(root, "甲の系列名を表示", true);
   await change(root, "甲の区切り", "|");
   await change(root, "乙のラベル設定", "hidden");
@@ -89,7 +85,7 @@ it("系列別のラベルを編集し、全体の設定へ戻せる", async () =
   expect(chart().series[0]!.dataLabels).toMatchObject({ seriesName: true, separator: "|" });
 });
 
-it("グラフの向き・重ね方・系列ごとの種類・第2軸を設定し、種類を変えると使えない指定を外す", async () => {
+it("sets the direction, the stacking, the kinds of the series and the second axis, and drops what another kind cannot have", async () => {
   const deck = createEmptyDeck();
   const color = { kind: "theme" as const, value: "accent1" as const };
   deck.slides.push(
@@ -119,10 +115,10 @@ it("グラフの向き・重ね方・系列ごとの種類・第2軸を設定し
   expect(chart()).toMatchObject({ direction: "horizontal", grouping: "percentStacked" });
   await change(root, "bの種類", "line");
   await change(root, "bを第2軸に表示", true);
-  // 折れ線を混ぜた複合グラフは縦棒で表す。
+  // Bars beside a line stand upright.
   expect(chart()).toMatchObject({ grouping: "percentStacked", series: [{ name: "a" }, { name: "b", kind: "line", secondaryAxis: true }] });
   expect(chart()).not.toHaveProperty("direction");
-  await change(root, "グラフの形式", "radar");
+  await change(root, "グラフの種類", "radar");
   expect(chart()).toEqual({
     kind: "radar",
     title: "",
@@ -210,13 +206,14 @@ it("changes only the settings that the person touched when an agent changed the 
   };
   await apply("グラフのタイトル", "Mine", { ...chart(), series: [{ ...chart().series[0]!, values: [9], color: red }] });
   expect(chart()).toMatchObject({ title: "Mine", series: [{ values: [9], color: red }] });
-  await apply("系列名を表示", true, { ...chart(), dataLabels: { value: true, category: true, percent: false } });
+  await apply("ラベルに系列名を表示", true, { ...chart(), dataLabels: { value: true, category: true, percent: false } });
   expect(chart().dataLabels).toMatchObject({ category: true, seriesName: true });
   await apply("aの系列名を表示", true, {
     ...chart(),
     series: [{ ...chart().series[0]!, dataLabels: { value: true, category: true, percent: false } }],
   });
   expect(chart().series[0]!.dataLabels).toMatchObject({ category: true, seriesName: true });
-  await apply("スタイル番号を指定", true, { ...chart(), style: { legacy: 7 } });
+  // The style numbers of PowerPoint have no field, since nothing on the screen shows them, and stay in the document.
+  await apply("凡例", "none", { ...chart(), style: { legacy: 7 } });
   expect(chart().style).toEqual({ legacy: 7 });
 });

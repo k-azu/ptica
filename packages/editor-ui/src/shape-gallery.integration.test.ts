@@ -62,8 +62,8 @@ it("shows only the basic shapes, tables and text without the Office UI, even for
     ui.canvas.select([shape.id]);
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     // The format panel of basic elements works with its built-in fields alone.
-    expect(root.querySelector('.pg-inspector [aria-label="塗りの種類"]')).not.toBeNull();
-    expect(root.textContent).not.toContain("頂点を編集");
+    expect(root.querySelector('.pg-inspector [aria-label="塗りの色"]')).not.toBeNull();
+    expect(root.textContent).not.toContain("点を編集");
     ui.canvas.undo();
     ui.canvas.undo();
     ui.canvas.undo();

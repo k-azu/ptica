@@ -5,7 +5,7 @@ import { createEmptyDeck, type GroupElement, validateDeck } from "@ptica/extensi
 import { readSmartArt, VENN_LAYOUT_ID } from "@ptica/extension-smartart";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
-import { clickEditorButton, revealEditorControl, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, revealEditorControl, setColorCode, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1500, height: 1100 } });
@@ -32,14 +32,14 @@ test("venn-insert-check", async ({ page }) => {
   const click = async (name: string) => {
     await (await revealEditorControl(page, page.getByRole("button", { name, exact: true }))).click();
   };
-  await click("SmartArtの項目を追加");
+  await click("項目を足す");
   group = (await state()).slides[0]!.elements[0] as GroupElement;
   assert.equal(readSmartArt(group)!.nodes.length, 4);
   await click("項目4を上へ");
   await click("項目2を削除");
   await click("項目1の図形の書式");
-  await setEditorProperty(page, "塗りの色", "#336699");
-  await click("SmartArtの項目に戻る");
+  await setColorCode(page, "塗りの色", "#336699");
+  await page.locator(".pg-scope-bar").getByRole("button", { name: "SmartArt", exact: true }).click();
   await click("項目1の文字の書式");
   await setEditorProperty(page, "文字の大きさ(pt)", "22");
   made = await state();

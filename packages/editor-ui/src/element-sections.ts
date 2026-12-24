@@ -1,0 +1,408 @@
+// Which sections the format panel has for what is selected, in which order, and which are open from the start.
+import { editFailed, type FontChoiceOptions, type SlideCanvas } from "@ptica/canvas";
+import {
+  changeListLevel,
+  type Deck,
+  isLineGeometry,
+  mixedTextKeys,
+  type ShapeElement,
+  type SlideElement,
+  selectionFormat,
+  shapeOutline,
+  textLength,
+  themedDeck,
+} from "@ptica/core/engine";
+import { type ArrangeChoices, arrangeFields, arrangeSummary, placedElements } from "./arrange-properties.ts";
+import { chooseBulletImage } from "./bullet-image.ts";
+import { descriptionField } from "./element-info.ts";
+import type { ShowFailure } from "./failure.ts";
+import { elementFill, fillField, fillSummary } from "./fill-properties.ts";
+import type { GradientStopState } from "./gradient-fields.ts";
+import { type PropertyIconName, propertyIcon } from "./icon-controls.ts";
+import { imageFields } from "./image-properties.ts";
+import { lineEdit, lineEndFields, lineEndSummary, lineFields, lineFormat, lineSummary, linesOf, routingField } from "./line-properties.ts";
+import { slidePageNumberFields } from "./page-numbering.ts";
+import type { PanelSection } from "./panel-section.ts";
+import type { ApplyEdit } from "./property-edit.ts";
+import { PropertyFields } from "./property-fields.ts";
+import { adjustmentSummary, shapeAdjustments, shapeFields } from "./shape-properties.ts";
+import {
+  cellFillField,
+  cellFills,
+  rowsAndColumnsFields,
+  type TableBorderPen,
+  tableBorderFields,
+  tablePresetField,
+} from "./table-properties.ts";
+import { autofitSummary, textBoxFields, verticalField } from "./text-box-properties.ts";
+import { characterFields, characterSummary, paragraphFields, paragraphSummary, type TextFields } from "./text-properties.ts";
+
+/** What the sections need of the panel. */
+export interface SectionsContext {
+  readonly canvas: SlideCanvas;
+  readonly edit: ApplyEdit;
+  readonly failed: ShowFailure;
+  readonly designMode: boolean;
+  /** Whether the bubble offers what the panel then leaves out. */
+  readonly bubble: boolean;
+  readonly pen: TableBorderPen;
+  readonly gradientStop: GradientStopState;
+  readonly arrange: ArrangeChoices;
+  /** The panel shows a font field for each script. */
+  readonly splitFonts: boolean;
+  setSplitFonts(split: boolean): void;
+  fonts(): FontChoiceOptions | undefined;
+  /** The name of an element for the person, such as 図形. */
+  nameOf(element: SlideElement): string;
+  openDocument(): void;
+  redraw(): void;
+}
+
+interface Selection extends SectionsContext {
+  readonly ids: readonly string[];
+  readonly elements: readonly SlideElement[];
+  /** The one element that is selected. */
+  readonly element: SlideElement | undefined;
+  readonly kind: ElementKind;
+  /** With the theme of the slide. */
+  readonly deck: Deck;
+}
+type Section = Omit<PanelSection, "id">;
+type SectionName = keyof typeof BUILDERS;
+type ElementKind = "textBox" | "shape" | "line" | "image" | "table" | "cells" | "group" | "several" | "custom" | "text";
+
+/** The sections of each kind in their order, and those that are open from the start. */
+const SECTIONS: Readonly<Record<ElementKind, { readonly order: readonly SectionName[]; readonly open: readonly SectionName[] }>> = {
+  textBox: {
+    order: ["page-number", "text", "paragraph", "text-box", "fill", "line", "line-ends", "shape", "arrange", "description"],
+    open: ["page-number", "text", "paragraph"],
+  },
+  shape: {
+    order: ["page-number", "fill", "line", "line-ends", "shape", "text", "paragraph", "text-box", "arrange", "description"],
+    open: ["page-number", "fill", "line", "text"],
+  },
+  line: {
+    order: ["line", "line-ends", "shape", "arrange", "description"],
+    open: ["line", "line-ends", "arrange"],
+  },
+  image: { order: ["image", "line", "arrange", "description"], open: ["image", "arrange"] },
+  table: {
+    order: ["table", "cell", "borders", "text", "paragraph", "rows-and-columns", "arrange", "description"],
+    open: ["table", "cell", "borders"],
+  },
+  cells: {
+    order: ["table", "cell", "borders", "text", "paragraph", "rows-and-columns", "arrange", "description"],
+    open: ["table", "cell", "borders", "rows-and-columns"],
+  },
+  group: { order: ["children", "arrange", "description"], open: ["children", "arrange"] },
+  several: { order: ["fill", "line", "text", "paragraph", "arrange"], open: ["fill", "line", "text", "arrange"] },
+  // The sections of the extension come first.
+  custom: { order: ["text", "paragraph", "arrange", "description"], open: [] },
+  // While text is edited, its format comes first.
+  text: {
+    order: [
+      "text",
+      "paragraph",
+      "text-box",
+      "fill",
+      "line",
+      "line-ends",
+      "shape",
+      "table",
+      "cell",
+      "borders",
+      "rows-and-columns",
+      "arrange",
+      "description",
+    ],
+    open: ["text", "paragraph"],
+  },
+};
+
+const isLine = (element: SlideElement): boolean => element.type === "shape" && isLineGeometry(element.geometry);
+/** A box that is there for its text, also while it is empty. */
+export const isTextBox = (element: SlideElement): boolean =>
+  element.type === "shape" && !!element.text && (element.textBox === true || !!element.placeholder);
+
+export function elementKind(canvas: SlideCanvas, elements: readonly SlideElement[]): ElementKind {
+  const [element] = elements;
+  if (canvas.state.mode.kind === "text") return "text";
+  if (elements.length !== 1) return "several";
+  if (element!.type === "shape") return isLine(element!) ? "line" : isTextBox(element!) ? "textBox" : "shape";
+  if (element!.type === "table") return canvas.state.cells ? "cells" : "table";
+  return element!.type;
+}
+
+/** The sections of the selection that the editor itself has, without those that a parent of the element decides. */
+export function elementSections(context: SectionsContext, elements: readonly SlideElement[], hidden: ReadonlySet<string>): PanelSection[] {
+  const { canvas } = context;
+  const kind = elementKind(canvas, elements);
+  const selection: Selection = {
+    ...context,
+    ids: elements.map(({ id }) => id),
+    elements,
+    element: elements.length === 1 ? elements[0] : undefined,
+    kind,
+    deck: themedDeck(canvas.editor.drawingDeck(), canvas.state.slideId),
+  };
+  const { order, open } = SECTIONS[kind];
+  return order.flatMap((id) => {
+    const section = hidden.has(id) ? undefined : BUILDERS[id](selection);
+    return section ? [{ id, open: open.includes(id), ...section }] : [];
+  });
+}
+
+/** The edits of the fields of the text, for what the format is and how to change it. */
+function textFields(selection: Selection): TextFields | undefined {
+  const { canvas, deck, splitFonts } = selection;
+  const targets = canvas.text.targets();
+  if (!targets.length) return undefined;
+  return {
+    format: () => canvas.text.currentFormat(),
+    mixed: mixedTextKeys(canvas.editor.drawingDeck(), targets),
+    theme: deck.theme,
+    fonts: selection.fonts(),
+    apply: (style, paragraph, anchor) => {
+      try {
+        canvas.text.format(style, paragraph, anchor);
+      } catch (error) {
+        canvas.showFailure(editFailed("文字の書式"), error);
+      }
+    },
+    applyColor: (map) => canvas.text.formatColor(map),
+    splitFonts,
+    onSplitFonts: selection.setSplitFonts,
+  };
+}
+
+const BUILDERS = {
+  "page-number": ({ element, designMode, deck, canvas, edit, openDocument }) =>
+    element?.type === "shape" && element.pageNumber && !designMode
+      ? {
+          title: "ページ番号",
+          render: (host) => slidePageNumberFields(host, deck, canvas.state.slideId!, edit, openDocument),
+        }
+      : undefined,
+  fill({ deck, ids, canvas, edit, gradientStop }) {
+    const target = elementFill(canvas, deck, ids, edit, gradientStop);
+    if (!target) return undefined;
+    return {
+      title: "塗り",
+      summary: fillSummary(target.fill, target.mixed === true, deck),
+      render: (host) => fillField(new PropertyFields(host), "塗りの色", target, { caption: "色" }),
+    };
+  },
+  line({ deck, ids, elements, element, edit }) {
+    if (!selectionFormat(deck, ids).line) return undefined;
+    const format = lineFormat(linesOf(elements));
+    return {
+      title: "線",
+      summary: lineSummary(format),
+      render: (host) => {
+        lineFields(new PropertyFields(host), format, deck, (change) => edit(lineEdit(ids, change), "線の変更"));
+        // An imported connector of another geometry keeps its own path.
+        if (element?.type === "shape" && element.geometry === "line")
+          routingField(new PropertyFields(host), element, (routing) =>
+            edit(() => [{ type: "setElementProps", elementId: element.id, props: { routing } }], "線の変更"),
+          );
+      },
+    };
+  },
+  "line-ends"({ element, ids, edit }) {
+    if (element?.type !== "shape" || element.line.kind === "none" || !showsEnds(element)) return undefined;
+    const { line } = element;
+    return {
+      title: "両端",
+      summary: lineEndSummary(line),
+      render: (host) => lineEndFields(new PropertyFields(host), line, (change) => edit(lineEdit(ids, change), "線の変更")),
+    };
+  },
+  shape({ element, edit }) {
+    if (element?.type !== "shape") return undefined;
+    const adjustments = shapeAdjustments(element);
+    if (!adjustments.length) return undefined;
+    return { title: "形", summary: adjustmentSummary(adjustments), render: (host) => shapeFields(host, element, adjustments, edit) };
+  },
+  text(selection) {
+    const text = textFields(selection);
+    const format = text?.format();
+    if (!text || !format) return undefined;
+    const { element, canvas, designMode, redraw } = selection;
+    const levels = designMode && element?.type === "shape" && element.placeholder && canvas.state.mode.kind !== "text";
+    return {
+      title: "文字",
+      summary: characterSummary(format, text.mixed, text.theme),
+      // A shape without text has the format of what the person will type.
+      ...(element?.type === "shape" && !isTextBox(element) && !textLength(format.body) && { open: false }),
+      render: (host) => {
+        if (levels && format.body.paragraphs.length > 1) levelField(host, canvas, element.id, format.body.paragraphs, redraw);
+        characterFields(host, text);
+      },
+    };
+  },
+  paragraph(selection) {
+    const text = textFields(selection);
+    const format = text?.format();
+    if (!text || !format) return undefined;
+    const { canvas, deck, edit, failed } = selection;
+    return {
+      title: "段落",
+      summary: paragraphSummary(format, text.mixed),
+      render: (host) =>
+        paragraphFields(host, text, {
+          images: deck.assets,
+          importImage: () => chooseBulletImage(host.ownerDocument, canvas, failed),
+          changeLevel: (direction) => {
+            if (canvas.state.busy) return;
+            edit((deck) => canvas.text.targets().flatMap((target) => changeListLevel(deck, target, direction)), "箇条書きの階層変更");
+          },
+        }),
+    };
+  },
+  "text-box"(selection) {
+    const { element, canvas, edit } = selection;
+    if (element?.type !== "shape" || !element.text) return undefined;
+    const { text } = element;
+    return {
+      title: "枠と文字",
+      summary: autofitSummary(text),
+      render: (host) => {
+        textBoxFields(host, element, edit);
+        verticalField(host, text.vertical ?? "horz", false, (vertical) => setVertical(canvas, edit, vertical));
+      },
+    };
+  },
+  image: ({ element, canvas, edit }) =>
+    element?.type === "image" ? { title: "画像", render: (host) => imageFields(host, canvas, element, edit) } : undefined,
+  table: ({ element, canvas }) =>
+    element?.type === "table" ? { title: "表の見た目", render: (host) => tablePresetField(host, canvas, element) } : undefined,
+  cell({ element, canvas, deck, edit }) {
+    if (element?.type !== "table") return undefined;
+    const [fill, ...others] = cellFills(canvas, element);
+    const vertical = canvas.text.currentFormat()?.body.vertical ?? "horz";
+    return {
+      title: "セル",
+      summary: fillSummary(fill!, others.length > 0, deck),
+      render: (host) => {
+        cellFillField(host, canvas, element);
+        verticalField(host, vertical, mixedTextKeys(deck, canvas.text.targets()).has("vertical"), (next) =>
+          setVertical(canvas, edit, next),
+        );
+      },
+    };
+  },
+  borders: ({ element, canvas, pen }) =>
+    element?.type === "table"
+      ? { title: "罫線", render: (host) => tableBorderFields(new PropertyFields(host), canvas, element, pen) }
+      : undefined,
+  "rows-and-columns": ({ element, canvas, bubble }) =>
+    element?.type === "table" && (canvas.state.cells || !bubble)
+      ? { title: "行と列", render: (host) => rowsAndColumnsFields(host, canvas, element, bubble) }
+      : undefined,
+  children({ element, canvas, nameOf }) {
+    if (element?.type !== "group") return undefined;
+    const { children } = element;
+    const select = (id: string) => {
+      canvas.select([id]);
+      canvas.focus();
+    };
+    return { title: `中身 ${children.length}`, render: (host) => childrenList(host, children, nameOf, select) };
+  },
+  arrange({ canvas, elements, ids, kind, edit, arrange }) {
+    // Where the elements are on the slide, also when a group around them is turned.
+    const placed = placedElements(canvas.editor.drawingDeck(), ids);
+    if (placed.length !== elements.length) return undefined;
+    return {
+      title: "配置",
+      summary: arrangeSummary(placed),
+      render: (host) => arrangeFields(host, { kind, elements: placed, edit, choices: arrange }),
+    };
+  },
+  description({ element, edit }) {
+    if (!element) return undefined;
+    const { description } = element;
+    return {
+      title: "代替テキスト",
+      summary: description || "未入力",
+      // Nobody but the author can tell what a picture shows.
+      ...(element.type === "image" && !description && { open: true }),
+      render: (host) => descriptionField(new PropertyFields(host), element, edit),
+    };
+  },
+} satisfies Record<string, (selection: Selection) => Section | undefined>;
+
+/** Whether the line of a shape has ends. A closed outline shows none, whatever the document says. */
+const showsEnds = (shape: ShapeElement): boolean => shapeOutline(shape).paths.some(({ stroke, d }) => stroke && !/[zZ]\s*$/u.test(d));
+
+function setVertical(canvas: SlideCanvas, edit: ApplyEdit, vertical: Parameters<Parameters<typeof verticalField>[3]>[0]): void {
+  edit(
+    () =>
+      canvas.text.targets().map(({ elementId, cellId, textSlot }) => ({
+        type: "setTextBodyProps",
+        elementId,
+        ...(cellId && { cellId }),
+        ...(textSlot && { textSlot }),
+        props: { vertical },
+      })),
+    "文字の方向を変更",
+  );
+}
+
+/** Which level of a placeholder the fields of a layout change. */
+function levelField(
+  host: HTMLElement,
+  canvas: SlideCanvas,
+  id: string,
+  paragraphs: readonly { level: number }[],
+  redraw: () => void,
+): void {
+  const level = new PropertyFields(host).select(
+    "styleLevel",
+    "書式を編集する階層",
+    paragraphs.map((p, i) => [String(i), `第${p.level + 1}レベル`] as const),
+    String(canvas.text.designLevel(id)),
+    { caption: "階層", rebuildOnChange: false },
+  );
+  level.addEventListener("change", () => {
+    canvas.text.setDesignLevel(id, Number(level.value));
+    level.blur();
+    redraw();
+  });
+}
+
+function childIcon(element: SlideElement): PropertyIconName {
+  switch (element.type) {
+    case "shape":
+      return isLineGeometry(element.geometry) ? "arrow" : isTextBox(element) ? "textBox" : "shape";
+    case "image":
+    case "table":
+    case "group":
+      return element.type;
+    default:
+      return "chartBar";
+  }
+}
+
+/** What a group holds. A press selects one. */
+function childrenList(
+  host: HTMLElement,
+  children: readonly SlideElement[],
+  nameOf: (element: SlideElement) => string,
+  select: (id: string) => void,
+): void {
+  const list = host.ownerDocument.createElement("ul");
+  list.className = "pg-children";
+  for (const child of children) {
+    const item = host.ownerDocument.createElement("li");
+    const button = host.ownerDocument.createElement("button");
+    button.type = "button";
+    const kind = nameOf(child);
+    const name = host.ownerDocument.createElement("span");
+    name.textContent = child.name && child.name !== kind ? `${kind}「${child.name}」` : kind;
+    button.append(propertyIcon(host.ownerDocument, childIcon(child)), name);
+    button.onclick = () => select(child.id);
+    item.append(button);
+    list.append(item);
+  }
+  host.append(list);
+}

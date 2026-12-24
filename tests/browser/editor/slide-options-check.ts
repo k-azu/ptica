@@ -7,7 +7,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { Page } from "playwright";
 import { expect } from "playwright/test";
 import { PNG } from "pngjs";
-import { clickEditorButton, panelField, pinSlideSidebar, revealEditorControl } from "../../playwright/editor-controls.ts";
+import { chooseFillKind, clickEditorButton, panelField, pinSlideSidebar, revealEditorControl } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1700, height: 1100 } });
@@ -70,7 +70,7 @@ test("slide-options-check", async ({ context }) => {
   await page.evaluate((id) => window.playground.canvas.select([id]), vector.id);
   await (await revealEditorControl(page, page.getByLabel("切り抜く形", { exact: true }))).selectOption("ellipse");
 
-  // 図形の画像の塗り: 種類を選ぶとファイルを選び、選んでから文書を変える。
+  // The kind 画像 of a fill asks for a file, and the document changes once it is chosen.
   const shapeId = await page.evaluate(() => {
     const pg = window.playground;
     const slide = pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!;
@@ -104,7 +104,7 @@ test("slide-options-check", async ({ context }) => {
   await choose(
     page,
     async () => {
-      await (await revealEditorControl(page, page.getByLabel("塗りの種類", { exact: true }))).selectOption("image");
+      await chooseFillKind(page, "塗りの色", "画像");
     },
     { name: "fill.png", mimeType: "image/png", buffer: PNG_BYTES },
   );
@@ -181,7 +181,7 @@ test("slide-options-check", async ({ context }) => {
   const chart = async () => (await selected<ChartElement>(page)).data;
   await (await revealEditorControl(page, page.getByLabel("凡例", { exact: true }))).selectOption("none");
   assert.equal((await chart()).legend, "none");
-  await (await revealEditorControl(page, page.getByLabel("値を表示", { exact: true }))).check();
+  await (await revealEditorControl(page, page.getByLabel("ラベルに値を表示", { exact: true }))).check();
   assert.deepEqual((await chart()).dataLabels, { value: true, category: false, percent: false });
   await (await revealEditorControl(page, page.getByLabel("ラベルの位置", { exact: true }))).selectOption("center");
   assert.equal((await chart()).dataLabels?.position, "center");
