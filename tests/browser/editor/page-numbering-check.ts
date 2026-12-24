@@ -13,7 +13,7 @@ import {
 } from "@ptica/extension-office/model";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { exportPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
-import { pinSlideSidebar } from "../../playwright/editor-controls.ts";
+import { pinSlideSidebar, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -49,9 +49,10 @@ test("page-numbering-check", async ({ context }) => {
   await scope("slide");
   assert.equal(await slideNumber.count(), 0, "文書の番号が無効な間はスライドの欄を出さない");
   await page.getByRole("button", { name: "ページ番号を設定", exact: true }).click();
-  await page.getByRole("button", { name: "表紙の番号を隠し、2枚目を1にする", exact: true }).click();
-  assert.equal(await field("1枚目の番号").inputValue(), "0");
-  assert.match((await page.locator('[data-section="page-numbering"]').textContent())!, /1枚目: なし \/ 2枚目: 1/);
+  await field("ページ番号を付ける").check();
+  await setEditorProperty(page, "1枚目の番号", "0");
+  await field("表紙の番号を隠す").check();
+  await page.locator('[data-section="page-numbering"]').getByText("1枚目: なし / 2枚目: 1").waitFor();
   await scope("slide");
   assert.equal(await slideNumber.isChecked(), false);
   await slideNumber.check();
@@ -64,8 +65,8 @@ test("page-numbering-check", async ({ context }) => {
   await field("1枚目の番号").fill("5");
   await field("1枚目の番号").press("Tab");
   assert.match((await page.locator('.pg-canvas [data-element-id*="page-number"]').textContent())!, /5/);
-  await page.getByRole("button", { name: "表紙の番号を隠し、2枚目を1にする", exact: true }).click();
-  assert.equal(await page.getByRole("button", { name: "表紙の番号を隠し、2枚目を1にする", exact: true }).count(), 0);
+  await field("表紙の番号を隠す").uncheck();
+  await field("表紙の番号を隠す").check();
   await page.screenshot({ path: "out/page-numbering-settings.png", fullPage: true });
   const result = await page.evaluate(async () => {
     const ui = window.playground;
@@ -105,7 +106,7 @@ test("page-numbering-check", async ({ context }) => {
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());
   await pinSlideSidebar(page);
   await openSettings(".pg-slides");
-  assert.equal(await page.getByRole("button", { name: "表紙の番号を隠し、2枚目を1にする", exact: true }).count(), 0);
+  assert.equal(await field("表紙の番号を隠す").count(), 0);
   assert.equal(await slideNumber.count(), 0);
   console.log(JSON.stringify({ slides: 40, medianMs: median, sameDom: result.sameDom, protectedText: result.protectedText, saved: true }));
 });

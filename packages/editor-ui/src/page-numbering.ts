@@ -12,9 +12,10 @@ export function documentPageNumberingFields(parent: HTMLElement, deck: Deck, app
   const enabled = !!deck.pageNumbering?.enabled,
     start = deck.pageNumbering?.start ?? 1;
   const fields = new PropertyFields(parent);
-  fields.check("enabled", "ページ番号を付ける", enabled);
+  fields.check("enabled", "ページ番号を付ける", enabled, { caption: "番号を付ける" });
   if (enabled) {
-    fields.number("start", "1枚目の番号", start, { min: 0, max: 9999, whole: true });
+    fields.number("start", "1枚目の番号", start, { min: 0, max: 9999, whole: true, caption: "1枚目は" });
+    if (deck.slides.length) fields.check("cover", "表紙の番号を隠す", !showsPageNumber(deck, 0));
     const example = parent.ownerDocument.createElement("p");
     example.className = "pg-field-status";
     example.textContent = `${deck.slides
@@ -23,15 +24,14 @@ export function documentPageNumberingFields(parent: HTMLElement, deck: Deck, app
       .join(" / ")}${deck.slides.length > 4 ? " …" : ""}`;
     fields.append(example);
   }
-  const coverHidden = enabled && start === 0 && deck.slides.length > 0 && !showsPageNumber(deck, 0);
-  if (!coverHidden && deck.slides.length)
-    fields.link("表紙の番号を隠し、2枚目を1にする", () =>
-      apply((deck) => setPageNumbering(deck, { enabled: true, start: 0, hideFirst: true }), "ページ番号の設定"),
-    );
   fields.onChange(() =>
     apply((deck) => {
       const enabled = fields.dirty.has("enabled") ? fields.checked("enabled") : !!deck.pageNumbering?.enabled;
-      return setPageNumbering(deck, { enabled, ...(fields.dirty.has("start") && enabled && { start: fields.stored("start") }) });
+      return setPageNumbering(deck, {
+        enabled,
+        ...(fields.dirty.has("start") && { start: fields.stored("start") }),
+        ...(fields.dirty.has("cover") && { hideFirst: fields.checked("cover") }),
+      });
     }, "ページ番号の設定"),
   );
 }

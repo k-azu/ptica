@@ -271,13 +271,14 @@ it("sets the page numbers of the whole document in 文書, and whether this slid
   await change(root, "ページ番号", false);
   expect(pageNumberElement(ui.canvas.editor.drawingDeck().slides[1]!)!.pageNumber?.visible).toBe(false);
   ui.showSlideSettings("page-numbering");
-  const section = root.querySelector('[data-section="page-numbering"]')!;
-  expect(section.textContent).toContain("1枚目: 0 / 2枚目: なし / 3枚目: 2");
-  button(root, "表紙の番号を隠し、2枚目を1にする").click();
-  expect(pageNumberElement(ui.canvas.editor.drawingDeck().slides[0]!)!.pageNumber?.visible).toBe(false);
-  // The link goes away once it has nothing to do.
-  await nextFrame();
-  expect(button(root, "表紙の番号を隠し、2枚目を1にする")).toBeUndefined();
+  const section = () => root.querySelector('[data-section="page-numbering"]')!.textContent;
+  expect(section()).toContain("1枚目: 0 / 2枚目: なし / 3枚目: 2");
+  const cover = () => pageNumberElement(ui.canvas.editor.drawingDeck().slides[0]!)!.pageNumber?.visible;
+  await change(root, "表紙の番号を隠す", true);
+  expect([cover(), ui.canvas.editor.deck.pageNumbering?.start]).toEqual([false, 0]);
+  expect(section()).toContain("1枚目: なし");
+  await change(root, "表紙の番号を隠す", false);
+  expect(cover()).toBe(true);
 });
 
 it("shows whether the slide shows its number when the number is selected", async () => {

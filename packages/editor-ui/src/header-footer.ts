@@ -21,9 +21,11 @@ const NAMES: Record<HeaderFooterKind, string> = { footer: "フッター", date: 
 export function documentHeaderFooterFields(parent: HTMLElement, deck: Deck, apply: ApplyEdit, now: () => Date = () => new Date()): void {
   const { footer, date } = deck.headerFooter ?? EMPTY;
   const fields = new PropertyFields(parent);
-  fields.check("footerEnabled", "フッターを表示", footer.enabled);
-  if (footer.enabled) fields.input("footerText", "フッターの文字", footer.text, "text", { caption: "文字" }).maxLength = 1024;
-  fields.check("dateEnabled", "日付を表示", date.enabled);
+  fields.check("footerEnabled", "フッターを表示", footer.enabled, { caption: NAMES.footer });
+  const text = (key: string, label: string, value: string, maxLength: number) =>
+    Object.assign(fields.input(key, label, value, "text", { caption: "" }), { maxLength, placeholder: label });
+  if (footer.enabled) text("footerText", "フッターの文字", footer.text, 1024);
+  fields.check("dateEnabled", "日付を表示", date.enabled, { caption: NAMES.date });
   if (date.enabled) {
     fields.select(
       "dateMode",
@@ -33,9 +35,9 @@ export function documentHeaderFooterFields(parent: HTMLElement, deck: Deck, appl
         ["fixed", "決めた文字"],
       ],
       date.mode,
-      { caption: "日付" },
+      { caption: "" },
     );
-    if (date.mode === "fixed") fields.input("dateText", "日付の文字", date.text, "text", { caption: "文字" }).maxLength = 256;
+    if (date.mode === "fixed") text("dateText", "日付の文字", date.text, 256);
   }
   fields.onChange(() =>
     apply((deck) => {
