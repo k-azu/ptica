@@ -1,6 +1,6 @@
 // One slide of a comparison in the whole view. It zooms and pans, and switches between the slide as it was and as it is
 // now without moving.
-import { CanvasZoom } from "@ptica/canvas";
+import { type CanvasFit, CanvasZoom } from "@ptica/canvas";
 import { clampZoom, MAX_ZOOM, ZoomControl, zoomForKey } from "../zoom-control.ts";
 
 interface Size {
@@ -78,8 +78,7 @@ export interface CompareSlideState {
   /** The ID of the entry that is shown. */
   entry: string;
   side: CompareSide;
-  /** "fit" follows the size of the view. */
-  zoom: number | "fit";
+  zoom: number | CanvasFit;
   scrollLeft: number;
   scrollTop: number;
 }
@@ -129,7 +128,7 @@ export class CompareSlide {
   #entry: string;
   #side: CompareSide;
   #zoom = 1;
-  #fit = true;
+  #fit: CanvasFit | null = "fit";
   #pan: { id: number; x: number; y: number; left: number; top: number } | undefined;
 
   constructor(parent: HTMLElement, options: CompareSlideOptions, initial: CompareSlideState) {
@@ -198,8 +197,8 @@ export class CompareSlide {
     this.#resize?.observe(this.#viewport);
     this.#entry = options.slides.some((slide) => slide.id === initial.entry) ? initial.entry : options.slides[0]!.id;
     this.#side = initial.side;
-    this.#fit = initial.zoom === "fit";
-    if (initial.zoom !== "fit") this.#zoom = clampZoom(initial.zoom);
+    this.#fit = typeof initial.zoom === "number" ? null : initial.zoom;
+    if (typeof initial.zoom === "number") this.#zoom = clampZoom(initial.zoom);
     this.#show();
     this.#viewport.scrollLeft = initial.scrollLeft;
     this.#viewport.scrollTop = initial.scrollTop;
@@ -209,7 +208,7 @@ export class CompareSlide {
     return {
       entry: this.#entry,
       side: this.#side,
-      zoom: this.#fit ? "fit" : this.#zoom,
+      zoom: this.#fit ?? this.#zoom,
       scrollLeft: this.#viewport.scrollLeft,
       scrollTop: this.#viewport.scrollTop,
     };
@@ -234,12 +233,12 @@ export class CompareSlide {
     this.#layout();
   }
 
-  setZoom(zoom: number | "fit"): void {
-    if (zoom !== "fit") {
+  setZoom(zoom: number | CanvasFit): void {
+    if (typeof zoom === "number") {
       this.#zoomAt(zoom, this.#center());
       return;
     }
-    this.#fit = true;
+    this.#fit = zoom;
     this.#layout();
   }
 
@@ -247,7 +246,7 @@ export class CompareSlide {
   zoomToChanges(): void {
     const bounds = this.#changedBounds();
     if (!bounds) return;
-    this.#fit = false;
+    this.#fit = null;
     this.#zoom = fitZoom(this.#viewSize(), bounds, CHANGE_MARGIN);
     this.#layout();
     const page = this.#page.getBoundingClientRect(),
@@ -339,9 +338,12 @@ export class CompareSlide {
 
   #layout(): void {
     const size = this.#layers.get(this.#side)!.size;
-    if (this.#fit) this.#zoom = fitZoom(this.#viewSize(), size, FIT_MARGIN);
-    // A fitted slide never scrolls. Hiding the scroll bars also keeps them from changing the size that the fit uses.
-    this.#viewport.toggleAttribute("data-fit", this.#fit);
+    // Whole, a slide never scrolls. Hiding the scroll bars also keeps them from changing the size that the fit uses.
+    // Fitted to its width, it is mostly taller than the view, so the room of the scroll bar stays reserved.
+    if (this.#fit) this.#viewport.dataset.fit = this.#fit;
+    else delete this.#viewport.dataset.fit;
+    if (this.#fit === "fit") this.#zoom = fitZoom(this.#viewSize(), size, FIT_MARGIN);
+    else if (this.#fit === "fit-width") this.#zoom = clampZoom((this.#viewSize().width - 2 * FIT_MARGIN) / size.width);
     this.#page.style.width = `${size.width * this.#zoom}px`;
     this.#page.style.height = `${size.height * this.#zoom}px`;
     for (const layer of this.#layers.values()) scaleSlide(layer.element, layer.slide, layer.size, this.#zoom);
@@ -352,7 +354,7 @@ export class CompareSlide {
   #zoomAt(zoom: number, point: { x: number; y: number }): void {
     const before = this.#page.getBoundingClientRect(),
       old = this.#zoom;
-    this.#fit = false;
+    this.#fit = null;
     this.#zoom = clampZoom(zoom);
     this.#layout();
     const after = this.#page.getBoundingClientRect(),

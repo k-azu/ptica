@@ -24,7 +24,7 @@ const select = () => end().querySelector<HTMLSelectElement>('select[aria-label="
 const zoomButton = (label: string) => end().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const view = () => {
   const { zoom, fit } = ui!.canvas.state.view;
-  return fit ? "fit" : zoom;
+  return fit ?? zoom;
 };
 const press = (key: string, target: Element, init: KeyboardEventInit = {}) => {
   const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
@@ -59,7 +59,7 @@ it("goes back to the zoom on screen, also one between the levels, when a choice 
   const control = new ZoomControl(document, () => {});
   const choice = control.element.querySelector("select")!;
   for (const zoom of [1, 1.23]) {
-    control.show(zoom, false);
+    control.show(zoom, null);
     choice.value = "0.5";
     choice.dispatchEvent(new Event("change"));
     expect(choice.value).toBe(String(zoom));

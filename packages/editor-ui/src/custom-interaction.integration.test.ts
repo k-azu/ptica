@@ -169,12 +169,11 @@ it("does not write a capture after the canvas is disposed", async () => {
   expect(await pending).toBe(false);
   expect(customData(editor)).toEqual({});
 });
-it("keeps a late failure for a replaced document off the status line", async () => {
+it("does not tell of a late failure for a replaced document", async () => {
   const { capture, canvas } = pendingCapture();
   const pending = canvas.saveCustomState("custom");
   canvas.setDocument(customEditor(), {}, { preserveView: true });
-  const status = canvas.view.layout.status.textContent;
   capture.reject(new Error("capture failed"));
   expect(await pending).toBe(false);
-  expect(canvas.view.layout.status.textContent).toBe(status);
+  expect(document.querySelector(".pg-notice")).toBeNull();
 });

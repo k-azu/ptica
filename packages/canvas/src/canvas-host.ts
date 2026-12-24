@@ -14,7 +14,7 @@ import type {
 } from "@ptica/core/app-api";
 import type { ImageStore } from "@ptica/document";
 import type { RenderOptions, SlideView } from "@ptica/renderer/adapter";
-import type { CanvasChangeKind, SlideCanvasOptions, ViewGuides } from "./canvas-api.ts";
+import type { CanvasChangeKind, CanvasMessage, SlideCanvasOptions, ViewGuides } from "./canvas-api.ts";
 import type { CanvasClipboardApi } from "./canvas-clipboard.ts";
 import type { CanvasPointer } from "./canvas-pointer.ts";
 import type { CanvasPreview } from "./canvas-preview.ts";
@@ -95,8 +95,10 @@ export interface CanvasHost {
   notify(change: CanvasChangeKind): void;
   /** Draws everything again with the next flush. */
   render(): void;
-  /** Shows a message on the status line once the canvas has drawn the current change. */
-  setStatus(text: string, error?: boolean): void;
+  /** Space is held on the slide: a drag moves the view. */
+  holdToPan(): void;
+  /** Tells the person something once the canvas has drawn the current change. */
+  showMessage(text: string, kind?: CanvasMessage["kind"]): void;
   /** The kind of pointer gesture in progress changed. */
   gestureChanged(): void;
 
@@ -118,7 +120,7 @@ export interface CanvasHost {
 
   // -- Editing the document
 
-  /** Commits operations and shows a failure on the status line. Returns whether the commit succeeded. */
+  /** Commits operations and tells the person of a failure. Returns whether the commit succeeded. */
   commit(operations: Operation[], label: string, mergeKey?: string): boolean;
   editStructure(run: () => Operation[], options: { label: string; keepSlides?: string[]; mergeKey?: string }): void;
   pasteFormat(target?: TextTarget): boolean;

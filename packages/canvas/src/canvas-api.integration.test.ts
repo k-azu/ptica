@@ -97,7 +97,7 @@ describe("state", () => {
       busy: false,
       canUndo: false,
       canRedo: false,
-      view: { zoom: 1, fit: false, guides: { rulers: false, grid: false, snapToGrid: false, gridSpacing: 180000 } },
+      view: { zoom: 1, fit: null, guides: { rulers: false, grid: false, snapToGrid: false, gridSpacing: 180000 } },
     });
     canvas.selectSlides(["C", "A"], "C");
     expect(canvas.state.slides).toEqual({ ids: ["A", "C"], anchor: "C" });
@@ -233,7 +233,7 @@ describe("facets", () => {
     expect(root.contains(canvas.view.layout.surface)).toBe(true);
     expect(canvas.view.width).toBe(960);
     canvas.view.setZoom(2);
-    expect(canvas.state.view).toMatchObject({ zoom: 2, fit: false });
+    expect(canvas.state.view).toMatchObject({ zoom: 2, fit: null });
   });
 
   it("restores the pre-marquee selection when a marquee drag is cancelled", () => {

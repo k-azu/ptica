@@ -1,5 +1,5 @@
 // Keys on the canvas, handled in one order: a pointer gesture, then a mode, then the format brush, then find and
-// format copying, then the editing shortcuts. One Escape ends only the innermost state.
+// format copying, then Space to pan, then the editing shortcuts. One Escape ends only the innermost state.
 //
 // handleStateKey runs the steps up to the shortcuts and handleShortcut the shortcuts; a host calls them for keys
 // pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so two
@@ -38,6 +38,7 @@ type KeyHost = ShortcutHost &
     | "openObjectMenu"
     | "keyDownPlugins"
     | "selectedTable"
+    | "holdToPan"
   >;
 
 /** The result of a step: true when it took the key, undefined to pass it on. */
@@ -70,6 +71,7 @@ export class CanvasKeys {
       (e) => this.#brush(e),
       (e) => this.#findAndFormat(e),
       (e) => this.#field(e),
+      (e) => this.#pan(e),
     ];
   }
 
@@ -252,6 +254,15 @@ export class CanvasKeys {
       handled = true;
     }
     return handled ? taken(e) : undefined;
+  }
+
+  /** Space held on the slide lets a drag move the view. A focused button takes Space as a press. */
+  #pan(e: KeyboardEvent): true | undefined {
+    const h = this.#h;
+    if (e.key !== " " || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing || e.keyCode === 229) return undefined;
+    if (!h.surface.contains(e.target as Node) || target(e)?.closest?.("button, summary, a")) return undefined;
+    h.holdToPan();
+    return taken(e);
   }
 
   /** Keys typed in a field belong to it. */

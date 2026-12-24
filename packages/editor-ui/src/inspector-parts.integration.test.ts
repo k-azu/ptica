@@ -79,7 +79,7 @@ it("問題の通知の帯は、問題があるときだけ出し、直す操作�
   expect(run).toHaveBeenCalled();
 });
 
-/** 分割の対象になる要素数のスライド。先頭の要素だけがスライドの外にある。 */
+/** A slide with so many elements that it is checked in parts. Only the first element is outside the slide. */
 function largeEditor() {
   const deck = createEmptyDeck();
   deck.slides = [
@@ -97,31 +97,34 @@ const settled = async () => {
   for (let i = 0; i < 50; i++) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
-it("要素の多いスライドの全体の検査は操作の後に分けて進め、結果を通知に出す", async () => {
+/** Selects an element, changes the slide and gives up the selection, so that the slide has to be checked again. */
+function changeSlide() {
+  ui!.canvas.select(["e0"]);
+  ui!.canvas.execute([{ type: "deleteElement", elementId: "e79" }], "Delete");
+  ui!.canvas.select([]);
+}
+
+it("checks a slide with many elements in parts after the change, and then shows what it found", async () => {
   const root = largeEditor();
   await settled();
   expect(root.querySelector(".pg-issue")?.textContent).toContain("extends beyond the slide");
-  ui!.canvas.select(["e0"]);
-  await settled();
-  ui!.canvas.select([]);
-  // 選択の解除の同期の処理では全要素を検査しない。
+  changeSlide();
+  // The change itself does not wait for a check of every element.
   expect(root.querySelector(".pg-issue")).toBeNull();
   await settled();
   expect(root.querySelector(".pg-issue")?.textContent).toContain("extends beyond the slide");
 });
 
-it("検査の途中で要素を選ぶと、スライド全体の結果を出さない", async () => {
+it("does not show the result of the slide for an element that was selected during the check", async () => {
   const root = largeEditor();
   await settled();
-  ui!.canvas.select(["e0"]);
-  await settled();
-  ui!.canvas.select([]);
+  changeSlide();
   ui!.canvas.select(["e1"]);
   await settled();
   expect(root.querySelector(".pg-issue")).toBeNull();
 });
 
-it("検査の途中で文書が変わると、新しい文書を検査し直す", async () => {
+it("checks the new document when it changed during the check", async () => {
   const root = largeEditor();
   await settled();
   const deck = createEmptyDeck();
@@ -136,12 +139,10 @@ it("検査の途中で文書が変わると、新しい文書を検査し直す"
   expect(root.querySelector(".pg-issue")).toBeNull();
 });
 
-it("破棄した後に検査の続きを動かさない", async () => {
+it("does not go on with the check after the editor was disposed", async () => {
   const root = largeEditor();
   await settled();
-  ui!.canvas.select(["e0"]);
-  await settled();
-  ui!.canvas.select([]);
+  changeSlide();
   ui!.dispose();
   ui = undefined;
   await settled();

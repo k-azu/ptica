@@ -37,7 +37,7 @@ export interface FieldOptions {
   caption?: string;
 }
 /**
- * Why a field holds no value to apply, in the words of the status line, or undefined when it holds one: a number field
+ * Why a field holds no value to apply, in the words of the editor UI, or undefined when it holds one: a number field
  * that is empty or not a number, or a field that fails its HTML validation.
  */
 export function fieldProblem(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): string | undefined {

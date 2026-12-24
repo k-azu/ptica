@@ -107,12 +107,13 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
     await look();
     await closeWithEscape(page);
   },
-  "a failure in a notice and on the status line": async (page, look) => {
+  "a failure in a notice, and the guidance of the format brush": async (page, look) => {
     await page.evaluate(() => {
       window.playground.notify({ kind: "error", text: "書き出せませんでした。" });
-      window.playground.canvas.setStatus("追加できませんでした。", true);
+      window.playground.canvas.setFormatBrush("sticky");
     });
     await look();
+    await page.evaluate(() => window.playground.canvas.setFormatBrush(null));
     await page.getByRole("button", { name: "閉じる", exact: true }).click();
   },
   "the notes and the changes of the AI": async (page, look) => {

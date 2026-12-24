@@ -29,23 +29,22 @@ function paste(target: Element, image = true) {
 // The pasted bytes are not an image, so an insertion that takes the file fails to read it and tells why. That shows that
 // the paste reached the insertion of the canvas.
 const READ_ERROR = "Select a PNG, JPEG, GIF, or SVG image.";
-const statusError = () => root.querySelector(".pg-status[data-error]")?.textContent ?? null;
-const insertionFailed = () => vi.waitFor(() => expect(statusError()).toBe(READ_ERROR));
+const insertionFailed = () => vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: READ_ERROR }));
 /** Lets an insertion that a paste would have started read its file and fail. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 it("hands a pasted image to the insertion of the canvas, also while text is edited", async () => {
   expect(paste(root.querySelector(".pg-canvas")!).defaultPrevented).toBe(true);
   await insertionFailed();
-  ui.canvas.setStatus("");
+  ui.dismissNotice();
   ui.canvas.startEditing("text");
   const text = root.querySelector('[contenteditable="true"]')!;
   expect(paste(text).defaultPrevented).toBe(true);
   await insertionFailed();
-  ui.canvas.setStatus("");
+  ui.dismissNotice();
   expect(paste(text, false).defaultPrevented).toBe(true);
   expect(getTextBody(ui.canvas.editor.deck, "text").paragraphs[0]!.inlines[0]).toMatchObject({ type: "text", text: "本文" });
   await settled();
-  expect(statusError()).toBeNull();
+  expect(ui.notice).toBeUndefined();
 });
 it("leaves a paste to a form field, outside the editor and during composition", async () => {
   const deck = ui.canvas.editor.deck;
@@ -58,7 +57,7 @@ it("leaves a paste to a form field, outside the editor and during composition", 
   text.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
   expect(paste(text).defaultPrevented).toBe(false);
   await settled();
-  expect(statusError()).toBeNull();
+  expect(ui.notice).toBeUndefined();
   expect(ui.canvas.editor.deck).toBe(deck);
 });
 it("tells that a pasted image could not be read and leaves the document as it was", async () => {

@@ -88,7 +88,7 @@ test("バブルの塗りなしは均一な市松模様、線なしは枠で示�
   }
 });
 
-test("the bubble takes a font size between whole points without a status error", async ({ page }) => {
+test("the bubble takes a font size between whole points", async ({ page }) => {
   await page.goto(serverURL("playground"));
   const deck = createEmptyDeck();
   deck.slides = [
@@ -113,9 +113,7 @@ test("the bubble takes a font size between whole points without a status error",
     )
     .toMatchObject({ style: { size: 1050 } });
   await expect(size).toHaveValue("10.5");
-  const status = page.locator(".pg-status");
-  await expect(status).not.toHaveAttribute("data-error");
-  await expect(status).not.toContainText("単位で入力してください");
+  await expect(page.locator(".pg-notice")).toHaveCount(0);
 });
 
 test("表示・グラフメニューの文字と入力欄が揃い、重ならない", async ({ page }) => {

@@ -98,7 +98,7 @@ test("scroll-check", async ({ page }) => {
   await page.keyboard.down("Control");
   await wheel(-120);
   await page.keyboard.up("Control");
-  await expect.poll(() => page.evaluate(() => window.playground.canvas.state.view.fit)).toBe(false);
+  await expect.poll(() => page.evaluate(() => window.playground.canvas.state.view.fit)).toBeNull();
   assert.equal(await index(), 2, "Ctrl+ホイールは拡大だけを行う");
   await page.locator(".pg-inspector").hover();
   await page.mouse.wheel(0, -300);

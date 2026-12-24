@@ -48,13 +48,17 @@ import { iconButton, tooltip } from "./icon-controls.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { present } from "./presentation.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
+import { SlideCheck } from "./slide-check.ts";
 import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
 import { ViewChoices, type ViewStorage } from "./view-storage.ts";
 import { ZoomControl, zoomForKey } from "./zoom-control.ts";
 
 export interface StandardEditorOptions
-  extends Omit<SlideCanvasOptions, "editor" | "images" | "customRenderers" | "configureRendering" | "documentCodec" | "plugins"> {
+  extends Omit<
+    SlideCanvasOptions,
+    "editor" | "images" | "customRenderers" | "configureRendering" | "documentCodec" | "plugins" | "onMessage"
+  > {
   /** 描画用・保存用のどちらの形でもよい。sdk の storeDocument で保存用の文書にしてから編集する。 */
   deck: Deck;
   images?: Record<string, Uint8Array>;
@@ -172,6 +176,9 @@ export class StandardEditor {
   private _changes: AiChanges | undefined;
   private _compare: CompareView | undefined;
   private _zoom!: ZoomControl;
+  private _check: SlideCheck | undefined;
+  /** The number of texts of the slide that overflow. Pressing it selects them one after another. */
+  private _overflow: HTMLButtonElement | undefined;
   /** Undo and redo, where the editor shows the history of the document. */
   private _history: Record<"undo" | "redo", HTMLButtonElement> | undefined;
   /** Finds and replaces text, which a comparison takes out of use. */
@@ -215,6 +222,7 @@ export class StandardEditor {
       }
     } finally {
       this.canvas.dispose();
+      this._check?.dispose();
       // Canvasの破棄の途中で予約された処理も残さない。
       this._format?.stopTimers();
       this._closePresentation?.();
@@ -336,10 +344,21 @@ export class StandardEditor {
     if (dialog && this._root.contains(dialog)) return false;
     const zoom = zoomForKey(event, this.canvas.state.view.zoom);
     if (zoom === undefined) return false;
-    if (zoom === "fit" || event.key === "1" || zoom !== this.canvas.state.view.zoom) this.canvas.view.setZoom(zoom);
+    if (typeof zoom === "string" || event.key === "1" || zoom !== this.canvas.state.view.zoom) this.canvas.view.setZoom(zoom);
     event.preventDefault();
     event.stopPropagation();
     return true;
+  }
+
+  private _showOverflow(): void {
+    const button = this._overflow;
+    if (!button || !this._check) return;
+    const count = this._check.overflowing;
+    if (button.hidden !== !count) button.hidden = !count;
+    if (!count) return;
+    setText(button.lastElementChild as HTMLElement, String(count));
+    const name = `はみ出し ${count}`;
+    if (button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name);
   }
 
   private _showZoom(): void {
@@ -449,6 +468,7 @@ export class StandardEditor {
       ...this._sdk.canvasOptions(),
       ...options,
       editor: this._createDocumentEditor(options.deck),
+      onMessage: (message) => this.notify(message),
       images: createImageStore(options.images),
       contextMenu:
         options.contextMenu === false
@@ -549,9 +569,13 @@ export class StandardEditor {
     // The right end of the footer holds how the slide shows: the view menu, then the zoom.
     const footerEnd = this._el("div", "pg-footer-end");
     const viewMenu = shell.menu(footerEnd, "表示", "chevronDown", { keepOpen: true });
-    this._zoom = new ZoomControl(this._doc, (zoom) => {
-      if (!this.canvas.state.busy) this.canvas.view.setZoom(zoom);
-    });
+    this._zoom = new ZoomControl(
+      this._doc,
+      (zoom) => {
+        if (!this.canvas.state.busy) this.canvas.view.setZoom(zoom);
+      },
+      { selected: () => this.canvas.state.selection.length > 0, zoomTo: () => this.canvas.view.zoomToSelection() },
+    );
     footerEnd.append(this._zoom.element);
     const guideButton = (label: string, key: "rulers" | "grid" | "snapToGrid") => {
       const node = this._button(viewMenu, label, "", () => {
@@ -589,8 +613,13 @@ export class StandardEditor {
     viewMenu.append(spacingLabel);
     this._button(toolbar, "画像を挿入", "", () => this.canvas.images.choose());
     this._button(toolbar, "表を挿入", "3行3列の表", () => this.canvas.tables.insert());
+    this._check = new SlideCheck(this.canvas, () => {
+      this._format.slideChecked();
+      this._showOverflow();
+    });
     this._format = new FormatPanel({
       canvas: this.canvas,
+      check: this._check,
       options: this._options,
       fonts: () => this._fonts,
       shell,
@@ -708,8 +737,16 @@ export class StandardEditor {
     shell.workspace.prepend(this._canvasArea);
     this._notices = new Notices(this._doc);
     shell.workspace.append(this._bubble, this._notices.element);
+    const overflowLabel = this._el("span", "pg-overflow-label");
+    overflowLabel.textContent = "はみ出し";
+    this._overflow = iconButton(this._doc, "はみ出し", [icon(this._doc, "warning"), overflowLabel, this._el("span", "")], () =>
+      this._check?.selectOverflow(),
+    );
+    this._overflow.className = "pg-overflow-count";
+    this._overflow.title = "はみ出した文字を順に選ぶ";
+    this._overflow.hidden = true;
     const footer = this._el("footer", "pg-footer");
-    footer.append(shell.position, this.canvas.view.layout.status, footerEnd);
+    footer.append(shell.position, this._overflow, this.canvas.view.layout.status, footerEnd);
     this.canvas.view.layout.status.setAttribute("role", "status");
     root.replaceChildren(shell.header, shell.slidePanel, shell.slideMarkers, shell.workspace, shell.inspector, footer);
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
@@ -835,7 +872,7 @@ export class StandardEditor {
           try {
             this.canvas.text.format(style, paragraph, anchor);
           } catch (error) {
-            this.canvas.setStatus((error as Error).message, true);
+            this._fail(error);
           }
         },
       });
@@ -1059,9 +1096,9 @@ export class StandardEditor {
       if (this._disposed) return;
       await this._file.download(data, `${this.documentTitle}.pptx`, PPTX_MIME);
       for (const d of diagnostics) console.warn(`${d.severity}: ${d.code} ${d.message}`, d.path);
-      this.canvas.setStatus(`PPTX を出力しました（診断 ${diagnostics.length} 件。内容は開発者ツールのコンソールに出力）`);
+      this.canvas.showMessage(`PPTX を出力しました（診断 ${diagnostics.length} 件。内容は開発者ツールのコンソールに出力）`);
     } catch (error) {
-      if (!this._disposed) this.canvas.setStatus(`PPTX を出力できませんでした: ${(error as Error).message}`, true);
+      if (!this._disposed) this.canvas.showMessage(`PPTX を出力できませんでした: ${(error as Error).message}`, "error");
     }
   }
   /** The panels around the canvas show its state again. The format panel waits for the end of a drag. */
@@ -1074,6 +1111,8 @@ export class StandardEditor {
         this._changes?.seen();
         this._list?.update(deck, !change.orderOnly);
         if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
+        this._check?.update();
+        this._showOverflow();
         this._positionBubble();
         return;
       }
@@ -1098,7 +1137,7 @@ export class StandardEditor {
         this._list?.reset(change);
         return;
       case "find-match":
-        if (change.notes) this._format?.revealNotes();
+        if (change.notes) this._shell.showTab("notes");
         return;
       case "state":
         this._updateCommands();

@@ -14,7 +14,7 @@ const officeShapesUi: EditorUiExtension = {
       label: "自由曲線を描く",
       title: "クリックで点、ドラッグで曲線。Enterで確定、Escで取消",
       available: ({ canvas }) => canvas.editor.drawingCapabilities.geometries === "full",
-      run: ({ canvas }) => canvas.startDrawing(drawFreeform, "自由曲線を作成中 · クリックで点、ドラッグで曲線 · Enterで確定、Escで取消"),
+      run: ({ canvas }) => canvas.startDrawing(drawFreeform, "自由曲線を描く：クリックで点、ドラッグで曲線、Enter で決める　Esc でやめる"),
     },
   ],
   geometries: ({ canvas }) => (canvas.editor.drawingCapabilities.geometries === "full" ? PRESET_NAMES : []),

@@ -79,7 +79,7 @@ it("names the code of plugins that it cannot combine", () => {
 
 it("names the code of a view setting that it refuses", () => {
   const canvas = mount();
-  expect(() => canvas.view.setZoom(5)).toThrow(coded("invalid-zoom", 'The zoom must be between 0.1 and 4, or "fit".'));
+  expect(() => canvas.view.setZoom(5)).toThrow(coded("invalid-zoom", 'The zoom must be between 0.1 and 4, "fit" or "fit-width".'));
   expect(() => canvas.view.setGuides({ gridSpacing: 0 })).toThrow(
     coded("invalid-grid-spacing", "The grid spacing must be a positive number."),
   );

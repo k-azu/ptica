@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { ImageElement } from "@ptica/extension-office/model";
 import { unzipSync } from "fflate";
+import { expect } from "playwright/test";
 import { PNG } from "pngjs";
 import { clickEditorButton, panelField, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
@@ -127,8 +128,7 @@ test("media-check", async ({ context }) => {
   const opening = page.waitForEvent("filechooser");
   await clickEditorButton(page, "文書を開く");
   await (await opening).setFiles({ name: "document.ptica", mimeType: "application/zip", buffer: archive });
-  await page.waitForFunction(() => document.querySelector(".pg-status")?.textContent?.startsWith("文書を開きました"));
-  assert.equal(await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck)), before);
+  await expect.poll(() => page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck))).toBe(before);
   const afterDownload = page.waitForEvent("download");
   await clickEditorButton(page, "PowerPoint（.pptx）");
   assert.deepEqual(readFileSync((await (await afterDownload).path())!), pptx);

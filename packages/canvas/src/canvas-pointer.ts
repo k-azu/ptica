@@ -17,7 +17,7 @@ import type { CanvasHost } from "./canvas-host.ts";
 import { handleMode } from "./canvas-overlay.ts";
 import type { ConnectionSiteMark, SnapGuide } from "./canvas-preview.ts";
 import { DRAG_LABELS, handleLabels } from "./labels.ts";
-import { statusText } from "./refusal.ts";
+import { failureText } from "./refusal.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
@@ -69,7 +69,7 @@ type PointerHost = Pick<
   | "hit"
   | "editable"
   | "render"
-  | "setStatus"
+  | "showMessage"
   | "gestureChanged"
   | "select"
   | "selectCells"
@@ -111,6 +111,10 @@ export class CanvasPointer {
   get gesture(): CanvasGesture | null {
     return this.#gesture?.kind ?? null;
   }
+  /** An end of a line is dragged, which connects it to the shape it is dropped on. */
+  get reconnecting(): boolean {
+    return this.#gesture?.kind === "resize" && this.#gesture.end !== undefined;
+  }
   /** Starts, replaces or ends the gesture, and tells the host when the kind of gesture in progress changed. */
   #setGesture(gesture: Gesture | null): void {
     const before = this.gesture;
@@ -142,7 +146,7 @@ export class CanvasPointer {
     // The document comes from an LLM or an outside file, so do not open schemes such as javascript:.
     const scheme = URL.canParse(url) ? new URL(url).protocol : "";
     if (!SAFE_LINK_SCHEMES.has(scheme)) {
-      this._h.setStatus(`このリンクは開けません（http・https・mailto 以外）: ${url}`, true);
+      this._h.showMessage(`このリンクは開けません（http・https・mailto 以外）: ${url}`, "error");
       return;
     }
     this._h.doc.defaultView?.open(url, "_blank", "noopener,noreferrer");
@@ -157,11 +161,11 @@ export class CanvasPointer {
     try {
       const result = session.commit(this._point(e), !e.altKey, e.shiftKey);
       if (!result?.ok) this._h.render();
-      if (result && !result.ok) this._h.setStatus(result.errors.map((error) => error.message).join(" / "), true);
+      if (result && !result.ok) this._h.showMessage(result.errors.map((error) => error.message).join(" / "), "error");
     } catch (error) {
       session.cancel();
       this._h.render();
-      this._h.setStatus(statusText(error), true);
+      this._h.showMessage(failureText(error), "error");
     }
   }
 
@@ -399,7 +403,7 @@ export class CanvasPointer {
       }
     } catch (error) {
       this.onPointerCancel();
-      this._h.setStatus(statusText(error), true);
+      this._h.showMessage(failureText(error), "error");
     }
   }
 

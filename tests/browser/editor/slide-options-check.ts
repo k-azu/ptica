@@ -5,6 +5,7 @@ import type { ImageElement, ShapeElement } from "@ptica/extension-office/model";
 import { strFromU8, unzipSync } from "fflate";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { Page } from "playwright";
+import { expect } from "playwright/test";
 import { PNG } from "pngjs";
 import { clickEditorButton, panelField, pinSlideSidebar, revealEditorControl } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
@@ -215,8 +216,7 @@ test("slide-options-check", async ({ context }) => {
     mimeType: "application/zip",
     buffer: archive,
   });
-  await page.waitForFunction(() => document.querySelector(".pg-status")?.textContent?.startsWith("文書を開きました"));
-  assert.equal(JSON.stringify(await deckOf(page)), before, "SVGを含む文書を開き直せる");
+  await expect.poll(async () => JSON.stringify(await deckOf(page)), { message: "a document with SVG images opens again" }).toBe(before);
   assert.deepEqual(errors, []);
 });
 
@@ -399,24 +399,24 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   assert.deepEqual((await element("b")).fill, (await element("turned")).fill, "キー操作で写す");
   await clickEditorButton(page, "元に戻す");
 
-  // 下のツールバーはスライドに重なり、スクロールすれば下端へ届く。
-  // 倍率が高さで決まる、横長の編集領域で確かめる。
+  // The toolbar lies over a slide larger than the view, and scrolling brings the bottom of the slide out from under it.
   await page.setViewportSize({ width: 1700, height: 700 });
-  await page.evaluate(() => window.playground.canvas.view.setZoom("fit"));
+  await page.evaluate(() => window.playground.canvas.view.setZoom(1.5));
   // サムネイルは別タスクで描くので、一覧を開いてから中身が戻ることを確かめる。
   await pinSlideSidebar(page);
   await page.locator('.pg-thumb[aria-current="true"] .cx-element').first().waitFor({ state: "attached" });
   const dock = (await page.locator(".pg-toolbar").boundingBox())!;
   const slideBox = (await page.locator(".pg-canvas").boundingBox())!;
-  assert.ok(slideBox.y + slideBox.height > dock.y, "ツールバーの分の行を取らない");
+  assert.ok(slideBox.y + slideBox.height > dock.y, "the toolbar takes no row of its own");
   await page.locator(".pg-stage").evaluate((node) => {
     node.scrollTop = node.scrollHeight;
   });
   const scrolled = (await page.locator(".pg-canvas").boundingBox())!;
-  assert.ok(scrolled.y + scrolled.height <= dock.y + 1, "下端をツールバーの上まで動かせる");
+  assert.ok(scrolled.y + scrolled.height <= dock.y + 1, "the bottom of the slide scrolls above the toolbar");
   await page.locator(".pg-stage").evaluate((node) => {
     node.scrollTop = 0;
   });
+  await page.evaluate(() => window.playground.canvas.view.setZoom("fit"));
   await page.setViewportSize({ width: 1700, height: 1100 });
 
   // ルーラーとグリッド線

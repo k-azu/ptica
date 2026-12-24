@@ -1,5 +1,5 @@
 import { type CanvasMode, readImageFile, type SlideCanvas } from "@ptica/canvas";
-import { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "@ptica/core";
+import { type DescribedIssue, describeSlideIssues } from "@ptica/core";
 import {
   addConnector,
   align,
@@ -7,7 +7,6 @@ import {
   distribute,
   EMU_PER_POINT,
   fitImage,
-  fitTableRows,
   getTextBody,
   groupElements,
   locateElement,
@@ -37,7 +36,6 @@ import {
   slideThemeOwner,
   themedDeck,
 } from "@ptica/core/engine";
-import { measureTextBody } from "@ptica/renderer/adapter";
 import { bulletProperties, type ParagraphProps } from "./bullet-properties.ts";
 import { type ColorPicker, markColorMixed } from "./color-picker.ts";
 import type { EditorShell } from "./editor-shell.ts";
@@ -72,16 +70,15 @@ import {
   lineFields,
   styleProperties,
 } from "./shape-properties.ts";
+import { issueOptions, type SlideCheck, selectableId } from "./slide-check.ts";
 import type { StandardEditorOptions } from "./standard-editor.ts";
 import { TableBorderPen, tableActions, tableCellControls, tablePropertyFields, tableStyleFields } from "./table-properties.ts";
 import { textProperties } from "./text-properties.ts";
 import { themeProperties } from "./theme-properties.ts";
 import { EMU_PER_CM } from "./units.ts";
 
-/** スライド全体の検査を同期で済ませる要素数の上限で、分割するときの塊の大きさ。 */
-const ISSUE_SCAN_CHUNK = 32;
-/** 分割した検査が1回に使う時間（ms）。入力や描画のフレームを止めない長さにする。 */
-const ISSUE_SCAN_SLICE_MS = 8;
+/** Listing more issues than this waits for a task of its own, so that giving up the selection does not. */
+const ISSUES_AT_ONCE = 32;
 /** 画像の切り抜きに使える代表的な形。読み込んだ他の形は「その他」として保つ。 */
 const IMAGE_GEOMETRY_OPTIONS = [
   ["rect", "四角形"],
@@ -107,6 +104,7 @@ interface FormatPanelHost {
   /** The font catalog and target environments, which StandardEditor.setFonts replaces. */
   fonts(): StandardEditorOptions["fonts"];
   readonly shell: EditorShell;
+  readonly check: SlideCheck;
   bubble(): HTMLElement;
   colorPicker(): ColorPicker;
   propertyEditing(): boolean;
@@ -259,7 +257,7 @@ export class FormatPanel {
     if (this.#fieldChange) this._doc.defaultView!.cancelAnimationFrame(this.#fieldChange.frame);
     this.#fieldChange = undefined;
     clearTimeout(this._propertyTimer);
-    clearTimeout(this._issueScanTimer);
+    clearTimeout(this._issuesTimer);
   }
 
   private _el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
@@ -278,7 +276,7 @@ export class FormatPanel {
   }
 
   private _propertyTimer: ReturnType<typeof setTimeout> | undefined;
-  private _issueScanTimer: ReturnType<typeof setTimeout> | undefined;
+  private _issuesTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * The change of a field whose redraw waits for the next frame, and the field that had the focus when the change began.
    * Drawing the canvas again must not take the focus from that field.
@@ -352,7 +350,7 @@ export class FormatPanel {
           "input, select, textarea",
         );
         const problem = field && fieldProblem(field);
-        if (problem) this.canvas.setStatus(problem, true);
+        if (problem) this.canvas.showMessage(problem, "error");
         // A field made with rebuildOnChange: false keeps the panel: a button applies its value, or its change handler
         // rebuilds the panel itself, so a rebuild here would lose the typed value or repeat that rebuild.
         if (keepsPanel(event.target)) return;
@@ -632,12 +630,12 @@ export class FormatPanel {
         if (this._inspectorParts.scopeBar !== false && !this._inspectorParts.scopeBar) this.element.append(this.scopeBar.element);
       }
       if (this._inspectorParts.issues !== false && !this._inspectorParts.issues) this.element.append(this.issues.element);
-      clearTimeout(this._issueScanTimer);
-      const elementCount = this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex]?.elements.length ?? 0;
-      if (scope === "slide" && elementCount > ISSUE_SCAN_CHUNK) {
-        this.issues.update([]);
-        this._scanIssues();
-      } else this.issues.update(this._collectIssues(scope));
+      clearTimeout(this._issuesTimer);
+      if (scope === "slide") this._host.check.update({ now: true });
+      const issues = this._collectIssues(scope);
+      const later = issues.length > ISSUES_AT_ONCE;
+      this.issues.update(later ? [] : issues);
+      if (later) this._issuesTimer = setTimeout(() => this.slideChecked(), 0);
       const body = this._el("div", "pg-scope-body");
       body.dataset.scope = scope === "text" ? "element" : scope;
       this.element.append(body);
@@ -659,11 +657,6 @@ export class FormatPanel {
       for (const [details, key] of detailsKeys(this.element)) if (this._openDetails.has(key)) details.open = true;
       this._shell.design.scrollTop = scroll;
     }
-  }
-
-  revealNotes(): void {
-    this.showScope("slide");
-    this.element.querySelector<HTMLElement>('[aria-label="発表者ノート本文"]')?.scrollIntoView({ block: "nearest" });
   }
 
   private _renderNotes(): void {
@@ -701,45 +694,19 @@ export class FormatPanel {
     this._shell.notes.replaceChildren(text);
   }
 
-  /** 文字のはみ出し・スライド外を、その場で直す操作と一緒に集める。 */
+  /** Shows what the check of the slide found, which a slide with many elements has only after a while. */
+  slideChecked(): void {
+    if (this.inspectorScope === "slide") this.issues.update(this._collectIssues("slide"));
+  }
+  /** Texts that overflow and elements outside the slide, with the edits that correct them. */
   private _collectIssues(scope: InspectorScope): InspectorIssue[] {
-    const slide = this.canvas.editor.drawingDeck().slides[this.canvas.state.slideIndex];
-    // 文書の範囲では、表示中のスライドの問題は出さない。
-    if (!slide || scope === "document") return [];
-    const elementIds = scope === "element" || scope === "text" ? this.canvas.state.selection : undefined;
-    const found = describeSlideIssues(this.canvas.editor.drawingDeck(), slide.id, this._issueOptions(elementIds));
-    const issues = this._inspectorIssues(found, elementIds);
-    return issues;
-  }
-  /** 検査の計測の設定。文字は表示中のスライドのテーマで測る。 */
-  private _issueOptions(elementIds?: readonly string[]): SlideIssueOptions {
-    const themed = themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId);
-    return {
-      measure: (body, width) => measureTextBody(themed, body, width, { document: this._doc }),
-      ...(elementIds ? { elementIds } : {}),
-      tableHeights: (table) => this.canvas.tables.measure(table),
-      fitTableRows: (deck, table) => fitTableRows(deck, table.id, this.canvas.tables.measure(table), "fit"),
-    };
-  }
-  /** 要素の多いスライドの全体の検査を、1回の処理がフレームに収まる長さに分けて進める。 */
-  private _scanIssues(): void {
-    const deck = this.canvas.editor.drawingDeck();
-    const slide = deck.slides[this.canvas.state.slideIndex];
-    if (!slide) return;
-    const scan = scanSlideIssues(deck, slide.id, this._issueOptions(), ISSUE_SCAN_CHUNK);
-    const step = () => {
-      // 操作の結果は書式パネルの描き直しで新しい検査に置き換わる。残った古い文書の結果は出さない。
-      if (deck !== this.canvas.editor.drawingDeck()) {
-        this._scanIssues();
-        return;
-      }
-      const limit = performance.now() + ISSUE_SCAN_SLICE_MS;
-      let result = scan.next();
-      while (!result.done && performance.now() < limit) result = scan.next();
-      if (result.done) this.issues.update(this._inspectorIssues(result.value));
-      else this._issueScanTimer = setTimeout(step, 0);
-    };
-    this._issueScanTimer = setTimeout(step, 0);
+    // The issues of the shown slide do not belong to the document.
+    if (scope === "document") return [];
+    if (scope === "slide") return this._inspectorIssues(this._host.check.issues ?? []);
+    const { slideId, selection } = this.canvas.state;
+    if (slideId === null) return [];
+    const options = { ...issueOptions(this.canvas), elementIds: selection };
+    return this._inspectorIssues(describeSlideIssues(this.canvas.editor.drawingDeck(), slideId, options), selection);
   }
   /** 検査の結果に、その場で直す操作を付ける。 */
   private _inspectorIssues(found: readonly DescribedIssue[], elementIds?: readonly string[]): InspectorIssue[] {
@@ -765,16 +732,11 @@ export class FormatPanel {
                 },
               ]
             : []),
-          ...(elementIds ? [] : [{ label: "選択", run: () => this.canvas.select([this._topLevelId(issue.elementId)]) }]),
+          ...(elementIds
+            ? []
+            : [{ label: "選択", run: () => this.canvas.select([selectableId(this.canvas, issue.elementId) ?? issue.elementId]) }]),
         ],
       }));
-  }
-  /** The top-level element on the shown slide that contains the element, such as its group, which can be selected. */
-  private _topLevelId(id: string): string {
-    const deck = this.canvas.shownDeck();
-    const location = locateElement(deck, id);
-    if (!location || location.slideIndex !== this.canvas.state.slideIndex) return id;
-    return deck.slides[location.slideIndex]!.elements[location.path[0]!]!.id;
   }
 
   /** 文書の範囲: 配色・フォントとページ番号。原本編集ではマスターのテーマ。 */
@@ -1064,7 +1026,7 @@ export class FormatPanel {
           if (fields.dirty.has(side)) crop[side] = Math.round(value(side) * 1000);
         this.canvas.images.setLayout(el.id, fields.dirty.has("width") ? Math.round(value("width") * EMU_PER_CM) : image.frame.cx, crop);
       } catch (error) {
-        this.canvas.setStatus((error as Error).message, true);
+        this.canvas.showMessage((error as Error).message, "error");
       }
     });
   }
@@ -1271,7 +1233,7 @@ export class FormatPanel {
       try {
         this.canvas.text.format(style, paragraph, anchor);
       } catch (error) {
-        this.canvas.setStatus((error as Error).message, true);
+        this.canvas.showMessage((error as Error).message, "error");
       }
     };
     const fonts = this._host.fonts();
@@ -1339,12 +1301,12 @@ export class FormatPanel {
           void (async () => {
             const image = await readImageFile(file, this._doc);
             if (!sameJson(chosen, texts())) {
-              this.canvas.setStatus("文書が変更されました。画像を選び直してください", true);
+              this.canvas.showMessage("文書が変更されました。画像を選び直してください", "error");
               return;
             }
             // The person may have started composing text or comparing a change while they chose the file.
             if (!this.canvas.canExecute("edit")) {
-              this.canvas.setStatus("編集中の変換や AI の変更の確認を終えてください", true);
+              this.canvas.showMessage("編集中の変換や AI の変更の確認を終えてください", "error");
               return;
             }
             const { editor } = this.canvas;
@@ -1368,7 +1330,7 @@ export class FormatPanel {
             ];
             this.canvas.images.store[id] = image.bytes;
             if (!this.canvas.execute(operations, "画像の箇条書き")) delete this.canvas.images.store[id];
-          })().catch((error) => this.canvas.setStatus(error.message, true));
+          })().catch((error) => this.canvas.showMessage(error.message, "error"));
         };
         input.click();
       },
