@@ -13,7 +13,7 @@ import {
 } from "@ptica/extension-office/model";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { exportPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
-import { panelField, pinSlideSidebar } from "../../playwright/editor-controls.ts";
+import { pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -35,9 +35,12 @@ test("page-numbering-check", async ({ context }) => {
   await page.goto(url);
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
   await pinSlideSidebar(page);
-  await (await panelField(page, "スライド操作")).click();
-  await page.getByRole("button", { name: "ページ番号", exact: true }).click();
-  // 設定はデザインパネルに出し、スライド上の番号を見ながら変更できる。
+  const openSettings = async (at: string) => {
+    await page.locator(at).first().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "ページ番号", exact: true }).click();
+  };
+  await openSettings(".pg-thumb");
+  // The settings are in the panel beside the slide, where the number on it stays in view.
   const field = (label: string) => page.getByLabel(label, { exact: true });
   assert.equal(await page.getByRole("dialog").count(), 0, "モーダルで隠さない");
   const scope = (name: "document" | "slide") => page.locator(`.pg-scope-bar button[data-scope="${name}"]`).click();
@@ -100,8 +103,7 @@ test("page-numbering-check", async ({ context }) => {
   await page.screenshot({ path: "out/page-numbering.png", fullPage: true });
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());
   await pinSlideSidebar(page);
-  await (await panelField(page, "スライド操作")).click();
-  await page.getByRole("button", { name: "ページ番号", exact: true }).click();
+  await openSettings(".pg-slides");
   assert.equal(await page.getByRole("button", { name: "表紙の番号を隠し、2枚目を1にする", exact: true }).isDisabled(), true);
   assert.equal(await page.getByLabel("このスライドに番号を表示", { exact: true }).count(), 0);
   console.log(JSON.stringify({ slides: 40, medianMs: median, sameDom: result.sameDom, protectedText: result.protectedText, saved: true }));
