@@ -22,7 +22,7 @@ import type {
   Theme,
 } from "./drawing-view.ts";
 import { supportsTransform } from "./element-traits.ts";
-import { normalizeAngle } from "./geometry.ts";
+import { contentFrame, normalizeAngle } from "./geometry.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
 import { sameJson } from "./snapshot.ts";
 import { resizeTable, type TableRange } from "./table.ts";
@@ -245,21 +245,26 @@ export function setTableBorders(
   return changed ? [{ type: "setElementProps", elementId: table.id, props: { cells } }] : [];
 }
 
-/** 要素の位置・寸法・回転を変える。指定しなかった項目は保つ。表は行列、グループは子も一緒に変わる。 */
+/**
+ * Changes the place, the size and the rotation of an element, and keeps what the patch leaves out. A table changes its
+ * rows and columns. For a group these are the values of its contentFrame, and its children come along.
+ */
 export function setElementFrame(deck: Deck, id: string, patch: Partial<Frame>): Operation[] {
   const el = locateElement(deck, id)?.element;
   if (!el) throw new OperationError("not-found", `Element not found: ${id}`);
-  const frame = { ...el.frame, ...patch };
+  const frame = { ...contentFrame(el), ...patch };
   if (patch.rot !== undefined) frame.rot = normalizeAngle(patch.rot);
   if (el.type === "table") return resizeTable(deck, el.id, frame);
   if (el.type !== "group") return setProps([el], { frame });
-  const moved = moveBy(deck, [el.id], frame.x - el.frame.x, frame.y - el.frame.y);
+  const { rot, flipH, flipV } = frame,
+    turned = { ...el.frame, rot, flipH, flipV };
+  // What the group shows turns and flips around its own center, wherever the frame of the group is.
+  const from = contentFrame({ ...el, frame: turned }),
+    dx = frame.x - from.x,
+    dy = frame.y - from.y;
+  const moved = moveBy(deck, [el.id], dx, dy);
   if (patch.rot === undefined && patch.flipH === undefined && patch.flipV === undefined) return moved;
-  // 移動後の枠に回転・反転だけを重ねる。
-  return [
-    ...moved,
-    ...setProps([el], { frame: { ...el.frame, x: frame.x, y: frame.y, rot: frame.rot, flipH: frame.flipH, flipV: frame.flipV } }),
-  ];
+  return [...moved, ...setProps([el], { frame: { ...turned, x: turned.x + dx, y: turned.y + dy } })];
 }
 
 /** 複数の範囲で値が揃っていない文字の書式。 */

@@ -1,4 +1,5 @@
 import {
+  contentFrame,
   createEmptyDeck,
   createFrame,
   createGroup,
@@ -14,11 +15,13 @@ import {
   type Deck,
   Editor,
   type Fill,
+  type Frame,
   frameCapabilities,
   type GroupElement,
   type Line,
   locateElement,
   mixedTextKeys,
+  moveBy,
   patchCellBorders,
   patchLine,
   type ShapeElement,
@@ -100,7 +103,7 @@ it("表は行列の寸法も一緒に変える", () => {
   expect(table.columns.reduce((sum, column) => sum + column.width, 0)).toBe(2000);
 });
 
-it("グループの移動は子も動かし、回転は枠だけを変える", () => {
+it("moves the children of a group with it, and turns only the frame", () => {
   const deck = deckOf(createGroup("g", [shape("c")]));
   const before = element(deck, "g") as GroupElement;
   const moved = applied(deck, setElementFrame(deck, "g", { x: before.frame.x + 50 }));
@@ -108,6 +111,17 @@ it("グループの移動は子も動かし、回転は枠だけを変える", (
   const turned = applied(deck, setElementFrame(deck, "g", { x: before.frame.x + 50, rot: 5400000 }));
   expect(element(turned, "g").frame).toMatchObject({ x: before.frame.x + 50, rot: 5400000 });
   expect(element(turned, "c").frame.rot).toBe(0);
+});
+
+it("places, turns and flips a group by the frame around its children, after they moved out of its own", () => {
+  const deck = deckOf(createGroup("g", [shape("a"), shape("b")], { rot: 5400000 }));
+  const changed = applied(deck, moveBy(deck, ["a"], -700, 300));
+  const group = contentFrame(element(changed, "g"));
+  expect(group).not.toEqual(element(changed, "g").frame);
+  const at = (patch: Partial<Frame>) => contentFrame(element(applied(changed, setElementFrame(changed, "g", patch)), "g"));
+  expect(at({ x: 500 })).toEqual({ ...group, x: 500 });
+  expect(at({ y: 40, rot: 0 })).toEqual({ ...group, y: 40, rot: 0 });
+  expect(at({ flipH: true })).toEqual({ ...group, flipH: true });
 });
 
 it("存在しない要素の変形はエラーにする", () => {

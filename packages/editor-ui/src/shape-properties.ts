@@ -17,6 +17,7 @@ import {
 import {
   applyFillEdit,
   applyLineEdit,
+  contentFrame,
   frameCapabilities,
   isLineGeometry,
   type LinePatch,
@@ -263,14 +264,15 @@ export function frameProperties(parent: HTMLElement, el: SlideElement, apply: Ap
     );
     return;
   }
-  const fields = new PropertyFields(parent, "位置と大きさ");
+  const fields = new PropertyFields(parent, "位置と大きさ"),
+    frame = contentFrame(el);
   for (const [key, label] of [
     ["x", "位置X(cm)"],
     ["y", "位置Y(cm)"],
     ["cx", "横幅(cm)"],
     ["cy", "高さ(cm)"],
   ] as const) {
-    const node = fields.input(key, label, el.frame[key] / EMU_PER_CM, "number");
+    const node = fields.input(key, label, frame[key] / EMU_PER_CM, "number");
     shortLabel(node, { x: "X", y: "Y", cx: "W", cy: "H" }[key]);
     if (key === "cx" || key === "cy") {
       node.min = "0.00001";
@@ -278,7 +280,7 @@ export function frameProperties(parent: HTMLElement, el: SlideElement, apply: Ap
     }
   }
   if (can.rotate) {
-    const rot = fields.input("rot", "回転(度)", Math.round((el.frame.rot / 60000) * 100) / 100, "number");
+    const rot = fields.input("rot", "回転(度)", Math.round((frame.rot / 60000) * 100) / 100, "number");
     rot.min = "-360";
     rot.max = "360";
     shortLabel(rot, propertyIcon(parent.ownerDocument, "rotate"));
@@ -288,7 +290,7 @@ export function frameProperties(parent: HTMLElement, el: SlideElement, apply: Ap
       ["flipH", "左右反転", "flipH"],
       ["flipV", "上下反転", "flipV"],
     ] as const)
-      flips.append(iconToggle(fields.input(key, label, el.frame[key], "checkbox"), propertyIcon(parent.ownerDocument, icon)));
+      flips.append(iconToggle(fields.input(key, label, frame[key], "checkbox"), propertyIcon(parent.ownerDocument, icon)));
     fields.parent.append(flips);
   }
   fields.onChange(() =>
