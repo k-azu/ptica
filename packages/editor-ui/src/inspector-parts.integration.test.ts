@@ -527,7 +527,7 @@ it("puts the sections of an extension above those that the editor adds for every
   expect(pending.value).toBe("入力中");
 });
 
-it("leaves the focus in the edited text on a press on a button, a choice or a section, and keeps the Enter of a field out of the text", () => {
+it("leaves the focus in the edited text on a press on a button, a choice or a section, and in a field on Enter", () => {
   const root = editor();
   ui!.canvas.select(["a"]);
   ui!.canvas.startEditing("a");
@@ -543,9 +543,10 @@ it("leaves the focus in the edited text on a press on a button, a choice or a se
   // A field needs the focus.
   expect(mousedown(panel.querySelector('[aria-label="文字の大きさ(pt)"]')!)).toBe(false);
   const size = panel.querySelector<HTMLInputElement>('[aria-label="文字の大きさ(pt)"]')!;
+  size.focus();
   const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
   size.dispatchEvent(enter);
-  expect(enter.defaultPrevented).toBe(true);
+  expect([enter.defaultPrevented, document.activeElement]).toEqual([true, size]);
   // Without edited text, the focus moves as usual.
   ui!.canvas.exitMode("text");
   ui!.canvas.select(["a"]);

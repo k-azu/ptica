@@ -2,7 +2,7 @@
 import { redrawControls } from "./control-places.ts";
 import { fieldProblem, showFieldProblem } from "./field-problem.ts";
 import { openPopovers, Popover, type PopoverOptions } from "./popover.ts";
-import { editorRoot, focusText, PROPERTY_EDIT_END, propertyEditing } from "./property-edit.ts";
+import { editorRoot, PROPERTY_EDIT_END, propertyEditing } from "./property-edit.ts";
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -17,8 +17,6 @@ export class FieldsPopover {
     this.#draw = draw;
     const root = editorRoot(opener);
     this.popover = new Popover(opener, {
-      // Escape goes back to the text that is edited, as after any other field of the panel.
-      takeFocus: focusText,
       ...options,
       role: "dialog",
       onFollow: (next) => {

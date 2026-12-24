@@ -24,8 +24,7 @@ import {
 import { NotesPanel } from "./notes-panel.ts";
 import { documentPageNumberingFields } from "./page-numbering.ts";
 import { drawSection, type PanelSection } from "./panel-section.ts";
-import { openPopovers } from "./popover.ts";
-import { type ApplyEdit, applyEdit, editorRoot } from "./property-edit.ts";
+import { type ApplyEdit, applyEdit } from "./property-edit.ts";
 import { keepsPanel, PropertyFields } from "./property-fields.ts";
 import { FIX_NAMES, issueOptions, issueText, type SlideCheck, selectableId } from "./slide-check.ts";
 import { backgroundFields, documentTheme, layoutFields, layoutName, visibilityFields, visibilitySummary } from "./slide-properties.ts";
@@ -222,36 +221,11 @@ export class FormatPanel {
         this._propertyTimer = setTimeout(() => this.renderPanels());
       }
     });
-    // Whether the last operation was with the pointer. After one with the keyboard the focus stays on the field, for a
-    // screen reader and for the next key.
-    let pointer = false;
-    container.addEventListener("pointerdown", () => {
-      pointer = true;
-    });
-    container.addEventListener(
-      "mousedown",
-      (event) => {
-        if (!this._textMode()) return;
-        // A press on a button or a toggle leaves the focus in the text that is edited, so that its cursor stays. What
-        // opens a popover needs the focus for the keyboard.
-        const target = (event.target as Element | null)?.closest?.("button, .pg-toggle, summary");
-        if (target && !target.matches("[aria-haspopup], [role='combobox']")) event.preventDefault();
-      },
-      true,
-    );
-    // Radio buttons stop the keydown of an arrow, so this listens before them.
-    container.addEventListener(
-      "keydown",
-      () => {
-        pointer = false;
-      },
-      true,
-    );
     container.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.isComposing && event.target instanceof view.HTMLInputElement) {
-        // The text that gets the focus back must not take the Enter for a new line.
         event.preventDefault();
         event.target.blur();
+        event.target.focus({ preventScroll: true });
       }
     });
     container.addEventListener(
@@ -272,16 +246,8 @@ export class FormatPanel {
         const focused = this._doc.activeElement;
         if (this.#fieldChange) view.cancelAnimationFrame(this.#fieldChange.frame);
         const frame = view.requestAnimationFrame(() => {
-          const active = this._doc.activeElement;
-          // A value chosen with the pointer while text is edited gives the focus back to the text.
-          const keepEditing =
-            this._textMode() !== null &&
-            pointer &&
-            !openPopovers(editorRoot(container)).length &&
-            !(active instanceof view.HTMLInputElement && active.type !== "checkbox");
           this.#fieldChange = undefined;
           this.renderPanels();
-          if (keepEditing) this.canvas.text.focus();
         });
         this.#fieldChange = {
           frame,

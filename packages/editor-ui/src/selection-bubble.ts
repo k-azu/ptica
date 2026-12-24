@@ -447,10 +447,7 @@ export class SelectionBubble {
       role: "dialog",
       className: "pg-bubble-popover",
       place: (size) => this.#placeAt(anchor, size),
-      takeFocus: () => {
-        this.#focusControl(anchor.dataset.control);
-        return true;
-      },
+      focusOpener: () => this.#focusControl(anchor.dataset.control),
       onClose: () => {
         this.#open = undefined;
         this.#typing = null;

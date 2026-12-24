@@ -61,6 +61,7 @@ import { SelectionBubble } from "./selection-bubble.ts";
 import { SlideCheck } from "./slide-check.ts";
 import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
+import { TextFocus } from "./text-focus.ts";
 import { pageStorage, ViewChoices, type ViewStorage } from "./view-storage.ts";
 import { clampZoom, ZoomControl, zoomForKey, zoomKeys } from "./zoom-control.ts";
 
@@ -206,6 +207,7 @@ export class StandardEditor {
   private _keptPlace: string | undefined;
   private _closePresentation: (() => void) | undefined;
   private _colorPicker!: ColorPicker;
+  private _textFocus: TextFocus | undefined;
   private _shell!: EditorShell;
   private _shapeMenu!: HTMLElement;
   private _shapeGalleryReady = false;
@@ -286,6 +288,7 @@ export class StandardEditor {
       this._closePresentation?.();
       this._list?.dispose();
       this._slideImport?.dispose();
+      this._textFocus?.dispose();
       this._colorPicker?.dispose();
       this._shell?.dispose();
     }
@@ -911,11 +914,7 @@ export class StandardEditor {
     connectPropertyEdits(root, {
       merge: (key, run) => this.canvas.batch(run, { mergeKey: key }),
       cancel: (key) => this.canvas.cancelEdits(key),
-      focusText: (control) => {
-        if (this.canvas.state.mode.kind !== "text" || !this._format.element.contains(control)) return false;
-        this.canvas.text.focus();
-        return true;
-      },
+      focusText: () => this._textFocus?.take() ?? false,
     });
     this._colorPicker = new ColorPicker(root, () => themedDeck(this.canvas.editor.deck, this.canvas.state.slideId).theme, {
       choices: this._choices,
@@ -928,6 +927,7 @@ export class StandardEditor {
           this._format.inspectorScope,
         ]),
     });
+    this._textFocus = new TextFocus({ canvas: this.canvas, root, area: this._canvasArea, panel: this._format.element });
     const loadSource = options.files?.loadDocumentSource?.bind(options.files);
     const loadDocumentSource =
       loadSource &&

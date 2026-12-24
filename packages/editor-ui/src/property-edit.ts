@@ -47,15 +47,16 @@ interface PropertyEdits {
   merge(key: string, run: () => void): void;
   /** Takes that step back. */
   cancel(key: string): void;
-  /** Gives the focus to the text that is edited, if a control is for that text. Returns whether it did. */
-  focusText?(control: HTMLElement): boolean;
+  /** Gives the focus to the text that is edited after an operation with the pointer. Returns whether it did. */
+  focusText?(): boolean;
 }
 const editors = new WeakMap<HTMLElement, PropertyEdits>();
 export function connectPropertyEdits(root: HTMLElement, edits: PropertyEdits): void {
   editors.set(root, edits);
 }
 
-export const focusText = (control: HTMLElement): boolean => editors.get(editorRoot(control))?.focusText?.(control) ?? false;
+/** For a control that takes the focus back after what it opened, which it leaves to the text then. */
+export const focusText = (control: HTMLElement): boolean => editors.get(editorRoot(control))?.focusText?.() ?? false;
 
 /** Tells that such an operation ended, so that the panel makes up for a redraw it held back. */
 export const PROPERTY_EDIT_END = "ptica-property-edit-end";

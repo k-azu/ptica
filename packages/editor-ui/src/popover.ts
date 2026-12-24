@@ -1,6 +1,6 @@
 // The small windows that belong to a field or a button: lists, colors, and the fields of a control of the bubble.
 import { EDGE_GAP } from "./bubble-place.ts";
-import { editorRoot } from "./property-edit.ts";
+import { editorRoot, focusText } from "./property-edit.ts";
 
 interface PopoverSize {
   readonly width: number;
@@ -16,8 +16,8 @@ export interface PopoverOptions {
   readonly place?: PlacePopover | undefined;
   /** As wide as its field at least, as a list is. */
   readonly matchWidth?: boolean;
-  /** Takes the focus when the person closes the popover, in place of the opener. Returns whether it did. */
-  readonly takeFocus?: ((opener: HTMLElement) => boolean) | undefined;
+  /** Gives the focus to the opener. Default: its focus method. */
+  focusOpener?(opener: HTMLElement): void;
   /** Another control took the place of the opener. */
   onFollow?(opener: HTMLElement): void;
   onClose?(): void;
@@ -48,7 +48,7 @@ function placeBeside({ width, height }: PopoverSize, field: DOMRect, view: Windo
 
 /**
  * A popover. Only one is open in an editor, besides those it was opened from. A press outside or Escape closes it, and
- * Escape goes back to its opener.
+ * Escape goes back to its opener, or to the text that is edited after an operation with the pointer.
  */
 export class Popover {
   readonly element: HTMLElement;
@@ -134,7 +134,7 @@ export class Popover {
     if (!(target instanceof this.element.ownerDocument.defaultView!.Node) || !this.element.contains(target)) this.position();
   };
 
-  /** back gives the focus to the opener. */
+  /** back gives the focus to the opener, or to the text that is edited (see TextFocus). */
   close(back = false): void {
     if (this.#closed) return;
     this.#closed = true;
@@ -153,6 +153,8 @@ export class Popover {
     this.#expand(false);
     this.#options.onClose?.();
     this.element.remove();
-    if (back && this.#opener.isConnected && !this.#options.takeFocus?.(this.#opener)) this.#opener.focus({ preventScroll: true });
+    if (!back || focusText(this.#opener) || !this.#opener.isConnected) return;
+    if (this.#options.focusOpener) this.#options.focusOpener(this.#opener);
+    else this.#opener.focus({ preventScroll: true });
   }
 }

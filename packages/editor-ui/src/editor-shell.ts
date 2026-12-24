@@ -1,5 +1,6 @@
 import { isNarrow, isSmall } from "./breakpoints.ts";
 import { type ControlKeys, nameIcon, strokeIcon } from "./icon-controls.ts";
+import { focusText } from "./property-edit.ts";
 import type { ViewChoices } from "./view-storage.ts";
 
 const paths = {
@@ -560,7 +561,7 @@ export class EditorShell {
     panel.addEventListener("click", (event) => {
       if (!keepOpen && (event.target as Element).closest("button")) {
         details.open = false;
-        if (panel.contains(this.#doc.activeElement)) summary.focus();
+        if (panel.contains(this.#doc.activeElement) && !focusText(summary)) summary.focus();
       }
     });
     return panel;
@@ -648,7 +649,8 @@ export class EditorShell {
       event.preventDefault();
       event.stopPropagation();
       menu.open = false;
-      menu.querySelector("summary")!.focus();
+      const summary = menu.querySelector("summary")!;
+      if (!focusText(summary)) summary.focus();
       return;
     }
     if ((event.target as Element).closest(".pg-shape-gallery")) return;
