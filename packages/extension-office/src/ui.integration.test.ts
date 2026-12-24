@@ -135,12 +135,14 @@ it("gives the controls of each format panel their own accessible names", async (
     ui.canvas.editStructure(() => addChart(ui.canvas.editor.deck, "s", "chart", createFrame(6000000, 0, 3000000, 2000000), chart), {
       label: "グラフを挿入",
     });
-    // After a field changes, the panel redraws and finds the focused control again by its accessible name, in every tab.
-    // The options of a list box are named within the list box, so they may repeat across lists.
+    // A name says which control it is, together with the name of the group around it: なし of the bullets and なし of the lines.
     const repeated = () => {
       const names = [...root.querySelectorAll(".pg-properties [aria-label]")]
-        .filter((node) => node.matches("input, select, textarea, button, [role]") && node.getAttribute("role") !== "option")
-        .map((node) => node.getAttribute("aria-label"));
+        .filter((node) => node.matches("input, select, textarea, button, [role]"))
+        .map((node) => {
+          const group = node.parentElement!.closest(":is([role=group], [role=radiogroup], [role=toolbar], [role=listbox])[aria-label]");
+          return [group, node].map((named) => named?.getAttribute("aria-label")).join(" ");
+        });
       return names.filter((name, i) => names.indexOf(name) !== i);
     };
     const selections = [[], ["shape"], ["text"], ["table"], ["free"], ["venn"], ["chart"], ["shape", "text"]];
