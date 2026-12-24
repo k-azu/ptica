@@ -39,9 +39,11 @@ import {
   viewReceives,
 } from "./protocol.ts";
 import { RenderCache } from "./render-cache.ts";
+import { focusOnlyInUse } from "./view-focus.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 const vscode = acquireVsCodeApi();
+focusOnlyInUse(window);
 const editorUi = vscodeEditorUi();
 const { sdk } = editorUi;
 const extensions = sdk.extensions;
@@ -575,8 +577,10 @@ window.addEventListener("message", (event) => {
   } else if (message.kind === "toggle_key_list") {
     ui?.toggleKeyList();
   } else if (message.kind === "focus_canvas") {
-    // When the tab is chosen and no control has the focus, the canvas takes the keyboard.
-    if (!root.inert && document.activeElement === document.body && ui?.canvas.state.mode.kind !== "text") ui?.canvas.focus();
+    // When the tab is chosen and no control has the focus, the canvas takes the keyboard, or the text that is being edited.
+    if (!ui || root.inert || document.activeElement !== document.body) return;
+    if (ui.canvas.state.mode.kind === "text") ui.canvas.text.focus();
+    else ui.canvas.focus();
   } else if (message.kind === "release_image") delete receivedImages[message.id];
   else if (message.kind === "reply") {
     const p = calls.pending.get(message.id);

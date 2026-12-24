@@ -46,7 +46,6 @@ export async function checkSideBySide(root: vscode.Uri, browser: Browser): Promi
       .filter(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString());
   assert.equal(tabs().length, 2);
 
-  const marker = (frame: Frame, index: number) => frame.locator(".pg-slide-marker").nth(index);
   const current = async (frame: Frame) => frame.locator(".pg-slide-marker[aria-current=true]").getAttribute("data-slide-id");
   const drawn = (frame: Frame, id: string) => frame.locator(`.pg-canvas .cx-element[data-element-id="${id}"]`);
   const text = (id: string) =>
@@ -60,15 +59,18 @@ export async function checkSideBySide(root: vscode.Uri, browser: Browser): Promi
     await keyboard.type(input);
   };
   // Each view keeps its own slide.
-  await marker(right, 1).evaluate((node: HTMLElement) => node.click());
+  await right.locator(".pg-canvas").click({ position: { x: 4, y: 4 } });
+  await keyboard.press("PageDown");
   await untilEqual(() => current(right), "slide-second", "the second view shows the second slide");
   assert.equal(await current(left), "slide-first");
 
-  // An edit in one view shows in the other, whose slide list has the first slide too, and both can edit in turn.
+  // An edit in one view shows in the other, whose slide list has the first slide too, and both can edit in turn. The
+  // first view still edits its text then, and leaves the keyboard to the second one when it draws the slide again.
   const thumb = (frame: Frame, index: number) => frame.locator(".pg-thumb").nth(index).textContent();
   await type(left, "first", " left");
   await until(async () => (await thumb(right, 0))?.includes("Start left"), "the second view has the text of the first");
   await type(right, "second", " right");
+  await until(() => text("second") === "Start right", "the document has the typing of the second view");
   await until(async () => (await thumb(left, 1))?.includes("Start right"), "the first view has the text of the second");
   assert.deepEqual([text("first"), text("second")], ["Start left", "Start right"]);
   await untilEqual(() => tabs().map((tab) => tab.isDirty), [true, true], "both tabs show the edits as unsaved");
