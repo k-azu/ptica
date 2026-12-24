@@ -71,6 +71,19 @@
         "command": "ptica.exportWith",
         "title": "Choose Export Format",
         "category": "Ptica"
+      },
+      {
+        "command": "ptica.showKeys",
+        "title": "Show Keyboard Shortcuts of the Slide Editor",
+        "category": "Ptica"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "ptica.showKeys",
+        "key": "ctrl+/",
+        "mac": "cmd+/",
+        "when": "activeCustomEditorId == 'ptica.archive'"
       }
     ],
     "languages": [
@@ -101,14 +114,33 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "ptica.exportPptx",
+          "when": "ptica.documentOpen"
+        },
+        {
+          "command": "ptica.exportDocument",
+          "when": "ptica.documentOpen"
+        },
+        {
+          "command": "ptica.exportWith",
+          "when": "ptica.documentOpen"
+        },
+        {
+          "command": "ptica.showKeys",
+          "when": "activeCustomEditorId == 'ptica.archive'"
+        }
+      ],
       "explorer/context": [
         {
           "command": "ptica.newDocument",
+          "when": "explorerResourceIsFolder",
           "group": "navigation"
         },
         {
           "command": "ptica.importPptx",
-          "when": "resourceExtname == .pptx",
+          "when": "resourceExtname =~ /^\\.pptx$/i && !explorerResourceIsFolder",
           "group": "navigation"
         }
       ]

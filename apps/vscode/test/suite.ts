@@ -27,6 +27,7 @@ import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { checkArchive } from "./archive.ts";
 import { checkAutoSave } from "./auto-save.ts";
+import { checkCommands } from "./commands.ts";
 import { checkConcurrentEdits } from "./concurrent-edits.ts";
 import { checkConnectors } from "./connectors.ts";
 import { checkDense } from "./dense.ts";
@@ -575,6 +576,10 @@ export async function run(): Promise<void> {
     }
     if (process.env.PTICA_TEST_ONLY === "extensions") {
       await checkExtensions(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "commands") {
+      await checkCommands(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "concurrent-edits") {
@@ -1759,6 +1764,7 @@ export async function run(): Promise<void> {
     await checkMoves(root);
     await checkSavePoint(root, browser);
     await checkRelease(root, browser);
+    await checkCommands(root, browser);
   } finally {
     await browser.close();
   }

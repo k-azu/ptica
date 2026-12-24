@@ -115,6 +115,8 @@ const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("file_state"), title: Type.String(), dirty: Type.Boolean() }),
   /** A command of VS Code wrote a file. */
   Type.Object({ kind: Type.Literal("exported"), made: ExportedFile }),
+  /** The command that shows the keys, whose own key the person can change. */
+  Type.Object({ kind: Type.Literal("toggle_key_list") }),
   Type.Object({ kind: Type.Literal("focus_canvas") }),
   Type.Object({ kind: Type.Literal("release_image"), id: Type.String() }),
   /**

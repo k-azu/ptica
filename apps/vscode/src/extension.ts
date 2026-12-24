@@ -345,6 +345,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     exportOther(model, typeof format === "string" ? format : undefined, uriOf(target)),
   );
   registerExport("exportDocument", (model, target) => exportDocument(model, uriOf(target)));
+  register("showKeys", () => {
+    for (const panel of activeModel().panels) if (panel.active) void post(panel, { kind: "toggle_key_list" });
+  });
   register("importPptx", async (value?: unknown, output?: unknown) => {
     const source =
       value instanceof vscode.Uri

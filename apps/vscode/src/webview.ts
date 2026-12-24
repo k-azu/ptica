@@ -1,4 +1,4 @@
-import { createDocumentEditor, getFontChoices, whenPersonIdle } from "@ptica/canvas";
+import { createDocumentEditor, getFontChoices, KeyTable, whenPersonIdle } from "@ptica/canvas";
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
 import { type EditorChangeEvent, type EditorChangeSource, StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
 import type { Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
@@ -121,18 +121,17 @@ function assetUrl(asset: ImageAsset): string {
   return `data:${asset.mimeType};base64,${encoded}`;
 }
 const root = document.getElementById("app")!;
+/** The keys that turn the slides while nothing on the slide takes them. */
+const slideKeys = new KeyTable({ previous: [{ key: "ArrowUp" }], next: [{ key: "ArrowDown" }] });
 root.addEventListener("keydown", (event) => {
   const { key, target } = event;
   if (!ui || !(target instanceof Element)) return;
   const { canvas } = ui;
   const { state } = canvas;
+  const turn = slideKeys.find(event);
   if (
-    (key === "ArrowUp" || key === "ArrowDown") &&
+    turn &&
     !event.defaultPrevented &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.altKey &&
-    !event.shiftKey &&
     !event.isComposing &&
     !state.selection.length &&
     state.mode.kind !== "text" &&
@@ -143,7 +142,7 @@ root.addEventListener("keydown", (event) => {
   ) {
     event.preventDefault();
     event.stopPropagation();
-    canvas.selectSlide(state.slideIndex + (key === "ArrowUp" ? -1 : 1));
+    canvas.selectSlide(state.slideIndex + (turn === "previous" ? -1 : 1));
     return;
   }
   if (
@@ -305,6 +304,13 @@ function open(state: Snapshot): void {
       download: (data, name) => afterEdits(() => call("download", { data, name })),
       exportPptx: async () => (await afterEdits(() => call("exportPptx"))) ?? undefined,
       exportOther: async () => (await afterEdits(() => call("exportOther"))) ?? undefined,
+    },
+    keys: {
+      opensKeyList: true,
+      groups: [
+        { title: "文書", rows: [{ keys: [{ key: "s", mod: true }], action: "保存" }] },
+        { title: "見え方", rows: [{ keys: slideKeys.presses(), action: "前、次のスライド", when: "何も選んでいないとき" }] },
+      ],
     },
   };
   ui = new StandardEditor(root, options);
@@ -517,6 +523,8 @@ window.addEventListener("message", (event) => {
     ui?.setFileState(message);
   } else if (message.kind === "exported") {
     ui?.showExport(message.made);
+  } else if (message.kind === "toggle_key_list") {
+    ui?.toggleKeyList();
   } else if (message.kind === "focus_canvas") {
     // When the tab is chosen and no control has the focus, the canvas takes the keyboard.
     if (!root.inert && document.activeElement === document.body && ui?.canvas.state.mode.kind !== "text") ui?.canvas.focus();
