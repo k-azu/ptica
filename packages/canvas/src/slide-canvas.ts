@@ -1391,6 +1391,11 @@ export class SlideCanvas {
     else send();
   }
 
+  /** Takes back the edits just made with this mergeKey, without a redo, as when Escape ends a drag. Returns whether it did. */
+  cancelEdits(mergeKey: string): boolean {
+    return this._batch(() => this.canExecute("edit") && this.editor.cancel(mergeKey)?.ok === true);
+  }
+
   /** ブラウザでの文字の実測。LLMの配置の計算などに渡す（単位はEMU）。 */
   measureText(deck: Deck, body: TextBody, width: number): ReturnType<typeof measureTextBody> {
     return measureTextBody(deck, body, width, { document: this._doc });

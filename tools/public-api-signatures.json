@@ -1685,6 +1685,7 @@
   "@ptica/canvas#SlideCanvas": [
     "batch(run: ()=> void, options?: { mergeKey?: string }): void",
     "canExecute(command: \"undo\" | \"redo\" | \"delete\" | \"format\" | \"edit\"): boolean",
+    "cancelEdits(mergeKey: string): boolean",
     "constructor(root: HTMLElement, options: SlideCanvasOptions)",
     "copyFormat(brush?: \"once\" | \"sticky\" | null): boolean",
     "deleteSelection(): void",
@@ -1862,6 +1863,7 @@
   ],
   "@ptica/core/app-api#Editor": [
     "accept(proposal: Proposal): TransactionResult",
+    "cancel(mergeKey: string): TransactionResult | null",
     "command(name: string, input: unknown, deck?: Deck): Operation[]",
     "constructor(deck: Deck, options?: EditorOptions)",
     "drawingDeck(deck?: Deck): Deck",

@@ -2073,6 +2073,7 @@
   "@ptica/canvas#SlideCanvas": [
     "batch",
     "canExecute",
+    "cancelEdits",
     "clipboard",
     "copyFormat",
     "deleteSelection",
@@ -2201,6 +2202,7 @@
     "accept",
     "canRedo",
     "canUndo",
+    "cancel",
     "command",
     "create",
     "deck",
