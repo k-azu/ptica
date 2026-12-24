@@ -156,8 +156,8 @@ export class CanvasPreview {
   }
 
   /**
-   * Shows what a drag changes near the pointer, at a point in CSS px of the marquee layer, on the side of the pointer
-   * that has room in a layer of this size.
+   * Shows what a drag changes near the pointer, at a point in CSS px of the marquee layer: to the right, or as far to
+   * the right as a layer of this size has room, and below, or above at the bottom of the layer.
    */
   value(text: string | undefined, at: { x: number; y: number }, room: { width: number; height: number }): void {
     if (!text) {
@@ -169,9 +169,9 @@ export class CanvasPreview {
       this.#marqueeLayer.append(this.#value);
     }
     if (this.#value.textContent !== text) this.#value.textContent = text;
-    const place = (from: number, size: number, need: number) =>
-      from + need > size ? `calc(${from - VALUE_DISTANCE}px - 100%)` : `${from + VALUE_DISTANCE}px`;
-    this.#value.style.transform = `translate(${place(at.x, room.width, 200)}, ${place(at.y, room.height, 60)})`;
+    const x = `min(${at.x + VALUE_DISTANCE}px, ${room.width}px - 100%)`;
+    const y = at.y + 60 > room.height ? `${at.y - VALUE_DISTANCE}px - 100%` : `${at.y + VALUE_DISTANCE}px`;
+    this.#value.style.transform = `translate(${x}, calc(${y}))`;
   }
 
   #removeValue(): void {

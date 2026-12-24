@@ -54,6 +54,27 @@ test("moving-check", async ({ page }) => {
     assert.equal(await page.locator(".pg-drag-value, [data-gap], .pg-guide").count(), 0);
   });
 
+  await test.step("keeps the whole number in view at the edges", async () => {
+    const view = (await page.locator(".pg-stage").boundingBox())!;
+    await page.mouse.move(...at(420, 130));
+    await page.mouse.down();
+    for (const [x, y] of [
+      [view.x + view.width - 4, view.y + 40],
+      [view.x + view.width - 4, view.y + view.height - 4],
+      [view.x + 4, view.y + view.height - 4],
+    ] as const) {
+      await page.mouse.move(x, y, { steps: 3 });
+      const tip = (await page.locator(".pg-drag-value").boundingBox())!;
+      assert.ok(tip.x >= view.x && tip.x + tip.width <= view.x + view.width + 0.5, `${JSON.stringify(tip)} at ${x}, ${y}`);
+      assert.ok(
+        tip.y + tip.height <= view.y + view.height && (y < tip.y || y > tip.y + tip.height),
+        `${JSON.stringify(tip)} at ${x}, ${y}`,
+      );
+    }
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+  });
+
   await test.step("only composites while elements move, also as copies", async () => {
     for (const copy of [false, true]) {
       await page.mouse.move(...at(420, 130));
