@@ -274,8 +274,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       }
     });
     const nonce = randomBytes(16).toString("hex");
-    const editorLayout = vscode.workspace.getConfiguration("ptica").get("editorLayout") === "canvas" ? "canvas" : "standard";
-    panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-layout="${editorLayout}"><div id="app"></div><div id="error" class="pg-theme" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
+    panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body><div id="app"></div><div id="error" class="pg-theme" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
   };
   context.subscriptions.push(...registerSlideEditor({ createModel, resolveEditor, requestView, showVersion, postFileState }));
   const register = (name: string, run: (...args: unknown[]) => unknown) =>

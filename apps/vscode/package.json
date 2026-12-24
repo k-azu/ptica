@@ -133,15 +133,6 @@
           "maximum": 60000,
           "scope": "resource",
           "description": "Autosave delay in milliseconds. Active IME composition completes before saving."
-        },
-        "ptica.editorLayout": {
-          "type": "string",
-          "enum": [
-            "standard",
-            "canvas"
-          ],
-          "default": "standard",
-          "description": "Choose the standard editor UI or a canvas with a host toolbar. Reopen the document after changing this setting."
         }
       }
     }

@@ -41,7 +41,7 @@ const shape = (id: string) => document.querySelector<HTMLElement>(`.pg-canvas .c
 /** The text that the view draws, without the zero-width space that keeps an empty line's height. */
 const shown = (id: string) => shape(id)?.querySelector(".cx-text")?.textContent?.replaceAll("\u200b", "");
 const editable = () => document.querySelector<HTMLElement>('.pg-canvas [contenteditable="true"]');
-const errors = () => document.querySelector("#error span")?.textContent ?? "";
+const errors = () => document.querySelector(".pg-notice-error .pg-notice-text")?.textContent ?? "";
 const pointer = (type: string, target: Element, x: number) =>
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: 10 }));
 /** Starts editing the text of a shape, with the caret at its end. */
@@ -65,7 +65,6 @@ function compose(data: string): void {
 // times that under the concurrent load of a full check.
 beforeAll(async () => {
   connectView(host);
-  document.body.dataset.layout = "canvas";
   document.body.innerHTML = '<div id="app"></div><div id="error"></div>';
   await host.open(deck());
   await import("./webview.ts");

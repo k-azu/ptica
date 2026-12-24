@@ -52,7 +52,6 @@ async function reply(method: string, value: (request: (typeof sent)[number]) => 
 it("runs a timer only while a document from the host waits for a composition to end", { timeout: 20_000 }, async () => {
   // happy-dom has no font loading, which the view watches to draw again.
   Object.defineProperty(document, "fonts", { value: Object.assign(new EventTarget(), { ready: Promise.resolve() }), configurable: true });
-  document.body.dataset.layout = "canvas";
   document.body.innerHTML = '<div id="app"></div><div id="error"></div>';
   await import("./webview.ts");
   let extensions: unknown;

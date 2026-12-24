@@ -1,11 +1,10 @@
-import { createDocumentEditor, getFontChoices, SlideCanvas, whenPersonIdle } from "@ptica/canvas";
+import { createDocumentEditor, getFontChoices, whenPersonIdle } from "@ptica/canvas";
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
 import { type EditorChangeEvent, type EditorChangeSource, StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
 import type { Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { MirroredDocument, type ViewUpdate } from "@ptica/host-tools";
 import { prepareImportedTables } from "@ptica/renderer/adapter";
 import { base64 } from "./base64.ts";
-import { mountCanvasToolbar } from "./canvas-toolbar.ts";
 import { vscodeEditorUi } from "./editor-ui.ts";
 import { imageMetadata, prepareImage } from "./mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "./mcp-view.ts";
@@ -35,7 +34,7 @@ const vscode = acquireVsCodeApi();
 const editorUi = vscodeEditorUi();
 const { sdk } = editorUi;
 const extensions = sdk.extensions;
-/** Makes the Editor with the SDK's configuration, also for the bare canvas and for documents that do not go through StandardEditor. */
+/** Makes the Editor with the SDK's configuration for a document that the view opens in place of the one it shows. */
 function documentEditor(deck: StoredDeck): Editor {
   return createDocumentEditor(deck, {
     document,
@@ -48,7 +47,7 @@ const calls = {
   pending: new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>(),
 };
 /** The editor of the view, which the first document creates. */
-let ui: SlideCanvas | undefined, standardUi: StandardEditor | undefined;
+let ui: StandardEditor | undefined;
 /** The document of the extension host that the view shows, and the edits of the view on their way to it. */
 const sync: {
   /** The host's document with the person's edits that it does not have yet. The first document creates it. */
@@ -68,7 +67,7 @@ const sync: {
  * The person composes text or drags. What the host sends waits for that to end, since showing it would cut the input
  * short, and so do the writes and the saves that ask with flush.
  */
-const personBusy = () => (standardUi ?? ui)?.personBusy ?? false;
+const personBusy = () => ui?.personBusy ?? false;
 /** The width in CSS pixels at which the canvas shows a slide at 100%. */
 const SLIDE_WIDTH = 960;
 /** The changes that agents made, which the extension host keeps. */
@@ -102,7 +101,7 @@ styleObserver.observe(document.head, { subtree: true, childList: true, character
 styleObserver.observe(document.body, { attributes: true });
 styleObserver.observe(document.documentElement, { attributes: true });
 function assetUrl(asset: ImageAsset): string {
-  const data = receivedImages[asset.id] ?? ui?.images.bytes(asset.id);
+  const data = receivedImages[asset.id] ?? ui?.canvas.images.bytes(asset.id);
   if (!data) throw new Error(`Image data is missing: ${asset.id}`);
   let encoded = encodedImages.get(data);
   if (encoded === undefined) {
@@ -115,7 +114,8 @@ const root = document.getElementById("app")!;
 root.addEventListener("keydown", (event) => {
   const { key, target } = event;
   if (!ui || !(target instanceof Element)) return;
-  const { state } = ui;
+  const { canvas } = ui;
+  const { state } = canvas;
   if (
     (key === "ArrowUp" || key === "ArrowDown") &&
     !event.defaultPrevented &&
@@ -129,11 +129,11 @@ root.addEventListener("keydown", (event) => {
     state.mode.kind !== "draw" &&
     state.gesture === null &&
     target.matches(".pg-canvas") &&
-    ui.view.layout.surface.contains(target)
+    canvas.view.layout.surface.contains(target)
   ) {
     event.preventDefault();
     event.stopPropagation();
-    ui.selectSlide(state.slideIndex + (key === "ArrowUp" ? -1 : 1));
+    canvas.selectSlide(state.slideIndex + (key === "ArrowUp" ? -1 : 1));
     return;
   }
   if (
@@ -178,12 +178,12 @@ function call<M extends HostMethod>(method: M, ...[args]: HostArgs<M> extends un
 }
 /**
  * Shows an error at the foot of the view: only its text, until the close button or the next action that succeeds.
- * With the standard editor its red notice shows it. The bare canvas has none, so the page's box shows it.
+ * The page's box shows an error that comes before the editor.
  */
 function showError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
-  if (standardUi) {
-    standardUi.notify({ kind: "error", text: message });
+  if (ui) {
+    ui.notify({ kind: "error", text: message });
     return;
   }
   const box = document.getElementById("error")!;
@@ -197,8 +197,8 @@ function showError(error: unknown): void {
 }
 function clearError(): void {
   // Only an error goes. Another notice stays for its time, even when the document arrives again.
-  if (standardUi) {
-    if (standardUi.notice?.kind === "error") standardUi.dismissNotice();
+  if (ui) {
+    if (ui.notice?.kind === "error") ui.dismissNotice();
   } else document.getElementById("error")!.replaceChildren();
 }
 function receiveImages(images: Record<string, Uint8Array>): void {
@@ -219,7 +219,7 @@ function catchUp(): void {
   }
   clearInterval(waiting);
   waiting = undefined;
-  const update = mirror.catchUp(ui.editor.deck);
+  const update = mirror.catchUp(ui.canvas.editor.deck);
   if (update) show(mirror, update);
   const state = sync.snapshot;
   sync.snapshot = undefined;
@@ -237,8 +237,9 @@ function show(mirror: MirroredDocument, { deck, operations }: ViewUpdate): void 
       console.warn("The change could not be shown as an edit:", error);
     }
   sync.newImages = false;
-  ui!.setDocument(documentEditor(deck as StoredDeck), receivedImages, { preserveView: true });
-  mirror.opened(ui!.editor.deck);
+  const { canvas } = ui!;
+  canvas.setDocument(documentEditor(deck as StoredDeck), receivedImages, { preserveView: true });
+  mirror.opened(canvas.editor.deck);
 }
 /** An edit that no longer fits the document after another change, such as one of a deleted shape, is left out. The person hears of it once. */
 function tellLost(mirror: MirroredDocument): void {
@@ -284,7 +285,7 @@ function open(state: Snapshot): void {
         void sync.chain.then(() => call("download", { data, name })).catch(showError);
       },
       rename: async (name) => {
-        if (ui?.state.busy) throw new Error("IME変換を確定してから名前を変更してください");
+        if (ui?.canvas.state.busy) throw new Error("IME変換を確定してから名前を変更してください");
         root.inert = true;
         try {
           await sync.chain;
@@ -302,29 +303,14 @@ function open(state: Snapshot): void {
       },
     },
   };
-  if (document.body.dataset.layout === "canvas")
-    ui = new SlideCanvas(root, {
-      ...sdk.canvasOptions(),
-      ...options,
-      drawStaticImagesAhead: true,
-      editor: documentEditor(state.deck),
-      images: receivedImages,
-    });
-  else {
-    standardUi = new StandardEditor(root, options);
-    standardUi.followChanges(changes);
-    ui = standardUi.canvas;
-  }
-  if (!standardUi)
-    mountCanvasToolbar(root, ui, () => {
-      void sync.chain.then(() => call("save")).catch(showError);
-    });
-  sync.document = new MirroredDocument(state.version, ui.editor.deck);
+  ui = new StandardEditor(root, options);
+  ui.followChanges(changes);
+  sync.document = new MirroredDocument(state.version, ui.canvas.editor.deck);
   sync.newImages = false;
 }
 /** Shows what a snapshot holds besides the document, once the view shows the document. */
 function installRest(state: Snapshot): void {
-  standardUi?.setFileState({ title: state.title, dirty: state.dirty });
+  ui?.setFileState({ title: state.title, dirty: state.dirty });
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
   let receiving = false;
@@ -374,7 +360,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     const images: Record<string, Uint8Array> = {};
     for (const op of event.operations)
       if (op.type === "insertAsset") {
-        const data = ui?.images.bytes(op.asset.id);
+        const data = ui?.canvas.images.bytes(op.asset.id);
         if (data) {
           images[op.asset.id] = data;
           // StandardEditor clones receivedImages into its own ImageStore; keep local inserts here so setDocument preserves them.
@@ -441,7 +427,7 @@ const viewHandlers: { [M in ViewMethod]: (args: ViewArgs<M>) => Promise<ViewResu
   prepare_custom: async (state) => {
     receiveImages(state.images);
     if (!ui) throw new Error("The slide editor is not ready.");
-    const prepared = await ui.output.drawStaticImages(state.deck, receivedImages, new Set(state.ids));
+    const prepared = await ui.canvas.output.drawStaticImages(state.deck, receivedImages, new Set(state.ids));
     const existing = new Set(state.deck.assets.map((asset) => asset.id));
     return {
       version: state.version,
@@ -521,10 +507,10 @@ window.addEventListener("message", (event) => {
   if (message.kind === "changes") {
     for (const listener of [...changes.listeners]) listener(message);
   } else if (message.kind === "file_state") {
-    standardUi?.setFileState(message);
+    ui?.setFileState(message);
   } else if (message.kind === "focus_canvas") {
     // When the tab is chosen and no control has the focus, the canvas takes the keyboard.
-    if (!root.inert && document.activeElement === document.body && ui?.state.mode.kind !== "text") ui?.focus();
+    if (!root.inert && document.activeElement === document.body && ui?.canvas.state.mode.kind !== "text") ui?.canvas.focus();
   } else if (message.kind === "release_image") delete receivedImages[message.id];
   else if (message.kind === "reply") {
     const p = calls.pending.get(message.id);
