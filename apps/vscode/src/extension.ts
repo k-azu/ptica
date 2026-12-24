@@ -88,9 +88,9 @@ async function tellOfAutoSave({ globalState, workspaceState }: vscode.ExtensionC
   const state = old?.globalValue === "afterDelay" ? globalState : workspaceState;
   if (state.get(AUTO_SAVE_TOLD)) return;
   await state.update(AUTO_SAVE_TOLD, true);
-  const open = "Open Setting";
+  const open = vscode.l10n.t("Open Setting");
   const choice = await vscode.window.showWarningMessage(
-    "Slide documents are no longer saved automatically by ptica.autoSave. Set files.autoSave instead.",
+    vscode.l10n.t("Slide documents are no longer saved automatically by ptica.autoSave. Set files.autoSave instead."),
     open,
   );
   if (choice === open) await vscode.commands.executeCommand("workbench.action.openSettings", "files.autoSave");
@@ -171,7 +171,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   let settingAI = false;
   const installAI = async () => {
     if (settingAI) {
-      void vscode.window.showInformationMessage("Updating AI integration settings. Wait for the completion notification.");
+      void vscode.window.showInformationMessage(vscode.l10n.t("Updating AI integration settings. Wait for the completion notification."));
       return;
     }
     settingAI = true;
@@ -186,11 +186,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       await ensureBridge();
       const notice = setupNotice(result);
       log.info(`Workspace: ${folder.uri.fsPath}\n${notice.details}`);
+      const show = vscode.l10n.t("Show details");
       const notification = notice.warning
-        ? vscode.window.showWarningMessage(notice.message, "Show details")
-        : vscode.window.showInformationMessage(notice.message, "Show details");
+        ? vscode.window.showWarningMessage(notice.message, show)
+        : vscode.window.showInformationMessage(notice.message, show);
       void notification.then((action) => {
-        if (action === "Show details") log.show(true);
+        if (action === show) log.show(true);
       });
     } finally {
       settingAI = false;
@@ -276,7 +277,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     );
   register("open", "open", async (value?: unknown) => {
     const uri = value instanceof vscode.Uri ? value : undefined;
-    const file = uri ?? (await vscode.window.showOpenDialog({ filters: { "Ptica documents": ["ptica"] }, canSelectMany: false }))?.[0];
+    const file =
+      uri ??
+      (await vscode.window.showOpenDialog({ filters: { [vscode.l10n.t("Ptica documents")]: ["ptica"] }, canSelectMany: false }))?.[0];
     if (file) await openForPerson(file);
   });
   register("setupAI", "set-up-ai", installAI);
@@ -348,7 +351,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       throw new OperationError("limit-exceeded", "Files must be at most 100 MiB.");
     const bytes = await vscode.workspace.fs.readFile(source);
     const result = await vscode.window
-      .withProgress({ location: vscode.ProgressLocation.Notification, title: "Importing PPTX" }, async () =>
+      .withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Importing PPTX") }, async () =>
         documentSdk().importPptx(bytes),
       )
       .then(undefined, (error: unknown) => {
@@ -388,7 +391,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       if (!(await saveThroughVsCode(model.document))) return;
     }
     if (!result.diagnostics.length) {
-      void vscode.window.showInformationMessage(`Imported ${result.deck.slides.length} slides.`);
+      void vscode.window.showInformationMessage(vscode.l10n.t("Imported {0} slides.", result.deck.slides.length));
       return;
     }
     const actions = { omitted: "omitted", approximated: "approximated", image: "image fallback", missing: "missing" };
@@ -399,8 +402,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       ].join("\n"),
     );
     const choice = await vscode.window.showWarningMessage(
-      `Imported ${result.deck.slides.length} slides with ${result.diagnostics.length} types of fidelity issues.`,
-      "Show details",
+      vscode.l10n.t("Imported {0} slides with {1} types of fidelity issues.", result.deck.slides.length, result.diagnostics.length),
+      vscode.l10n.t("Show details"),
     );
     if (choice) log.show(true);
   });
@@ -696,7 +699,7 @@ const documentHandlers: {
   loadDocumentSource: async (model) => {
     const [uri] =
       (await vscode.window.showOpenDialog({
-        title: "Select a presentation to import",
+        title: vscode.l10n.t("Select a presentation to import"),
         canSelectMany: false,
         filters: { Ptica: ["ptica"] },
       })) ?? [];
@@ -785,7 +788,7 @@ async function exportOther(model: OpenDocument, id?: string, output?: vscode.Uri
   const formats = [{ id: "pptx", label: "PowerPoint (.pptx)" }, DOCUMENT_FORMAT, ...sdk.exporters];
   const format =
     id === undefined
-      ? await vscode.window.showQuickPick(formats, { placeHolder: "Select an output format" })
+      ? await vscode.window.showQuickPick(formats, { placeHolder: vscode.l10n.t("Select an output format") })
       : formats.find((item) => item.id === id);
   if (!format) {
     if (id === undefined) return undefined;

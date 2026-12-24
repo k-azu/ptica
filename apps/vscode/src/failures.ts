@@ -9,41 +9,41 @@ import { type FailedOperation, replyError } from "./protocol.ts";
 export const log = vscode.window.createOutputChannel("Ptica", { log: true });
 
 const FAILED: Record<FailedOperation, (name: string) => string> = {
-  save: (name) => `Cannot save ${name}.`,
-  "save-as": (name) => `Cannot save ${name} under another name.`,
-  "save-before-rename": (name) => `Cannot save ${name} before the rename. Its edits stay unsaved.`,
-  revert: (name) => `Cannot revert ${name}.`,
-  "read-file": (name) => `Cannot read the changed file ${name}.`,
-  "restore-edits": (name) => `Cannot restore the unsaved edits of ${name}. The editor shows the file.`,
-  "export-pptx": (name) => `Cannot export ${name} as PPTX.`,
-  export: (name) => `Cannot export ${name}.`,
-  open: () => "Cannot open the slide document.",
-  create: () => "Cannot create the slide document.",
-  "create-project": () => "Cannot create the slide project.",
-  "import-pptx": () => "Cannot import the PPTX file.",
-  "set-up-ai": () => "Cannot set up the AI integration.",
-  "connect-ai": () => "The AI integration is not available. Editing slides works without it.",
-  message: () => "Cannot take a message of the slide editor. Open the document again.",
+  save: (name) => vscode.l10n.t("Cannot save {0}.", name),
+  "save-as": (name) => vscode.l10n.t("Cannot save {0} under another name.", name),
+  "save-before-rename": (name) => vscode.l10n.t("Cannot save {0} before the rename. Its edits stay unsaved.", name),
+  revert: (name) => vscode.l10n.t("Cannot revert {0}.", name),
+  "read-file": (name) => vscode.l10n.t("Cannot read the changed file {0}.", name),
+  "restore-edits": (name) => vscode.l10n.t("Cannot restore the unsaved edits of {0}. The editor shows the file.", name),
+  "export-pptx": (name) => vscode.l10n.t("Cannot export {0} as PPTX.", name),
+  export: (name) => vscode.l10n.t("Cannot export {0}.", name),
+  open: () => vscode.l10n.t("Cannot open the slide document."),
+  create: () => vscode.l10n.t("Cannot create the slide document."),
+  "create-project": () => vscode.l10n.t("Cannot create the slide project."),
+  "import-pptx": () => vscode.l10n.t("Cannot import the PPTX file."),
+  "set-up-ai": () => vscode.l10n.t("Cannot set up the AI integration."),
+  "connect-ai": () => vscode.l10n.t("The AI integration is not available. Editing slides works without it."),
+  message: () => vscode.l10n.t("Cannot take a message of the slide editor. Open the document again."),
 };
 
 /** What to do next, by the code of the error. The view has the same codes in HOST_ADVICE. */
 export const ADVICE: Readonly<Record<string, () => string>> = {
-  "document-changed": () => "The document changed meanwhile. Try again.",
-  "document-exists": () => "A file with this name exists. Choose another name.",
-  "document-is-open": () => "The document is open in the slide editor. Close it, or import into another file.",
-  "invalid-input": () => "Choose a name that ends in .ptica in the folder of the project.",
-  "invalid-mcp-config": () => "Correct the JSON in .mcp.json.",
-  "limit-exceeded": () => "The file is too large. Use fewer slides or images.",
-  "no-active-document": () => "Open the slide document first.",
-  "no-project": () => "Open the folder of the project first.",
-  "not-powerpoint": () => "The file is damaged or not a PowerPoint presentation. Save it again in PowerPoint.",
-  EACCES: () => "Check the permissions of the file.",
-  EBUSY: () => "Close the file in the other application.",
-  ENOSPC: () => "Free some space on the disk.",
-  EROFS: () => "The file is in a read-only place. Choose another place.",
-  FileNotFound: () => "The file does not exist.",
-  NoPermissions: () => "Check the permissions of the file.",
-  Unavailable: () => "Check the connection to the place of the file.",
+  "document-changed": () => vscode.l10n.t("The document changed meanwhile. Try again."),
+  "document-exists": () => vscode.l10n.t("A file with this name exists. Choose another name."),
+  "document-is-open": () => vscode.l10n.t("The document is open in the slide editor. Close it, or import into another file."),
+  "invalid-input": () => vscode.l10n.t("Choose a name that ends in .ptica in the folder of the project."),
+  "invalid-mcp-config": () => vscode.l10n.t("Correct the JSON in .mcp.json."),
+  "limit-exceeded": () => vscode.l10n.t("The file is too large. Use fewer slides or images."),
+  "no-active-document": () => vscode.l10n.t("Open the slide document first."),
+  "no-project": () => vscode.l10n.t("Open the folder of the project first."),
+  "not-powerpoint": () => vscode.l10n.t("The file is damaged or not a PowerPoint presentation. Save it again in PowerPoint."),
+  EACCES: () => vscode.l10n.t("Check the permissions of the file."),
+  EBUSY: () => vscode.l10n.t("Close the file in the other application."),
+  ENOSPC: () => vscode.l10n.t("Free some space on the disk."),
+  EROFS: () => vscode.l10n.t("The file is in a read-only place. Choose another place."),
+  FileNotFound: () => vscode.l10n.t("The file does not exist."),
+  NoPermissions: () => vscode.l10n.t("Check the permissions of the file."),
+  Unavailable: () => vscode.l10n.t("Check the connection to the place of the file."),
 };
 
 let told: string[] | undefined;
@@ -69,8 +69,8 @@ export function tellFailure(operation: FailedOperation, error: unknown, model?: 
   }
   log.error(`${what} ${failure.error}${failure.code ? ` [${failure.code}]` : ""}`);
   const advice = failure.code !== undefined && Object.hasOwn(ADVICE, failure.code) ? ADVICE[failure.code]!() : undefined;
-  const show = "Show Document";
-  const open = "Show Log";
+  const show = vscode.l10n.t("Show Document");
+  const open = vscode.l10n.t("Show Log");
   void vscode.window
     .showErrorMessage([what, advice].filter(Boolean).join(" "), ...(model ? [show] : []), ...(advice ? [] : [open]))
     .then((choice) => {

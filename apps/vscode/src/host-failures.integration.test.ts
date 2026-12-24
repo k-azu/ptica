@@ -8,7 +8,8 @@ import { HOST_ADVICE } from "./host-failures.ts";
 import { createView, documents, type OpenDocument } from "./open-documents.ts";
 
 const { shown, logged } = vi.hoisted(() => ({ shown: [] as string[][], logged: [] as string[] }));
-vi.mock("vscode", () => ({
+vi.mock("vscode", async () => ({
+  ...(await import("../../../tests/fixtures/vscode-l10n.ts")),
   window: {
     createOutputChannel: () => ({ error: (text: string) => logged.push(text), show: () => {} }),
     showErrorMessage: async (...message: string[]) => void shown.push(message),

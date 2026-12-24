@@ -5,7 +5,8 @@ import type { CancellationToken, CustomDocumentBackup, Uri } from "vscode";
 import { documentSdk } from "./extensions.ts";
 
 export interface SlideEdit {
-  label: string;
+  /** The edit takes the content of the file. */
+  takesFile?: true;
   undo(): void;
   redo(): void;
 }
@@ -298,7 +299,7 @@ export class SlideDocument {
     const started: Run = {
       mergeKey,
       last: next,
-      edit: { label: "Edit slides", undo: () => this.#restore(before), redo: () => this.#restore(started.last) },
+      edit: { undo: () => this.#restore(before), redo: () => this.#restore(started.last) },
     };
     this.#run = started;
     this.onEdit(started.edit, false);
@@ -415,7 +416,7 @@ export class SlideDocument {
       const content = this.isDirty ? this.#unknownTo(before) : undefined;
       if (content?.id !== id) return;
       const version = this.#take(content);
-      this.onEdit({ label: "Use the file", undo: () => this.#restore(before), redo: () => this.#restore(version) }, false);
+      this.onEdit({ takesFile: true, undo: () => this.#restore(before), redo: () => this.#restore(version) }, false);
       taken = true;
     });
     return taken;

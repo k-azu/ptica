@@ -1,7 +1,7 @@
 {
   "name": "ptica-vscode",
   "displayName": "Ptica",
-  "description": "A slide editor for people and AI assistants",
+  "description": "%description%",
   "version": "0.0.1",
   "publisher": "ptica",
   "icon": "icons/ptica.png",
@@ -15,6 +15,7 @@
     "Other"
   ],
   "main": "./dist/extension.cjs",
+  "l10n": "./l10n",
   "extensionKind": [
     "workspace"
   ],
@@ -33,48 +34,48 @@
     "commands": [
       {
         "command": "ptica.createProject",
-        "title": "Create Slide Project",
+        "title": "%command.createProject%",
         "category": "Ptica"
       },
       {
         "command": "ptica.newDocument",
-        "title": "New Slide Document",
+        "title": "%command.newDocument%",
         "category": "Ptica",
         "icon": "$(new-file)"
       },
       {
         "command": "ptica.open",
-        "title": "Open in Slide Editor",
+        "title": "%command.open%",
         "category": "Ptica"
       },
       {
         "command": "ptica.setupAI",
-        "title": "Set Up AI Integration",
+        "title": "%command.setupAI%",
         "category": "Ptica"
       },
       {
         "command": "ptica.importPptx",
-        "title": "Import PPTX",
+        "title": "%command.importPptx%",
         "category": "Ptica"
       },
       {
         "command": "ptica.exportPptx",
-        "title": "Export PPTX",
+        "title": "%command.exportPptx%",
         "category": "Ptica"
       },
       {
         "command": "ptica.exportDocument",
-        "title": "Export Slide Document",
+        "title": "%command.exportDocument%",
         "category": "Ptica"
       },
       {
         "command": "ptica.exportWith",
-        "title": "Choose Export Format",
+        "title": "%command.exportWith%",
         "category": "Ptica"
       },
       {
         "command": "ptica.showKeys",
-        "title": "Show Keyboard Shortcuts of the Slide Editor",
+        "title": "%command.showKeys%",
         "category": "Ptica"
       }
     ],
@@ -104,7 +105,7 @@
     "customEditors": [
       {
         "viewType": "ptica.archive",
-        "displayName": "Ptica Slide Editor",
+        "displayName": "%editor%",
         "selector": [
           {
             "filenamePattern": "*.ptica"

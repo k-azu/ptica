@@ -55,7 +55,7 @@ interface Carried {
 /** The document of a file once its opening ends, or undefined when it does not open. */
 const opened = (file: SlideFile): Promise<OpenDocument | undefined> => file.open().catch(() => undefined);
 
-const fileName = (uri: vscode.Uri) => uri.path.split("/").pop();
+const fileName = (uri: vscode.Uri) => uri.path.split("/").pop()!;
 const notFound = (error: unknown) => error instanceof vscode.FileSystemError && error.code === "FileNotFound";
 const read = async (uri: vscode.Uri, limit = MAX_DOCUMENT_FILE_BYTES) => {
   checkFileSize((await vscode.workspace.fs.stat(uri)).size, limit);
@@ -102,9 +102,9 @@ async function tellHidden({ document, views }: OpenDocument): Promise<void> {
   const id = document.conflict?.id;
   if (id === undefined || told.get(document) === id || [...views].some(({ panel }) => panel.visible)) return;
   told.set(document, id);
-  const show = "Show Document";
+  const show = vscode.l10n.t("Show Document");
   void vscode.window
-    .showWarningMessage(`${fileName(document.uri)} is not saved, because its file changed in another place.`, show)
+    .showWarningMessage(vscode.l10n.t("{0} is not saved, because its file changed in another place.", fileName(document.uri)), show)
     .then((action) => {
       if (action === show) [...views][0]?.panel.reveal();
     });
@@ -201,7 +201,8 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
       // VS Code takes its last backup for current until it hears of another change, though.
       if (!merged) {
         cancelCheck(document);
-        changes.fire({ document: file, ...edit });
+        const label = edit.takesFile ? vscode.l10n.t("Use the file") : vscode.l10n.t("Edit slides");
+        changes.fire({ document: file, label, undo: edit.undo, redo: edit.redo });
       } else if (backedUp.has(document)) changes.fire({ document: file });
       backedUp.delete(document);
       postFileState(model);

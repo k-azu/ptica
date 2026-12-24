@@ -1,5 +1,8 @@
 **
 !package.json
+!package.nls.json
+!package.nls.ja.json
+!l10n/bundle.l10n.ja.json
 !README.md
 !LICENSE
 !icons/ptica.png
