@@ -38,10 +38,10 @@ test("venn-insert-check", async ({ page }) => {
   await click("項目4を上へ");
   await click("項目2を削除");
   await click("項目1の図形の書式");
-  await setEditorProperty(page, "図形の塗り", "#336699");
+  await setEditorProperty(page, "塗りの色", "#336699");
   await click("SmartArtの項目に戻る");
   await click("項目1の文字の書式");
-  await setEditorProperty(page, "文字サイズ(pt)", "22");
+  await setEditorProperty(page, "文字の大きさ(pt)", "22");
   made = await state();
   group = made.slides[0]!.elements[0] as GroupElement;
   assert.equal(readSmartArt(group)!.nodes.length, 3);

@@ -126,5 +126,5 @@ it("shows the dialog's text for a master edited into more than one slide, from t
   child.canvas.editor.transact({ operations: [{ type: "insertSlide", index: 1, slide: createSlide("extra") }] });
   const dialog = root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
   [...dialog.querySelectorAll("button")].find((button) => button.textContent === "標準マスターを追加")!.click();
-  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toBe("原本は1ページで編集してください。");
+  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toBe("マスターとレイアウトは、スライド1枚で編集してください。");
 });

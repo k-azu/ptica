@@ -304,7 +304,7 @@ it("スライドの範囲で背景を、文書の範囲で配色を変更でき�
   root.querySelector<HTMLButtonElement>('.pg-scope-bar button[data-scope="slide"]')!.click();
   expect(ui.inspectorScope).toBe("slide");
   expect(ui.canvas.editor.drawingDeck().slides[0]!.background).toBeDefined();
-  expect(field(root, "スライド背景")).not.toBeNull();
+  expect(field(root, "背景の色")).not.toBeNull();
   expect(field(root, "アクセント 1")).toBeNull();
   root.querySelector<HTMLButtonElement>('.pg-scope-bar button[data-scope="document"]')!.click();
   expect(scopes()).toEqual(["文書", "スライド1"]);

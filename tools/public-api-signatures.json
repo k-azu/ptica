@@ -1719,7 +1719,7 @@
     "details(summary: string, key?: string): HTMLElement",
     "font(key: string, label: string, value: string): HTMLSelectElement",
     "input(key: string, label: string, value: string | number | boolean, type?: string, options?: FieldOptions): HTMLInputElement",
-    "line(key: \"dash\" | \"headEnd\" | \"tailEnd\", label: string, options: readonly(readonly[string, string])[], value: string): void",
+    "line(key: \"dash\" | \"headEnd\" | \"tailEnd\", label: string, options: readonly(readonly[string, string])[], value: string, fieldOptions?: FieldOptions): void",
     "number(key: string): number",
     "onChange(run: (event: Event)=> void): void",
     "readonly dirty: Set<string>",

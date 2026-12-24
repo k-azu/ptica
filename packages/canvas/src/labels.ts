@@ -30,11 +30,11 @@ function handleName(handle: TransformHandle): string {
     case "group":
       return `グループの${POSITIONS[handle.direction]}を拡大縮小`;
     case "crop":
-      return `画像の${EDGES[handle.edge]}を切り取り`;
+      return `画像の${EDGES[handle.edge]}を切り抜き`;
     case "line":
       return handle.end === "start" ? "線の始点" : "線の終点";
     case "pan":
-      return "切り取り内の画像を移動";
+      return "切り抜きの中の画像を移動";
     case "rotate":
       return "要素を回転";
   }
@@ -82,7 +82,7 @@ export function renderLabels(translate: (text: string) => string): RenderLabels 
 
 export const DRAG_LABELS: DragLabels = {
   move: "移動",
-  transform: "寸法・切り取りの変更",
+  transform: "寸法・切り抜きの変更",
   adjust: "図形の形状変更",
   detour: "コネクタの迂回を追加",
   resizeTable: "表のサイズ変更",

@@ -52,16 +52,16 @@ it("draws the pen on edges of the whole table and removes a line that is already
   ui.canvas.select(["table"]);
   await frame();
   // The header row has a fill and the other cells do not, so both swatches show mixed values.
-  expect(control(panel(root), "セル背景").dataset.mixed).toBe("true");
-  expect(control(bubble(root), "セルの塗りつぶし色").dataset.mixed).toBe("true");
+  expect(control(panel(root), "セルの塗りの色").dataset.mixed).toBe("true");
+  expect(control(bubble(root), "セルの塗りの色").dataset.mixed).toBe("true");
   // Without a cell selection, cell formatting covers the whole table.
-  await change(control(panel(root), "セル背景"), "#112233");
+  await change(control(panel(root), "セルの塗りの色"), "#112233");
   expect(table().cells.map((c) => c.fill)).toEqual(Array(4).fill({ kind: "solid", color: { kind: "rgb", value: "112233" } }));
 
   // The pen starts as the table's own line, which every edge already has.
   const thin = border("r0c0", "top");
   expect(thin).toMatchObject({ kind: "solid", width: 9525, dash: "solid" });
-  expect(control(panel(root), "罫線(pt)").value).toBe("0.75");
+  expect(control(panel(root), "罫線の太さ(pt)").value).toBe("0.75");
   expect(pressed(panel(root))).toEqual(ALL_TARGETS);
 
   // Pressing an edge that has the pen's line removes it, from both cells that meet there.
@@ -71,14 +71,14 @@ it("draws the pen on edges of the whole table and removes a line that is already
   expect(pressed(panel(root))).toEqual(["横罫線（内側）", "上罫線", "下罫線"]);
 
   // A width the document cannot store stays out of the pen.
-  await change(control(panel(root), "罫線(pt)"), "5000");
+  await change(control(panel(root), "罫線の太さ(pt)"), "5000");
   expect(pressed(panel(root))).toEqual(["横罫線（内側）", "上罫線", "下罫線"]);
-  expect(control(panel(root), "罫線(pt)").value).toBe("0.75");
+  expect(control(panel(root), "罫線の太さ(pt)").value).toBe("0.75");
 
   // Changing the pen changes no border, and the edges no longer have the pen's line.
   const before = table();
-  await change(control(panel(root), "罫線(pt)"), "3");
-  await change(control<HTMLSelectElement>(panel(root), "罫線の線種の値"), "sysDot");
+  await change(control(panel(root), "罫線の太さ(pt)"), "3");
+  await change(control<HTMLSelectElement>(panel(root), "罫線の種類の値"), "sysDot");
   expect(table()).toEqual(before);
   expect(pressed(panel(root))).toEqual([]);
 
@@ -107,14 +107,14 @@ it("shares the pen between the bubble and the panel and keeps it for other cells
   ui.canvas.startEditing("table", { cellId: "table.r0c0" });
   ui.canvas.exitMode("text");
   await frame();
-  for (const label of ["セルの塗りつぶし色", "罫線の色", "罫線のオプション"]) expect(control(bubble(root), label), label).not.toBeNull();
+  for (const label of ["セルの塗りの色", "罫線の色", "罫線のオプション"]) expect(control(bubble(root), label), label).not.toBeNull();
   // A single cell has no inside edges.
   for (const label of ["内側", "横罫線（内側）", "縦罫線（内側）"]) expect(drawButton(bubble(root), label).disabled, label).toBe(true);
 
   const before = table();
   await change(control(bubble(root), "罫線の色"), "#445566");
   expect(table()).toEqual(before);
-  expect(control(panel(root), "罫線色").value).toBe("#445566");
+  expect(control(panel(root), "罫線の色").value).toBe("#445566");
 
   await draw(bubble(root), "右罫線");
   const line = { kind: "solid", color: { kind: "rgb", value: "445566" }, width: 9525, dash: "solid" };
@@ -126,5 +126,5 @@ it("shares the pen between the bubble and the panel and keeps it for other cells
   ui.canvas.startEditing("table", { cellId: "table.r1c1" });
   ui.canvas.exitMode("text");
   await frame();
-  expect(control(panel(root), "罫線色").value).toBe("#445566");
+  expect(control(panel(root), "罫線の色").value).toBe("#445566");
 });

@@ -226,7 +226,7 @@ export class CanvasImages {
     );
     this._h.commit(
       [{ type: "setElementProps", elementId: id, props: { crop, frame: { ...el.frame, cx: width, cy: height } } }],
-      "画像のサイズとトリミング",
+      "画像の大きさと切り抜き",
     );
   }
 

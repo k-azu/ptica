@@ -103,7 +103,7 @@ const OFFICE_IMAGE_GEOMETRY_OPTIONS = [
 /** 書式パネルが標準UIから受け取るもの。 */
 interface FormatPanelHost {
   readonly canvas: SlideCanvas;
-  readonly options: Pick<StandardEditorOptions, "designMode" | "inspector" | "selectionBubble">;
+  readonly options: Pick<StandardEditorOptions, "designMode" | "title" | "inspector" | "selectionBubble">;
   /** The font catalog and target environments, which StandardEditor.setFonts replaces. */
   fonts(): StandardEditorOptions["fonts"];
   readonly shell: EditorShell;
@@ -519,7 +519,7 @@ export class FormatPanel {
     const design = !!this._options.designMode;
     const items: InspectorScopeItem[] = [
       { scope: "document", label: design ? "テーマ" : "文書" },
-      { scope: "slide", label: design ? "原本" : `スライド${this.canvas.state.slideIndex + 1}` },
+      { scope: "slide", label: design ? (this._options.title ?? "レイアウト") : `スライド${this.canvas.state.slideIndex + 1}` },
     ];
     const selected =
       this.canvas.state.selection.length === 1
@@ -970,7 +970,7 @@ export class FormatPanel {
     if (fill) {
       const section = new PropertyFields(parent, "塗り");
       const shown = fill.mixed && fill.value.kind === "none" ? DEFAULT_SHAPE_FILL : fill.value;
-      const value = fillFields(section, shown, deck, "図形の塗り", this.canvas.editor.drawingCapabilities.gradients, {
+      const value = fillFields(section, shown, deck, this.canvas.editor.drawingCapabilities.gradients, {
         heading: "塗り",
         initial: DEFAULT_SHAPE_FILL,
         stop: this._gradientStop,
@@ -1001,8 +1001,9 @@ export class FormatPanel {
         line.mixed && line.value.kind === "none"
           ? (elements.flatMap((el) => ("line" in el && el.line.kind === "solid" ? [el.line] : []))[0] ?? line.value)
           : line.value;
-      const value = lineFields(section, shown, deck, false, undefined, "線種", {
-        apply: (edit) => this._edit(lineEdit(ids, edit), "線の変更"),
+      const value = lineFields(section, shown, deck, false, {
+        fold: "種類",
+        set: (edit) => this._edit(lineEdit(ids, edit), "線の変更"),
       });
       const input = section.fields.get("line") as HTMLInputElement | undefined;
       if (line.mixed && input) markColorMixed(input);
@@ -1025,7 +1026,7 @@ export class FormatPanel {
       const { mode } = this.canvas.state;
       return mode.kind === "crop" && mode.elementId === el.id;
     };
-    this._button(row, cropping() ? "トリミングを終了" : "トリミング", () => {
+    this._button(row, cropping() ? "切り抜きを終了" : "切り抜き", () => {
       if (cropping()) this.canvas.exitMode("crop");
       else this.canvas.startCropping(el.id);
     });
@@ -1046,10 +1047,10 @@ export class FormatPanel {
         "画像の切り抜き",
       );
     };
-    fields.details("切り取りと幅", "crop");
+    fields.details("切り抜きと幅", "crop");
     fields.input("width", "幅(cm)", el.frame.cx / EMU_PER_CM, "number").step = "0.1";
     for (const [key, value] of Object.entries(el.crop))
-      fields.input(key, `${{ left: "左", right: "右", top: "上", bottom: "下" }[key]}の切り取り(%)`, value / 1000, "number").step = "0.1";
+      fields.input(key, `${{ left: "左", right: "右", top: "上", bottom: "下" }[key]}の切り抜き(%)`, value / 1000, "number").step = "0.1";
     fields.onChange(() => {
       if (fields.dirty.size === 1 && fields.dirty.has("imageGeometry")) return;
       const value = (key: string) => propertyNumber(fields.fields.get(key) as HTMLInputElement);
@@ -1084,9 +1085,9 @@ export class FormatPanel {
     );
     // 選択肢の名前で意味は伝わるので、補足は読み上げとツールチップにだけ持たせる。
     const description = {
-      none: "図形と文字のサイズを自動では変更しません",
+      none: "図形と文字の大きさは変わりません",
       resizeShape: "テキストに合わせて図形の幅・高さを調整します。折り返す場合は高さだけを調整します",
-      shrinkText: "図形からはみ出す場合は文字を縮小します。図形のサイズは変わりません",
+      shrinkText: "図形からはみ出す場合は文字を縮小します。図形の大きさは変わりません",
     }[text.autofit.kind];
     autofit.setAttribute("aria-description", description);
     autofit.title = description;
@@ -1142,7 +1143,7 @@ export class FormatPanel {
     });
   }
 
-  /** 配置: 整列・位置とサイズ・行と列（表）・重なり順とグループ。 */
+  /** Arrange: the alignment, the position and size, the rows and columns of a table, and the order and groups. */
   private _renderArrange(parent: HTMLElement, el: SlideElement | undefined, panel?: ElementPanel<SlideElement>): void {
     this._renderArrangeFields(parent);
     if (el) frameProperties(parent, el, this._edit);
@@ -1200,7 +1201,7 @@ export class FormatPanel {
         fields.parent.append(name);
       }
       if (layout) {
-        fields.button("入力枠を原本の位置・書式に戻す", () =>
+        fields.button("入力枠をレイアウトの位置・書式に戻す", () =>
           this._edit((deck) => resetMasterLayout(deck, slide.id), "レイアウトをリセット"),
         );
         fields
@@ -1232,7 +1233,6 @@ export class FormatPanel {
       background,
       slide.background,
       themedDeck(this.canvas.editor.drawingDeck(), this.canvas.state.slideId),
-      "スライド背景",
       this.canvas.editor.drawingCapabilities.gradients,
       {
         heading: "背景",
@@ -1248,11 +1248,11 @@ export class FormatPanel {
     background.onChange((event) => editBackground(fill(event)));
     if (this._options.designMode) return;
     const visibility = new PropertyFields(parent, "発表");
-    visibility.input("hidden", "このスライドを非表示にする", !!slide.hidden, "checkbox").closest("label")!.classList.add("pg-field-wide");
+    visibility.input("hidden", "発表で飛ばす", !!slide.hidden, "checkbox").closest("label")!.classList.add("pg-field-wide");
     visibility.onChange(() =>
       this._edit(
         () => [{ type: "setSlideProps", slideId: slide.id, props: { hidden: visibility.checked("hidden") || null } }],
-        "スライドの非表示",
+        "発表で飛ばすスライドの変更",
       ),
     );
     slidePageNumberFields(parent, deck, slide.id, this._edit, () => this.showScope("document"));

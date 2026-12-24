@@ -206,11 +206,11 @@ it("メニューコピーをホストへ委譲し、書き込み失敗時も内�
       .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
     [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === name)!.click();
   };
-  menu("要素をコピー");
+  menu("コピー");
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(written).toEqual(["ホストへ"]);
   expect(root.querySelector(".pg-status")!.textContent).toBe("アプリ内にはコピーしました。外部へのコピーに失敗しました: 書き込み拒否");
-  menu("要素を貼り付け");
+  menu("貼り付け");
   expect(ui.editor.deck.slides[0]!.elements).toHaveLength(2);
   ui.undo();
   expect(ui.editor.deck).toEqual(deck);

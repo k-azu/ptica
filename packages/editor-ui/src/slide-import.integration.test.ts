@@ -47,9 +47,9 @@ it("テンプレートの導線を除去し、選んだ複数ページを現在�
   const root = setup(async () => data);
   expect(root.textContent).not.toContain("テンプレート");
   const before = ui.canvas.editor.deck;
-  button(root, "別の資料からスライドを追加").click();
+  button(root, "別の文書からスライドを追加").click();
   const dialog = root.querySelector("dialog[open]")!;
-  button(dialog, "資料ファイルを選ぶ").click();
+  button(dialog, "文書を選ぶ").click();
   await vi.waitFor(() => expect(dialog.querySelectorAll('input[type="checkbox"]')).toHaveLength(3));
   expect(ui.canvas.editor.deck).toBe(before);
   const choices = dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
@@ -71,9 +71,9 @@ it("異なる寸法を拒否し、読み込み中に閉じたダイアログへ�
   const load = vi.fn<() => Promise<DocumentData | undefined>>().mockResolvedValue(data);
   const root = setup(load);
   const before = ui.canvas.editor.deck;
-  button(root, "別の資料からスライドを追加").click();
+  button(root, "別の文書からスライドを追加").click();
   const dialog = root.querySelector<HTMLDialogElement>("dialog[open]")!;
-  button(dialog, "資料ファイルを選ぶ").click();
+  button(dialog, "文書を選ぶ").click();
   await vi.waitFor(() => expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("寸法"));
   expect(ui.canvas.editor.deck).toBe(before);
   expect(dialog.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
@@ -84,7 +84,7 @@ it("異なる寸法を拒否し、読み込み中に閉じたダイアログへ�
         finish = resolve;
       }),
   );
-  button(dialog, "資料ファイルを選ぶ").click();
+  button(dialog, "文書を選ぶ").click();
   button(dialog, "キャンセル").click();
   finish(source());
   await vi.waitFor(() => expect(dialog.childElementCount).toBe(0));
@@ -159,9 +159,9 @@ it("画像欠落や存在しないスライドを拒否し、途中まで文書�
 
 it("stays open while others change the document, and closes when another document opens", async () => {
   const root = setup(async () => source());
-  button(root, "別の資料からスライドを追加").click();
+  button(root, "別の文書からスライドを追加").click();
   const dialog = root.querySelector<HTMLDialogElement>("dialog[open]")!;
-  button(dialog, "資料ファイルを選ぶ").click();
+  button(dialog, "文書を選ぶ").click();
   await vi.waitFor(() => expect(dialog.querySelectorAll('input[type="checkbox"]')).toHaveLength(3));
   dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
   // The host shows an update of the same document, as VS Code does for an image that the agent added.
@@ -172,7 +172,7 @@ it("stays open while others change the document, and closes when another documen
   expect(dialog.open).toBe(false);
   expect(ui.canvas.editor.deck.slides.map((slide) => slide.notes || slide.id)).toEqual(["before", "ノート1", "after", "by-the-agent"]);
 
-  button(root, "別の資料からスライドを追加").click();
+  button(root, "別の文書からスライドを追加").click();
   expect(dialog.open).toBe(true);
   ui.replaceDocument(createEmptyDeck(), {});
   expect(dialog.open).toBe(false);

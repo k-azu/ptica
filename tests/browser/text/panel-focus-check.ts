@@ -83,8 +83,8 @@ test("panel-focus-check", async ({ context }) => {
     [
       "文字サイズ（Enter）",
       async () => {
-        await page.getByLabel("文字サイズ(pt)", { exact: true }).fill("24");
-        await page.getByLabel("文字サイズ(pt)", { exact: true }).press("Enter");
+        await page.locator(".pg-inspector").getByLabel("文字の大きさ(pt)", { exact: true }).fill("24");
+        await page.locator(".pg-inspector").getByLabel("文字の大きさ(pt)", { exact: true }).press("Enter");
       },
     ],
     [
@@ -97,9 +97,9 @@ test("panel-focus-check", async ({ context }) => {
     ["配置のタブ", () => page.locator(".pg-inspector-tab", { hasText: "配置" }).click()],
     ["テキストのタブ", () => page.locator(".pg-inspector-tab", { hasText: "テキスト" }).click()],
     [
-      "文字色",
+      "文字の色",
       async () => {
-        await page.getByLabel("文字色", { exact: true }).click();
+        await page.locator(".pg-inspector").getByLabel("文字の色", { exact: true }).click();
         await page.getByRole("button", { name: "テーマ色 アクセント 2", exact: true }).click();
       },
     ],

@@ -41,7 +41,7 @@ export function decorateButton(button: HTMLButtonElement, name: IconName, label?
 
 /** The name of a slide in the list and in the markers, with what its look says. */
 export function slideName(index: number, hidden: boolean | undefined, unseen: boolean): string {
-  const said = [...(hidden ? ["非表示"] : []), ...(unseen ? ["AI が変更"] : [])];
+  const said = [...(hidden ? ["発表で飛ばす"] : []), ...(unseen ? ["AI が変更"] : [])];
   return `スライド ${index + 1}${said.length ? `（${said.join("、")}）` : ""}`;
 }
 

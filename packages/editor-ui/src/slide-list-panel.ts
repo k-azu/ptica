@@ -300,7 +300,7 @@ export class SlideListPanel {
       ...(!this._options.designMode
         ? [
             action(
-              hidden ? "スライドを再表示" : "スライドを非表示",
+              hidden ? "発表で飛ばさない" : "発表で飛ばす",
               () => (allSlidesHidden(this.canvas.editor.deck, ids) === hidden ? toggleSlidesHidden(this.canvas.editor.deck, ids) : []),
               !ids.length,
             ),
@@ -328,7 +328,11 @@ export class SlideListPanel {
             },
           ]
         : []),
-      action("スライドを削除", () => ids.map((slideId) => ({ type: "deleteSlide", slideId })), !ids.length),
+      action(
+        ids.length > 1 ? `スライド${ids.length}枚を削除` : "スライドを削除",
+        () => ids.map((slideId) => ({ type: "deleteSlide", slideId })),
+        !ids.length,
+      ),
       null,
       { label: "スライドの設定", run: () => this._host.showSlideSettings() },
       { label: "ページ番号", run: () => this._host.showSlideSettings("page-numbering") },

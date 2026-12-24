@@ -182,10 +182,10 @@ it("未選択のサムネイルを右クリックして操作し、マスター�
   expect(dialog.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("レイアウトの操作");
   dialog.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   expect(document.activeElement).toBe(added);
-  button(dialog, "選択した原本の操作").click();
+  button(dialog, "レイアウトの操作").click();
   button(dialog, "レイアウトを削除").click();
   expect(dialog.querySelector('[aria-label="レイアウト: 新しいレイアウト"]')).toBeNull();
-  button(dialog, "選択した原本の操作").click();
+  button(dialog, "マスターの操作").click();
   button(dialog, "マスターを削除（配下のレイアウトを含む）").click();
   expect(dialog.querySelector('[aria-label="マスター: 予備"]')).toBeNull();
   expect(dialog.querySelectorAll(".pg-master-layout")).toHaveLength(1);
@@ -201,7 +201,7 @@ it("使用中・既定の原本は削除メニューを無効にし、理由を�
   const root = setup();
   ui.canvas.editor.transact({ operations: setDefaultMasterLayout(ui.canvas.editor.deck, "l") });
   const dialog = open(root);
-  button(dialog, "選択した原本の操作").click();
+  button(dialog, "マスターの操作").click();
   expect(button(dialog, "マスターを削除（配下のレイアウトを含む）").disabled).toBe(true);
   expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain("default layout");
   button(dialog, "レイアウト: タイトル").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));

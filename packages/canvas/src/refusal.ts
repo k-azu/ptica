@@ -15,7 +15,7 @@ const REASONS = {
   "merged-cells-outside": "貼り付け範囲外まで結合されたセルがあります。結合を解除してください",
   "document-switched": "読み込み中に文書が切り替わりました",
   "not-editable": "編集中の変換や AI の変更の確認を終えてください",
-  "placeholder-changed": "挿入先の画像プレースホルダーが変更されました",
+  "placeholder-changed": "挿入先の画像の入力枠が変更されました",
   "image-gone": "差し替える画像がありません",
   "slide-deleted": "挿入先のスライドが削除されました",
   "no-slide-to-copy": "コピーするスライドがありません",

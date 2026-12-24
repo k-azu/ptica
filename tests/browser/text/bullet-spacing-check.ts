@@ -109,8 +109,8 @@ test("bullet-spacing-check", async ({ context }) => {
   await (await panelField(page, "記号の候補")).selectOption("●");
   await settle();
   const beforeSize = await state();
-  await (await revealProperty(page.getByLabel("記号・番号のサイズ", { exact: true }))).fill("200");
-  await (await panelField(page, "記号・番号のサイズ")).press("Enter");
+  await (await revealProperty(page.getByLabel("記号・番号の大きさ", { exact: true }))).fill("200");
+  await (await panelField(page, "記号・番号の大きさ")).press("Enter");
   await settle();
   assert.deepEqual(getTextBody(await state(), "panel").paragraphs[0]!.bullet, {
     kind: "char",
@@ -170,8 +170,8 @@ test("bullet-spacing-check", async ({ context }) => {
   };
   await naturalPlacement("panel");
   const beforeFont = await state();
-  await (await panelField(page, "文字サイズ(pt)")).fill("36");
-  await (await panelField(page, "文字サイズ(pt)")).press("Enter");
+  await (await panelField(page, "文字の大きさ(pt)")).fill("36");
+  await (await panelField(page, "文字の大きさ(pt)")).press("Enter");
   await settle();
   const afterFont = await state();
   const grown = getTextBody(afterFont, "panel").paragraphs[0]!;
@@ -184,8 +184,8 @@ test("bullet-spacing-check", async ({ context }) => {
   await page.evaluate(() => window.playground.canvas.editor.redo());
   await settle();
   assert.deepEqual(await state(), afterFont);
-  await (await panelField(page, "文字サイズ(pt)")).fill("12");
-  await (await panelField(page, "文字サイズ(pt)")).press("Enter");
+  await (await panelField(page, "文字の大きさ(pt)")).fill("12");
+  await (await panelField(page, "文字の大きさ(pt)")).press("Enter");
   await settle();
   assert.equal(getTextBody(await state(), "panel").paragraphs[0]!.marginLeft, grown.marginLeft, "小さくしても本文位置を狭めない");
   await page.evaluate(() => window.playground.canvas.text.format({}, { marginLeft: 304800, indent: -76200 }));

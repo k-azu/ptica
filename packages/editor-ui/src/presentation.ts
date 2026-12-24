@@ -125,7 +125,7 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     }
     shade.hidden = !blank;
     drawAudience(slide);
-    counter.textContent = ` ${slide?.hidden ? "非表示" : shown.indexOf(slide!) + 1} / ${shown.length} `;
+    counter.textContent = ` ${slide?.hidden ? "飛ばすスライド" : shown.indexOf(slide!) + 1} / ${shown.length} `;
   };
   /** 非表示スライドを飛ばして移動する。先がなければ止まる。 */
   const go = (delta: number, from = index) => {

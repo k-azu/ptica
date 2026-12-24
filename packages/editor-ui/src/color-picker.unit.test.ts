@@ -24,7 +24,7 @@ it("任意色の履歴を重複排除して保存し、キャンセルは入力�
     input = document.createElement("input");
   input.type = "color";
   input.value = "#112233";
-  input.setAttribute("aria-label", "文字色");
+  input.setAttribute("aria-label", "文字の色");
   root.append(input);
   document.body.append(root);
   picker = new ColorPicker(root, () => createEmptyDeck().theme);

@@ -152,7 +152,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
       const fill = el.fill;
       const input = swatch(
         style,
-        "塗りつぶし色",
+        "塗りの色",
         fill.kind === "solid" ? `#${resolveColor(fill.color, deck.theme)}` : "#FFFFFF",
         fill.kind === "none",
         "塗りなし",
@@ -171,7 +171,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     const line = el.line;
     const stroke = swatch(
       style,
-      "枠線の色",
+      "線の色",
       line.kind === "solid" ? `#${resolveColor(line.color, deck.theme)}` : "#000000",
       line.kind === "none",
       "線なし",
@@ -192,14 +192,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "線のオプション");
     const fields = new PropertyFields(panel);
-    const next = lineFields(fields, line, deck, isLine, {
-      color: null,
-      width: "線の太さ(pt)",
-      none: "線を表示しない",
-      dash: "線の種類",
-      headEnd: "線の始点",
-      tailEnd: "線の終点",
-    });
+    const next = lineFields(fields, line, deck, isLine, { color: false });
     fields.onChange((event) => context.apply(lineEdit([el.id], next(event)), "線の変更"));
     attachPopover(options, panel);
     style.append(options, panel);
@@ -210,7 +203,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     const fill = cells.fill.value;
     const fillInput = swatch(
       style,
-      "セルの塗りつぶし色",
+      "セルの塗りの色",
       fill.kind === "solid" ? `#${resolveColor(fill.color, deck.theme)}` : "#FFFFFF",
       fill.kind === "none",
       "塗りなし",

@@ -57,7 +57,7 @@ test("autofit-check", async ({ context }) => {
     await field.press("Tab");
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   };
-  await property("文字サイズ(pt)", "28");
+  await property("文字の大きさ(pt)", "28");
   assert.equal((await element()).text!.paragraphs[0]!.endStyle.size, 2800);
   assert.ok((await element()).frame.cy >= wide.frame.cy);
   assert.equal(await page.getByRole("button", { name: "文字書式を適用", exact: true }).count(), 0);

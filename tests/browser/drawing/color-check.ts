@@ -50,60 +50,60 @@ test("color-check", async ({ context }) => {
     await (await revealProperty(page.locator(`.pg-inspector [aria-label="罫線の位置"] [aria-label="${label}"]`))).click();
     await nextFrames();
   };
-  const choose = async (field: string, color: string, scope: Pick<typeof page, "getByLabel"> = page) => {
+  const choose = async (field: string, color: string, scope = page.locator(".pg-inspector").first()) => {
     await (await revealProperty(scope.getByLabel(field, { exact: true }))).click();
     await page.getByRole("button", { name: color, exact: true }).click();
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   };
   await select("shape");
-  await choose("図形の塗り", "テーマ色 アクセント 2");
+  await choose("塗りの色", "テーマ色 アクセント 2");
   // 線のない図形では、見出しの＋で線を追加してから色を選ぶ。
   if (await page.getByLabel("線を追加", { exact: true }).count()) await (await panelField(page, "線を追加")).click();
-  await choose("枠線色", "最近使った色 アクセント 2");
+  await choose("線の色", "最近使った色 アクセント 2");
   const shape = (await state()).slides[0]!.elements[0] as ShapeElement;
   assert.deepEqual(shape.fill, { kind: "solid", color: { kind: "theme", value: "accent2" } });
   assert.ok(shape.line.kind === "solid");
   assert.deepEqual(shape.line.color, { kind: "theme", value: "accent2" });
   await select("text");
-  await choose("文字色", "最近使った色 アクセント 2");
+  await choose("文字の色", "最近使った色 アクセント 2");
   assert.deepEqual(((await state()).slides[0]!.elements[1] as ShapeElement).text!.paragraphs[0]!.inlines[0]!.style.color, {
     kind: "theme",
     value: "accent2",
   });
   await page.locator('.pg-canvas [data-cell-id="table.r0c0"]').click();
   const cellFill = async () => ((await state()).slides[0]!.elements[2] as TableElement).cells[0]!.fill;
-  await (await revealProperty(page.getByLabel("セル背景", { exact: true }))).click();
+  await (await panelField(page, "セルの塗りの色")).click();
   await page.locator(".pg-color-none").click();
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   assert.deepEqual(await cellFill(), { kind: "none" });
   // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
-  assert.equal(await (await panelField(page, "セル背景")).locator("..").locator(".pg-color-code").innerText(), "塗りなし");
-  await (await panelField(page, "セル背景")).click();
+  assert.equal(await (await panelField(page, "セルの塗りの色")).locator("..").locator(".pg-color-code").innerText(), "塗りなし");
+  await (await panelField(page, "セルの塗りの色")).click();
   assert.ok(
     await page.locator(".pg-color-picker").getByLabel("不透明度(%)", { exact: true }).isDisabled(),
     "色なしの間は不透明度を変えられない",
   );
   await page.keyboard.press("Escape");
-  await choose("セル背景", "テーマ色 アクセント 3");
-  await setColorOpacity(page, "セル背景", "25");
+  await choose("セルの塗りの色", "テーマ色 アクセント 3");
+  await setColorOpacity(page, "セルの塗りの色", "25");
   assert.deepEqual(await cellFill(), { kind: "solid", color: { kind: "theme", value: "accent3", alpha: 25000 } });
   const leftBorder = async () => ((await state()).slides[0]!.elements[2] as TableElement).cells[0]!.borders.left;
   const tableBorder = await leftBorder();
-  await setColorOpacity(page, "罫線色", "50");
+  await setColorOpacity(page, "罫線の色", "50");
   assert.deepEqual(await leftBorder(), tableBorder, "changing the pen changes no border");
   await drawBorder("左罫線");
   const cellBorder = await leftBorder();
   assert.ok(cellBorder.kind === "solid" && cellBorder.color.alpha === 50000);
   // 色の違うセルをまとめて選んでも、不透明度だけを変えて色はセルごとに保つ。
   await page.locator('.pg-canvas [data-cell-id="table.r0c1"]').click();
-  await choose("セル背景", "テーマ色 アクセント 5");
+  await choose("セルの塗りの色", "テーマ色 アクセント 5");
   const firstCell = (await page.locator('.pg-canvas [data-cell-id="table.r0c0"]').boundingBox())!;
   const secondCell = (await page.locator('.pg-canvas [data-cell-id="table.r0c1"]').boundingBox())!;
   await page.mouse.move(firstCell.x + 20, firstCell.y + 20);
   await page.mouse.down();
   await page.mouse.move(secondCell.x + 20, secondCell.y + 20, { steps: 8 });
   await page.mouse.up();
-  await setColorOpacity(page, "セル背景", "40");
+  await setColorOpacity(page, "セルの塗りの色", "40");
   const rangeCells = ((await state()).slides[0]!.elements[2] as TableElement).cells;
   assert.deepEqual(
     rangeCells.slice(0, 2).map((item) => item.fill),
@@ -113,14 +113,14 @@ test("color-check", async ({ context }) => {
     ],
   );
   // 色を選んでも、太さを変えても、変えていない項目はセルごとに保つ。
-  await setColorOpacity(page, "セル背景", "60");
+  await setColorOpacity(page, "セルの塗りの色", "60");
   await page.locator('.pg-canvas [data-cell-id="table.r0c1"]').click();
-  await setColorOpacity(page, "セル背景", "30");
+  await setColorOpacity(page, "セルの塗りの色", "30");
   await page.mouse.move(firstCell.x + 20, firstCell.y + 20);
   await page.mouse.down();
   await page.mouse.move(secondCell.x + 20, secondCell.y + 20, { steps: 8 });
   await page.mouse.up();
-  await choose("セル背景", "テーマ色 アクセント 3");
+  await choose("セルの塗りの色", "テーマ色 アクセント 3");
   assert.deepEqual(
     ((await state()).slides[0]!.elements[2] as TableElement).cells.slice(0, 2).map((item) => item.fill),
     [
@@ -128,15 +128,15 @@ test("color-check", async ({ context }) => {
       { kind: "solid", color: { kind: "theme", value: "accent3", alpha: 30000 } },
     ],
   );
-  await setColorOpacity(page, "セル背景", "100");
-  await choose("罫線色", "テーマ色 アクセント 4");
+  await setColorOpacity(page, "セルの塗りの色", "100");
+  await choose("罫線の色", "テーマ色 アクセント 4");
   await drawBorder("左罫線");
   const cell = ((await state()).slides[0]!.elements[2] as TableElement).cells[0]!;
   assert.deepEqual(cell.fill, { kind: "solid", color: { kind: "theme", value: "accent3" } });
   assert.ok(cell.borders.left.kind === "solid");
   assert.deepEqual(cell.borders.left.color, { kind: "theme", value: "accent4", alpha: 50000 }, "choosing a color keeps the pen's opacity");
   await select("");
-  await choose("スライド背景", "テーマ色 淡色 2");
+  await choose("背景の色", "テーマ色 淡色 2");
   assert.deepEqual((await state()).slides[0]!.background, { kind: "solid", color: { kind: "theme", value: "lt2" } });
   await clickEditorButton(page, "マスター編集");
   // 原本編集の配色は、範囲の階層の「テーマ」で開く。
@@ -150,7 +150,7 @@ test("color-check", async ({ context }) => {
   });
   await select("shape");
   const before = await state();
-  await (await panelField(page, "図形の塗り")).click();
+  await (await panelField(page, "塗りの色")).click();
   await (await panelField(page, "その他の色")).fill("#123abc");
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   assert.deepEqual(((await state()).slides[0]!.elements[0] as ShapeElement).fill, {
@@ -159,7 +159,7 @@ test("color-check", async ({ context }) => {
   });
   await page.evaluate(() => window.playground.canvas.undo());
   assert.deepEqual(await state(), before);
-  await (await panelField(page, "図形の塗り")).focus();
+  await (await panelField(page, "塗りの色")).focus();
   await page.keyboard.press("ArrowDown");
   await page.getByRole("button", { name: "最近使った色 #123ABC", exact: true }).waitFor();
   await page.screenshot({ path: "out/color-picker.png" });
@@ -200,10 +200,10 @@ test("color-check", async ({ context }) => {
   });
   assert.deepEqual(await state(), before);
   await select("shape");
-  await (await panelField(page, "図形の塗り")).click();
+  await (await panelField(page, "塗りの色")).click();
   await page.getByRole("button", { name: "最近使った色 #123ABC", exact: true }).waitFor();
   await page.keyboard.press("Escape");
-  await choose("図形の塗り", "テーマ色 アクセント 1・明るさ +40%");
+  await choose("塗りの色", "テーマ色 アクセント 1・明るさ +40%");
   const tone = ((await state()).slides[0]!.elements[0] as ShapeElement).fill;
   assert.deepEqual(tone, {
     kind: "solid",
@@ -231,7 +231,7 @@ test("color-check", async ({ context }) => {
     await ui.open(ui.save());
   });
   await select("shape");
-  await (await panelField(page, "図形の塗り")).click();
+  await (await panelField(page, "塗りの色")).click();
   await page.getByRole("button", { name: "最近使った色 アクセント 1・明るさ +40%", exact: true }).waitFor();
   const swatches = await page
     .locator(".pg-color-swatches")

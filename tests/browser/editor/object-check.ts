@@ -47,7 +47,7 @@ test("object-check", async ({ context }) => {
   assert.deepEqual(await shape(), before);
   await drag("要素を回転", 60, 30);
   assert.notEqual((await shape()).frame.rot, 0);
-  await click("要素を複製");
+  await click("複製");
   assert.notEqual((await shape()).id, before.id);
   const copied = (await shape()).id;
   await click("最背面へ");

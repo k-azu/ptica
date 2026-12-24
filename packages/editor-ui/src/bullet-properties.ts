@@ -140,16 +140,16 @@ export function bulletProperties(
   if (b.kind !== "none") {
     fields.select(
       "sizeKind",
-      "記号・番号のサイズ単位",
+      "記号・番号の大きさの単位",
       [
         ["percent", "本文に対する割合 (%)"],
-        ["points", "固定サイズ (pt)"],
+        ["points", "固定の大きさ (pt)"],
       ],
       b.sizePoints ? "points" : "percent",
     );
     numeric(
       "bulletSize",
-      "記号・番号のサイズ",
+      "記号・番号の大きさ",
       b.sizePoints ? b.sizePoints / 100 : (b.size ?? 100000) / 1000,
       b.sizePoints ? 1 : 25,
       b.sizePoints ? 4000 : 400,

@@ -157,7 +157,7 @@ const cases: Case[] = [
   {
     what: "the width of an outline",
     elements: [shape({ line: line(12700) })],
-    label: "枠線幅(pt)",
+    label: "線の太さ(pt)",
     value: "3",
     writes: setA({ line: line(12700, "FF0000") }),
     read: () => (a() as { line: unknown }).line,
@@ -211,7 +211,7 @@ const cases: Case[] = [
   {
     what: "the crop of an image",
     elements: [createImage("a", "photo", box)],
-    label: "左の切り取り(%)",
+    label: "左の切り抜き(%)",
     value: "10",
     writes: setA({ crop: { left: 0, top: 0, right: 30000, bottom: 0 }, frame: { ...box, cx: 1500000 } }),
     read: () => a(),
@@ -356,7 +356,7 @@ it.each(["edit", "document"] as const)(
   async (as) => {
     open([shape({ line: line(12700) })]);
     ui.canvas.select(["a"]);
-    field("枠線色").click();
+    field("線の色").click();
     agent[as](setA({ line: line(50800) }));
     root.querySelector<HTMLElement>('.pg-color-picker [aria-label^="テーマ色 アクセント 1"]')!.click();
     await frame();
@@ -393,7 +393,7 @@ describe("a menu of the slide list that was open while the agent changed the sli
     open([]);
     openMenu('.pg-thumb[data-slide-id="s1"]');
     agent.edit(setSlide({ hidden: true }));
-    choose("スライドを非表示");
+    choose("発表で飛ばす");
     expect(slide().hidden).toBe(true);
   });
 
@@ -424,7 +424,7 @@ it("does not merge the whole table when the selected cells disappear before clic
 it("closes the color picker when switching to another document with the same first slide ID", () => {
   open([shape({ line: line(12700) })]);
   ui.canvas.select(["a"]);
-  field("枠線色").click();
+  field("線の色").click();
   expect(root.querySelector(".pg-color-picker")).not.toBeNull();
   const other = createEmptyDeck();
   other.slides = [createSlide("s1", [shape({ id: "b" })])];

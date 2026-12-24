@@ -18,12 +18,12 @@ test("authoring-check", async ({ context }) => {
   const slideIndex = await page.evaluate(() => window.playground.canvas.state.slideIndex);
   await page.locator('summary[aria-label="図形"]').click();
   await click("四角形を挿入");
-  await setEditorProperty(page, "図形の塗り", "#112233");
-  await setColorOpacity(page, "図形の塗り", "40");
+  await setEditorProperty(page, "塗りの色", "#112233");
+  await setColorOpacity(page, "塗りの色", "40");
   // 線のない図形では、見出しの＋で線を追加してから色と太さを決める。
   if (await page.getByLabel("線を追加", { exact: true }).count()) await (await panelField(page, "線を追加")).click();
-  await setEditorProperty(page, "枠線色", "#445566");
-  await setEditorProperty(page, "枠線幅(pt)", "2");
+  await setEditorProperty(page, "線の色", "#445566");
+  await setEditorProperty(page, "線の太さ(pt)", "2");
   const styled = (await deck()).slides[slideIndex]!.elements[0]!;
   assert.equal(styled.type, "shape");
   if (styled.type !== "shape") throw new Error("図形がありません");
@@ -37,7 +37,7 @@ test("authoring-check", async ({ context }) => {
   await setEditorProperty(page, "横幅(cm)", "8");
   assert.equal((await deck()).slides[slideIndex]!.elements[0]!.frame.x, 720000);
   assert.equal((await deck()).slides[slideIndex]!.elements[0]!.frame.cx, 2880000);
-  await click("要素を複製");
+  await click("複製");
   const ids = (await deck()).slides[slideIndex]!.elements.map((e) => e.id);
   await select(ids);
   await click("左端に揃える");
@@ -53,7 +53,7 @@ test("authoring-check", async ({ context }) => {
   assert.ok((await deck()).slides[slideIndex]!.elements.some((e) => e.type === "shape" && e.connections));
   await click("元に戻す");
   await select([]);
-  await setEditorProperty(page, "スライド背景", "#EEEEEE");
+  await setEditorProperty(page, "背景の色", "#EEEEEE");
   assert.deepEqual((await deck()).slides[slideIndex]!.background, { kind: "solid", color: { kind: "rgb", value: "EEEEEE" } });
   await click("テキストを挿入");
   const textId = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
@@ -89,9 +89,9 @@ test("authoring-check", async ({ context }) => {
   await click("グループ化");
   const grouped = (await deck()).slides[slideIndex]!.elements.find((e) => e.type === "group")!;
   assert.ok(grouped);
-  await click("要素をコピー");
+  await click("コピー");
   await click("スライドを追加");
-  await click("要素を貼り付け");
+  await click("貼り付け");
   const targetIndex = await page.evaluate(() => window.playground.canvas.state.slideIndex);
   const pasted = (await deck()).slides[targetIndex]!.elements[0]!;
   assert.equal(pasted.type, "group");

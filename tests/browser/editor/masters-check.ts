@@ -43,7 +43,7 @@ test("masters-check", async ({ context }) => {
   const parentBody = edit.locator('.pg-canvas [data-element-id="m.body"]');
   await parentBody.click({ position: { x: 8, y: 8 } });
   await edit.getByLabel("書式を編集する階層", { exact: true }).selectOption("2");
-  const sizeField = edit.getByLabel("文字サイズ(pt)", { exact: true });
+  const sizeField = edit.locator(".pg-inspector").getByLabel("文字の大きさ(pt)", { exact: true });
   await sizeField.fill("25");
   await sizeField.press("Tab");
   await page.screenshot({ path: "out/master-level-style.png" });
@@ -74,7 +74,7 @@ test("masters-check", async ({ context }) => {
   await edit.getByRole("button", { name: "レイアウト: 未使用のレイアウト", exact: true }).click();
   await edit.locator('.pg-master-item[aria-pressed="true"]').click({ button: "right" });
   await edit.getByRole("menuitem", { name: "名前を変更", exact: true }).click();
-  await edit.getByLabel("選択した原本の名前", { exact: true }).fill("本文用レイアウト");
+  await edit.getByLabel("レイアウトの名前", { exact: true }).fill("本文用レイアウト");
   await edit.getByRole("button", { name: "名前を保存", exact: true }).click();
   await edit.getByRole("button", { name: "マスター: 共通", exact: true }).click();
   await edit.locator(".pg-canvas img").waitFor();

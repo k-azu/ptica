@@ -60,7 +60,7 @@ async function toggle(details: HTMLDetailsElement) {
 it("文字を持つ図形は、普段の項目を見せ、細かい設定を節ごとの詳細に入れる", () => {
   const panel = setup();
   ui.canvas.select(["a"]);
-  for (const label of ["日本語フォント", "欧文フォント", "文字サイズ(pt)", "文字色", "太字", "下線", "横揃え", "行間", "箇条書き"])
+  for (const label of ["日本語フォント", "欧文フォント", "文字の大きさ(pt)", "文字の色", "太字", "下線", "横揃え", "行間", "箇条書き"])
     expect(detailsOf(panel, label), label).toBeNull();
   expect(detailsOf(panel, "文字の方向")).toBeNull();
   expect(detailsOf(panel, "大文字・小型大文字")).toBe("文字の詳細");
@@ -78,7 +78,7 @@ it("文字を持つ図形は、普段の項目を見せ、細かい設定を節�
   expect(tabs(panel)).toEqual(["スタイル", "テキスト", "配置"]);
   expect(headings(panel, "style")).toEqual(["塗り", "線"]);
   expect(headings(panel, "text")).toEqual(["文字", "箇条書き", "テキストボックス"]);
-  expect(headings(panel, "arrange")).toEqual(["整列", "位置とサイズ", "重なりとグループ", "名前と代替テキスト"]);
+  expect(headings(panel, "arrange")).toEqual(["整列", "位置と大きさ", "重なりとグループ", "名前と代替テキスト"]);
   expect(panel.querySelectorAll("details:not([open])").length).toBeGreaterThan(0);
 });
 

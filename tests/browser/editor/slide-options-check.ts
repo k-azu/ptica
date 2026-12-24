@@ -137,7 +137,7 @@ test("slide-options-check", async ({ context }) => {
   const middle = slides.length - 2;
   const thumb = page.locator(`.pg-thumb[data-slide-id="${slides[middle]!.id}"]`);
   await thumb.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "スライドを非表示", exact: true }).click();
+  await page.getByRole("menuitem", { name: "発表で飛ばす", exact: true }).click();
   await page.waitForFunction((i) => window.playground.canvas.editor.deck.slides[i]!.hidden === true, middle);
   await page.locator(`.pg-thumb[data-slide-id="${slides[middle]!.id}"][data-hidden]`).waitFor({ state: "attached" });
   await page.evaluate((i) => window.playground.canvas.selectSlide(i), middle - 1);

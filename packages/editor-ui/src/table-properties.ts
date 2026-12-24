@@ -64,7 +64,9 @@ export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table
   );
   const cells = new PropertyFields(parent, "セル");
   const { value: fill, mixed } = shownFill(canvas, table);
-  const input = cells.input("cellFill", "セル背景", fill.kind === "solid" ? hexColor(canvas, fill.color) : "#ffffff", "color");
+  const input = cells.input("cellFill", "セルの塗りの色", fill.kind === "solid" ? hexColor(canvas, fill.color) : "#ffffff", "color", {
+    caption: "塗りの色",
+  });
   input.dataset.colorNone = "塗りなし";
   if (fill.kind === "none") input.dataset.empty = "true";
   enableColorAlpha(input, fill.kind === "solid" ? fill.color : undefined);
@@ -160,13 +162,13 @@ function tableBorderFields(
   const line = pen.line(table, range);
   let color: HTMLInputElement | undefined;
   if (withColor) {
-    color = fields.input("borderColor", "罫線色", hexColor(canvas, line.color), "color");
+    color = fields.input("borderColor", "罫線の色", hexColor(canvas, line.color), "color", { caption: "色" });
     enableColorAlpha(color, line.color);
   }
-  const width = fields.input("borderWidth", "罫線(pt)", line.width / EMU_PER_POINT, "number");
+  const width = fields.input("borderWidth", "罫線の太さ(pt)", line.width / EMU_PER_POINT, "number", { caption: "太さ(pt)" });
   width.min = "0.25";
   width.max = String(MAX_BORDER_POINTS);
-  const dash = fields.select("borderDash", "罫線の線種", TABLE_DASHES, line.dash);
+  const dash = fields.select("borderDash", "罫線の種類", TABLE_DASHES, line.dash, { caption: "種類" });
   dash.closest("label")!.classList.add("pg-field-wide");
   linePicker(dash, "dash");
 
@@ -176,7 +178,7 @@ function tableBorderFields(
   const row = doc.createElement("div");
   row.className = "pg-field pg-field-wide pg-border-draw";
   const caption = doc.createElement("span");
-  caption.textContent = "罫線の位置";
+  caption.textContent = "位置";
   const grid = doc.createElement("div");
   grid.className = "pg-border-targets";
   grid.setAttribute("role", "group");

@@ -56,7 +56,7 @@ test("inspector-check", async ({ context }) => {
     await (await panelField(page, label)).click();
     await settle();
   }
-  const color = await panelField(page, "図形の塗り");
+  const color = await panelField(page, "塗りの色");
   const rect = await color.boundingBox();
   assert.ok(rect && rect.width === rect.height && rect.width <= 26);
   // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
@@ -64,16 +64,16 @@ test("inspector-check", async ({ context }) => {
   await color.click();
   await page.getByRole("button", { name: "テーマ色 アクセント 2", exact: true }).click();
   await settle();
-  await setColorOpacity(page, "図形の塗り", "51");
+  await setColorOpacity(page, "塗りの色", "51");
   await settle();
   // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
-  assert.match(await (await panelField(page, "図形の塗り")).locator("..").locator(".pg-color-code").innerText(), /^#[0-9A-F]{6} 51%$/);
+  assert.match(await (await panelField(page, "塗りの色")).locator("..").locator(".pg-color-code").innerText(), /^#[0-9A-F]{6} 51%$/);
   let el = await state();
   assert.ok(el.fill.kind === "solid");
   assert.equal(el.fill.color.alpha, 51000);
   // 線種・矢印・段落の間隔は詳細設定に入っている。
   await expandPropertyDetails(page);
-  await page.getByRole("combobox", { name: "線種", exact: true }).click();
+  await page.locator(".pg-inspector").getByRole("combobox", { name: "線の種類", exact: true }).click();
   const option = page.getByRole("option", { name: "破線", exact: true });
   assert.equal(await option.locator("svg path[stroke-dasharray]").count(), 1);
   await option.click();
@@ -91,7 +91,7 @@ test("inspector-check", async ({ context }) => {
   el = await state();
   assert.ok(el.line.kind === "solid");
   assert.equal(el.line.headEnd.type, "triangle");
-  await page.getByRole("combobox", { name: "始点の矢印のサイズ", exact: true }).click();
+  await page.getByRole("combobox", { name: "始点の矢印の大きさ", exact: true }).click();
   await page.getByRole("option", { name: "幅大・長さ小", exact: true }).click();
   await settle();
   el = await state();
@@ -127,9 +127,9 @@ test("inspector-check", async ({ context }) => {
   assert.ok(Math.abs((await scroll()) - before) <= 1, "Undoでスクロール位置が変わりました");
   assert.deepEqual(errors, []);
   mkdirSync("out", { recursive: true });
-  await revealProperty(page.getByRole("combobox", { name: "線種", exact: true, includeHidden: true }));
-  await page.getByRole("combobox", { name: "線種", exact: true }).scrollIntoViewIfNeeded();
-  await page.getByRole("combobox", { name: "線種", exact: true }).click();
+  await revealProperty(page.locator(".pg-inspector").getByRole("combobox", { name: "線の種類", exact: true, includeHidden: true }));
+  await page.locator(".pg-inspector").getByRole("combobox", { name: "線の種類", exact: true }).scrollIntoViewIfNeeded();
+  await page.locator(".pg-inspector").getByRole("combobox", { name: "線の種類", exact: true }).click();
   await page.screenshot({ path: "out/inspector-light.png" });
   await page.keyboard.press("Escape");
   await page

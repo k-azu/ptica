@@ -590,7 +590,7 @@ export class StandardEditor {
       void this._saveFile();
     });
     shell.file.append(this._saveState);
-    if (options.files?.newDocument) this._button(fileMenu, "新しいスライド文書", "", () => options.files!.newDocument!());
+    if (options.files?.newDocument) this._button(fileMenu, "新しい文書", "", () => options.files!.newDocument!());
     this._button(fileMenu, "文書を開く", "", () => {
       if (this._file.kind === "host") return this._file.files.open();
       const input = this._doc.createElement("input");
@@ -610,8 +610,7 @@ export class StandardEditor {
       });
       input.click();
     });
-    if (options.files?.importPptx)
-      this._button(fileMenu, "PPTXを取り込む", "新しいPtica文書として開く", () => options.files!.importPptx!());
+    if (options.files?.importPptx) this._button(fileMenu, "PPTXを取り込む", "新しい文書として開く", () => options.files!.importPptx!());
     if (!options.designMode) {
       this._button(shell.slideActions, "スライドを追加", "", () =>
         this.canvas.editStructure(
@@ -706,13 +705,13 @@ export class StandardEditor {
     };
     spacingLabel.append(spacing);
     viewMenu.append(spacingLabel);
-    this._button(editMenu, "要素を複製", { shortcut: "duplicate" }, () =>
+    this._button(editMenu, "複製", { shortcut: "duplicate" }, () =>
       this.canvas.editStructure(() => duplicateElements(this.canvas.editor.deck, [...this.canvas.state.selection]), {
         label: "要素の複製",
       }),
     );
-    this._button(editMenu, "要素をコピー", { shortcut: "copy" }, () => this.canvas.clipboard.copySelection());
-    this._button(editMenu, "要素を貼り付け", { shortcut: "paste" }, () => {
+    this._button(editMenu, "コピー", { shortcut: "copy" }, () => this.canvas.clipboard.copySelection());
+    this._button(editMenu, "貼り付け", { shortcut: "paste" }, () => {
       if (this.canvas.clipboard.elementClipboard) this.canvas.clipboard.pasteElements(this.canvas.clipboard.elementClipboard);
     });
     this._button(toolbar, "画像を挿入", "", () => this.canvas.images.choose());
@@ -770,7 +769,7 @@ export class StandardEditor {
           if (!this._disposed) this.canvas.setStatus(error instanceof Error ? error.message : String(error), true);
         });
     });
-    this._button(exportMenu, "PDF をダウンロード", "全スライドをページ画像として出力", () => {
+    this._button(exportMenu, "PDF をダウンロード", "すべてのスライドを画像にして1つのPDFに出力", () => {
       void this.canvas.output
         .exportPdf()
         .then((data) => {
@@ -873,7 +872,7 @@ export class StandardEditor {
     });
     if (!options.designMode)
       this._documentEdits.push(
-        this._button(fileMenu, "別の資料からスライドを追加", "元の見た目を保ってスライドをコピー", () => {
+        this._button(fileMenu, "別の文書からスライドを追加", "元の見た目を保ってスライドをコピー", () => {
           if (this._compare?.showing) return;
           this._slideImport.open();
         }),
@@ -903,14 +902,14 @@ export class StandardEditor {
           });
           return before !== this.canvas.editor.deck;
         },
-        edit: (host: HTMLElement, data: DocumentData) =>
+        edit: (host: HTMLElement, data: DocumentData, title: string) =>
           new StandardEditor(host, {
             ...data,
             sdk: this._sdk,
             ...(options.toolbarInsertions ? { toolbarInsertions: options.toolbarInsertions } : {}),
             ...(this._fonts ? { fonts: this._fonts } : {}),
             designMode: true,
-            title: "原本編集",
+            title,
             fitToViewport: true,
           }),
       };
@@ -925,7 +924,7 @@ export class StandardEditor {
         openLayoutPicker(root, designOptions);
       };
       this._documentEdits.push(
-        this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
+        this._button(fileMenu, "マスター編集", "マスター、レイアウト、追加時の既定を編集", () => {
           if (this.canvas.state.busy || this._compare?.showing) return;
           this.canvas.exitMode("text");
           openMasterLibrary(root, designOptions);

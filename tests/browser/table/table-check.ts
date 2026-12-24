@@ -110,7 +110,7 @@ test("table-check", async ({ context }) => {
   await drag({ x: firstBox.x + 20, y: firstBox.y + 20 }, { x: otherBox.x + 20, y: otherBox.y + 20 });
   assert.equal(await tableLocator.locator("[data-cell-selected]").count(), 4);
   assert.deepEqual((await state()).frame, frameBefore);
-  await setEditorProperty(page, "セル背景", "#efcdef");
+  await setEditorProperty(page, "セルの塗りの色", "#efcdef");
   table = await state();
   for (const cell of table.cells) {
     const selected = cell.row < 2 && cell.column < 2;
@@ -125,7 +125,7 @@ test("table-check", async ({ context }) => {
     (await state()).cells.map((c) => c.fill),
     initialTable.cells.map((c) => c.fill),
   );
-  await setEditorProperty(page, "文字サイズ(pt)", "20");
+  await setEditorProperty(page, "文字の大きさ(pt)", "20");
   assert.ok((await state()).cells.every((c) => c.text.paragraphs[0]!.endStyle.size === (c.row < 2 && c.column < 2 ? 2000 : 1800)));
   await clickEditorButton(page, "元に戻す");
   console.log("新規表を挿入");
@@ -181,9 +181,9 @@ test("table-check", async ({ context }) => {
   await setEditorProperty(page, "行高(cm)", "2");
   assert.equal((await state()).columns.map((c) => c.width)[0], 1800000);
   assert.equal((await state()).rows.map((r) => r.height)[0], 720000);
-  await setEditorProperty(page, "セル背景", "#abcdef");
+  await setEditorProperty(page, "セルの塗りの色", "#abcdef");
   assert.deepEqual((await state()).cells[0]!.fill, { kind: "solid", color: { kind: "rgb", value: "ABCDEF" } });
-  await setEditorProperty(page, "文字サイズ(pt)", "16");
+  await setEditorProperty(page, "文字の大きさ(pt)", "16");
   await page.locator(".pg-properties").getByRole("radio", { name: "縦中央揃え", exact: true }).click();
   table = await state();
   assert.equal(table.cells[0]!.text.anchor, "middle");
