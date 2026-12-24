@@ -1,6 +1,5 @@
 // The one field for numbers: with its unit inside, steps by the arrow keys, a list of common values, and a name to drag.
-import { fieldChevron, iconButton } from "./icon-controls.ts";
-import { attachList, type ListItem, openList } from "./list.ts";
+import { attachList, type ListItem, listButton, openList } from "./list.ts";
 import { followDrag, onEscape, PropertyEditSession } from "./property-edit.ts";
 import { shownNumber, storedNumber, UNITS, type UnitName, withUnit } from "./units.ts";
 
@@ -259,16 +258,7 @@ export function numberField(input: HTMLInputElement, stored: number | undefined,
         send(input, typed && typed !== "empty" ? written(input, typed) : value);
       },
     }));
-    const open = iconButton(doc, `${input.getAttribute("aria-label") ?? ""}の候補`, [fieldChevron(doc)]);
-    open.classList.add("pg-number-list");
-    open.tabIndex = -1;
-    // The focus stays in the field, and what was typed there is not left.
-    open.addEventListener("mousedown", (event) => event.preventDefault());
-    open.addEventListener("click", (event) => {
-      event.preventDefault();
-      openList(input);
-    });
-    field.append(open);
+    field.append(listButton(input));
   }
   return field;
 }

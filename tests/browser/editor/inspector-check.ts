@@ -276,8 +276,8 @@ test("returns the focus and the open details to the field that changed when two 
   }, deck);
   const settle = () =>
     page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  const series = page.locator(".pg-properties details.pg-details").filter({ has: page.locator("summary", { hasText: /^売上の設定$/ }) });
-  const secondary = () => series.nth(1).getByRole("checkbox", { name: "売上を第2軸に表示", exact: true });
+  const series = page.locator(".pg-properties details.pg-details").filter({ has: page.locator("summary", { hasText: /^売上$/ }) });
+  const secondary = () => series.nth(1).getByRole("checkbox", { name: "売上を第2軸で見る", exact: true });
   const opened = () => series.evaluateAll((nodes) => nodes.map((node) => (node as HTMLDetailsElement).open));
   const axes = () =>
     page.evaluate(() =>

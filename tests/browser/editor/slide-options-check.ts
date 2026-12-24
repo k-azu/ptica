@@ -7,7 +7,15 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { Page } from "playwright";
 import { expect } from "playwright/test";
 import { PNG } from "pngjs";
-import { chooseFillKind, clickEditorButton, panelField, pinSlideSidebar, revealEditorControl } from "../../playwright/editor-controls.ts";
+import {
+  chooseFillKind,
+  clickEditorButton,
+  openFields,
+  panelField,
+  pinSlideSidebar,
+  revealEditorControl,
+  setEditorProperty,
+} from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1700, height: 1100 } });
@@ -173,7 +181,7 @@ test("slide-options-check", async ({ context }) => {
   const canvasText = await page.locator(".pg-canvas .cx-slide").first().textContent();
   assert.ok(canvasText?.includes(`${today.getFullYear()}/${today.getMonth() + 1}/${today.getDate()}`), "表示の時点の日付で描く");
 
-  // グラフの凡例・データラベル・軸
+  // The legend, the labels and the axes of a chart
   await (
     await revealEditorControl(page, page.getByRole("toolbar", { name: "挿入ツール" }).getByLabel("グラフの種類", { exact: true }))
   ).selectOption("bar");
@@ -181,18 +189,25 @@ test("slide-options-check", async ({ context }) => {
   const chart = async () => (await selected<ChartElement>(page)).data;
   await (await revealEditorControl(page, page.getByLabel("凡例", { exact: true }))).selectOption("none");
   assert.equal((await chart()).legend, "none");
-  await (await revealEditorControl(page, page.getByLabel("ラベルに値を表示", { exact: true }))).check();
+  const labels = await openFields(page, "ラベル: なし");
+  await labels.getByLabel("ラベルに値を出す", { exact: true }).check();
   assert.deepEqual((await chart()).dataLabels, { value: true, category: false, percent: false });
-  await (await revealEditorControl(page, page.getByLabel("ラベルの位置", { exact: true }))).selectOption("center");
+  await labels.getByLabel("ラベルの位置", { exact: true }).selectOption("center");
   assert.equal((await chart()).dataLabels?.position, "center");
-  const title = await revealEditorControl(page, page.getByLabel("分類の軸の軸ラベル", { exact: true }));
-  await title.fill("月");
-  await title.press("Enter");
-  assert.equal((await chart()).categoryAxis?.title, "月");
-  const maximum = await revealEditorControl(page, page.getByLabel("値の軸の最大値", { exact: true }));
-  await maximum.fill("100");
-  await maximum.press("Enter");
+  // The popover stays open for the next setting, and its height follows what it offers.
+  await labels.getByLabel("ラベルに項目名を出す", { exact: true }).check();
+  await labels.getByRole("button", { name: "ラベルの区切りの候補", exact: true }).click();
+  await page.getByRole("option", { name: "空白", exact: true }).click();
+  assert.equal((await chart()).dataLabels?.separator, " ");
+  await page.keyboard.press("Escape");
+  await labels.waitFor({ state: "detached" });
+  await setEditorProperty(page, "縦の軸の最大", "100");
   assert.equal((await chart()).valueAxis?.max, 100);
+  await setEditorProperty(page, "縦の軸の最大", "");
+  assert.equal((await chart()).valueAxis, undefined, "an empty limit is automatic, and leaves nothing in the document");
+  await page.locator('.pg-properties [data-section="chart-axes"]').getByRole("radio", { name: "横の軸", exact: true }).click();
+  await setEditorProperty(page, "横の軸の題", "月");
+  assert.equal((await chart()).categoryAxis?.title, "月");
 
   // PPTXと文書の保存・再読込
   const download = page.waitForEvent("download");

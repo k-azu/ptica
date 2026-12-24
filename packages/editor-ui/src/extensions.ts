@@ -54,6 +54,8 @@ export interface EditorUiBubbleControl {
     items: readonly (readonly [string, string])[];
     /** A picture for each option, beside its name. */
     picture?(value: string, doc: Document): Node;
+    /** Shows the pictures above their names, in this many columns. */
+    columns?: number;
     choose(value: string): void;
   };
 }

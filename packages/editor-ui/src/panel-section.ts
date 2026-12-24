@@ -10,6 +10,8 @@ export interface PanelSection {
   readonly title: string;
   /** What the title says while the section is closed: the value that holds, or what is missing. */
   readonly summary?: string | undefined;
+  /** CSS colors to show before the summary, such as those of the series of a chart. */
+  readonly colors?: readonly string[] | undefined;
   /** Whether the section is open until the person closes it. */
   readonly open?: boolean;
   /** Draws the content. Return a function to release what the section holds. */
@@ -20,7 +22,7 @@ export interface PanelSection {
 /** Draws the frame of a section into parent. toggled runs when the person opens or closes it. Returns where its content goes. */
 export function drawSection(
   parent: HTMLElement,
-  { id, title, summary }: Omit<PanelSection, "render">,
+  { id, title, summary, colors }: Omit<PanelSection, "render">,
   open: boolean,
   toggled: (open: boolean) => void,
 ): HTMLElement {
@@ -41,8 +43,20 @@ export function drawSection(
   if (summary) {
     const value = doc.createElement("span");
     value.className = "pg-section-value";
-    value.textContent = summary;
-    value.title = summary;
+    value.textContent = value.title = summary;
+    if (colors?.length) {
+      const samples = doc.createElement("span");
+      samples.className = "pg-section-colors";
+      samples.append(
+        ...colors.map((color) => {
+          const sample = doc.createElement("span");
+          sample.className = "pg-color-sample";
+          sample.style.background = color;
+          return sample;
+        }),
+      );
+      button.append(samples);
+    }
     button.append(value);
   }
   const body = doc.createElement("div");

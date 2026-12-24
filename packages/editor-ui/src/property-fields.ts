@@ -5,7 +5,7 @@ import { fieldProblem } from "./field-problem.ts";
 import { attachFields } from "./fields-popover.ts";
 import { type FontFieldOptions, type FontSources, fontPicker } from "./font-picker.ts";
 import { fieldChevron, iconSegments, type PropertyIconName, propertyIcon, type SegmentItems } from "./icon-controls.ts";
-import { listSelect } from "./list.ts";
+import { listSelect, textWithList } from "./list.ts";
 import { dragNumber, isNumberField, type NumberFieldOptions, numberBar, numberField, typedNumber } from "./number-field.ts";
 import type { UnitName } from "./units.ts";
 
@@ -112,9 +112,19 @@ export class PropertyFields {
     parent.append(this.parent);
     this.#target = this.parent;
   }
-  /** Add the next fields to a fold. key is as for detailsBlock. */
-  details(summary: string, key?: string): HTMLElement {
-    this.#target = detailsBlock(this.parent, summary, key);
+  /**
+   * Add the next fields to a fold. key is as for detailsBlock. first adds a control that stays at the start of its title,
+   * such as the color of the series that the fold has the settings of.
+   */
+  details(summary: string, key?: string, first?: () => void): HTMLElement {
+    let parent = this.parent;
+    if (first) {
+      parent = this.#doc.createElement("div");
+      parent.className = "pg-details-row";
+      this.parent.append(parent);
+      this.within(parent, first);
+    }
+    this.#target = detailsBlock(parent, summary, key);
     return this.#target;
   }
   /** Adds the fields that run makes to target, such as a part that shows only for some values. */
@@ -164,11 +174,18 @@ export class PropertyFields {
     this.#target.append(frame);
     this.within(frame, run);
   }
-  input(key: string, label: string, value: string, type: "text" | "url" = "text", options: FieldOptions = {}): HTMLInputElement {
+  /** list offers common texts, and the person can type others. */
+  input(
+    key: string,
+    label: string,
+    value: string,
+    type: "text" | "url" = "text",
+    { list, ...options }: FieldOptions & { list?: readonly string[] } = {},
+  ): HTMLInputElement {
     const node = this.#doc.createElement("input");
     node.type = type;
     node.value = value;
-    this.#add(key, label, node, options);
+    this.#add(key, label, node, options, list && (() => textWithList(node, list)));
     restoreOnEscape(node);
     return node;
   }

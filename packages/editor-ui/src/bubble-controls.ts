@@ -260,8 +260,8 @@ function declaredControl({ id, label, icon, text, reason, options, run }: Editor
     run: run && (() => run()),
     ...(options && {
       popover: (host: HTMLElement) => {
-        const { items, value, picture } = options;
-        optionList(host, label, items, value, (value) => options.choose(value), picture);
+        const { items, value, picture, columns } = options;
+        optionList(host, label, items, value, (value) => options.choose(value), picture, columns);
       },
     }),
   };
@@ -275,9 +275,10 @@ function optionList(
   value: string | undefined,
   choose: (value: string) => void,
   picture?: (value: string, doc: Document) => Node,
+  columns?: number,
 ): void {
   const items = options.map(([value, label]): ListItem => ({ value, label, ...(picture && { picture: (doc) => picture(value, doc) }) }));
-  listBox(host, { label, items, value, choose });
+  listBox(host, { label, items, value, choose, columns });
 }
 
 /** A press of an item of the menu, as it is at that moment. */

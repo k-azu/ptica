@@ -17,7 +17,7 @@ import {
 import { insertSmartArtNode, smartArtExtension } from "@ptica/extension-smartart";
 import { bubbleDeck } from "../../../packages/ooxml/examples/bubble-deck.ts";
 import { smartArtDeck } from "../../../packages/ooxml/examples/smartart-deck.ts";
-import { expandPropertyDetails, panelField } from "../../playwright/editor-controls.ts";
+import { expandPropertyDetails, openFields } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1500, height: 1100 } });
@@ -159,9 +159,11 @@ test("feature-panel-check", async ({ page }) => {
         }
         if (name === "bubble") {
           const seriesName: string = chart.data.series[0]!.name;
-          assert.equal(await page.getByLabel(`${seriesName}の値を表示`, { exact: true }).isVisible(), false);
-          await (await panelField(page, `${seriesName}のラベル設定`)).selectOption("custom");
-          await page.getByLabel(`${seriesName}の値を表示`, { exact: true }).waitFor({ state: "visible" });
+          const labels = await openFields(page, `${seriesName}のラベル: グラフと同じ`);
+          await labels.getByLabel(`${seriesName}のラベルに大きさを出す`, { exact: true }).check();
+          await page.getByLabel(`${seriesName}のラベル: 大きさ`, { exact: true }).waitFor();
+          assert.equal(await labels.evaluate((node) => node.scrollWidth > node.clientWidth), false);
+          await page.keyboard.press("Escape");
         }
         const layout = await panel.evaluate((root) => {
           const box = root.getBoundingClientRect();
@@ -177,6 +179,7 @@ test("feature-panel-check", async ({ page }) => {
                 return r.left < box.left - 1 || r.right > box.right + 1;
               })
               .map((el) => el.getAttribute("aria-label")),
+            cut: [...root.querySelectorAll(".pg-select-text")].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
             // Under the arrow of a list there is no room for its value.
             clipped: controls
               .filter((el): el is HTMLSelectElement => el.tagName === "SELECT")
@@ -190,7 +193,11 @@ test("feature-panel-check", async ({ page }) => {
               .map((el) => el.getAttribute("aria-label")),
           };
         });
-        assert.deepEqual(layout, { overflow: false, outside: [], clipped: [] }, `${name}/${theme}/${width}: ${JSON.stringify(layout)}`);
+        assert.deepEqual(
+          layout,
+          { overflow: false, outside: [], cut: [], clipped: [] },
+          `${name}/${theme}/${width}: ${JSON.stringify(layout)}`,
+        );
         await page.locator(".pg-properties").evaluate((el) => {
           el.closest(".pg-tab-panel")!.scrollTop = 0;
         });

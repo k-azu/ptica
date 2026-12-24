@@ -347,17 +347,40 @@ body {
 .ptica-editor details:not(.pg-menu) > summary::-webkit-details-marker {
   display: none;
 }
+/* A chevron */
 .ptica-editor details:not(.pg-menu) > summary::before {
-  content: "›";
-  width: 10px;
-  line-height: 1;
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 5px 0 2px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
 }
 .ptica-editor details:not(.pg-menu)[open] > summary::before {
-  transform: rotate(90deg);
+  transform: rotate(135deg);
 }
 .ptica-editor details:not(.pg-menu) > summary:hover {
   background: none;
   text-decoration: underline;
+}
+/* A fold with a control at the start of its title */
+.pg-details-row {
+  position: relative;
+}
+.pg-fields:not(:last-child) > .pg-details-row:has(> details[open]) {
+  padding-bottom: var(--pg-space-8);
+  border-bottom: 1px solid var(--pg-border);
+}
+.ptica-editor .pg-details-row > details > summary {
+  width: auto;
+  min-height: var(--pg-size-control);
+  padding-left: 24px;
+  color: inherit;
+}
+.ptica-editor .pg-details-row > details:where([open]) > summary {
+  font: var(--pg-font-title);
 }
 .pg-menu-panel {
   position: absolute;
@@ -2390,7 +2413,20 @@ body {
   font: var(--pg-font-label);
   text-overflow: ellipsis;
 }
-.pg-section[data-open] .pg-section-value {
+.pg-section-colors {
+  display: flex;
+  flex-shrink: 1;
+  gap: var(--pg-space-4);
+  min-width: 0;
+  margin-left: auto;
+  padding-left: var(--pg-space-8);
+  overflow: hidden;
+}
+.pg-section-colors + .pg-section-value {
+  flex: none;
+  margin-left: 0;
+}
+.pg-section[data-open] :is(.pg-section-value, .pg-section-colors) {
   display: none;
 }
 
@@ -2418,6 +2454,11 @@ body {
   gap: var(--pg-space-4) var(--pg-space-8);
   min-width: 0;
   min-height: var(--pg-size-control);
+}
+.pg-details-row > .pg-field {
+  position: absolute;
+  top: 0;
+  left: 0;
 }
 .pg-field-name {
   flex: none;
@@ -2585,7 +2626,7 @@ body {
   font: var(--pg-font-label);
   pointer-events: none;
 }
-.ptica-editor .pg-number-list {
+.ptica-editor .pg-field-list {
   flex: none;
   width: 20px;
   min-width: 0;
@@ -2595,7 +2636,7 @@ body {
   padding: 0;
   color: var(--pg-muted);
 }
-.pg-number:has(> .pg-number-list) {
+.pg-control:has(> .pg-field-list) {
   gap: 2px;
 }
 /* The control lies over all of the frame, so that a press anywhere on it counts. */
@@ -2694,7 +2735,13 @@ body {
   padding: 0;
   border: 0;
 }
-.pg-theme-colors .pg-chevron {
+.pg-details-row > .pg-field > .pg-color {
+  width: 24px;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+}
+:is(.pg-theme-colors, .pg-details-row > .pg-field) :is(.pg-chevron, .pg-color-name) {
   display: none;
 }
 .pg-theme-colors .pg-color-sample {
@@ -2778,8 +2825,9 @@ body {
 .pg-fields-popover {
   width: 264px;
 }
-/* What belongs to the item that holds, such as the size of an end of a line */
-.pg-list + .pg-fields {
+/* What goes with the choice above it, such as the size of an end of a line */
+.pg-list + .pg-fields,
+.pg-fields-popover > .pg-fields + .pg-fields {
   margin-top: var(--pg-space-8);
   padding-top: var(--pg-space-8);
   border-top: 1px solid var(--pg-border);

@@ -4,7 +4,9 @@ import { type EditorExtension, type EditorUiContext, type EditorUiExtension, Pro
 import { chartRenderExtension } from "./chart.ts";
 import {
   type ApplyChart,
+  type AxisKey,
   axisSummary,
+  CHART_KIND_COLUMNS,
   CHART_KIND_OPTIONS,
   chartAxisFields,
   chartElementFields,
@@ -12,8 +14,11 @@ import {
   chartKindPicture,
   chartSeriesFields,
   chartWithData,
+  EDIT_DATA,
   hasAxes,
+  hasSeriesFields,
   selectedOption,
+  seriesColors,
 } from "./chart-fields.ts";
 import { CHART_ID, type ChartElement } from "./index.ts";
 
@@ -63,6 +68,9 @@ function chartData(parent: HTMLElement, el: ChartElement, ui: EditorUiContext): 
   parent.append(input, help);
 }
 
+/** The axis that the panel shows, for each editor. It is no part of the document. */
+const shownAxes = new WeakMap<EditorUiContext["canvas"], AxisKey>();
+
 /** The toolbar menu, the bubble and the sections of the format panel for charts. */
 const chartUi: EditorUiExtension = {
   id: CHART_ID,
@@ -88,19 +96,25 @@ const chartUi: EditorUiExtension = {
         open: true,
         render: (host) => chartElementFields(host, chart, apply),
       },
-      {
-        id: "chart-series",
-        title: "系列",
-        summary: `${chart.series.length}系列`,
-        render: (host) => chartSeriesFields(host, chart, theme, apply),
-      },
+      ...(hasSeriesFields(chart)
+        ? [
+            {
+              id: "chart-series",
+              title: "系列",
+              summary: `${chart.series.length}系列`,
+              colors: seriesColors(chart, theme),
+              render: (host: HTMLElement) => chartSeriesFields(host, chart, theme, apply),
+            },
+          ]
+        : []),
       ...(hasAxes(chart)
         ? [
             {
               id: "chart-axes",
               title: "軸",
               summary: axisSummary(chart),
-              render: (host: HTMLElement) => chartAxisFields(host, chart, apply),
+              render: (host: HTMLElement) =>
+                chartAxisFields(host, chart, shownAxes.get(ui.canvas), (key) => shownAxes.set(ui.canvas, key), apply),
             },
           ]
         : []),
@@ -119,6 +133,7 @@ const chartUi: EditorUiExtension = {
           value: kind,
           items: CHART_KIND_OPTIONS,
           picture: chartKindPicture,
+          columns: CHART_KIND_COLUMNS,
           choose: (value) =>
             ui.edit(
               editChart(element.id, (chart) => changeChartKind(chart, value as typeof kind)),
@@ -126,7 +141,7 @@ const chartUi: EditorUiExtension = {
             ),
         },
       },
-      { id: "data", label: "データを編集", icon: "table", run: () => ui.showSection(element.id, "chart-data") },
+      { id: "data", label: EDIT_DATA, icon: "table", run: () => ui.showSection(element.id, "chart-data") },
     ];
   },
   toolbarMenus: [
@@ -136,7 +151,7 @@ const chartUi: EditorUiExtension = {
       available: ({ canvas }) => !!canvas.editor.extensions.definition(CHART_ID),
       render(host, { canvas }) {
         const fields = new PropertyFields(host);
-        fields.select("chart", "グラフの種類", CHART_KIND_OPTIONS, "bar", { picture: chartKindPicture });
+        fields.select("chart", "グラフの種類", CHART_KIND_OPTIONS, "bar", { picture: chartKindPicture, columns: CHART_KIND_COLUMNS });
         fields.button("グラフを挿入", () =>
           canvas.insertCustomElement(
             CHART_ID,

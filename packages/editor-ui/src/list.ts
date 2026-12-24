@@ -1,5 +1,5 @@
 // The list of a field that offers values, alike in the panel and in the bubble.
-import { fieldChevron, propertyIcon } from "./icon-controls.ts";
+import { fieldChevron, iconButton, propertyIcon } from "./icon-controls.ts";
 import { openPopovers, Popover } from "./popover.ts";
 import { editorRoot } from "./property-edit.ts";
 
@@ -233,6 +233,47 @@ export function attachList(control: HTMLElement, source: ListSource): void {
   sources.set(control, source);
   control.setAttribute("aria-haspopup", "listbox");
   control.setAttribute("aria-expanded", "false");
+}
+
+/** The button in the field of an input that opens the list of its common values. */
+export function listButton(input: HTMLInputElement): HTMLButtonElement {
+  const doc = input.ownerDocument;
+  const open = iconButton(doc, `${input.getAttribute("aria-label") ?? ""}の候補`, [fieldChevron(doc)]);
+  open.classList.add("pg-field-list");
+  open.tabIndex = -1;
+  // The focus stays in the field, and what was typed there is not left.
+  open.addEventListener("mousedown", (event) => event.preventDefault());
+  open.addEventListener("click", (event) => {
+    event.preventDefault();
+    openList(input);
+  });
+  return open;
+}
+/** Offers common texts for an input, where the person can type others. Returns the field around it. */
+export function textWithList(input: HTMLInputElement, texts: readonly string[]): HTMLElement {
+  const doc = input.ownerDocument,
+    view = doc.defaultView!;
+  const field = doc.createElement("span");
+  field.className = "pg-control";
+  input.replaceWith(field);
+  attachList(input, () => ({
+    label: input.getAttribute("aria-label") ?? "",
+    items: texts.map((text) => ({ value: text, label: text })),
+    value: input.value,
+    choose: (text) => {
+      if (input.value === text) return;
+      input.value = text;
+      for (const type of ["input", "change"]) input.dispatchEvent(new view.Event(type, { bubbles: true }));
+    },
+  }));
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openList(input);
+  });
+  field.append(input, listButton(input));
+  return field;
 }
 
 interface ListSelectOptions {
