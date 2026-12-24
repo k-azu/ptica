@@ -1681,6 +1681,7 @@
     "selectSlides(ids: readonly string[], anchor?: string): void",
     "setDocument(editor: Editor, images: ImageStore, options?: { preserveView?: boolean }): void",
     "setFormatBrush(brush: \"once\" | \"sticky\" | null): void",
+    "showChange(before: Deck): void",
     "showMessage(text: string, kind?: CanvasMessage[\"kind\"]): void",
     "shownDeck(): Deck",
     "startCropping(id: string): void",

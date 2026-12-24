@@ -82,11 +82,12 @@ export function createModel(document: SlideDocument, initialVersion = firstVersi
     transfers: new WeakMap(),
     requests: new Map(),
   };
-  session.editor.subscribe(({ version, operations, origin }) => {
+  session.editor.subscribe(({ version, operations, origin, restores }) => {
     if (origin === FROM_VIEW) return;
     for (const panel of model.panels) {
       const images = model.transfers.get(panel)!.take(model.images);
-      void post(panel, { kind: "patch", patch: { baseVersion: version - 1, version, operations, images } });
+      const patch = { baseVersion: version - 1, version, operations, images, ...(restores !== undefined && { restores: true }) };
+      void post(panel, { kind: "patch", patch });
     }
   });
   document.onRunEnd = () => session.changes.endRun();

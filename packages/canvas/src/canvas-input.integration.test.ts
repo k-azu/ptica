@@ -17,7 +17,9 @@ import {
   defineCommand,
   Editor,
   ExtensionRegistry,
+  locateElement,
   OperationError,
+  type TableElement,
 } from "@ptica/core/engine";
 import { CustomRendererRegistry } from "@ptica/renderer";
 import Type from "typebox";
@@ -676,4 +678,41 @@ it("shows the message of a failure on the status line where the host shows none,
   Object.defineProperty(drop, "dataTransfer", { value: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })] } });
   root.querySelector(".pg-canvas")!.dispatchEvent(drop);
   await vi.waitFor(() => expect(status()).toBe("Select a PNG, JPEG, GIF, or SVG image."));
+});
+
+describe("what an undo or a redo shows", () => {
+  const moveShape = (elementId: string, x: number) =>
+    ({ type: "setElementProps", elementId, props: { frame: createFrame(x, 2000000, 1000000, 1000000) } }) as const;
+
+  it("goes to the changed slide in one change of the view, and selects what changed there", () => {
+    const { canvas } = mount();
+    canvas.execute([moveShape("s", 1000000)], "Move");
+    canvas.selectSlide(1);
+    const views: (string | null)[] = [];
+    canvas.subscribe(({ kind }) => kind === "view" && views.push(canvas.state.slideId));
+    canvas.undo();
+    expect(canvas.state).toMatchObject({ slideId: "A", selection: ["s"] });
+    expect(views).toEqual(["A"]);
+    canvas.select(["t"]);
+    canvas.redo();
+    expect(canvas.state).toMatchObject({ slideId: "A", selection: ["s"] });
+    canvas.undo();
+    canvas.selectSlide(1);
+    canvas.undo();
+    expect(canvas.state.slideId).toBe("B");
+  });
+
+  it("leaves cells selected in the table that changed, and a text being edited on a slide that changed", () => {
+    const { canvas, editor } = mount();
+    const table = locateElement(editor.deck, "tbl")!.element as TableElement;
+    const [first, second] = table.cells;
+    canvas.selectCells({ tableId: "tbl", anchor: first!.id, focus: second!.id });
+    canvas.execute([{ type: "setElementProps", elementId: "tbl", props: { name: "Prices" } }], "Rename");
+    canvas.undo();
+    expect(canvas.state.cells).toEqual({ tableId: "tbl", anchor: first!.id, focus: second!.id });
+    canvas.execute([moveShape("s", 1000000)], "Move");
+    canvas.startEditing("t");
+    canvas.undo();
+    expect(canvas.state).toMatchObject({ mode: { kind: "text", elementId: "t" }, selection: ["t"] });
+  });
 });

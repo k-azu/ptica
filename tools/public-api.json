@@ -2049,6 +2049,7 @@
     "selectSlides",
     "setDocument",
     "setFormatBrush",
+    "showChange",
     "showMessage",
     "shownDeck",
     "startCropping",

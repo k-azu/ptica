@@ -77,6 +77,8 @@ beforeEach(async () => {
   await host.open(deck());
   host.post({ kind: "state", state: snapshot(host.model, host.panel, true) });
   await settle();
+  // An undo can have left the view on the other slide.
+  document.querySelector<HTMLElement>(".pg-thumb")!.click();
   expect([shown("a"), shown("b")]).toEqual(["Hello", "Other"]);
   host.requests.length = 0;
 });
@@ -163,6 +165,17 @@ it("makes one undo step of typing, and undoes only the typing after another chan
   await settle();
   expect([host.text("a"), host.text("b")]).toEqual(["Helloab", "By the agent"]);
   expect(shown("a")).toBe("Helloab");
+});
+
+it("goes to the slide that an undo of the host changed, and stays while an agent changes another slide", async () => {
+  const position = () => document.querySelector(".pg-slide-position")!.textContent;
+  const selected = () => [...document.querySelectorAll<HTMLElement>(".pg-selection")].map((node) => node.dataset.elementId);
+  await host.commit([setText("c", "By the agent")]);
+  await settle();
+  expect(position()).toBe("1 / 2");
+  host.edits[--host.done]!.undo();
+  await settle();
+  expect([position(), shown("c"), selected()]).toEqual(["2 / 2", "Second", ["c"]]);
 });
 
 it("holds a change until a drag ends, and then has the drag and the change", async () => {

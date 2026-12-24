@@ -62,7 +62,17 @@ const sync: {
   newImages: boolean;
   /** The person was told that an edit was left out, and has made no other edit since. */
   lost: boolean;
-} = { document: undefined, chain: Promise.resolve(), snapshot: undefined, receivePatch: undefined, newImages: false, lost: false };
+  /** The version that the last undo or redo of the host made, until the view shows it. */
+  restored: number | undefined;
+} = {
+  document: undefined,
+  chain: Promise.resolve(),
+  snapshot: undefined,
+  receivePatch: undefined,
+  newImages: false,
+  lost: false,
+  restored: undefined,
+};
 /**
  * The person composes text or drags. What the host sends waits for that to end, since showing it would cut the input
  * short, and so do the writes and the saves that ask with flush.
@@ -219,8 +229,13 @@ function catchUp(): void {
   }
   clearInterval(waiting);
   waiting = undefined;
-  const update = mirror.catchUp(ui.canvas.editor.deck);
+  const before = ui.canvas.editor.deck;
+  const update = mirror.catchUp(before);
   if (update) show(mirror, update);
+  if (sync.restored !== undefined && sync.restored <= mirror.version) {
+    if (update) ui.canvas.showChange(before);
+    sync.restored = undefined;
+  }
   const state = sync.snapshot;
   sync.snapshot = undefined;
   if (state) installRest(state);
@@ -409,6 +424,7 @@ function installPatch(patch: DocumentPatch): void {
   }
   receiveImages(patch.images);
   sync.document.receive(patch);
+  if (patch.restores) sync.restored = patch.version;
   catchUp();
 }
 

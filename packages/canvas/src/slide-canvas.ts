@@ -128,6 +128,7 @@ import { CanvasStore } from "./canvas-store.ts";
 import { findTextHost, measureTextHost } from "./canvas-text-host.ts";
 import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
+import { changedPlace } from "./changed-place.ts";
 import { ContextMenu } from "./context-menu.ts";
 import type { CanvasDocumentData } from "./document-codec.ts";
 import { handleLabels, renderLabels, TEXT_EDITING_LABELS } from "./labels.ts";
@@ -710,8 +711,11 @@ export class SlideCanvas {
       const box = this._screenBox(ids);
       if (!box) return;
       const free = this._freeView(SLIDE_MARGIN);
-      const shift = (start: number, size: number, from: number, room: number) =>
-        start < from || size > room ? start - from : Math.max(0, start + size - (from + room));
+      // The nearer edge comes in, and what is inside the view or covers it stays, as with scrollIntoView and "nearest".
+      const shift = (start: number, size: number, from: number, room: number) => {
+        const [head, tail] = [start - from, start + size - (from + room)];
+        return head * tail <= 0 ? 0 : Math.abs(head) < Math.abs(tail) ? head : tail;
+      };
       this._surface.scrollLeft += shift(box.left, box.width, free.left, free.width);
       this._surface.scrollTop += shift(box.top, box.height, free.top, free.height);
     });
@@ -1344,13 +1348,43 @@ export class SlideCanvas {
   }
 
   undo(): void {
-    if (!this.canExecute("undo")) return;
-    this.editor.undo();
+    if (this.canExecute("undo")) this._showing(() => this.editor.undo());
   }
 
   redo(): void {
-    if (!this.canExecute("redo")) return;
-    this.editor.redo();
+    if (this.canExecute("redo")) this._showing(() => this.editor.redo());
+  }
+
+  private _showing(change: () => void): void {
+    this._batch(() => {
+      const before = this.editor.deck;
+      change();
+      this.showChange(before);
+    });
+  }
+
+  /**
+   * Goes to a slide that differs from an earlier version of the document, and selects what changed on it, as after an
+   * undo. The shown slide stays when it changed too, and so does the text being edited on it. For a host that undoes in
+   * a document of its own.
+   */
+  showChange(before: Deck): void {
+    const { deck } = this.editor;
+    const { slideId } = this._model;
+    const place = changedPlace(before, deck, slideId);
+    if (!place || !this._movable()) return;
+    this._batch(() => {
+      if (place.slideId !== slideId) this.selectSlide(deck.slides.findIndex(({ id }) => id === place.slideId));
+      else if (this._model.mode.kind === "text") return;
+      if (!place.elementIds) return;
+      const shown = this.shownDeck();
+      const { visible } = slideElements(shown, shown.slides[this._slideIndex]);
+      const changed = place.elementIds.filter((id) => visible.has(id));
+      const selected = new Set(this._selection.map((id) => canvasState.topLevelId(shown, this._slideIndex, id)));
+      // What is selected inside a group or a table stays selected when it is what changed.
+      if (selected.size !== changed.length || changed.some((id) => !selected.has(id))) this.select(changed);
+      this._reveal(changed);
+    });
   }
 
   deleteSelection(): void {

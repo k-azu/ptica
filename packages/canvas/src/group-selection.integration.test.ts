@@ -59,7 +59,7 @@ it("グループ内の図形を選択して書式・Undoを行い、削除され
   }
 });
 
-it("グループ化のUndoで、明示していない子要素の選択へ切り替えない", () => {
+it("selects the group that an undo brings back, and then the elements that were in it", () => {
   const deck = createEmptyDeck(),
     frame = createFrame(100000, 100000, 2000000, 1000000);
   deck.slides.push(createSlide("s", [createShape("a", "rect", frame), createShape("b", "ellipse", frame)]));
@@ -73,9 +73,9 @@ it("グループ化のUndoで、明示していない子要素の選択へ切り
     canvas.editStructure(() => ungroupElements(canvas.editor.deck, ["group"]), { label: "グループ解除" });
     expect(canvas.state.selection).toEqual(["a", "b"]);
     canvas.undo();
-    expect(canvas.state.selection).toEqual([]);
+    expect(canvas.state.selection).toEqual(["group"]);
     canvas.undo();
-    expect(canvas.state.selection).toEqual([]);
+    expect(canvas.state.selection).toEqual(["a", "b"]);
   } finally {
     canvas.dispose();
     host.remove();

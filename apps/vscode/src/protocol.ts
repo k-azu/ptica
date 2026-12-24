@@ -40,6 +40,8 @@ const DocumentPatch = Type.Object({
   version: Type.Number(),
   operations: Type.Immutable(Operations),
   images: Images,
+  /** An undo or a redo brought an earlier version back, so the view shows the person what changed. */
+  restores: Type.Optional(Type.Boolean()),
 });
 export type DocumentPatch = Static<typeof DocumentPatch>;
 /** The requests that the view sends and the extension host handles. */
