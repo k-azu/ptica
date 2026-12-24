@@ -64,8 +64,7 @@ export interface TextFormat {
   mixed: Set<MixedTextKey>;
 }
 
-type MixedTextKey = MixedStyleKey | "align" | "bullet" | "anchor";
-type MixedStyleKey = "size" | "color" | "bold" | "italic" | "underlineOn" | "strike" | "caps";
+type MixedTextKey = keyof typeof STYLE_VALUES | keyof typeof PARAGRAPH_VALUES | keyof typeof BODY_VALUES;
 
 const hasFill = (el: SlideElement): el is ShapeElement => el.type === "shape" && !isLineGeometry(el.geometry);
 const hasLine = (el: SlideElement): el is ShapeElement | ImageElement => el.type === "shape" || el.type === "image";
@@ -268,15 +267,40 @@ export function setElementFrame(deck: Deck, id: string, patch: Partial<Frame>): 
   return [...moved, ...setProps([el], { frame: { ...turned, x: turned.x + dx, y: turned.y + dy } })];
 }
 
-const STYLE_VALUES: Record<MixedStyleKey, (style: TextStyle) => unknown> = {
-  size: (s) => s.size,
-  color: (s) => s.color,
-  bold: (s) => s.bold,
-  italic: (s) => s.italic,
-  caps: (s) => s.caps ?? "none",
-  underlineOn: (s) => s.underline !== "none",
-  strike: (s) => s.strike,
+const STYLE_VALUES = {
+  latin: (s: TextStyle) => s.fonts.latin,
+  eastAsian: (s: TextStyle) => s.fonts.eastAsian,
+  size: (s: TextStyle) => s.size,
+  color: (s: TextStyle) => s.color,
+  bold: (s: TextStyle) => s.bold,
+  italic: (s: TextStyle) => s.italic,
+  caps: (s: TextStyle) => s.caps ?? "none",
+  underlineOn: (s: TextStyle) => s.underline !== "none",
+  underline: (s: TextStyle) => s.underline,
+  strike: (s: TextStyle) => s.strike,
+  baseline: (s: TextStyle) => s.baseline,
+  characterSpacing: (s: TextStyle) => s.characterSpacing,
+  link: (s: TextStyle) => s.link?.url ?? "",
 };
+const PARAGRAPH_VALUES = {
+  align: (p: Paragraph) => p.align,
+  bullet: (p: Paragraph) => p.bullet.kind,
+  lineSpacing: (p: Paragraph) => p.lineSpacing,
+  spaceBefore: (p: Paragraph) => p.spaceBefore,
+  spaceAfter: (p: Paragraph) => p.spaceAfter,
+  marginLeft: (p: Paragraph) => p.marginLeft,
+  marker: (p: Paragraph) => p.marginLeft + p.indent,
+};
+const BODY_VALUES = {
+  anchor: (b: TextBody) => b.anchor,
+  vertical: (b: TextBody) => b.vertical ?? "horz",
+};
+
+/** Adds the keys of the values that differ between two formats. */
+function addMixed<T>(mixed: Set<string>, values: Readonly<Record<string, (format: T) => unknown>>, one: T, other: T): void {
+  if (one === other) return;
+  for (const [key, value] of Object.entries(values)) if (!mixed.has(key) && !sameJson(value(one), value(other))) mixed.add(key);
+}
 
 /** The styles of the characters in a range, or the style that typing takes when it holds none, and its paragraphs. */
 function rangeFormats(body: TextBody, target: TextTarget): { styles: TextStyle[]; paragraphs: Paragraph[] } {
@@ -310,15 +334,9 @@ export function mixedTextKeys(deck: Deck, targets: readonly TextTarget[]): Set<M
     const body = getTextBody(deck, target.elementId, target.cellId, target.textSlot);
     const { styles, paragraphs } = rangeFormats(body, target);
     first ??= { style: styles[0]!, paragraph: paragraphs[0]!, body };
-    for (const style of styles)
-      if (style !== first.style)
-        for (const [key, value] of Object.entries(STYLE_VALUES) as [MixedStyleKey, (style: TextStyle) => unknown][])
-          if (!mixed.has(key) && !sameJson(value(style), value(first.style))) mixed.add(key);
-    for (const paragraph of paragraphs) {
-      if (paragraph.align !== first.paragraph.align) mixed.add("align");
-      if (paragraph.bullet.kind !== first.paragraph.bullet.kind) mixed.add("bullet");
-    }
-    if (body.anchor !== first.body.anchor) mixed.add("anchor");
+    for (const style of styles) addMixed(mixed, STYLE_VALUES, style, first.style);
+    for (const paragraph of paragraphs) addMixed(mixed, PARAGRAPH_VALUES, paragraph, first.paragraph);
+    addMixed(mixed, BODY_VALUES, body, first.body);
   }
   return mixed;
 }

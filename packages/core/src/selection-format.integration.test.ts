@@ -147,7 +147,7 @@ it("tells which format of the text differs, between elements and within one", ()
   );
   const mixed = (...targets: Parameters<typeof mixedTextKeys>[1]) => [...mixedTextKeys(deck, targets)].sort();
   expect(mixed({ elementId: "a" }, { elementId: "b" })).toEqual(["size"]);
-  expect(mixed({ elementId: "a" }, { elementId: "c" })).toEqual(["bold", "underlineOn"]);
+  expect(mixed({ elementId: "a" }, { elementId: "c" })).toEqual(["bold", "underline", "underlineOn"]);
   expect(mixed({ elementId: "a" })).toEqual([]);
   expect(mixed({ elementId: "runs" })).toEqual(["align", "size"]);
   // Only the selected characters count, and a caret has one style.
@@ -156,6 +156,28 @@ it("tells which format of the text differs, between elements and within one", ()
   expect(mixed({ elementId: "runs", from: 1, to: 1 })).toEqual([]);
   expect(mixed({ elementId: "runs", from: 1, to: 3 })).toEqual([]);
   expect(mixed({ elementId: "runs", from: 1, to: 4 })).toEqual(["align"]);
+});
+
+it("tells each setting of fonts, characters, paragraphs and the box of text that differs", () => {
+  const name = (value: string) => ({ kind: "name", value }) as const;
+  const box = (id: string, style: Parameters<typeof createTextRun>[1], paragraph: Parameters<typeof createParagraph>[1], body = {}) =>
+    createTextBox(id, frame, { ...createTextBody([createParagraph([createTextRun("本文", style)], paragraph)]), ...body });
+  const fonts = { latin: name("Arial"), eastAsian: name("Meiryo") };
+  const deck = deckOf(
+    box("a", { fonts }, {}),
+    box("font", { fonts: { ...fonts, latin: name("Georgia") } }, {}),
+    box("characters", { fonts, baseline: 30000, characterSpacing: 100, link: { url: "https://example.com/" }, caps: "all" }, {}),
+    box("paragraph", { fonts }, { lineSpacing: { kind: "percent", value: 150000 }, spaceBefore: { kind: "points", value: 600 } }),
+    box("indent", { fonts }, { marginLeft: 127000, indent: -127000 }),
+    box("box", { fonts }, {}, { vertical: "eaVert", anchor: "bottom" }),
+  );
+  const differs = (id: string) => [...mixedTextKeys(deck, [{ elementId: "a" }, { elementId: id }])].sort();
+  expect(differs("font")).toEqual(["latin"]);
+  expect(differs("characters")).toEqual(["baseline", "caps", "characterSpacing", "link"]);
+  expect(differs("paragraph")).toEqual(["lineSpacing", "spaceBefore"]);
+  // The first line starts at the same place, and the others do not.
+  expect(differs("indent")).toEqual(["marginLeft"]);
+  expect(differs("box")).toEqual(["anchor", "vertical"]);
 });
 
 it("線がないときは既定の線から始め、変更した項目だけを重ねる", () => {
