@@ -1,5 +1,5 @@
 // What a pointer gesture shows while it lasts, outside the state: slide elements moved by translate only, the slide
-// drawn from a preview document, the handles of the element being changed, snap guides, connection sites, the number near
+// drawn from a preview document, the frames and handles of what is being changed, snap guides, connection sites, the number near
 // the pointer and the marquee. Clearing it removes all of that, so a cancelled or failed gesture leaves nothing behind.
 import type { Deck, Slide } from "@ptica/core/app-api";
 import { HANDLE_UNIT, MARKS } from "@ptica/interaction";
@@ -67,7 +67,8 @@ export class CanvasPreview {
       this.#translated.add(node);
     };
     for (const node of nodes) move(node, offset);
-    for (const node of this.#overlay.children) if (node.matches(".pg-selection, .cx-handles")) move(node as HTMLElement, selection);
+    for (const node of this.#overlay.children)
+      if (node.matches(".pg-selection:not([data-open-group]), .cx-handles")) move(node as HTMLElement, selection);
   }
 
   /** Draws the slide from a preview document, as when a move also changes connected lines. */
@@ -77,9 +78,16 @@ export class CanvasPreview {
     this.#drawn = true;
   }
 
-  /** Shows only these handles in the overlay, for the element that a handle changes. */
-  handles(node: HTMLElement): void {
-    this.#overlay.replaceChildren(node);
+  /** Shows the frames and handles for what a handle changes in place of those of the state. */
+  overlay(nodes: readonly HTMLElement[]): void {
+    this.#overlay.replaceChildren(...nodes);
+    this.#drawn = true;
+  }
+
+  /** Shows the frames of the open groups, which follow the children that a gesture moves. */
+  openGroups(nodes: readonly HTMLElement[]): void {
+    for (const node of this.#overlay.querySelectorAll("[data-open-group]")) node.remove();
+    this.#overlay.prepend(...nodes);
     this.#drawn = true;
   }
 

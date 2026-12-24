@@ -27,6 +27,7 @@ import {
 } from "@ptica/core/app-api";
 import {
   changeListLevel,
+  inBoundGroup,
   isConnectionTarget,
   mixedTextKeys,
   resetMasterLayout,
@@ -34,6 +35,7 @@ import {
   selectionFormat,
   setSelectionFill,
   setTheme,
+  slideSpace,
   slideThemeOwner,
   themedDeck,
 } from "@ptica/core/engine";
@@ -464,12 +466,12 @@ export class FormatPanel {
       ] as const)
         button(icon, label, (deck) => distribute(deck, [...this.canvas.state.selection], axis), "等間隔配置");
     fields.parent.append(row);
+    const chosen = this.canvas.state.selection.map((id) => locateElement(this.canvas.editor.drawingDeck(), id));
     if (
-      this.canvas.state.selection.length === 2 &&
-      this.canvas.state.selection.every((id) => {
-        const found = locateElement(this.canvas.editor.drawingDeck(), id);
-        return found && found.parentId === null && isConnectionTarget(found.element);
-      })
+      chosen.length === 2 &&
+      chosen[0]?.parentId === chosen[1]?.parentId &&
+      !inBoundGroup(this.canvas.editor.deck, this.canvas.state.selection) &&
+      chosen.every((found) => found && isConnectionTarget(found.element))
     )
       for (const [routing, label] of [
         ["straight", "図形を矢印で接続"],
@@ -1135,7 +1137,19 @@ export class FormatPanel {
 
   private _renderArrange(parent: HTMLElement, el: SlideElement | undefined, panel?: ElementPanel<SlideElement>): void {
     this._renderArrangeFields(parent);
-    if (el) frameProperties(parent, el, this._edit);
+    if (el) {
+      // Show and change where the element is on the slide, also when a group around it is turned.
+      const placed = (deck: Deck) => slideSpace(deck, [el.id]);
+      frameProperties(parent, locateElement(placed(this.canvas.editor.drawingDeck()).deck, el.id)!.element, (run, ...rest) =>
+        this._edit(
+          (deck) => {
+            const space = placed(deck);
+            return space.operations(run(space.deck));
+          },
+          ...rest,
+        ),
+      );
+    }
     if (el) panel?.arrange?.(parent, el);
     const order = new PropertyFields(parent, "重なりとグループ");
     const row = this._el("div", "pg-icon-row");
@@ -1151,7 +1165,9 @@ export class FormatPanel {
     };
     button("bringFront", "最前面へ", (deck) => reorderElements(deck, [...this.canvas.state.selection], "front"));
     button("sendBack", "最背面へ", (deck) => reorderElements(deck, [...this.canvas.state.selection], "back"));
-    if (this.canvas.state.selection.length > 1)
+    const { selection } = this.canvas.state;
+    const parents = new Set(selection.map((id) => locateElement(this.canvas.editor.deck, id)?.parentId));
+    if (selection.length > 1 && parents.size === 1 && !inBoundGroup(this.canvas.editor.deck, selection))
       button("group", "グループ化", (deck) => groupElements(deck, [...this.canvas.state.selection], `group-${crypto.randomUUID()}`));
     if (el?.type === "group") button("ungroup", "グループ解除", (deck) => ungroupElements(deck, [...this.canvas.state.selection]));
   }

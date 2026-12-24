@@ -3,23 +3,28 @@ import {
   align,
   changeTableAxis,
   clearTableCells,
+  deleteElements,
   distribute,
   distributeTableAxis,
   duplicateElements,
   fitImage,
   fitTableRows,
   groupElements,
+  inBoundGroup,
   isConnectionTarget,
+  locateElement,
   mergeTableCells,
   type Operation,
   reorderElements,
   splitTableCell,
+  stepElements,
   themedDeck,
   ungroupElements,
 } from "@ptica/core/engine";
 import { measureTableCellHeights } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
 import type { MenuItem } from "./context-menu.ts";
+import { REFUSALS } from "./failure.ts";
 
 /** What the context menu uses of the canvas. */
 type MenuHost = Pick<
@@ -44,7 +49,7 @@ type MenuHost = Pick<
   | "startCropping"
 >;
 
-/** 右クリックメニューの既定の項目。 */
+/** The default items of the context menu. */
 export class CanvasMenu {
   private readonly _h: MenuHost;
 
@@ -56,18 +61,28 @@ export class CanvasMenu {
     const deck = this._h.editor.deck,
       slide = deck.slides[this._h.model.slideIndex];
     const ids = this._h.model.elements.ids.slice(),
-      elements = slide?.elements.filter((el) => ids.includes(el.id)) ?? [];
+      elements = ids.flatMap((id) => locateElement(deck, id)?.element ?? []);
     const single = elements.length === 1 ? elements[0] : undefined;
-    const action = (label: string, run: () => Operation[], disabled = false): MenuItem => ({
+    // Commands that join elements need them side by side, on the slide or in one group.
+    const together = new Set(ids.map((id) => this._h.model.elements.parents.get(id))).size === 1;
+    const bound = inBoundGroup(deck, ids);
+    /** A text tells why an item is disabled. */
+    const state = (disabled: boolean | string) => (typeof disabled === "string" ? { disabled: true, reason: disabled } : { disabled });
+    const action = (label: string, run: () => Operation[], disabled: boolean | string = false): MenuItem => ({
       label,
-      disabled,
+      ...state(disabled),
       run: () => this._h.editStructure(run, { label }),
     });
     const items: (MenuItem | null)[] = [
       { id: "undo", label: "元に戻す", disabled: !this._h.editor.canUndo, run: () => this._h.undo() },
       { id: "redo", label: "やり直す", disabled: !this._h.editor.canRedo, run: () => this._h.redo() },
       null,
-      { id: "cut", label: "切り取り", disabled: !ids.length, run: () => this._h.clipboard.copySelection(true) },
+      {
+        id: "cut",
+        label: "切り取り",
+        ...state(bound ? REFUSALS["bound-group"] : !ids.length),
+        run: () => this._h.clipboard.copySelection(true),
+      },
       { id: "copy", label: "コピー", disabled: !ids.length, run: () => this._h.clipboard.copySelection() },
       { id: "copy-image", label: "画像としてコピー", disabled: !ids.length, run: () => this._h.clipboard.copyImage("selection") },
       {
@@ -78,13 +93,16 @@ export class CanvasMenu {
       },
       { id: "copy-format", label: "書式をコピー", disabled: !ids.length, run: () => this._h.copyFormat() },
       { id: "paste-format", label: "書式を貼り付け", disabled: !ids.length || !this._h.formatCopied, run: () => this._h.pasteFormat() },
-      { id: "duplicate", ...action("複製", () => duplicateElements(this._h.editor.deck, ids), !ids.length) },
+      {
+        id: "duplicate",
+        ...action("複製", () => duplicateElements(this._h.editor.deck, ids), bound ? REFUSALS["bound-group"] : !ids.length),
+      },
       {
         id: "delete",
         ...action(
           ids.length > 1 ? `${ids.length}個を削除` : "削除",
-          () => ids.map((elementId) => ({ type: "deleteElement", elementId })),
-          !ids.length,
+          () => deleteElements(this._h.editor.deck, ids),
+          bound ? REFUSALS["bound-group"] : !ids.length,
         ),
       },
       {
@@ -109,8 +127,8 @@ export class CanvasMenu {
         label: "重なり順",
         children: [
           action("最前面へ", () => reorderElements(this._h.editor.deck, ids, "front")),
-          action("前面へ", () => this._stepOrder(ids, 1)),
-          action("背面へ", () => this._stepOrder(ids, -1)),
+          action("前面へ", () => stepElements(this._h.editor.deck, ids, "forward")),
+          action("背面へ", () => stepElements(this._h.editor.deck, ids, "backward")),
           action("最背面へ", () => reorderElements(this._h.editor.deck, ids, "back")),
         ],
       },
@@ -136,14 +154,22 @@ export class CanvasMenu {
       },
       {
         id: "group",
-        ...action("グループ化", () => groupElements(this._h.editor.deck, ids, `group-${crypto.randomUUID()}`), ids.length < 2),
+        ...action(
+          "グループ化",
+          () => groupElements(this._h.editor.deck, ids, `group-${crypto.randomUUID()}`),
+          bound ? REFUSALS["bound-group"] : ids.length < 2 || !together,
+        ),
       },
       {
         id: "ungroup",
-        ...action("グループ解除", () => ungroupElements(this._h.editor.deck, ids), !elements.every((el) => el.type === "group")),
+        ...action(
+          "グループ解除",
+          () => ungroupElements(this._h.editor.deck, ids),
+          !together || !elements.every((el) => el.type === "group"),
+        ),
       },
     );
-    if (elements.length === 2 && elements.every(isConnectionTarget))
+    if (elements.length === 2 && together && !bound && elements.every(isConnectionTarget))
       items.push(
         {
           id: "connect",
@@ -232,20 +258,5 @@ export class CanvasMenu {
       items.push({ id: "table", label: "表・セル", children });
     }
     return items;
-  }
-
-  private _stepOrder(ids: string[], direction: -1 | 1): Operation[] {
-    const slide = this._h.editor.deck.slides[this._h.model.slideIndex]!;
-    const order = slide.elements.map((el) => el.id),
-      selected = new Set(ids),
-      operations: Operation[] = [];
-    for (let i = direction === 1 ? order.length - 2 : 1; direction === 1 ? i >= 0 : i < order.length; i -= direction) {
-      const id = order[i]!,
-        adjacent = i + direction;
-      if (!selected.has(id) || selected.has(order[adjacent]!)) continue;
-      operations.push({ type: "moveElement", elementId: id, slideId: slide.id, parentId: null, index: adjacent });
-      [order[i], order[adjacent]] = [order[adjacent]!, id];
-    }
-    return operations;
   }
 }

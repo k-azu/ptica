@@ -374,6 +374,16 @@ body.vscode-reduce-motion .pg-theme {
     0 0 0 calc(2 * var(--line)) var(--pg-mark-halo),
     inset 0 0 0 calc(2 * var(--line)) var(--pg-mark-halo);
 }
+/* Each of several elements that transform as one, and the group that the person is in. */
+.pg-selection[data-part],
+.pg-selection[data-open-group] {
+  outline-width: var(--line);
+  outline-offset: 0;
+  box-shadow: 0 0 0 calc(2 * var(--line)) var(--pg-mark-halo);
+}
+.pg-selection[data-open-group] {
+  outline-style: dashed;
+}
 /* An adjustment handle that the arrow keys move. The mark shows the focus, since the area around it is not drawn. */
 .pg-overlay [data-handle]:focus-visible {
   outline: none;

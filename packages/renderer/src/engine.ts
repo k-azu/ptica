@@ -5,7 +5,7 @@ export {
   drawnCellAt,
   drawnElement,
   drawnElementId,
-  drawnSlideElementAt,
+  drawnElementPath,
   drawnText,
   drawnTextSlotAt,
   inInteractiveCustom,

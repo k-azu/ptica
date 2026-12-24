@@ -1,6 +1,20 @@
 // Commands whose result depends on the elements beside the chosen ones, on the slide or in a group.
+
+import { locateElement } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, SlideElement } from "./drawing-view.ts";
+
+/**
+ * Whether an extension decides which children the group around one of the elements has, such as a SmartArt with its
+ * items. Elements cannot come into such a group or leave it alone.
+ */
+export function inBoundGroup(deck: Deck, ids: readonly string[]): boolean {
+  return ids.some((id) => {
+    const parentId = locateElement(deck, id)?.parentId;
+    const parent = parentId ? locateElement(deck, parentId)?.element : undefined;
+    return parent?.type === "group" && parent.binding !== undefined;
+  });
+}
 
 /** Deletes elements, and the groups that would be left without children. */
 export function deleteElements(deck: Deck, ids: readonly string[]): Operation[] {

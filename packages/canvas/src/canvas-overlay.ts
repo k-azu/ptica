@@ -1,19 +1,38 @@
 // The overlay over the slide: selection frames and handles.
 // It is built as a list of nodes from the state and applied only where it differs from what is shown: typing redraws
 // the edited text box, and laying out the overlay in the same pass would relay out every element on the slide.
-import { contentFrame, type Deck, type Frame, isLineGeometry, locateElement, type SlideElement, slideSpace } from "@ptica/core/engine";
-import { createHandles, frameTransform, HANDLE_UNIT, type HandleLabels, MARKS, type ShapeAdjustments } from "@ptica/interaction";
+import {
+  contentFrame,
+  type Deck,
+  type Frame,
+  isLineGeometry,
+  locateElement,
+  type SlideElement,
+  selectionFrame,
+  slideSpace,
+  supportsTransform,
+} from "@ptica/core/engine";
+import {
+  createHandles,
+  createSelectionHandles,
+  frameTransform,
+  HANDLE_UNIT,
+  type HandleLabels,
+  MARKS,
+  type ShapeAdjustments,
+} from "@ptica/interaction";
 import { drawnCell, drawnElement } from "@ptica/renderer/engine";
 import type { ModeState } from "./canvas-state.ts";
 
 interface OverlayInput {
   readonly doc: Document;
   readonly deck: Deck;
-  /** Visible elements on the slide, nested ones included. */
-  readonly visible: ReadonlyMap<string, SlideElement>;
-  /** The group that contains each nested visible element. */
-  readonly parents: ReadonlyMap<string, string>;
+  /** The selected elements that show, on one slide, none of them inside another. */
   readonly selection: readonly string[];
+  /** The groups around them, from the outside in. */
+  readonly groups: readonly string[];
+  /** The frame around several elements while they turn, which their boxes cannot tell. */
+  readonly frame?: Frame | undefined;
   /** EMU per CSS px of the slide. */
   readonly scale: number;
   readonly zoom: number;
@@ -27,41 +46,49 @@ type HandledElement = Parameters<typeof createHandles>[1];
 const hasHandles = (element: SlideElement): element is HandledElement =>
   element.type === "table" || element.type === "image" || element.type === "shape" || element.type === "group" || element.type === "custom";
 
-/** The handles that an element shows in the mode: crop handles while it is cropped, vertex handles while its vertices are edited. */
-export function handleMode(mode: ModeState, elementId: string): "normal" | "crop" | "vertices" {
-  return (mode.kind === "crop" || mode.kind === "vertices") && mode.elementId === elementId ? mode.kind : "normal";
-}
-
 /** The nodes of the overlay for the state. */
 export function overlayNodes(input: OverlayInput): HTMLElement[] {
-  const { doc, visible, parents, scale, mode } = input;
-  const selection = input.selection.filter((id) => visible.has(id));
+  const { doc, selection, groups, scale, zoom, mode, labels } = input;
+  if (!selection.length) return [];
   const { deck } = slideSpace(input.deck, selection);
-  const nodes: HTMLElement[] = [];
-  for (const id of selection) {
-    const selected = locateElement(deck, id)!.element;
-    if (!(selected.type === "shape" && isLineGeometry(selected.geometry))) nodes.push(frameNode(doc, contentFrame(selected), scale, id));
-    // An element selected inside a group is selected to format it. The group's handles resize it as a whole.
-    if (!parents.has(id) && mode.kind !== "draw" && !(mode.kind === "custom" && mode.elementId === id) && hasHandles(selected)) {
-      const handles = createHandles(doc, selected, {
-        scale,
-        zoom: input.zoom,
-        mode: handleMode(mode, id),
-        adjustments: input.adjustments,
-        labels: input.labels,
-      });
-      if (selection.length !== 1) handles.querySelector("[data-element-move]")?.remove();
-      nodes.push(handles);
-    }
+  const elements = selection.map((id) => locateElement(deck, id)!.element);
+  const nodes = groupFrames(doc, input.deck, groups, scale);
+  const [single] = elements;
+  if (single && elements.length === 1) {
+    if (!(single.type === "shape" && isLineGeometry(single.geometry))) nodes.push(frameNode(doc, contentFrame(single), scale, single.id));
+    if (mode.kind === "draw" || (mode.kind === "custom" && mode.elementId === single.id) || !hasHandles(single)) return nodes;
+    // Crop handles while it is cropped, vertex handles while its vertices are edited.
+    const handles = (mode.kind === "crop" || mode.kind === "vertices") && mode.elementId === single.id ? mode.kind : "normal";
+    nodes.push(createHandles(doc, single, { scale, zoom, mode: handles, adjustments: input.adjustments, labels }));
+    return nodes;
   }
+  // Several elements transform as one: a thin line around each, and one frame with the handles around all.
+  for (const element of elements) {
+    const node = frameNode(doc, contentFrame(element), scale, element.id);
+    node.dataset.part = "";
+    nodes.push(node);
+  }
+  const frame = input.frame ?? selectionFrame(deck, selection);
+  nodes.push(frameNode(doc, frame, scale));
+  if (mode.kind !== "draw")
+    nodes.push(createSelectionHandles(doc, frame, { scale, zoom, turns: elements.every(supportsTransform), labels }));
   return nodes;
 }
 
+/** The dashed frames of the groups that the person is in. */
+export function groupFrames(doc: Document, deck: Deck, groups: readonly string[], scale: number): HTMLElement[] {
+  return groups.map((id) => {
+    const node = frameNode(doc, contentFrame(locateElement(slideSpace(deck, [id]).deck, id)!.element), scale);
+    node.dataset.openGroup = id;
+    return node;
+  });
+}
+
 /** The line around a frame on the slide, turned like it. scale is EMU per CSS px. */
-function frameNode(doc: Document, frame: Frame, scale: number, elementId: string): HTMLElement {
+function frameNode(doc: Document, frame: Frame, scale: number, elementId?: string): HTMLElement {
   const box = doc.createElement("div");
   box.className = "pg-selection";
-  box.dataset.elementId = elementId;
+  if (elementId !== undefined) box.dataset.elementId = elementId;
   Object.assign(box.style, {
     left: `${frame.x / scale}px`,
     top: `${frame.y / scale}px`,

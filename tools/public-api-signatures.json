@@ -42,7 +42,7 @@
     "export declare function keyLabel({ key, mod, shift }: KeyPress, platform: string): string",
     "export interface KeyPress { readonly key: string; readonly mod?: true; readonly shift?: true | \"any\"; readonly alias?: true }",
     "export declare class KeyTable<Name extends string = string>",
-    "export interface MenuItem { id?: string; label: string; disabled?: boolean; shortcut?: string; run?: ()=> void; children?: (MenuItem | null)[] }",
+    "export interface MenuItem { id?: string; label: string; disabled?: boolean; reason?: string; shortcut?: string; run?: ()=> void; children?: (MenuItem | null)[] }",
     "export interface PrintOptions { includeHidden?: boolean; title?: string }",
     "export declare function queryLocalFontFamilies(win: Window): Promise< { family: string; aliases: string[] }[]>",
     "export declare function readImageFile(file: File, doc: Document, options?: { allowSvg?: boolean }): Promise< { bytes: Uint8Array<ArrayBuffer>; mimeType: \"image/svg+xml\"; pixelWidth: number; pixelHeight: number }| { bytes: Uint8Array<ArrayBuffer>; mimeType: \"image/gif\" | \"image/jpeg\" | \"image/png\"; pixelWidth: number; pixelHeight: number }>",

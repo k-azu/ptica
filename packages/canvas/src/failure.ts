@@ -1,6 +1,7 @@
 // What a person reads when the canvas could not do what they asked. An error names its cause with a code and an English
 // message, for a host and for logs. The person reads what could not be done and what to do next.
-import { type Diagnostic, OperationError } from "@ptica/core/app-api";
+import { type Deck, type Diagnostic, OperationError } from "@ptica/core/app-api";
+import { inBoundGroup } from "@ptica/core/engine";
 import type { CanvasMessage } from "./canvas-api.ts";
 
 /**
@@ -9,7 +10,7 @@ import type { CanvasMessage } from "./canvas-api.ts";
  */
 export type FailureAdvice = Readonly<Record<string, string | null>>;
 
-const REFUSALS = {
+export const REFUSALS = {
   "needs-slide": "スライドを追加してから、もう一度試してください。",
   "select-elements": "要素を選んでから、もう一度試してください。",
   "select-slides": "スライドを選んでから、もう一度試してください。",
@@ -25,6 +26,7 @@ const REFUSALS = {
   "slide-deleted": "途中でスライドが削除されました。ほかのスライドで、もう一度試してください。",
   "no-slide-to-copy": "スライドを追加してから、もう一度試してください。",
   "document-changed": "途中で文書が変わりました。もう一度試してください。",
+  "bound-group": "図の項目は、1 つだけ足したり消したりできません。図の全体を選んでください。",
   "unsupported-link": "開けるのは、http、https、mailto のリンクだけです。リンク先を直してください。",
 } as const;
 
@@ -130,6 +132,11 @@ export class Refusal extends OperationError {
   constructor(reason: keyof typeof REFUSALS, message: string) {
     super(reason, message);
   }
+}
+
+/** Refuses to add children to a group, or to take some out, when an extension decides which ones it has. */
+export function requireFreeChildren(deck: Deck, ids: readonly string[]): void {
+  if (inBoundGroup(deck, ids)) throw new Refusal("bound-group", "An extension decides which children this group has.");
 }
 
 /** The error of a transaction that the document refused. */

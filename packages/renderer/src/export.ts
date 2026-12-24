@@ -3,6 +3,7 @@ import {
   createEmptyDeck,
   createSlide,
   type Deck,
+  locateElement,
   moveBy,
   OperationError,
   pasteElements,
@@ -55,8 +56,9 @@ export async function renderElementsPng(deck: Deck, ids: string[], options: Rend
   const maximum = options.width ?? 1280;
   if (!Number.isInteger(maximum) || maximum < 1 || maximum > 4096)
     throw new OperationError("invalid-size", "The longer image side must be 1 to 4096 px.");
-  const slide = deck.slides.find((s) => s.elements.some((el) => ids.includes(el.id)));
-  if (!slide || !ids.length) throw new OperationError("not-found", "Select the elements to copy.");
+  const found = ids.length ? locateElement(deck, ids[0]!) : undefined;
+  const slide = found && deck.slides[found.slideIndex];
+  if (!slide) throw new OperationError("not-found", "Select the elements to copy.");
   let snapshot: Deck = {
     ...createEmptyDeck(),
     theme: slideTheme(deck, slide),

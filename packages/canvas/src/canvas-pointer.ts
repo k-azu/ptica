@@ -6,20 +6,21 @@ import {
   lineConnectionSites,
   locateElement,
   resetConnectorRoute,
-  type ShapeElement,
   type SlideElement,
   sameJson,
+  slideSpace,
   visualBounds,
 } from "@ptica/core/engine";
-import { createHandles, type DragKeys, type DragPreview, DragSession, type HandleLabels, parseHandle } from "@ptica/interaction";
+import { type DragKeys, type DragPreview, DragSession, parseHandle } from "@ptica/interaction";
 import { drawnCellAt, drawnElement, drawnTextSlotAt } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
-import { handleMode } from "./canvas-overlay.ts";
+import { groupFrames } from "./canvas-overlay.ts";
 import type { ConnectionSiteMark } from "./canvas-preview.ts";
+import { openGroups, withElement } from "./canvas-state.ts";
 import { valueText } from "./drag-value.ts";
-import { Refusal, transactionError } from "./failure.ts";
-import { DRAG_LABELS, handleLabels } from "./labels.ts";
+import { Refusal, requireFreeChildren, transactionError } from "./failure.ts";
+import { DRAG_LABELS } from "./labels.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
@@ -75,7 +76,6 @@ type PointerHost = Pick<
   | "preview"
   | "marqueeLayer"
   | "options"
-  | "translate"
   | "editor"
   | "model"
   | "editing"
@@ -84,6 +84,8 @@ type PointerHost = Pick<
   | "guides"
   | "emuPerPx"
   | "hit"
+  | "overlay"
+  | "shownDeck"
   | "editable"
   | "render"
   | "showFailure"
@@ -99,11 +101,10 @@ type PointerHost = Pick<
   | "chooseImage"
 >;
 
-/** A drag of a handle. */
+/** A drag of a handle, which belongs to one element or to all selected ones. */
 type HandleDrag = {
   readonly kind: "resize";
   pointerId: number;
-  id: string;
   session: DragSession;
   routePress?: { x: number; y: number };
   place?: Place;
@@ -142,12 +143,8 @@ export class CanvasPointer {
   }
   private readonly _h: PointerHost;
 
-  /** The names of the handles drawn during a drag. A private name keeps the internal type out of the declarations. */
-  readonly #labels: HandleLabels;
-
   constructor(host: PointerHost) {
     this._h = host;
-    this.#labels = handleLabels(host.translate);
   }
 
   /** The point of a pointer event in CSS pixels from the top left of the drawn slide, at the zoom. */
@@ -183,14 +180,14 @@ export class CanvasPointer {
     this._h.doc.defaultView?.open(url, "_blank", "noopener,noreferrer");
   }
 
-  private _commitDrag(session: DragSession, e: PointerEvent): void {
+  private _commitDrag({ kind, session }: Drag | HandleDrag, e: PointerEvent): void {
     if (!this._h.editable()) {
       session.cancel();
       this._h.render();
       return;
     }
     try {
-      const result = session.commit(this._point(e), dragKeys(e));
+      const result = session.commit(this._point(e), kind === "move" ? this._moveKeys(e) : dragKeys(e));
       if (!result?.ok) this._h.render();
       else if (session.copies) this._h.select(session.copies);
       if (result && !result.ok) this._h.showFailure(DRAG_FAILED, transactionError(result.errors));
@@ -215,27 +212,21 @@ export class CanvasPointer {
     if (handle && handleId && !this._h.editing?.busy) {
       if (!this._h.editable()) return;
       this._h.exitMode("text");
-      const element = locateElement(this._h.editor.drawingDeck(), handle.dataset.elementId!)?.element;
-      if (
-        element?.type === "image" ||
-        element?.type === "table" ||
-        element?.type === "shape" ||
-        element?.type === "group" ||
-        element?.type === "custom"
-      ) {
+      const { elementId } = handle.dataset;
+      const ids = elementId === undefined ? [...this._h.model.elements.ids] : [elementId];
+      if (ids.length && ids.every((id) => locateElement(this._h.editor.drawingDeck(), id))) {
         e.preventDefault();
         this._h.slideElement.focus({ preventScroll: true });
         const drag: HandleDrag = {
           kind: "resize",
           pointerId: e.pointerId,
-          id: element.id,
           ...(handle.hasAttribute("data-connector-route") ? { routePress: { x: e.clientX, y: e.clientY } } : {}),
           ...(handleId.kind === "line" ? { end: handleId.end } : {}),
           session: new DragSession({
             adjustments: this._h.options.adjustments,
             editor: this._h.editor,
             labels: DRAG_LABELS,
-            elementIds: [element.id],
+            elementIds: ids,
             handle: handleId,
             snap: true,
             ...this._dragGrid(),
@@ -244,13 +235,14 @@ export class CanvasPointer {
           }),
         };
         this.#setGesture(drag);
-        if (handleId.kind === "table") this._h.select([element.id]);
+        if (handleId.kind === "table") this._h.select(ids);
         (drag.routePress ? handle : this._h.slideElement).setPointerCapture?.(e.pointerId);
       }
       return;
     }
     const id = this._h.hit(e.target);
-    const cellId = drawnCellAt(e.target)?.cellId;
+    const cell = drawnCellAt(e.target);
+    const cellId = cell && cell.tableId === id ? cell.cellId : undefined;
     if (this._h.model.brush && !(e.target as Element | null)?.closest?.('[contenteditable="true"]')) {
       if (!this._h.editable()) return;
       e.preventDefault();
@@ -292,7 +284,7 @@ export class CanvasPointer {
       this._h.surface.setPointerCapture?.(e.pointerId);
       return;
     }
-    if (cellId && !e.altKey && !link && locateElement(this._h.editor.deck, id)?.element.type === "table") {
+    if (cellId && !e.altKey && !link) {
       this.#setGesture({ kind: "cells", pointerId: e.pointerId, tableId: id, x: e.clientX, y: e.clientY });
       this._h.selectCells({
         tableId: id,
@@ -308,7 +300,7 @@ export class CanvasPointer {
     const ids = e.shiftKey
       ? selected
         ? [...this._h.model.elements.ids]
-        : [...this._h.model.elements.ids, id]
+        : withElement(this._h.model, this._h.shownDeck(), id)
       : wholeTable || !selected
         ? [id]
         : [...this._h.model.elements.ids];
@@ -426,35 +418,28 @@ export class CanvasPointer {
         return;
       }
       const deck = this._draw(preview.deck);
-      const element = locateElement(deck, handle.id)!.element as Parameters<typeof createHandles>[1];
-      this._h.preview.handles(
-        createHandles(this._h.doc, element, {
-          scale: this._h.emuPerPx(),
-          zoom: this._h.zoom,
-          mode: handleMode(this._h.model.mode, element.id),
-          adjustments: this._h.options.adjustments,
-          labels: this.#labels,
-        }),
-      );
+      this._h.preview.overlay(this._h.overlay(deck, preview.frame));
       this._showNumbers(preview, place);
-      if (handle.end && element.type === "shape" && !held.altKey && !held.shiftKey) {
-        const scale = this._h.emuPerPx() / this._h.zoom;
-        this._showConnectionSites(deck, element, handle.end, { x: place.slide.x * scale, y: place.slide.y * scale });
-      }
+      if (handle.end && !held.altKey && !held.shiftKey) this._showConnectionSites(deck, preview.elementIds[0]!, handle.end, place);
     } catch (error) {
       this.onPointerCancel();
       this._h.showFailure(DRAG_FAILED, error);
     }
   }
 
-  private _showConnectionSites(deck: Deck, line: ShapeElement, end: "start" | "end", point: { x: number; y: number }): void {
+  /** Shows where the end of a line can connect near the pointer: to the elements beside it, where they are on the slide. */
+  private _showConnectionSites(document: Deck, lineId: string, end: "start" | "end", place: Place): void {
+    const { deck } = slideSpace(document, [lineId]);
+    const line = locateElement(deck, lineId)?.element;
+    if (line?.type !== "shape") return;
     const scale = this._h.emuPerPx(),
       margin = (16 * scale) / this._h.zoom;
+    const point = { x: (place.slide.x * scale) / this._h.zoom, y: (place.slide.y * scale) / this._h.zoom };
     const connected = line.connections?.[end];
     const marks: ConnectionSiteMark[] = [];
     const nearby = new Set(
       deck.slides[this._h.model.slideIndex]!.elements.filter((el) => {
-        if (!isElementVisible(this._h.editor.deck, el)) return false;
+        if (!isElementVisible(document, el)) return false;
         const b = visualBounds(el);
         return point.x >= b.x - margin && point.x <= b.x + b.cx + margin && point.y >= b.y - margin && point.y <= b.y + b.cy + margin;
       }).map((el) => el.id),
@@ -467,10 +452,22 @@ export class CanvasPointer {
     this._h.preview.sites(marks, scale);
   }
 
+  /** A move inside a group changes how far the group reaches. */
+  private _showOpenGroups(deck: Deck): void {
+    const groups = openGroups(this._h.model, this._h.shownDeck());
+    if (groups.length) this._h.preview.openGroups(groupFrames(this._h.doc, deck, groups, this._h.emuPerPx()));
+  }
+
+  private _moveKeys(held: Held): DragKeys {
+    const keys = dragKeys(held);
+    if (keys.copy) requireFreeChildren(this._h.editor.deck, this._h.model.elements.ids);
+    return keys;
+  }
+
   private _previewMove(drag: Drag, place: Place, held: Held): void {
     drag.place = place;
     try {
-      const preview = drag.session.preview(place.slide, dragKeys(held));
+      const preview = drag.session.preview(place.slide, this._moveKeys(held));
       if (!preview) {
         this.onPointerCancel();
         return;
@@ -504,6 +501,7 @@ export class CanvasPointer {
         this._draw(preview.deck);
         this._h.preview.translate([], css(preview.offset ?? step));
       }
+      this._showOpenGroups(preview.deck);
       const { guides, gaps, track = null } = preview;
       const lines = JSON.stringify([guides, gaps, track]);
       if (lines !== drag.guides) this._showGuides(preview);
@@ -564,7 +562,7 @@ export class CanvasPointer {
         return;
       }
       if (this._h.slideElement.hasPointerCapture?.(e.pointerId)) this._h.slideElement.releasePointerCapture(e.pointerId);
-      this._commitDrag(drag.session, e);
+      this._commitDrag(drag, e);
       return;
     }
     if (gesture.kind === "cells") {
@@ -587,7 +585,7 @@ export class CanvasPointer {
       else this._h.render();
       return;
     }
-    this._commitDrag(drag.session, e);
+    this._commitDrag(drag, e);
   };
 
   readonly onRouteDoubleClick = (e: MouseEvent): void => {
@@ -605,13 +603,23 @@ export class CanvasPointer {
   };
 
   /**
-   * ダブルクリックでテキストの編集を始める。1回目のクリックで描き直すため dblclick は押した要素に届かないので、
-   * mousedown のクリックの回数（detail）で判定する。
+   * A double click goes into a group and selects the child under the pointer, or edits the text of anything else. The
+   * first click draws the selection, so dblclick does not reach the pressed node, and the count of clicks of mousedown
+   * tells. It counts on for clicks that follow at once: the third click is a click again, and the fourth is the second
+   * double click, which edits the child.
    */
   readonly onMouseDown = (e: MouseEvent): void => {
-    if (e.detail < 2 || e.button !== 0 || this._h.editing || this._h.model.mode.kind === "draw") return;
+    if (e.detail < 2 || e.detail % 2 || e.button !== 0 || this._h.editing || this._h.model.mode.kind === "draw") return;
     const id = this._h.hit(e.target);
     if (!id) return;
+    if (locateElement(this._h.editor.deck, id)?.element.type === "group") {
+      const child = this._h.hit(e.target, true);
+      e.preventDefault();
+      if (!child || child === id) return;
+      this.cancel();
+      this._h.select([child]);
+      return;
+    }
     const textSlot = drawnTextSlotAt(e.target);
     if (!textSlot && this._h.startCustomInteraction(id)) {
       e.preventDefault();
@@ -624,7 +632,8 @@ export class CanvasPointer {
       this._h.chooseImage(id);
       return;
     }
-    const cellId = drawnCellAt(e.target)?.cellId;
+    const cell = drawnCellAt(e.target);
+    const cellId = cell && cell.tableId === id ? cell.cellId : undefined;
     this._h.startEditing(id, { point: { x: e.clientX, y: e.clientY }, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) });
   };
 
@@ -654,7 +663,22 @@ function onlyMoved(
   ids: ReadonlySet<string>,
   step: { x: number; y: number },
 ): boolean {
-  return from.length === to.length && from.every((el, i) => el === to[i] || (ids.has(el.id) && translated(el, to[i]!, step.x, step.y)));
+  return (
+    from.length === to.length &&
+    from.every((el, i) => {
+      const next = to[i]!;
+      if (el === next) return true;
+      if (ids.has(el.id)) return translated(el, next, step.x, step.y);
+      // A group that holds some of them, and changed in nothing else.
+      return (
+        el.type === "group" &&
+        next.type === "group" &&
+        el.id === next.id &&
+        el.frame === next.frame &&
+        onlyMoved(el.children, next.children, ids, step)
+      );
+    })
+  );
 }
 
 function translated(a: SlideElement, b: SlideElement, dx: number, dy: number): boolean {

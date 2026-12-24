@@ -1,12 +1,13 @@
 import { OperationError } from "@ptica/core/app-api";
-import { applyOperation, createEmptyDeck, createSlide, type Deck, pasteElements, slideTheme } from "@ptica/core/engine";
+import { applyOperation, createEmptyDeck, createSlide, type Deck, locateElement, pasteElements, slideTheme } from "@ptica/core/engine";
 import { basicDocumentCodec } from "./document-codec.ts";
 import { Refusal } from "./failure.ts";
 
 export const ELEMENT_CLIPBOARD = "application/x-ptica-elements";
 const PREFIX = "ptica-elements:";
 export function encodeElements(deck: Deck, ids: string[], images: Record<string, Uint8Array>, codec = basicDocumentCodec): string {
-  const slide = deck.slides.find((s) => s.elements.some((e) => ids.includes(e.id)));
+  const found = ids.length ? locateElement(deck, ids[0]!) : undefined;
+  const slide = found && deck.slides[found.slideIndex];
   if (!slide) throw new Refusal("select-elements", "Select the elements to copy.");
   let snapshot: Deck = {
     ...createEmptyDeck(),

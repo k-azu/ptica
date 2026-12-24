@@ -4,6 +4,7 @@
 import type {
   Deck,
   Editor,
+  Frame,
   Operation,
   ShapeElement,
   TableCell,
@@ -79,8 +80,16 @@ export interface CanvasHost {
   /** EMU per CSS pixel of the slide at a zoom of 1. */
   emuPerPx(): number;
   renderOptions(): RenderOptions;
-  /** The element of the shown slide under target, or the group that holds it. */
-  hit(target: EventTarget | null): string | undefined;
+  /**
+   * The element that a press on target selects: one of the group that the person is in, or else one on the slide, with
+   * a group as a whole. With inside, it is one group deeper.
+   */
+  hit(target: EventTarget | null, inside?: boolean): string | undefined;
+  /**
+   * The frames and handles of the selection as a document of a preview shows them. frame is the one around several
+   * elements while they turn.
+   */
+  overlay(deck: Deck, frame?: Frame): HTMLElement[];
   /** The selected table and its range of cells, when the selection is one table with selected cells. */
   selectedTable(): { table: TableElement; range: TableRange } | undefined;
   selectedCells(table: TableElement): TableCell[];

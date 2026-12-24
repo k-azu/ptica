@@ -87,7 +87,9 @@ describe("Playground", () => {
     pointer("pointerdown", node("a"), 0, 0, { shiftKey: true });
     pointer("pointerup", node("a"), 0, 0, { shiftKey: true });
     expect(pg.canvas.state.selection).toEqual(["g", "a"]);
-    expect(root.querySelectorAll(".pg-selection")).toHaveLength(2);
+    // A thin line around each, and one frame around both.
+    expect(root.querySelectorAll(".pg-selection[data-part]")).toHaveLength(2);
+    expect(root.querySelectorAll(".pg-selection:not([data-part])")).toHaveLength(1);
     pointer("pointerdown", root.querySelector(".pg-canvas .cx-slide")!, 0, 0);
     expect(pg.canvas.state.selection).toEqual([]);
   });

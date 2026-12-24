@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   createDeck,
   createFrame,
+  createGroup,
   createParagraph,
   createShape,
   createSlide,
@@ -80,5 +81,92 @@ test("selecting-check", async ({ page }) => {
       ["select", null, 1],
       ["select", null, 0],
     ]);
+  });
+
+  /** The box of an element or a handle on the screen. */
+  const boxOf = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+  const middle = async (selector: string) => {
+    const box = await boxOf(selector);
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+  const element = (id: string) => `.pg-canvas .cx-element[data-element-id="${id}"]`;
+  const round = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }) => [x, y, width, height].map(Math.round);
+  const children = () => [
+    createShape("a", "rect", at(100, 100, 100, 60), { text: text("A") }),
+    createShape("b", "rect", at(260, 140, 100, 60), { text: text("B") }),
+  ];
+
+  await test.step("goes into a turned group with a double click, moves a child with the pointer and types into it", async () => {
+    await open(page, [createGroup("g", children(), { rot: 5400000 }), createShape("c", "rect", at(600, 100, 100, 60))]);
+    await page.mouse.click(...(await middle(element("a"))));
+    assert.deepEqual((await state(page)).selection, ["g"]);
+    await page.waitForTimeout(600);
+    await page.mouse.dblclick(...(await middle(element("a"))));
+    assert.deepEqual((await state(page)).selection, ["a"]);
+    // The frames lie on what is drawn: the child, and the group as far as its children reach.
+    const frame = async (selector: string) => round(await boxOf(`.pg-overlay ${selector}`));
+    assert.deepEqual(await frame('.pg-selection[data-element-id="a"]'), round(await boxOf(element("a"))));
+    const [ax, ay, , ah] = round(await boxOf(element("a")));
+    const [bx, by, , bh] = round(await boxOf(element("b")));
+    const [gx, gy, , gh] = await frame('[data-open-group="g"]');
+    assert.deepEqual([gx, gy, gy! + gh!], [Math.min(ax!, bx!), Math.min(ay!, by!), Math.max(ay! + ah!, by! + bh!)]);
+    const from = await middle(element("a"));
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.keyboard.down("Alt");
+    await page.mouse.move(from[0] + 90, from[1] + 40, { steps: 5 });
+    const moving = await middle(element("a"));
+    assert.deepEqual([Math.round(moving[0] - from[0]), Math.round(moving[1] - from[1])], [90, 40]);
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    const to = await middle(element("a"));
+    assert.deepEqual([Math.round(to[0] - from[0]), Math.round(to[1] - from[1])], [90, 40]);
+    assert.deepEqual(await frame('.pg-selection[data-element-id="a"]'), round(await boxOf(element("a"))));
+    await page.waitForTimeout(600);
+    await page.mouse.dblclick(...to);
+    assert.equal((await state(page)).mode, "text");
+    await page.keyboard.press("End");
+    await page.keyboard.type("1");
+    await page.keyboard.press("Escape");
+    assert.match((await page.locator(element("a")).textContent())!, /^A1/);
+    await page.keyboard.press("Escape");
+    assert.deepEqual((await state(page)).selection, ["g"]);
+  });
+
+  await test.step("scales and turns several elements as the frame around them shows", async () => {
+    await open(page, [createGroup("g", children()), createShape("c", "rect", at(420, 100, 100, 60))]);
+    await page.evaluate(() => window.playground.canvas.select(["g", "c"]));
+    const boxes = async () => Promise.all(["a", "b", "c"].map(async (id) => boxOf(element(id))));
+    const before = await boxes();
+    const corner = await middle('.pg-overlay [data-handle="group:se"] > .cx-mark');
+    const origin = before[0]!;
+    await page.mouse.move(...corner);
+    await page.mouse.down();
+    await page.mouse.move(corner[0] + (corner[0] - origin.x) / 2, corner[1] + (corner[1] - origin.y) / 2, { steps: 5 });
+    await page.mouse.up();
+    const scaled = await boxes();
+    for (const [i, { x, y, width, height }] of scaled.entries()) {
+      const old = before[i]!;
+      const expected = [origin.x + (old.x - origin.x) * 1.5, origin.y + (old.y - origin.y) * 1.5, old.width * 1.5, old.height * 1.5];
+      for (const [j, value] of [x, y, width, height].entries())
+        assert.ok(Math.abs(value - expected[j]!) < 1.5, `Box ${i} is ${value} at ${j}, expected ${expected[j]}`);
+    }
+    await page.keyboard.press("Control+z");
+    assert.deepEqual((await boxes()).map(round), before.map(round));
+    // A quarter turn takes the handle from above the middle to the right of it.
+    const frame = await boxOf(".pg-overlay .pg-selection:not([data-part])");
+    const center = [frame.x + frame.width / 2, frame.y + frame.height / 2] as const;
+    await page.mouse.move(...(await middle('.pg-overlay [data-handle="rotate"] > .cx-mark')));
+    await page.mouse.down();
+    await page.keyboard.down("Shift");
+    await page.mouse.move(center[0] + 200, center[1] + 4, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    const [a, , c] = await boxes();
+    // What was at the left is now above, with the width and the height changed over.
+    assert.ok(a!.y < c!.y && Math.abs(a!.width - before[0]!.height) < 1.5 && Math.abs(c!.height - before[2]!.width) < 1.5);
+    await page.keyboard.press("Control+z");
+    assert.deepEqual((await boxes()).map(round), before.map(round));
+    assert.deepEqual((await state(page)).selection, ["g", "c"]);
   });
 });

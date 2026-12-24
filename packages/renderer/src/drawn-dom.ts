@@ -20,11 +20,18 @@ export function drawnElementId(node: Element | null | undefined): string | undef
   return node?.classList.contains("cx-element") ? (node as HTMLElement).dataset.elementId : undefined;
 }
 
-/** The id of the element on the slide that holds target. A child of a group gives the group. A master graphic gives none. */
-export function drawnSlideElementAt(slide: Element, target: EventTarget | null): string | undefined {
-  let node = closest(target, ".cx-element");
-  while (node && node.parentElement !== slide) node = node.parentElement?.closest<HTMLElement>(".cx-element") ?? null;
-  return node?.dataset.masterGraphic ? undefined : node?.dataset.elementId;
+/**
+ * The ids of the elements that hold target, from the one on the slide to the innermost child of its groups. A master
+ * graphic gives none.
+ */
+export function drawnElementPath(slide: Element, target: EventTarget | null): string[] {
+  const path: string[] = [];
+  let outer: HTMLElement | undefined;
+  for (let node = closest(target, ".cx-element"); node && slide.contains(node); node = closest(node.parentElement, ".cx-element")) {
+    path.unshift(node.dataset.elementId!);
+    outer = node;
+  }
+  return outer?.dataset.masterGraphic ? [] : path;
 }
 
 /** The node drawn for a cell of the table drawn as table. */

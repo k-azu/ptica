@@ -6,6 +6,8 @@ export interface MenuItem {
   id?: string;
   label: string;
   disabled?: boolean;
+  /** Why the item is disabled, which its tooltip tells. */
+  reason?: string;
   shortcut?: string;
   run?: () => void;
   children?: (MenuItem | null)[];
@@ -53,6 +55,7 @@ export class ContextMenu {
       button.setAttribute("role", "menuitem");
       button.tabIndex = -1;
       button.disabled = item.disabled ?? false;
+      if (button.disabled && item.reason) button.title = this.#translate(item.reason);
       button.textContent = this.#translate(item.label);
       if (item.shortcut || item.children) {
         const hint = this.#doc.createElement("span");

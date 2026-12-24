@@ -210,11 +210,55 @@ function withIds(ids: readonly string[], recorded: ReadonlyMap<string, string>):
 // ---------------------------------------------------------------------------
 // Transitions
 
-/** The selection of these elements on the shown slide, with the groups they are in now. */
+/** The groups around an element, from the inside out. */
+function groupsAround(parents: ReadonlyMap<string, string>, id: string): string[] {
+  const groups: string[] = [];
+  for (let group = parents.get(id); group !== undefined; group = parents.get(group)) groups.push(group);
+  return groups;
+}
+
+/**
+ * The selection of these elements on the shown slide, with the groups they are in now. What is in a selected group is
+ * selected with the group.
+ */
 function elementSelection(model: CanvasModel, deck: Deck, ids: readonly string[]): ElementSelectionState {
   if (!ids.length) return NO_ELEMENTS;
   const { parents } = slideElements(deck, deck.slides[model.slideIndex]);
-  return withIds([...ids], parents);
+  const selected = new Set(ids);
+  return withIds(
+    ids.filter((id) => !groupsAround(parents, id).some((group) => selected.has(group))),
+    parents,
+  );
+}
+
+/** The groups around the selected elements, from the outside in. */
+export function openGroups(model: CanvasModel, deck: Deck): string[] {
+  const { parents } = slideElements(deck, deck.slides[model.slideIndex]);
+  return [...new Set(model.elements.ids.flatMap((id) => groupsAround(parents, id).toReversed()))];
+}
+
+/**
+ * The element that a press selects, out of the ones that hold the place, from the one on the slide to the innermost
+ * child. A press reaches into the groups that the person is in, and takes any other group as a whole. With `inside`, a
+ * press goes one group deeper, as a double click does.
+ */
+export function pressedElement(model: CanvasModel, deck: Deck, path: readonly string[], inside = false): string | undefined {
+  const open = new Set(openGroups(model, deck));
+  const at = path.findIndex((id) => !open.has(id));
+  // Between the children, a group that is open is pressed itself.
+  if (at < 0) return path.at(-1);
+  return (inside && path[at + 1]) || path[at];
+}
+
+/**
+ * The selection with an element added, as with Shift and a click. An element outside the group that the person is in
+ * cannot be selected together with one inside, so the group takes the place of its children.
+ */
+export function withElement(model: CanvasModel, deck: Deck, id: string): string[] {
+  const { parents } = slideElements(deck, deck.slides[model.slideIndex]);
+  const level = parents.get(id);
+  const beside = (selected: string) => [selected, ...groupsAround(parents, selected)].find((at) => parents.get(at) === level) ?? selected;
+  return [...new Set([...model.elements.ids.map(beside), id])];
 }
 
 /**

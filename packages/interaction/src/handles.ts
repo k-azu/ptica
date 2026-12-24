@@ -17,8 +17,8 @@ export type TransformHandle = Exclude<HandleId, { kind: "row" | "column" | "adju
 
 /** The names and tooltips of the handles, in the language of the UI that shows them. */
 export interface HandleLabels {
-  /** The name of a transform handle, which is also its tooltip. */
-  handle(handle: TransformHandle): string;
+  /** The name of a transform handle, which is also its tooltip. several is true for the frame around several elements. */
+  handle(handle: TransformHandle, several?: boolean): string;
   /** The name of the adjustment handle at index of a shape, also its tooltip. vertex is true for a point of a freeform. */
   adjustment(index: number, vertex: boolean): string;
   /** The tooltip of an adjustment handle of a bent connector, which also reroutes the connector. */
@@ -137,13 +137,14 @@ class HandleHost {
   readonly #doc: Document;
   readonly #labels: HandleLabels;
 
-  constructor(doc: Document, frame: Frame, elementId: string, scale: number, labels: HandleLabels) {
+  /** Without an element id, the handles belong to all selected elements. */
+  constructor(doc: Document, frame: Frame, elementId: string | undefined, scale: number, labels: HandleLabels) {
     this.#doc = doc;
     this.#labels = labels;
     this.width = frame.cx / scale;
     this.height = frame.cy / scale;
     this.node = doc.createElement("div");
-    this.node.dataset.elementId = elementId;
+    if (elementId !== undefined) this.node.dataset.elementId = elementId;
     this.node.className = "cx-handles";
     Object.assign(this.node.style, {
       position: "absolute",
@@ -162,7 +163,7 @@ class HandleHost {
     button.tabIndex = -1;
     button.setAttribute("aria-label", label);
     button.title = label;
-    button.dataset.elementId = this.node.dataset.elementId!;
+    if (this.node.dataset.elementId !== undefined) button.dataset.elementId = this.node.dataset.elementId;
     if (id) button.dataset.handle = formatHandle(id);
     // How far the area reaches back from the point toward the start of the axis.
     const back = (toward: number, length: number) => {
@@ -205,12 +206,16 @@ class HandleHost {
     return { button, mark: shown };
   }
 
+  #name(handle: TransformHandle): string {
+    return this.#labels.handle(handle, this.node.dataset.elementId === undefined);
+  }
+
   /** The handles that resize the frame, from the edges and corners in `points`. */
   resize(points: readonly (typeof RESIZE_POINTS)[number][], id: (direction: ResizeDirection) => TransformHandle, round = false): void {
     for (const [direction, x, y] of points) {
       const { button } = this.add({
         id: id(direction),
-        label: this.#labels.handle(id(direction)),
+        label: this.#name(id(direction)),
         cursor: resizeCursor(x, y),
         at: { x: x * this.width, y: y * this.height },
         out: { x: 2 * x - 1, y: 2 * y - 1 },
@@ -237,7 +242,7 @@ class HandleHost {
     this.node.prepend(stem);
     const { button, mark } = this.add({
       id: { kind: "rotate" },
-      label: this.#labels.handle({ kind: "rotate" }),
+      label: this.#name({ kind: "rotate" }),
       cursor: "grab",
       at: { x: this.width / 2, y: 0 },
       size: ROTATE_MARK,
@@ -251,13 +256,29 @@ class HandleHost {
   }
 }
 
+/**
+ * Places the handles that change several elements as one on the frame around them: the corners, which keep the ratio, and
+ * the handle that turns them, unless one of them cannot turn.
+ */
+export function createSelectionHandles(
+  doc: Document,
+  frame: Frame,
+  options: { scale: number; zoom?: number; turns: boolean; labels: HandleLabels },
+): HTMLElement {
+  const host = new HandleHost(doc, frame, undefined, options.scale, options.labels);
+  host.resize(CORNER_POINTS, (direction) => ({ kind: "group", direction: direction as Corner }));
+  if (options.turns) host.rotate();
+  fitHandles(host.node, options.zoom ?? 1);
+  return host.node;
+}
+
 /** How a frame is turned and flipped where it is drawn, about its center. */
 export function frameTransform(frame: Pick<Frame, "rot" | "flipH" | "flipV">): string {
   return `rotate(${frame.rot / 60000}deg) scale(${frame.flipH ? -1 : 1}, ${frame.flipV ? -1 : 1})`;
 }
 
 /**
- * Places the handles of an element that is directly on the slide in its local coordinates, turned and flipped as it is
+ * Places the handles of an element with its frame on the slide in its local coordinates, turned and flipped as it is
  * drawn. scale is EMU per CSS px. mode chooses the image's crop handles or the shape's vertex handles in place of the
  * ordinary ones. The element around the handles sets HANDLE_UNIT.
  */
