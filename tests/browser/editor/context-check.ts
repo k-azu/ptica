@@ -167,7 +167,7 @@ test("context-check", async ({ context }) => {
   await object("a").click();
   await object("a").click({ button: "right" });
   await item("重なり順").click();
-  await item("前面へ").click();
+  await item("前へ").click();
   assert.deepEqual(
     (await state()).deck.slides[0]!.elements.map((el) => el.id),
     ["b", "a", "t"],

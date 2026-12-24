@@ -155,8 +155,8 @@ export class CanvasMenu {
         label: "重なり順",
         children: [
           action("最前面へ", () => reorderElements(this._h.editor.deck, ids, "front")),
-          action("前面へ", () => stepElements(this._h.editor.deck, ids, "forward")),
-          action("背面へ", () => stepElements(this._h.editor.deck, ids, "backward")),
+          action("前へ", () => stepElements(this._h.editor.deck, ids, "forward")),
+          action("後ろへ", () => stepElements(this._h.editor.deck, ids, "backward")),
           action("最背面へ", () => reorderElements(this._h.editor.deck, ids, "back")),
         ],
       },

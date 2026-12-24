@@ -207,7 +207,7 @@ it("nudges, copies, orders and deletes children of a group", () => {
   const before = placed(editor.deck, "a");
   slide.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
   expect(placed(editor.deck, "a")).toEqual({ ...before, x: before.x + 1 });
-  item("order").children!.find((entry) => entry?.label === "前面へ")!.run!();
+  item("order").children!.find((entry) => entry?.label === "前へ")!.run!();
   expect(children()).toEqual(["b", "a", "in"]);
   item("duplicate").run!();
   expect(children()).toHaveLength(4);
