@@ -106,6 +106,24 @@ it("opens the menu of a right click where the host places it, with other items f
   expect(document.activeElement).toBe(button);
 });
 
+it("says on the button that opens the menu whether it is open, and closes it with another press of the button", () => {
+  const { canvas, root } = mount([shape("a", 1)]);
+  canvas.select(["a"]);
+  const button = document.createElement("button");
+  document.body.append(button);
+  button.onclick = () => canvas.menu.open(() => ({ left: 0, top: 0 }), { button });
+  const press = (node: Element) => {
+    node.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    node.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    return [root.querySelectorAll('[role="menu"]').length, button.getAttribute("aria-expanded")];
+  };
+  expect(press(button)).toEqual([1, "true"]);
+  expect(press(button)).toEqual([0, "false"]);
+  expect(press(button)).toEqual([1, "true"]);
+  expect(press(document.body)).toEqual([0, "false"]);
+  expect(press(button)).toEqual([1, "true"]);
+});
+
 it("tells where the handles are, and whether the selection turns while it shows no rotate handle", () => {
   const { canvas } = mount([createImage("i", "p", at(1)), createTable("t", at(10), 2, 2)]);
   const rects = () => canvas.view.selectionRects()!;

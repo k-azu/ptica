@@ -58,9 +58,10 @@ export interface CanvasMenuApi {
   items(): (MenuItem | null)[];
   /**
    * Opens the menu. `first` holds items to show before the others. `focus` gets the focus when the person closes the menu
-   * without a choice, by default the slide or the text being edited.
+   * without a choice, by default the slide or the text being edited. `button` is what opens the menu: it says whether the
+   * menu is open, and opening it again closes the menu.
    */
-  open(place: MenuPlace, options?: { first?: readonly (MenuItem | null)[]; focus?: HTMLElement }): void;
+  open(place: MenuPlace, options?: { first?: readonly (MenuItem | null)[]; focus?: HTMLElement | undefined; button?: HTMLElement }): void;
 }
 
 /** The most rows and columns of a table. */

@@ -24,6 +24,8 @@ export class ContextMenu {
   readonly #doc: Document;
   #panels: { panel: HTMLElement; trigger?: HTMLButtonElement }[] = [];
   #returnFocus: HTMLElement | undefined;
+  /** The button that opened the menu. A press on it closes the menu, which one outside would do before the button acts. */
+  #button: HTMLElement | undefined;
   readonly #translate: (text: string) => string;
   constructor(root: HTMLElement, translate: (text: string) => string = (text) => text) {
     this.#translate = translate;
@@ -34,9 +36,14 @@ export class ContextMenu {
     this.#doc.defaultView?.addEventListener("resize", this.#dismiss);
     this.#doc.defaultView?.addEventListener("blur", this.#dismiss);
   }
-  open(items: (MenuItem | null)[], place: MenuPlace, focus: HTMLElement, label: string): void {
-    this.close(false);
+  /** Opening the menu again from the same button closes it. */
+  open(items: (MenuItem | null)[], place: MenuPlace, focus: HTMLElement, label: string, button?: HTMLElement): void {
+    const again = button !== undefined && button === this.#button;
+    this.close(again);
+    if (again) return;
     this.#returnFocus = focus;
+    this.#button = button;
+    button?.setAttribute("aria-expanded", "true");
     this.#show(items, place, label, 0);
   }
   #show(items: (MenuItem | null)[], place: MenuPlace, label: string, depth: number, trigger?: HTMLButtonElement): void {
@@ -137,9 +144,12 @@ export class ContextMenu {
     this.#trim(0);
     if (opened && restoreFocus && this.#returnFocus?.isConnected) this.#returnFocus.focus({ preventScroll: true });
     this.#returnFocus = undefined;
+    this.#button?.setAttribute("aria-expanded", "false");
+    this.#button = undefined;
   }
   #outside = (event: Event) => {
-    if (!this.#panels.some(({ panel }) => panel.contains(event.target as Node))) this.close(false);
+    const target = event.target as Node;
+    if (!this.#button?.contains(target) && !this.#panels.some(({ panel }) => panel.contains(target))) this.close(false);
   };
   #dismiss = () => this.close(false);
   dispose(): void {

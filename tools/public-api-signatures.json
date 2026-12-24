@@ -12,7 +12,7 @@
     "export interface CanvasImagesApi { readonly store: ImageStore; bytes(id: string): Uint8Array | undefined; choose(replaceId?: string): void; chooseFill(size: { cx: number; cy: number }, target: (fill: Fill)=> Operation[]): void; insert(file: File, replaceId?: string): Promise<boolean>; setLayout(id: string, width: number, crop: ImageElement[\"crop\"]): void }",
     "export type CanvasKeyName = keyof typeof CANVAS_KEYS",
     "export declare const canvasKeys: KeyTable<\"adjustShape\" | \"bold\" | \"copy\" | \"copyFormat\" | \"cut\" | \"delete\" | \"duplicate\" | \"edit\" | \"escape\" | \"find\" | \"italic\" | \"next\" | \"nextSlide\" | \"nudge\" | \"objectMenu\" | \"pan\" | \"paste\" | \"pasteFormat\" | \"previous\" | \"previousSlide\" | \"redo\" | \"replace\" | \"selectAll\" | \"underline\" | \"undo\">",
-    "export interface CanvasMenuApi { items(): (MenuItem | null)[]; open(place: MenuPlace, options?: { first?: readonly(MenuItem | null)[]; focus?: HTMLElement }): void }",
+    "export interface CanvasMenuApi { items(): (MenuItem | null)[]; open(place: MenuPlace, options?: { first?: readonly(MenuItem | null)[]; focus?: HTMLElement | undefined; button?: HTMLElement }): void }",
     "export interface CanvasMessage { kind: \"info\" | \"error\"; text: string; failure?: { what: string; error: unknown }; action?: { label: string; run: ()=> void } }",
     "export type CanvasMode = { readonly kind: \"select\" }| { readonly kind: \"text\"; readonly elementId: string; readonly cellId?: string; readonly textSlot?: string; readonly selection: { readonly anchor: number; readonly focus: number }; readonly composing: boolean }| { readonly kind: \"crop\" | \"vertices\" | \"custom\"; readonly elementId: string }| { readonly kind: \"draw\" }",
     "export interface CanvasOutputApi { exportPdf(width?: number, onProgress?: (current: number, total: number)=> void): Promise<Uint8Array>; print(options?: PrintOptions): Promise<void>; createPrintDocument(options?: PrintOptions): Promise<string>; renderSlidePng(slideId?: string, width?: number): Promise<Uint8Array>; renderSlidePngs(width?: number, onProgress?: (current: number, total: number)=> void): Promise< { slideId: string; data: Uint8Array }[]>; inspectSlide(slideId?: string): ReturnType<typeof outputSlideInspection>; drawStaticImages: DrawStaticImages }",
@@ -1673,7 +1673,7 @@
     "close(restoreFocus?: boolean): void",
     "constructor(root: HTMLElement, translate?: (text: string)=> string)",
     "dispose(): void",
-    "open(items: (MenuItem | null)[], place: MenuPlace, focus: HTMLElement, label: string): void"
+    "open(items: (MenuItem | null)[], place: MenuPlace, focus: HTMLElement, label: string, button?: HTMLElement): void"
   ],
   "@ptica/canvas#KeyTable": [
     "constructor(keys: Readonly<Record<Name, readonly KeyPress[]>>)",

@@ -923,13 +923,13 @@ export class SlideCanvas {
     this._afterCommit(() => this._openObjectMenu({ x: event.clientX, y: event.clientY }));
   };
 
-  private _openObjectMenu(place: MenuPlace, { first = [], focus }: Parameters<CanvasMenuApi["open"]>[1] = {}): void {
+  private _openObjectMenu(place: MenuPlace, { first = [], focus, button }: Parameters<CanvasMenuApi["open"]>[1] = {}): void {
     const defaults = this._menu.items();
     const { contextMenu } = this._options;
     const items = [...first, ...(typeof contextMenu === "function" ? contextMenu(defaults) : defaults)];
     if (!items.length) return;
     const editing = this._editing && findTextHost(this._canvas, this._editing, this._editingHost);
-    this._contextMenu.open(items, place, focus ?? editing ?? this._canvas, "スライド編集の操作");
+    this._contextMenu.open(items, place, focus ?? editing ?? this._canvas, "スライド編集の操作", button);
   }
 
   private _zoomAt(factor: number, point: { x: number; y: number }): void {
