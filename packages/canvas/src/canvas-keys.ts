@@ -1,5 +1,6 @@
-// Keys on the canvas, handled in one order: a pointer gesture, then a mode, then the format brush, then find and
-// format copying, then Space to pan, then the editing shortcuts. One Escape ends only the innermost state.
+// Keys on the canvas, handled in one order: a pointer gesture, then an adjustment handle that has the focus, then a mode
+// or the format brush, then find and format copying, then Space to pan, then the editing shortcuts. One Escape ends only
+// the innermost state, and stepOut holds the order of the states.
 //
 // handleStateKey runs the steps up to the shortcuts and handleShortcut the shortcuts; a host calls them for keys
 // pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so two
@@ -11,6 +12,7 @@ import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleCanvasShortcut, type ShortcutHost } from "./canvas-shortcuts.ts";
+import { elementBeside } from "./canvas-state.ts";
 import { type CanvasKeyName, canvasKeys } from "./key-table.ts";
 
 /** What the keys use of the canvas. */
@@ -23,6 +25,7 @@ type KeyHost = ShortcutHost &
     | "options"
     | "editing"
     | "disposed"
+    | "shownDeck"
     | "formatCopied"
     | "pointer"
     | "zoom"
@@ -31,7 +34,8 @@ type KeyHost = ShortcutHost &
     | "batch"
     | "afterCommit"
     | "exitMode"
-    | "setFormatBrush"
+    | "stepOut"
+    | "reveal"
     | "copyFormat"
     | "pasteFormat"
     | "openFind"
@@ -44,6 +48,8 @@ type KeyHost = ShortcutHost &
 /** The result of a step: true when it took the key, undefined to pass it on. */
 type Step = (e: KeyboardEvent) => true | undefined;
 
+/** The handles that change the form of a shape or the way of a connector. */
+const ADJUST_HANDLE = '.cx-handles [data-handle^="adjust:"]';
 const target = (e: KeyboardEvent) => e.target as Element | null;
 const isEscape = (e: KeyboardEvent) => canvasKeys.find(e) === "escape";
 /** The shortcuts that edit the selection in place: during drawing they belong to the tool. */
@@ -67,9 +73,10 @@ export class CanvasKeys {
       (e) => this.#handledInside(e),
       (e) => this.#alt(e),
       (e) => this.#gesture(e),
+      (e) => this.#adjustHandle(e),
       (e) => this.#mode(e),
       (e) => this.#cellTab(e),
-      (e) => this.#brush(e),
+      (e) => this.#elementTab(e),
       (e) => this.#findAndFormat(e),
       (e) => this.#field(e),
       (e) => this.#pan(e),
@@ -99,13 +106,13 @@ export class CanvasKeys {
   readonly onCellKeyDown = (e: KeyboardEvent): void => {
     const h = this.#h;
     const shortcut = canvasKeys.find(e);
-    if (e.isComposing || e.keyCode === 229 || !h.editable() || (shortcut !== "nextCell" && shortcut !== "previousCell")) return;
+    if (e.isComposing || e.keyCode === 229 || !h.editable() || (shortcut !== "next" && shortcut !== "previous")) return;
     const selected = h.selectedTable();
     if (!selected) return;
     taken(e);
     const cells = selected.table.cells.toSorted((a, b) => a.row - b.row || a.column - b.column);
     const index = cells.findIndex((c) => c.id === (h.editing?.cellId ?? h.model.cells!.focus));
-    const next = cells[index + (shortcut === "previousCell" ? -1 : 1)];
+    const next = cells[index + (shortcut === "previous" ? -1 : 1)];
     h.batch(() => {
       h.exitMode("text");
       if (next) h.startEditing(selected.table.id, { cellId: next.id });
@@ -139,6 +146,12 @@ export class CanvasKeys {
       taken(e);
       this.#adjustByKey(node.dataset.elementId!, handle.index, e.key, e.shiftKey ? 10 : 1);
       return true;
+    }
+    if (shortcut === "adjustShape" && h.model.mode.kind !== "text") {
+      const first = h.slideElement.querySelector<HTMLElement>(ADJUST_HANDLE);
+      if (!first) return false;
+      first.focus({ preventScroll: true });
+      return taken(e);
     }
     if (shortcut === "objectMenu" && h.surface.contains(e.target as Node)) {
       if (h.editing?.busy || !h.editable()) return true;
@@ -217,30 +230,53 @@ export class CanvasKeys {
     return taken(e);
   }
 
-  /** Escape ends cropping, vertex editing or drawing, and leaves the selection. */
+  /** The adjustment handles, which the arrow keys move: Tab goes to the next one, and Escape or Tab past the last back to the slide. */
+  #adjustHandle(e: KeyboardEvent): true | undefined {
+    const h = this.#h;
+    const handle = target(e)?.closest?.<HTMLElement>(ADJUST_HANDLE);
+    const shortcut = canvasKeys.find(e);
+    if (!handle || !h.slideElement.contains(handle) || (shortcut !== "escape" && shortcut !== "next" && shortcut !== "previous"))
+      return undefined;
+    const handles = [...h.slideElement.querySelectorAll<HTMLElement>(ADJUST_HANDLE)];
+    const next = shortcut === "escape" ? undefined : handles[handles.indexOf(handle) + (shortcut === "next" ? 1 : -1)];
+    (next ?? h.slideElement).focus({ preventScroll: true });
+    return taken(e);
+  }
+
+  /** Escape ends cropping, vertex editing, drawing or the format brush, and leaves the selection. */
   #mode(e: KeyboardEvent): true | undefined {
     const h = this.#h;
     if (!isEscape(e)) return undefined;
-    const { kind } = h.model.mode;
-    if (kind !== "crop" && kind !== "vertices" && kind !== "draw") return undefined;
-    h.exitMode(kind);
+    const { mode, brush } = h.model;
+    if (!brush && mode.kind !== "crop" && mode.kind !== "vertices" && mode.kind !== "draw") return undefined;
+    h.stepOut();
+    return taken(e);
+  }
+
+  /**
+   * Tab on the slide selects the next element, in the order they are drawn, which PowerPoint reads them in. Past the last
+   * one the browser moves the focus out of the canvas.
+   */
+  #elementTab(e: KeyboardEvent): true | undefined {
+    const h = this.#h;
+    const shortcut = canvasKeys.find(e);
+    if ((shortcut !== "next" && shortcut !== "previous") || e.target !== h.slideElement || h.model.mode.kind !== "select") return undefined;
+    const id = elementBeside(h.model, h.shownDeck(), shortcut === "next" ? 1 : -1);
+    if (!id) return undefined;
+    h.batch(() => {
+      h.select([id]);
+      h.reveal([id]);
+    });
     return taken(e);
   }
 
   /** Tab moves between the selected cells when the key comes from outside the slide, as from a host panel. */
   #cellTab(e: KeyboardEvent): true | undefined {
     const shortcut = canvasKeys.find(e);
-    if (shortcut !== "nextCell" && shortcut !== "previousCell") return undefined;
+    if (shortcut !== "next" && shortcut !== "previous") return undefined;
     if (!this.#h.model.cells || target(e)?.closest?.("input, textarea, select, button, summary")) return undefined;
     this.onCellKeyDown(e);
     return true;
-  }
-
-  #brush(e: KeyboardEvent): true | undefined {
-    const h = this.#h;
-    if (!isEscape(e) || !h.model.brush) return undefined;
-    h.setFormatBrush(null);
-    return taken(e);
   }
 
   /** Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format, also while editing text. */

@@ -293,7 +293,8 @@ for (const theme of Object.keys(THEMES))
           if (element.closest(".cx-slide, .cx-handles")) return;
           const seen = window as unknown as { seenFocus?: Set<Element> };
           seen.seenFocus ??= new Set();
-          if (seen.seenFocus.has(element)) return "end";
+          // Tab goes over the elements of the slide while the focus stays on the slide.
+          if (seen.seenFocus.has(element)) return element.matches(".pg-canvas") ? undefined : "end";
           seen.seenFocus.add(element);
           const kind = [element.localName, element.getAttribute("type"), element.getAttribute("role"), element.getAttribute("aria-pressed")]
             .filter(Boolean)

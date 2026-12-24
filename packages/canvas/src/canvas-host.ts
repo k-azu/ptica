@@ -109,6 +109,10 @@ export interface CanvasHost {
   select(ids: readonly string[]): void;
   selectCells(range: CellRange | null): void;
   selectSlide(index: number): void;
+  /** Takes the one step back that Escape takes. */
+  stepOut(): void;
+  /** Scrolls no further than it takes to show the elements. */
+  reveal(ids: readonly string[]): void;
   exitMode(kind?: ModeState["kind"]): void;
   startEditing(id: string, options?: { point?: { x: number; y: number }; cellId?: string; textSlot?: string }): void;
   startCropping(id: string): void;

@@ -360,6 +360,14 @@ body.vscode-reduce-motion .pg-theme {
     0 0 0 calc(2 * var(--line)) var(--pg-mark-halo),
     inset 0 0 0 calc(2 * var(--line)) var(--pg-mark-halo);
 }
+/* An adjustment handle that the arrow keys move. The mark shows the focus, since the area around it is not drawn. */
+.pg-overlay [data-handle]:focus-visible {
+  outline: none;
+}
+.pg-overlay [data-handle]:focus-visible > .cx-mark {
+  outline: calc(2 * var(--cx-handle-unit)) solid var(--pg-accent);
+  outline-offset: calc(2 * var(--cx-handle-unit));
+}
 .pg-canvas [contenteditable="true"] {
   user-select: text;
   cursor: text;

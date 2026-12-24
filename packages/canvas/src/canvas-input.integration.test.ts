@@ -751,3 +751,84 @@ describe("what an undo or a redo shows", () => {
     expect(canvas.state).toMatchObject({ mode: { kind: "text", elementId: "t" }, selection: ["t"] });
   });
 });
+
+describe("keys on what is selected", () => {
+  const down = (target: Element, name: string, held: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...held });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const tableCells = (canvas: SlideCanvas) => (locateElement(canvas.editor.deck, "tbl")!.element as TableElement).cells;
+
+  it("selects the next and the previous element with Tab, and leaves the slide past the last one", () => {
+    const { canvas, slide } = mount();
+    const seen = [];
+    while (down(slide, "Tab")) seen.push(canvas.state.selection.join());
+    expect(seen).toEqual(["img", "t", "s", "tbl", "c"]);
+    expect(canvas.state.selection).toEqual(["c"]);
+    expect(down(slide, "Tab", { shiftKey: true })).toBe(true);
+    expect(canvas.state.selection).toEqual(["tbl"]);
+    canvas.select(["img"]);
+    expect(down(slide, "Tab", { shiftKey: true })).toBe(false);
+    // No handle is between the elements.
+    expect([...slide.querySelectorAll("[data-handle]")].every((node) => (node as HTMLElement).tabIndex === -1)).toBe(true);
+  });
+
+  it("goes from cell to cell with the arrows, extends with Shift, and never moves the table", () => {
+    const { canvas, slide, editor } = mount();
+    const [a, b, , d] = tableCells(canvas).map((cell) => cell.id);
+    canvas.selectCells({ tableId: "tbl", anchor: a!, focus: a! });
+    const before = editor.deck;
+    expect(down(slide, "ArrowRight")).toBe(true);
+    expect(canvas.state.cells).toMatchObject({ anchor: b, focus: b });
+    down(slide, "ArrowRight");
+    expect(canvas.state.cells).toMatchObject({ anchor: b, focus: b });
+    down(slide, "ArrowDown", { shiftKey: true });
+    expect(canvas.state.cells).toMatchObject({ anchor: b, focus: d });
+    down(slide, "ArrowLeft", { shiftKey: true });
+    expect(canvas.state.cells!.anchor).toBe(b);
+    expect(editor.deck).toBe(before);
+    // Without a selected cell the arrows move the table.
+    canvas.select(["tbl"]);
+    down(slide, "ArrowRight");
+    expect(locateElement(editor.deck, "tbl")!.element.frame.x).toBeGreaterThan(2000000);
+  });
+
+  it("edits a cell with Enter or by typing, and goes back one step with each Escape", () => {
+    const { canvas, slide } = mount();
+    const cell = tableCells(canvas)[1]!.id;
+    for (const name of ["Enter", "x"]) {
+      canvas.selectCells({ tableId: "tbl", anchor: cell, focus: cell });
+      // The key of a character goes on to the text, and Enter does not.
+      expect(down(slide, name)).toBe(name === "Enter");
+      expect(canvas.state.mode).toMatchObject({ kind: "text", elementId: "tbl", cellId: cell });
+      down(slide.querySelector('[contenteditable="true"]')!, "Escape");
+      expect([canvas.state.mode.kind, canvas.state.cells?.focus]).toEqual(["select", cell]);
+      down(slide, "Escape");
+      expect([canvas.state.cells, canvas.state.selection]).toEqual([null, ["tbl"]]);
+      down(slide, "Escape");
+      expect(canvas.state.selection).toEqual([]);
+    }
+  });
+
+  it("goes to the adjustment handles with Shift+F2, and back to the slide", () => {
+    const { canvas, slide, editor } = mount();
+    canvas.select(["s"]);
+    slide.focus();
+    expect(down(slide, "F2", { shiftKey: true })).toBe(true);
+    const handle = () => document.activeElement as HTMLElement;
+    expect(handle().dataset.handle).toBe("adjust:1");
+    const x = locateElement(editor.deck, "s")!.element.frame.x;
+    down(handle(), "ArrowRight");
+    expect(locateElement(editor.deck, "s")!.element.frame.x).not.toBe(x);
+    expect(handle().dataset.handle).toBe("adjust:1");
+    down(handle(), "Escape");
+    expect([document.activeElement === slide, canvas.state.selection]).toEqual([true, ["s"]]);
+    down(slide, "F2", { shiftKey: true });
+    expect(down(handle(), "Tab")).toBe(true);
+    expect(document.activeElement).toBe(slide);
+    // An element without such a handle leaves the key alone.
+    canvas.select(["img"]);
+    expect(down(slide, "F2", { shiftKey: true })).toBe(false);
+  });
+});

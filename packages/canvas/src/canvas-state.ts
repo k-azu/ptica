@@ -265,6 +265,39 @@ export function exitMode(model: CanvasModel, kind?: ModeState["kind"]): CanvasMo
   return { ...model, mode: SELECT_MODE };
 }
 
+/** The group that all selected elements are in, inside which the person works. undefined on the slide itself. */
+export function openGroup(model: CanvasModel): string | undefined {
+  const { ids, parents } = model.elements;
+  const group = ids.length ? parents.get(ids[0]!) : undefined;
+  return group !== undefined && ids.every((id) => parents.get(id) === group) ? group : undefined;
+}
+
+/** The visible elements beside the selected ones, in drawing order: those of the open group, or those of the slide. */
+function siblingIds(model: CanvasModel, deck: Deck): string[] {
+  const { visible, parents } = slideElements(deck, deck.slides[model.slideIndex]);
+  const group = openGroup(model);
+  return [...visible.keys()].filter((id) => parents.get(id) === group);
+}
+
+/** The element that Tab selects after the selected ones, or Shift+Tab before them. undefined past the last or first one. */
+export function elementBeside(model: CanvasModel, deck: Deck, direction: 1 | -1): string | undefined {
+  const siblings = siblingIds(model, deck);
+  const selected = siblings.flatMap((id, i) => (model.elements.ids.includes(id) ? [i] : []));
+  if (!selected.length) return siblings.at(direction > 0 ? 0 : -1);
+  return direction > 0 ? siblings[selected.at(-1)! + 1] : selected[0]! > 0 ? siblings[selected[0]! - 1] : undefined;
+}
+
+/**
+ * One step back, as Escape takes: out of a mode, such as editing the text of a cell; out of the format brush; from cells
+ * to their table; from elements in a group to the group; from elements to nothing.
+ */
+export function stepOut(model: CanvasModel, deck: Deck): CanvasModel {
+  if (model.mode.kind !== "select") return exitMode(model);
+  if (model.brush) return setBrush(model, null);
+  if (model.cells) return selectCells(model, deck, null);
+  return selectElements(model, deck, [...new Set(model.elements.parents.values())]);
+}
+
 interface SlideSelectOptions {
   toggle?: boolean;
   range?: boolean;

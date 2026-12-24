@@ -10,7 +10,7 @@ import {
   type TableElement,
 } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
-import { type DragLabels, DragSession, type HandleId, tableSelectionRange } from "./index.ts";
+import { type DragLabels, DragSession, type HandleId, neighborCell, tableSelectionRange } from "./index.ts";
 
 const dragLabels: DragLabels = {
   move: "Move",
@@ -96,6 +96,13 @@ it("rejects coordinates that are not numbers and a row that does not exist, and 
   const t = e.deck.slides[0]!.elements[0] as TableElement;
   expect(tableSelectionRange(t, "t.r0c0", "t.r0c2")).toEqual({ row: 0, column: 0, rowSpan: 2, columnSpan: 3 });
   expect(tableSelectionRange(t, "missing", "t.r0c2")).toBeUndefined();
+  // Merged cells count as one, from every side, and nothing is past the edge.
+  expect(neighborCell(t, "t.r0c0", 1, 0)).toBe("t.r0c1");
+  expect(neighborCell(t, "t.r0c1", 1, 0)).toBe("t.r0c2");
+  expect(neighborCell(t, "t.r1c2", -1, 0)).toBe("t.r0c1");
+  expect(neighborCell(t, "t.r0c1", 0, 1)).toBeUndefined();
+  expect(neighborCell(t, "t.r0c0", 0, 1)).toBe("t.r1c0");
+  expect(neighborCell(t, "missing", 0, 1)).toBeUndefined();
 });
 
 it("回転・反転した図形の調整をプレビューし、確定だけを一度のUndoにする", async () => {

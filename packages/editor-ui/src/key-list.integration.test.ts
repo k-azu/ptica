@@ -11,6 +11,7 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
+  groupElements,
 } from "@ptica/extension-office/model";
 import { officeEditorExtension } from "@ptica/extension-office/ui";
 import { afterEach, expect, it, vi } from "vitest";
@@ -44,6 +45,7 @@ function sample() {
       createShape(`${id}-shape`, "rect", frame),
       createTextBox(`${id}-text`, frame, createTextBody([listed])),
       createTable(`${id}-table`, frame, 1, 3),
+      createShape(`${id}-round`, "roundRect", frame),
     ]),
   );
   return deck;
@@ -85,12 +87,21 @@ const PLACES: Record<string, () => Element> = {
     return root.querySelector(".pg-find input")!;
   },
   選んだもの: () => {
-    ui!.canvas.select(["s2-shape"]);
+    // In the middle of the slide, where Tab finds an element on both sides.
+    ui!.canvas.select(["s2-text"]);
     ui!.canvas.copyFormat("sticky");
     return surface();
   },
-  テキスト: () => {
+  "テキスト、表のセル": () => {
     ui!.canvas.select(["s2-text"]);
+    return surface();
+  },
+  グループ: () => {
+    ui!.canvas.editStructure(() => groupElements(ui!.canvas.editor.deck, ["s2-shape", "s2-text"], "group"), { label: "グループ化" });
+    return surface();
+  },
+  形を変えられる図形: () => {
+    ui!.canvas.select(["s2-round"]);
     return surface();
   },
   表のセル: () => {
@@ -185,7 +196,7 @@ it("opens from the footer and with Ctrl+/ also from a field, keeps the keys to i
   expect(lines()[0]!.rows[0]).toEqual({ keys: ["Ctrl+Z", "Ctrl+Shift+Z"], text: "元に戻す、やり直す" });
   ui!.canvas.select(["s2-shape"]);
   press(dialog()!.querySelector("h2")!, { key: "Delete" });
-  expect(ui!.canvas.editor.deck.slides[1]!.elements).toHaveLength(3);
+  expect(ui!.canvas.editor.deck.slides[1]!.elements).toHaveLength(4);
   expect(press(dialog()!, { key: "/", mod: true })).toBe(true);
   expect(dialog()).toBeNull();
   for (const target of [PLACES.検索の窓!(), editText(), root.querySelector(".pg-inspector input, .pg-inspector select")!]) {

@@ -541,6 +541,8 @@ export class SlideCanvas {
       select: (ids) => this.select([...ids]),
       selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
       selectSlide: (index) => this.selectSlide(index),
+      stepOut: () => this._update(canvasState.stepOut),
+      reveal: (ids) => this._reveal(ids),
       exitMode: (kind) => this.exitMode(kind),
       startEditing: (id, startOptions) => this.startEditing(id, startOptions),
       startCropping: (id) => this.startCropping(id),
@@ -2127,7 +2129,7 @@ export class SlideCanvas {
     if (mode.kind === "custom") return "グラフを操作中：Esc で編集に戻る";
     if (this._pointer.reconnecting) return "つなぎ直す：つなぐ図形の上で離す　Esc でやめる";
     if (brush) return `書式のコピー：貼り付ける${brush === "once" ? "ものを押す" : "ものを続けて押す"}　Esc でやめる`;
-    if (elements.parents.size) return "グループの中：Esc で選択を外す";
+    if (elements.parents.size) return "グループの中：Esc でグループに戻る";
     return "";
   }
 

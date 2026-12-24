@@ -17,16 +17,19 @@ import { describe, expect, it } from "vitest";
 import {
   type CanvasDecks,
   type CanvasModel,
+  elementBeside,
   enterMode,
   exitMode,
   initialModel,
   normalize,
   openDocument,
+  openGroup,
   selectCells,
   selectElements,
   selectSlide,
   setBrush,
   slideElements,
+  stepOut,
 } from "./canvas-state.ts";
 
 const text = (value: string) => createTextBody([createParagraph([createTextRun(value)])]);
@@ -279,5 +282,57 @@ describe("random sequences of transitions and document changes", () => {
       }
       checkInvariants(editor, model);
     }
+  });
+});
+
+describe("stepping out and to the element beside", () => {
+  it("goes back one step at a time: text, cell, table, nothing", () => {
+    const editor = sampleEditor();
+    const table = editor.deck.slides[0]!.elements[2]!;
+    const cellId = table.type === "table" ? table.cells[1]!.id : "";
+    let model = step(editor, initialModel(editor.deck), (m, deck) => enterMode(m, deck, { kind: "text", elementId: "table", cellId }));
+    model = step(editor, model, (m) => setBrush(m, "sticky"));
+    const seen = [];
+    for (let i = 0; i < 6; i++) {
+      seen.push([model.mode.kind, model.brush, model.cells?.focus ?? null, model.elements.ids.join()]);
+      model = step(editor, model, stepOut);
+    }
+    expect(seen).toEqual([
+      ["text", "sticky", cellId, "table"],
+      ["select", "sticky", cellId, "table"],
+      ["select", null, cellId, "table"],
+      ["select", null, null, "table"],
+      ["select", null, null, ""],
+      ["select", null, null, ""],
+    ]);
+    expect(stepOut(model, editor.deck)).toBe(model);
+  });
+
+  it("goes from a child to its group, whatever the depth", () => {
+    const deck = createDeck();
+    const inner = createGroup("inner", [
+      createShape("a", "rect", createFrame(0, 0, 10, 10)),
+      createShape("b", "rect", createFrame(0, 0, 10, 10)),
+    ]);
+    deck.slides.push(createSlide("A", [createGroup("outer", [inner, createShape("c", "rect", createFrame(0, 0, 10, 10))])]));
+    const editor = new Editor(deck);
+    let model = step(editor, initialModel(deck), (m, d) => selectElements(m, d, ["a", "b"]));
+    expect(openGroup(model)).toBe("inner");
+    model = step(editor, model, stepOut);
+    expect([model.elements.ids, openGroup(model)]).toEqual([["inner"], "outer"]);
+    model = step(editor, model, stepOut);
+    expect([model.elements.ids, openGroup(model)]).toEqual([["outer"], undefined]);
+    expect(step(editor, model, stepOut).elements.ids).toEqual([]);
+  });
+
+  it("finds the next element among those beside the selected ones, and none past the last", () => {
+    const editor = sampleEditor();
+    const beside = (ids: string[], direction: 1 | -1) =>
+      elementBeside(selectElements(initialModel(editor.deck), editor.deck, ids), editor.deck, direction);
+    expect([beside([], 1), beside([], -1)]).toEqual(["img", "g"]);
+    expect([beside(["img"], 1), beside(["img"], -1)]).toEqual(["t", undefined]);
+    expect([beside(["g"], 1), beside(["g"], -1)]).toEqual([undefined, "table"]);
+    expect([beside(["img", "t"], 1), beside(["t", "table"], -1)]).toEqual(["table", "img"]);
+    expect([beside(["g1"], 1), beside(["g2"], 1), beside(["g1"], -1)]).toEqual(["g2", undefined, undefined]);
   });
 });

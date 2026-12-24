@@ -158,6 +158,8 @@ class HandleHost {
   add({ id, label, cursor, at, out = { x: 0, y: 0 }, half = units(AREA / 2), mark, size = MARK, round = false }: HandleShape) {
     const button = this.#doc.createElement("button");
     button.type = "button";
+    // Tab goes from element to element, not through their handles.
+    button.tabIndex = -1;
     button.setAttribute("aria-label", label);
     button.title = label;
     button.dataset.elementId = this.node.dataset.elementId!;

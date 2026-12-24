@@ -22,7 +22,7 @@ it("finds the command of a key press with Ctrl or ⌘, and none with Alt or with
   expect(canvasKey("c", { ctrl: true })).toBe("copy");
   expect([canvasKey("Delete"), canvasKey("Backspace"), canvasKey("Delete", { shift: true })]).toEqual(["delete", "delete", "delete"]);
   expect(canvasKey("Delete", { ctrl: true })).toBeUndefined();
-  expect([canvasKey("Tab"), canvasKey("Tab", { shift: true })]).toEqual(["nextCell", "previousCell"]);
+  expect([canvasKey("Tab"), canvasKey("Tab", { shift: true })]).toEqual(["next", "previous"]);
 });
 
 it("gives a key its own meaning in text", () => {

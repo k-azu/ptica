@@ -471,6 +471,7 @@
     "fitHandles",
     "formatHandle",
     "frameTransform",
+    "neighborCell",
     "parseHandle",
     "tableSelectionRange"
   ],
