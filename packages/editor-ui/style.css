@@ -2765,6 +2765,15 @@ body {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+  .pg-chevron {
+    color: ButtonText;
+  }
+  .ptica-editor input[type="range"]::-webkit-slider-runnable-track {
+    background: ButtonText;
+  }
+  .ptica-editor input[type="range"]::-moz-range-track {
+    background: ButtonText;
+  }
 }
 
 /* The color popover */
