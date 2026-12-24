@@ -34,7 +34,7 @@ export async function chooseFillKind(field: HTMLElement, kind: string): Promise<
 
 /** Asks for a file for the bullets of the selected text, from the choices of the bullets in the panel. */
 export async function askForBulletImage(root: ParentNode): Promise<void> {
-  const popover = openPopover(root.querySelector<HTMLElement>('.pg-properties [aria-label="記号と番号を選ぶ"]')!);
+  const popover = openPopover(root.querySelector<HTMLElement>('.pg-properties [aria-label="記号の種類・色・開始番号"]')!);
   popover.querySelector<HTMLElement>('[role="radio"][aria-label="画像"]')!.click();
   await nextFrame();
   [...popover.querySelectorAll("button")].find((button) => button.textContent === "画像を選ぶ")!.click();

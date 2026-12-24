@@ -201,10 +201,10 @@ it("has the settings that few need in folds, and none that nothing on the screen
 it("chooses the kind of a bullet by its icon, and its level beside it", async () => {
   const panel = setup();
   ui.canvas.select(["a"]);
-  section(panel, "paragraph").querySelector<HTMLButtonElement>('[role="radio"][aria-label="番号の箇条書き"]')!.click();
+  section(panel, "paragraph").querySelector<HTMLButtonElement>('[role="radio"][aria-label="番号"]')!.click();
   await frame();
   expect(element("a").text!.paragraphs[0]!.bullet.kind).toBe("number");
-  section(panel, "paragraph").querySelector<HTMLButtonElement>('[aria-label="箇条書きの階層を下げる"]')!.click();
+  section(panel, "paragraph").querySelector<HTMLButtonElement>('[aria-label="段を下げる"]')!.click();
   await frame();
   expect(element("a").text!.paragraphs[0]!.level).toBe(1);
 });
@@ -305,7 +305,7 @@ it("offers in each editor the fonts of its own host, also after one of them gets
     const theme = ["+major", "+minor"];
     await expectChoices(first.root, [...theme, "Arial"]);
     await expectChoices(second.root, [...theme, "Courier New"]);
-    openPopover(first.root.querySelector<HTMLElement>('[aria-label="記号と番号を選ぶ"]')!);
+    openPopover(first.root.querySelector<HTMLElement>('[aria-label="記号の種類・色・開始番号"]')!);
     const ofBullet = first.root.querySelector<HTMLSelectElement>('[aria-label="箇条書きのフォント"]')!;
     await vi.waitFor(() => expect([...ofBullet.options].map((option) => option.value)).toEqual(["", ...theme, "Arial"]));
     press(ofBullet, "Escape");

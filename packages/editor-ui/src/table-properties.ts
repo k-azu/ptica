@@ -126,19 +126,19 @@ export function cellFills(canvas: SlideCanvas, table: TableElement): Fill[] {
 
 /**
  * The border buttons in the order they are laid out, five to a row like the borders menu of Google Sheets: groups of
- * edges first, then single sides and 罫線なし, which removes every line like PowerPoint's No Border.
+ * edges first, then single sides and なし, which removes every line like PowerPoint's No Border.
  */
 const TABLE_BORDER_BUTTONS: readonly { target: TableBorderTarget | "none"; icon: PropertyIconName; label: string }[] = [
   { target: "all", icon: "borderAll", label: "格子" },
   { target: "outside", icon: "borderOutside", label: "外枠" },
   { target: "inside", icon: "borderInside", label: "内側" },
-  { target: "insideHorizontal", icon: "borderInsideHorizontal", label: "横罫線（内側）" },
-  { target: "insideVertical", icon: "borderInsideVertical", label: "縦罫線（内側）" },
-  { target: "top", icon: "borderTop", label: "上罫線" },
-  { target: "bottom", icon: "borderBottom", label: "下罫線" },
-  { target: "left", icon: "borderLeft", label: "左罫線" },
-  { target: "right", icon: "borderRight", label: "右罫線" },
-  { target: "none", icon: "borderNone", label: "罫線なし" },
+  { target: "insideHorizontal", icon: "borderInsideHorizontal", label: "内側の横" },
+  { target: "insideVertical", icon: "borderInsideVertical", label: "内側の縦" },
+  { target: "top", icon: "borderTop", label: "上" },
+  { target: "bottom", icon: "borderBottom", label: "下" },
+  { target: "left", icon: "borderLeft", label: "左" },
+  { target: "right", icon: "borderRight", label: "右" },
+  { target: "none", icon: "borderNone", label: "なし" },
 ];
 
 type TableLine = Extract<TableBorder, { kind: "solid" }>;

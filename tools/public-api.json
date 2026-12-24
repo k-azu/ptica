@@ -1,5 +1,6 @@
 {
   "@ptica/canvas": [
+    "COMMAND_NAMES",
     "CanvasCellRange",
     "CanvasChange",
     "CanvasClipboardApi",

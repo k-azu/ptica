@@ -45,10 +45,10 @@ test("authoring-check", async ({ context }) => {
   await pressOnSlide(page, "Control+d");
   const ids = (await deck()).slides[slideIndex]!.elements.map((e) => e.id);
   await select(ids);
-  await click("左端に揃える");
+  await click("左にそろえる");
   assert.equal(new Set((await deck()).slides[slideIndex]!.elements.map((e) => e.frame.x)).size, 1);
   await (await panelField(page, "そろえる")).selectOption("slide");
-  await click("左端に揃える");
+  await click("左にそろえる");
   assert.ok(
     (await deck()).slides[slideIndex]!.elements.every((e) => e.frame.x === 0),
     "複数選択もスライドの端に揃えられる",

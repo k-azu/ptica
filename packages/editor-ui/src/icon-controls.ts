@@ -286,7 +286,7 @@ export const TEXT_ALIGN_ITEMS = {
   justify: { icon: "textJustify", label: "両端揃え" },
 } as const;
 export const TEXT_ANCHOR_ITEMS = {
-  top: { icon: "anchorTop", label: "上端揃え" },
-  middle: { icon: "anchorMiddle", label: "縦中央揃え" },
-  bottom: { icon: "anchorBottom", label: "下端揃え" },
+  top: { icon: "anchorTop", label: "上に寄せる" },
+  middle: { icon: "anchorMiddle", label: "上下の中央" },
+  bottom: { icon: "anchorBottom", label: "下に寄せる" },
 } as const;

@@ -87,8 +87,8 @@ test("bullet-options-check", async ({ context }) => {
     // Lets the panel apply the value that Enter commits before the check reads the canvas.
     await page.waitForTimeout(60);
   };
-  await page.locator(".pg-properties").getByRole("radio", { name: "番号の箇条書き", exact: true }).click();
-  const choices = await openFields(page, "記号と番号を選ぶ");
+  await page.locator(".pg-properties").getByRole("radio", { name: "番号", exact: true }).click();
+  const choices = await openFields(page, "記号の種類・色・開始番号");
   await choices.getByRole("radio", { name: "i.", exact: true }).click();
   await change("始めの番号", "4");
   assert.deepEqual(await page.locator('.pg-canvas [data-element-id="t"] .cx-bullet').allTextContents(), ["iv.", "v.", "vi.", "vii."]);
@@ -99,8 +99,8 @@ test("bullet-options-check", async ({ context }) => {
   await change("1行目の位置(cm)", "0.5");
   await change("段落前の間隔", "6");
   assert.equal(getTextBody(await state(), "t").paragraphs[0]!.indent, -252000);
-  await page.locator(".pg-properties").getByRole("radio", { name: "記号の箇条書き", exact: true }).click();
-  await openFields(page, "記号と番号を選ぶ");
+  await page.locator(".pg-properties").getByRole("radio", { name: "記号", exact: true }).click();
+  await openFields(page, "記号の種類・色・開始番号");
   await choices.getByRole("radio", { name: "✓", exact: true }).click();
   assert.deepEqual(await page.locator('.pg-canvas [data-element-id="t"] .cx-bullet').allTextContents(), ["✓", "✓", "✓", "✓"]);
   const picker = page.waitForEvent("filechooser");

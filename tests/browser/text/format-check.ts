@@ -75,7 +75,7 @@ test("format-check", async ({ context }) => {
   await page.keyboard.press("Escape");
   const before = JSON.stringify(await table());
   await setEditorProperty(page, "行間", "150");
-  await page.locator(".pg-properties").getByRole("radio", { name: "番号の箇条書き", exact: true }).click();
+  await page.locator(".pg-properties").getByRole("radio", { name: "番号", exact: true }).click();
   assert.equal((await table()).cells[0]!.text.paragraphs[0]!.lineSpacing.value, 150000);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.equal((await table()).cells[0]!.text.paragraphs[0]!.lineSpacing.value, 150000);

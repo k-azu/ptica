@@ -1,6 +1,6 @@
 // The check of the shown slide for texts that overflow and the like. The footer counts the texts, and the format panel
 // lists everything.
-import type { SlideCanvas } from "@ptica/canvas";
+import { COMMAND_NAMES, type SlideCanvas } from "@ptica/canvas";
 import { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssueOptions, scanSlideIssues } from "@ptica/core";
 import { type Deck, fitTableRows, locateElement } from "@ptica/core/app-api";
 import { themedDeck } from "@ptica/core/engine";
@@ -30,7 +30,7 @@ export const FIX_NAMES = {
   "move-inside": "スライドの中へ移動",
   "restore-ratio": "縦横比を戻す",
   "standard-line-spacing": "行間を標準に戻す",
-  "fit-rows": "高さを中身に合わせる",
+  "fit-rows": COMMAND_NAMES["fit-rows"],
   "expand-frame": "枠を広げる",
   "shrink-text": "文字を縮める",
 } as const satisfies Record<IssueFix["code"], string>;

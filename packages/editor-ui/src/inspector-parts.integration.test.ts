@@ -537,7 +537,7 @@ it("leaves the focus in the edited text on a press on a button, a choice or a se
     return event.defaultPrevented;
   };
   const panel = root.querySelector<HTMLElement>(".pg-properties")!;
-  expect(mousedown(panel.querySelector('[role="radio"][aria-label="記号の箇条書き"]')!)).toBe(true);
+  expect(mousedown(panel.querySelector('[role="radio"][aria-label="記号"]')!)).toBe(true);
   expect(mousedown(panel.querySelector(".pg-section-head")!)).toBe(true);
   expect(mousedown(panel.querySelector("details > summary")!)).toBe(true);
   // A field needs the focus.
@@ -549,7 +549,7 @@ it("leaves the focus in the edited text on a press on a button, a choice or a se
   // Without edited text, the focus moves as usual.
   ui!.canvas.exitMode("text");
   ui!.canvas.select(["a"]);
-  expect(mousedown(root.querySelector('.pg-properties [role="radio"][aria-label="記号の箇条書き"]')!)).toBe(false);
+  expect(mousedown(root.querySelector('.pg-properties [role="radio"][aria-label="記号"]')!)).toBe(false);
 });
 
 it("goes on editing the text while its paragraphs and its box change", async () => {
@@ -561,16 +561,16 @@ it("goes on editing the text while its paragraphs and its box change", async () 
   ui.canvas.startEditing("a");
   await frame();
   const shape = () => locateElement(ui!.canvas.editor.deck, "a")!.element as ShapeElement;
-  field("記号の箇条書き").click();
+  field("記号").click();
   await frame();
-  field("箇条書きの階層を下げる").click();
+  field("段を下げる").click();
   await frame();
   expect(shape().text!.paragraphs[0]!.level).toBe(1);
   await setField(field<HTMLSelectElement>("自動調整"), "resizeShape");
   await setField(field<HTMLSelectElement>("文字の向き"), "eaVert");
   document.querySelector<HTMLElement>('.pg-bubble [aria-label="箇条書き"]')!.click();
   await frame();
-  document.querySelector<HTMLElement>('.pg-bubble-popover [aria-label="箇条書きの階層を上げる"]')!.click();
+  document.querySelector<HTMLElement>('.pg-bubble-popover [aria-label="段を上げる"]')!.click();
   await frame();
   expect(shape().text).toMatchObject({ autofit: { kind: "resizeShape" }, vertical: "eaVert", paragraphs: [{ level: 0 }] });
   expect(ui.canvas.state.mode).toMatchObject({ kind: "text" });

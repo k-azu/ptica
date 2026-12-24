@@ -5,7 +5,7 @@ import type { TableElement } from "@ptica/extension-office/model";
 import { strFromU8, unzipSync } from "fflate";
 import { deck } from "../../../packages/ooxml/examples/table-deck.ts";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
-import { clickEditorButton, clickTableAction, panelField, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, clickTableAction, openSection, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -184,7 +184,8 @@ test("table-check", async ({ context }) => {
   await setEditorProperty(page, "セルの塗りの色", "#abcdef");
   assert.deepEqual((await state()).cells[0]!.fill, { kind: "solid", color: { kind: "rgb", value: "ABCDEF" } });
   await setEditorProperty(page, "文字の大きさ(pt)", "16");
-  await (await panelField(page, "縦中央揃え")).click();
+  await openSection(page, "paragraph");
+  await page.locator('.pg-properties [data-section="paragraph"]').getByRole("radio", { name: "上下の中央", exact: true }).click();
   table = await state();
   assert.equal(table.cells[0]!.text.anchor, "middle");
   assert.equal(table.cells[0]!.text.paragraphs[0]!.inlines[0]!.style.size, 1600);

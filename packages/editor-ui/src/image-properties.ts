@@ -1,5 +1,5 @@
 // The picture of an image: which one, how it fills its frame, and the shape it is cut to.
-import { editFailed, type SlideCanvas } from "@ptica/canvas";
+import { COMMAND_NAMES, editFailed, type SlideCanvas } from "@ptica/canvas";
 import { fitImage, type ImageElement, locateElement, type PresetGeometry } from "@ptica/core/engine";
 import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
@@ -21,18 +21,20 @@ export function imageFields(parent: HTMLElement, canvas: SlideCanvas, image: Ima
   const cropping = mode.kind === "crop" && mode.elementId === id;
   const fields = new PropertyFields(parent);
   fields.row("", () => {
-    fields.button("差し替え", () => canvas.images.choose(id), "image").setAttribute("aria-label", "画像を差し替え");
+    fields.button("差し替え", () => canvas.images.choose(id), "image").setAttribute("aria-label", COMMAND_NAMES["replace-image"]);
     fields.button(cropping ? "切り抜きを終了" : "切り抜き", () => {
       if (cropping) canvas.exitMode("crop");
       else canvas.startCropping(id);
     });
   });
   fields.row("枠に", () => {
-    for (const [text, label, mode] of [
-      ["全体を表示", "画像全体を表示", "contain"],
-      ["いっぱいに", "枠いっぱいに表示", "cover"],
-    ] as const)
+    for (const [text, mode] of [
+      ["全体を表示", "contain"],
+      ["いっぱいに", "cover"],
+    ] as const) {
+      const label = COMMAND_NAMES[`${mode}-image`];
       fields.button(text, () => edit((deck) => fitImage(deck, id, mode), label)).setAttribute("aria-label", label);
+    }
   });
   const shapes = canvas.editor.drawingCapabilities.geometries === "full" ? OFFICE_IMAGE_SHAPES : IMAGE_SHAPES;
   fields.select("imageGeometry", "切り抜く形", shapes, image.geometry ?? "rect", {

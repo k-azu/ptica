@@ -102,11 +102,11 @@ test("bullet-spacing-check", async ({ context }) => {
   assert.equal(auto.indent, -points(22.5));
   await page.keyboard.type("Automatic bullet");
   await select("panel");
-  await page.locator(".pg-properties").getByRole("radio", { name: "記号の箇条書き", exact: true }).click();
+  await page.locator(".pg-properties").getByRole("radio", { name: "記号", exact: true }).click();
   await settle();
   const panel = getTextBody(await state(), "panel").paragraphs[0]!;
   assert.deepEqual([panel.marginLeft, panel.indent, panel.bullet], [auto.marginLeft, auto.indent, auto.bullet]);
-  const choices = await openFields(page, "記号と番号を選ぶ");
+  const choices = await openFields(page, "記号の種類・色・開始番号");
   const circle = choices.getByRole("radio", { name: "●", exact: true });
   await circle.click();
   await settle();
@@ -197,7 +197,7 @@ test("bullet-spacing-check", async ({ context }) => {
   assert.equal(getTextBody(await state(), "panel").paragraphs[0]!.indent, -points(6), "手動の位置指定を自動調整しない");
   assert.equal(await adjust.count(), 0, "手動の位置指定で独自の間隔調整を要求しない");
   const beforeNone = await state();
-  await page.locator(".pg-properties").getByRole("radio", { name: "箇条書きなし", exact: true }).click();
+  await page.locator(".pg-properties").getByRole("radio", { name: "なし", exact: true }).click();
   await settle();
   const plain = getTextBody(await state(), "panel").paragraphs[0]!;
   assert.deepEqual([plain.marginLeft, plain.indent, plain.level], [points(18), 0, 0]);

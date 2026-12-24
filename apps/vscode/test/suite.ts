@@ -993,7 +993,7 @@ export async function run(): Promise<void> {
     await keyboard.press("Control+Shift+z");
     assert.ok((await readShape()).text!.paragraphs[0]!.inlines.every((i) => i.style.underline === "single"));
     const beforeList = await readShape();
-    await frame.getByRole("radio", { name: "記号の箇条書き", exact: true }).click();
+    await frame.getByRole("radio", { name: "記号", exact: true }).click();
     await frame.locator('[contenteditable="true"]').focus();
     await keyboard.press("Control+Home");
     await keyboard.press("Tab");

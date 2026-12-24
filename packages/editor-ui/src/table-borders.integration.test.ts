@@ -44,7 +44,7 @@ async function draw(scope: ParentNode, label: string) {
 }
 const pressed = (scope: ParentNode) =>
   [...scope.querySelectorAll('[aria-label="罫線の位置"] [aria-pressed="true"]')].map((b) => b.getAttribute("aria-label"));
-const ALL_TARGETS = ["格子", "外枠", "内側", "横罫線（内側）", "縦罫線（内側）", "上罫線", "下罫線", "左罫線", "右罫線"];
+const ALL_TARGETS = ["格子", "外枠", "内側", "内側の横", "内側の縦", "上", "下", "左", "右"];
 const NONE = { kind: "none" };
 
 it("draws the pen on edges of the whole table and removes a line that is already there", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
@@ -65,14 +65,14 @@ it("draws the pen on edges of the whole table and removes a line that is already
   expect(pressed(panel(root))).toEqual(ALL_TARGETS);
 
   // Pressing an edge that has the pen's line removes it, from both cells that meet there.
-  for (const label of ["縦罫線（内側）", "左罫線", "右罫線"]) await draw(panel(root), label);
+  for (const label of ["内側の縦", "左", "右"]) await draw(panel(root), label);
   expect(table().cells.flatMap((c) => [c.borders.left, c.borders.right])).toEqual(Array(8).fill(NONE));
   expect(table().cells.flatMap((c) => [c.borders.top, c.borders.bottom])).toEqual(Array(8).fill(thin));
-  expect(pressed(panel(root))).toEqual(["横罫線（内側）", "上罫線", "下罫線"]);
+  expect(pressed(panel(root))).toEqual(["内側の横", "上", "下"]);
 
   // A width the document cannot store stays out of the pen.
   await change(control(panel(root), "罫線の太さ(pt)"), "5000");
-  expect(pressed(panel(root))).toEqual(["横罫線（内側）", "上罫線", "下罫線"]);
+  expect(pressed(panel(root))).toEqual(["内側の横", "上", "下"]);
   expect(panel(root).querySelector(".pg-field-problem")?.textContent).toContain("の範囲で入力してください");
 
   // Changing the pen changes no border, and the edges no longer have the pen's line.
@@ -93,13 +93,13 @@ it("draws the pen on edges of the whole table and removes a line that is already
   ] as const)
     expect(border(cell, side), `${cell}.${side}`).toEqual(thick);
   expect(border("r0c0", "bottom")).toEqual(thin);
-  expect(pressed(panel(root))).toEqual(["外枠", "上罫線", "下罫線", "左罫線", "右罫線"]);
+  expect(pressed(panel(root))).toEqual(["外枠", "上", "下", "左", "右"]);
   await draw(panel(root), "外枠");
   expect([border("r0c0", "top"), border("r0c0", "left"), border("r1c1", "bottom")]).toEqual([NONE, NONE, NONE]);
 
-  await draw(panel(root), "罫線なし");
+  await draw(panel(root), "なし");
   expect(table().cells.flatMap((c) => Object.values(c.borders))).toEqual(Array(16).fill(NONE));
-  expect(pressed(panel(root))).toEqual(["罫線なし"]);
+  expect(pressed(panel(root))).toEqual(["なし"]);
 });
 
 it("shares the pen between the bubble and the panel and keeps it for other cells", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
@@ -110,18 +110,18 @@ it("shares the pen between the bubble and the panel and keeps it for other cells
   control(bubble(root), "罫線").click();
   const popover = root.querySelector<HTMLElement>(".pg-bubble-popover")!;
   // A single cell has no inside edges.
-  for (const label of ["内側", "横罫線（内側）", "縦罫線（内側）"]) expect(drawButton(popover, label).disabled, label).toBe(true);
+  for (const label of ["内側", "内側の横", "内側の縦"]) expect(drawButton(popover, label).disabled, label).toBe(true);
 
   const before = table();
   await change(control(popover, "罫線の色"), "#445566");
   expect(table()).toEqual(before);
   expect(control(panel(root), "罫線の色").value).toBe("#445566");
 
-  await draw(popover, "右罫線");
+  await draw(popover, "右");
   const line = { kind: "solid", color: { kind: "rgb", value: "445566" }, width: 9525, dash: "solid" };
   expect([border("r0c0", "right"), border("r0c1", "left")]).toEqual([line, line]);
   expect(border("r0c0", "top")).toMatchObject({ color: { kind: "theme", value: "dk1" } });
-  expect(pressed(panel(root))).toEqual(["右罫線"]);
+  expect(pressed(panel(root))).toEqual(["右"]);
 
   // Another cell keeps the pen, as PowerPoint does.
   ui.canvas.startEditing("table", { cellId: "table.r1c1" });

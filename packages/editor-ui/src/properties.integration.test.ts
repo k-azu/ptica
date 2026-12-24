@@ -326,7 +326,7 @@ it("turns and flips a shape, and changes the insets of a text box", async () => 
   const root = setup();
   ui.canvas.select(["r0"]);
   await change(root, "回転(度)", "-90");
-  await change(root, "左右反転", true);
+  await change(root, "左右に反転", true);
   const shape = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).frame;
   expect(shape()).toMatchObject({ rot: 270 * 60000, flipH: true, flipV: false });
   ui.canvas.select(["t0"]);

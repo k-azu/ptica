@@ -162,16 +162,16 @@ it("formats the text, and shows the values that hold", { timeout: HEAVY_TEST_TIM
   button(root, "揃え").click();
   field(root, "右揃え").click();
   await frame();
-  field(root, "下端揃え").click();
+  field(root, "下に寄せる").click();
   await frame();
   expect(element("text").text).toMatchObject({ anchor: "bottom", paragraphs: [{ align: "right" }] });
   expect(field(root, "右揃え").getAttribute("aria-checked")).toBe("true");
   expect(button(root, "揃え").title).toContain("右揃え");
 
   button(root, "箇条書き").click();
-  field(root, "番号の箇条書き").click();
+  field(root, "番号").click();
   await frame();
-  field(root, "箇条書きの階層を下げる").click();
+  field(root, "段を下げる").click();
   expect(element("text").text!.paragraphs[0]).toMatchObject({ bullet: { kind: "number" }, level: 1 });
 });
 
@@ -413,18 +413,38 @@ it("keeps an end of a line that is wider than it is long, until a person chooses
   expect(list.querySelectorAll('[aria-label="終点の大きさ"] [role="radio"]')).toHaveLength(3);
 });
 
+it("calls an operation by the same name in the panel, the bubble and the menu of the selection", async () => {
+  const root = setup();
+  const menu = (id: string) =>
+    ui.canvas.menu
+      .items()
+      .find((item) => item?.id === id)!
+      .children!.flatMap((item) => item?.label ?? []);
+  const panel = () => [...root.querySelectorAll(".pg-inspector button")].map((node) => node.getAttribute("aria-label") ?? node.textContent);
+  ui.canvas.select(["rect", "other", "named"]);
+  await frame();
+  expect([menu("align").length, menu("order").length]).toEqual([8, 4]);
+  expect(panel()).toEqual(expect.arrayContaining([...menu("align"), ...menu("order")]));
+  button(root, "整列").click();
+  expect([...popover(root).querySelectorAll("button")].map((node) => node.getAttribute("aria-label"))).toEqual(menu("align"));
+  ui.canvas.select(["image"]);
+  await frame();
+  expect(menu("image")).toHaveLength(4);
+  expect(panel()).toEqual(expect.arrayContaining(menu("image")));
+});
+
 it("lines up one element with the slide, and several with each other", async () => {
   const root = setup();
   const action = (label: string) => root.querySelector<HTMLButtonElement>(`.pg-inspector button[aria-label="${label}"]`)!;
   ui.canvas.select(["other"]);
-  expect(action("左右に等間隔")).toBeNull();
-  action("スライドの右端に揃える").click();
+  expect(action("左右に等しく")).toBeNull();
+  action("右にそろえる").click();
   expect(element("other").frame.x).toBe(ui.canvas.editor.deck.slideSize.cx - 1000000);
   ui.canvas.select(["rect", "other"]);
-  action("上端に揃える").click();
+  action("上にそろえる").click();
   expect(element("other").frame.y).toBe(1000000);
   ui.canvas.select(["rect", "line", "other"]);
-  expect(action("左右に等間隔")).not.toBeNull();
+  expect(action("左右に等しく")).not.toBeNull();
 });
 
 it("shows short names beside the numbers, and gives a screen reader the full ones", () => {
@@ -435,7 +455,7 @@ it("shows short names beside the numbers, and gives a screen reader the full one
   expect(x.closest(".pg-number")!.querySelector(".pg-field-prefix")!.textContent).toBe("X");
   const insets = [...inspector.querySelectorAll('[data-section="text-box"] .pg-number input')];
   expect(insets.map((input) => input.getAttribute("aria-label"))).toEqual(["横の余白(cm)", "縦の余白(cm)"]);
-  for (const label of ["太字", "左右反転"]) {
+  for (const label of ["太字", "左右に反転"]) {
     const toggle = inspector.querySelector(`.pg-toggle [aria-label="${label}"]`)!;
     expect(toggle.closest<HTMLElement>(".pg-toggle")!.title).toContain(label);
   }

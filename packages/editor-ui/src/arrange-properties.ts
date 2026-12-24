@@ -1,4 +1,5 @@
 // Where the selected elements are on the slide, how large they are, and what lies over what.
+import { COMMAND_NAMES } from "@ptica/canvas";
 import {
   align,
   contentFrame,
@@ -38,12 +39,12 @@ interface ArrangeTarget {
 }
 
 const ALIGNMENTS = [
-  ["left", "alignLeft", "左端"],
-  ["center", "alignCenter", "左右中央"],
-  ["right", "alignRight", "右端"],
-  ["top", "alignTop", "上端"],
-  ["middle", "alignMiddle", "上下中央"],
-  ["bottom", "alignBottom", "下端"],
+  ["left", "alignLeft"],
+  ["center", "alignCenter"],
+  ["right", "alignRight"],
+  ["top", "alignTop"],
+  ["middle", "alignMiddle"],
+  ["bottom", "alignBottom"],
 ] as const;
 
 const isLine = (element: SlideElement): element is ShapeElement => element.type === "shape" && frameCapabilities(element).line;
@@ -96,10 +97,10 @@ export function arrangeFields(parent: HTMLElement, target: ArrangeTarget): void 
   }
   const aligned = fields.row("", () =>
     fields.joined(() => {
-      for (const [edge, icon, label] of ALIGNMENTS)
+      for (const [edge, icon] of ALIGNMENTS)
         button(
           icon,
-          `${ids.length === 1 ? "スライドの" : ""}${label}に揃える`,
+          COMMAND_NAMES[`align-${edge}`],
           (deck) => align(deck, ids, edge, ids.length === 1 || target.choices.toSlide ? { x: 0, y: 0, ...deck.slideSize } : undefined),
           "整列",
         );
@@ -109,8 +110,8 @@ export function arrangeFields(parent: HTMLElement, target: ArrangeTarget): void 
   if (elements.length > 2)
     fields.row("間隔", () =>
       fields.joined(() => {
-        button("distributeH", "左右に等間隔", (deck) => distribute(deck, ids, "horizontal"), "等間隔配置");
-        button("distributeV", "上下に等間隔", (deck) => distribute(deck, ids, "vertical"), "等間隔配置");
+        button("distributeH", COMMAND_NAMES["distribute-horizontal"], (deck) => distribute(deck, ids, "horizontal"), "等間隔配置");
+        button("distributeV", COMMAND_NAMES["distribute-vertical"], (deck) => distribute(deck, ids, "vertical"), "等間隔配置");
       }),
     );
 
@@ -119,13 +120,13 @@ export function arrangeFields(parent: HTMLElement, target: ArrangeTarget): void 
 
   const order = new PropertyFields(parent);
   const row = order.row("", () => {
-    for (const [text, label, run] of [
-      ["最前面", "最前面へ", (deck) => reorderElements(deck, ids, "front")],
-      ["前へ", "前へ", (deck) => stepElements(deck, ids, "forward")],
-      ["後ろへ", "後ろへ", (deck) => stepElements(deck, ids, "backward")],
-      ["最背面", "最背面へ", (deck) => reorderElements(deck, ids, "back")],
-    ] as const satisfies readonly (readonly [string, string, (deck: Deck) => Operation[]])[])
-      order.button(text, () => edit(run, label)).setAttribute("aria-label", label);
+    for (const [text, id, run] of [
+      ["最前面", "order-front", (deck) => reorderElements(deck, ids, "front")],
+      ["前へ", "order-forward", (deck) => stepElements(deck, ids, "forward")],
+      ["後ろへ", "order-backward", (deck) => stepElements(deck, ids, "backward")],
+      ["最背面", "order-back", (deck) => reorderElements(deck, ids, "back")],
+    ] as const satisfies readonly (readonly [string, keyof typeof COMMAND_NAMES, (deck: Deck) => Operation[]])[])
+      order.button(text, () => edit(run, COMMAND_NAMES[id])).setAttribute("aria-label", COMMAND_NAMES[id]);
   });
   row.setAttribute("aria-label", "重なり順");
   row.classList.add("pg-row-even");
@@ -199,8 +200,8 @@ function frameFields(
       fields.number("rot", "回転(度)", first!.rot, { unit: "degree", min: -360, max: 360, mixed: mixed("rot") });
       fields.joined(() => {
         for (const [key, label] of [
-          ["flipH", "左右反転"],
-          ["flipV", "上下反転"],
+          ["flipH", "左右に反転"],
+          ["flipV", "上下に反転"],
         ] as const)
           iconToggle(fields.check(key, label, first![key]), propertyIcon(doc, key), {
             mixed: frames.some((frame) => frame[key] !== first![key]),

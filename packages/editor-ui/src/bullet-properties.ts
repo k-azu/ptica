@@ -54,10 +54,12 @@ const DEFAULTS = {
 export const newBullet = (kind: keyof typeof DEFAULTS): Bullet => ({ ...DEFAULTS[kind] });
 /** The icons of the kinds of bullets, for the panel and the bubble. */
 export const BULLET_KINDS = {
-  none: { icon: "noBullets", label: "箇条書きなし" },
-  char: { icon: "bullets", label: "記号の箇条書き" },
-  number: { icon: "numbers", label: "番号の箇条書き" },
+  none: { icon: "noBullets", label: "なし" },
+  char: { icon: "bullets", label: "記号" },
+  number: { icon: "numbers", label: "番号" },
 } as const;
+
+export const LEVEL_NAMES = { up: "段を上げる", down: "段を下げる" } as const;
 
 type CharBullet = Extract<Bullet, { kind: "char" }>;
 const fontNameOf = (font: FontRef, theme: Theme): string => (font.kind === "name" ? font.value : theme.fonts[font.value].latin);
@@ -103,13 +105,13 @@ export function bulletFields(parent: HTMLElement, target: ParagraphTarget, optio
   const { kind } = drawn.paragraph.bullet;
   const row = fields.row("箇条書き", () => {
     fields.segments("bullet", "箇条書き", BULLET_KINDS, target.mixed.has("bullet") || kind === "image" ? undefined : kind);
-    const more = iconButton(doc, "記号と番号を選ぶ", "chevron");
+    const more = iconButton(doc, "記号の種類・色・開始番号", "chevron");
     more.dataset.fieldKey = "bulletChoices";
     attachFields(more, { label: "箇条書き", draw: (host) => bulletChoices(host, target, options) });
     fields.append(more);
     for (const [direction, label, icon] of [
-      [-1, "箇条書きの階層を上げる", "outdent"],
-      [1, "箇条書きの階層を下げる", "indent"],
+      [-1, LEVEL_NAMES.up, "outdent"],
+      [1, LEVEL_NAMES.down, "indent"],
     ] as const)
       fields.append(iconButton(doc, label, icon, () => options.changeLevel(direction)));
   });

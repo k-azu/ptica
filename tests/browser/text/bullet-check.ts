@@ -114,9 +114,9 @@ test("bullet-check", async ({ context }) => {
   await cdp.send("Input.imeSetComposition", { text: "にほんご", selectionStart: 4, selectionEnd: 4 });
   await cdp.send("Input.insertText", { text: "日本語" });
   await page.waitForFunction(() => document.querySelector('[contenteditable="true"]')?.textContent?.includes("日本語"));
-  await page.getByRole("button", { name: "箇条書きの階層を下げる", exact: true }).click();
+  await page.getByRole("button", { name: "段を下げる", exact: true }).click();
   assert.equal(getTextBody(await state(), "table", table.cells[0]!.id).paragraphs[0]!.level, 1);
-  await page.getByRole("button", { name: "箇条書きの階層を上げる", exact: true }).click();
+  await page.getByRole("button", { name: "段を上げる", exact: true }).click();
   assert.equal(getTextBody(await state(), "table", table.cells[0]!.id).paragraphs[0]!.level, 0);
   await page.locator('.pg-canvas [contenteditable="true"]').focus();
   await page.keyboard.press("Tab");

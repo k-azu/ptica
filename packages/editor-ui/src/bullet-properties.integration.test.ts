@@ -43,7 +43,7 @@ function editor(paragraph: Paragraph, images: readonly ImageAsset[] = []) {
   draw();
   const popover = () => root.querySelector<HTMLElement>(".pg-fields-popover")!;
   const field = <T extends HTMLElement = HTMLInputElement>(label: string) => popover().querySelector<T>(`[aria-label="${label}"]`)!;
-  panel.querySelector<HTMLElement>('[aria-label="記号と番号を選ぶ"]')!.click();
+  panel.querySelector<HTMLElement>('[aria-label="記号の種類・色・開始番号"]')!.click();
   return {
     state,
     popover,

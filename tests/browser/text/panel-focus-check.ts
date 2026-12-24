@@ -72,17 +72,17 @@ test("panel-focus-check", async ({ context }) => {
     await field.selectOption(await field.evaluate((n, i) => (n as HTMLSelectElement).options[i]?.value ?? "", index));
   };
   const mark = async (name: string) => {
-    const choices = await openFields(page, "記号と番号を選ぶ");
+    const choices = await openFields(page, "記号の種類・色・開始番号");
     await choices.getByRole("radio", { name, exact: true }).click();
     // The choices stay open until Escape, which goes back to the text.
     await page.keyboard.press("Escape");
   };
   const steps: [string, () => Promise<void>][] = [
-    ["記号の箇条書き", () => page.getByRole("radio", { name: "記号の箇条書き", exact: true }).click()],
+    ["記号", () => page.getByRole("radio", { name: "記号", exact: true }).click()],
     ["a mark in the choices of the bullets", () => mark("○")],
-    ["番号の箇条書き", () => page.getByRole("radio", { name: "番号の箇条書き", exact: true }).click()],
+    ["番号", () => page.getByRole("radio", { name: "番号", exact: true }).click()],
     ["a form of the numbers", () => mark("1)")],
-    ["階層を下げる", () => page.getByRole("button", { name: "箇条書きの階層を下げる", exact: true }).click()],
+    ["階層を下げる", () => page.getByRole("button", { name: "段を下げる", exact: true }).click()],
     ["中央揃え", () => page.locator(".pg-properties").getByRole("radio", { name: "中央揃え", exact: true }).click()],
     ["太字", () => page.locator('.pg-properties [aria-label="太字"]').locator("xpath=..").click()],
     ["the font", () => select("フォント", 1)],
@@ -133,7 +133,7 @@ test("panel-focus-check", async ({ context }) => {
   // 範囲選択（一行目〜二行目）では、選んだ段落に続けて別の種類を指定できる。
   await page.evaluate(() => window.playground.canvas.text.setSelection(1, 5));
   await settle();
-  await page.getByRole("radio", { name: "記号の箇条書き", exact: true }).click();
+  await page.getByRole("radio", { name: "記号", exact: true }).click();
   await settle();
   now = await state();
   assert.deepEqual(now.selection, { anchor: 1, focus: 5 });
@@ -142,11 +142,11 @@ test("panel-focus-check", async ({ context }) => {
     ["char", "char", "none"],
   );
   // キーボードで選ぶときは、操作した欄にフォーカスを残す（読み上げと連続操作のため）。
-  await page.getByRole("radio", { name: "記号の箇条書き", exact: true }).focus();
+  await page.getByRole("radio", { name: "記号", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
   await settle();
   now = await state();
-  assert.equal(now.focus, "番号の箇条書き");
+  assert.equal(now.focus, "番号");
   assert.deepEqual(
     now.paragraphs.map((q) => q.bullet),
     ["number", "number", "none"],

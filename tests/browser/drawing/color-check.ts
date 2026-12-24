@@ -98,7 +98,7 @@ test("color-check", async ({ context }) => {
   const tableBorder = await leftBorder();
   await setColorOpacity(page, "罫線の色", "50");
   assert.deepEqual(await leftBorder(), tableBorder, "changing the pen changes no border");
-  await drawBorder("左罫線");
+  await drawBorder("左");
   const cellBorder = await leftBorder();
   assert.ok(cellBorder.kind === "solid" && cellBorder.color.alpha === 50000);
   // The opacity of cells with different colors changes on its own, and each keeps its color.
@@ -137,7 +137,7 @@ test("color-check", async ({ context }) => {
   );
   await setColorOpacity(page, "セルの塗りの色", "100");
   await choose("罫線の色", "テーマの色 アクセント 4");
-  await drawBorder("左罫線");
+  await drawBorder("左");
   const cell = ((await state()).slides[0]!.elements[2] as TableElement).cells[0]!;
   assert.deepEqual(cell.fill, { kind: "solid", color: { kind: "theme", value: "accent3" } });
   assert.ok(cell.borders.left.kind === "solid");

@@ -250,7 +250,7 @@ const cases: Case[] = [
   {
     what: "the number that a list starts at",
     elements: [createTextBox("a", box, paragraph({ bullet: { kind: "number", scheme: "arabicPeriod", startAt: 1 } }))],
-    popover: "記号と番号を選ぶ",
+    popover: "記号の種類・色・開始番号",
     label: "始めの番号",
     value: "5",
     writes: setParagraph({ bullet: { kind: "number", scheme: "alphaUcPeriod", startAt: 1 } }),

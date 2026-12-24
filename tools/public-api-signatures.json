@@ -28,6 +28,7 @@
     "export interface CanvasViewportInsets { bottom?: number }",
     "export declare class CanvasZoom",
     "export type ClipboardContent = Readonly<Record<string, Blob | Promise<Blob>>>",
+    "export declare const COMMAND_NAMES: { readonly \"order-front\": \"最前面へ\"; readonly \"order-forward\": \"前へ\"; readonly \"order-backward\": \"後ろへ\"; readonly \"order-back\": \"最背面へ\"; readonly \"align-left\": \"左にそろえる\"; readonly \"align-center\": \"左右の中央\"; readonly \"align-right\": \"右にそろえる\"; readonly \"align-top\": \"上にそろえる\"; readonly \"align-middle\": \"上下の中央\"; readonly \"align-bottom\": \"下にそろえる\"; readonly \"distribute-horizontal\": \"左右に等しく\"; readonly \"distribute-vertical\": \"上下に等しく\"; readonly \"replace-image\": \"画像を差し替え\"; readonly \"contain-image\": \"画像全体を表示\"; readonly \"cover-image\": \"枠いっぱいに表示\"; readonly \"fit-rows\": \"高さを中身に合わせる\" }",
     "export declare class ContextMenu",
     "export declare function createDocumentEditor(deck: BasicDeck, options: DocumentEditorOptions & { createEditor?: never }): BasicEditor export declare function createDocumentEditor<D extends Deck>(deck: D, options: DocumentEditorOptions<D>): Editor",
     "export interface DocumentEditorOptions<D extends Deck = Deck> { document: Document; createEditor?: (deck: D, options: EditorOptions)=> Editor }",

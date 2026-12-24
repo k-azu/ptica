@@ -28,7 +28,7 @@ import {
 } from "@ptica/core/engine";
 import { cssColor } from "@ptica/renderer/adapter";
 import { actionGrid, actionList, segments } from "./bubble-popovers.ts";
-import { BULLET_KINDS, newBullet, type ParagraphProps } from "./bullet-properties.ts";
+import { BULLET_KINDS, LEVEL_NAMES, newBullet, type ParagraphProps } from "./bullet-properties.ts";
 import type { PaintSource } from "./color-field.ts";
 import type { IconName } from "./editor-shell.ts";
 import { descriptionField } from "./element-info.ts";
@@ -500,8 +500,8 @@ const CONTROLS = {
       state: mixed ? MIXED : TEXT_ALIGN_ITEMS[align].label,
       face: { icon: TEXT_ALIGN_ITEMS[mixed ? "left" : align].icon },
       popover: (host) => {
-        segments(host, "横揃え", TEXT_ALIGN_ITEMS, mixed ? undefined : align, (value) => format(selection, {}, { align: value }));
-        segments(host, "縦揃え", TEXT_ANCHOR_ITEMS, text.mixed.has("anchor") ? undefined : anchor, (value) =>
+        segments(host, "揃え", TEXT_ALIGN_ITEMS, mixed ? undefined : align, (value) => format(selection, {}, { align: value }));
+        segments(host, "上下", TEXT_ANCHOR_ITEMS, text.mixed.has("anchor") ? undefined : anchor, (value) =>
           format(selection, {}, {}, value),
         );
       },
@@ -529,8 +529,8 @@ const CONTROLS = {
           format(selection, {}, { bullet: newBullet(kind) }),
         );
         actionGrid(host, "箇条書きの階層", [
-          level("outdent", "箇条書きの階層を上げる", "outdent", -1),
-          level("indent", "箇条書きの階層を下げる", "indent", 1),
+          level("outdent", LEVEL_NAMES.up, "outdent", -1),
+          level("indent", LEVEL_NAMES.down, "indent", 1),
         ]);
       },
     };
