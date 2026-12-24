@@ -26,7 +26,7 @@ import { slidePageNumberFields } from "./page-numbering.ts";
 import type { PanelSection } from "./panel-section.ts";
 import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
-import { adjustmentSummary, shapeAdjustments, shapeFields } from "./shape-properties.ts";
+import { adjustmentSummary, outlineOf, shapeAdjustments, shapeFields } from "./shape-properties.ts";
 import {
   cellFillField,
   cellFills,
@@ -89,7 +89,7 @@ const SECTIONS: Readonly<Record<ElementKind, { readonly order: readonly SectionN
     order: ["line", "line-ends", "shape", "arrange", "description"],
     open: ["line", "line-ends", "arrange"],
   },
-  image: { order: ["image", "line", "arrange", "description"], open: ["image", "arrange"] },
+  image: { order: ["image", "line", "shape", "arrange", "description"], open: ["image", "arrange"] },
   table: {
     order: ["table", "cell", "borders", "text", "paragraph", "rows-and-columns", "arrange", "description"],
     open: ["table", "cell", "borders"],
@@ -226,14 +226,14 @@ const BUILDERS = {
     return {
       title: "両端",
       summary: lineEndSummary(line),
-      render: (host) => lineEndFields(new PropertyFields(host), line, (change) => edit(lineEdit(ids, change), "線の変更")),
+      render: (host) => lineEndFields(host, line, (change) => edit(lineEdit(ids, change), "線の変更")),
     };
   },
   shape({ element, edit }) {
-    if (element?.type !== "shape") return undefined;
-    const adjustments = shapeAdjustments(element);
-    if (!adjustments.length) return undefined;
-    return { title: "形", summary: adjustmentSummary(adjustments), render: (host) => shapeFields(host, element, adjustments, edit) };
+    const outline = outlineOf(element);
+    const adjustments = outline && shapeAdjustments(outline);
+    if (!adjustments?.length) return undefined;
+    return { title: "形", summary: adjustmentSummary(adjustments), render: (host) => shapeFields(host, outline!, adjustments, edit) };
   },
   text({ element, text, canvas, designMode, redraw }) {
     if (!text) return undefined;

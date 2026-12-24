@@ -28,8 +28,26 @@ export const SHAPE_CATALOG = Object.entries(groups).flatMap(([category, list]) =
   }),
 );
 
-/** 本体と同じ標準定義でプレビューを描き、選択した図形を直ちに挿入する。 */
-/** 基本の形状（BASIC_GEOMETRIES）と、UI拡張が足した形状（extra）だけを出す。 */
+/** A picture of a shape, from the definition that the slide draws it with. */
+export function shapePicture(doc: Document, geometry: PresetGeometry): SVGSVGElement {
+  const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "pg-shape-picture");
+  svg.setAttribute("viewBox", "-16 -16 132 112");
+  svg.setAttribute("aria-hidden", "true");
+  for (const { d, fill, stroke } of presetOutline(geometry, 100, 80).paths) {
+    const path = doc.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    path.setAttribute("fill", fill === "none" ? "none" : "currentColor");
+    path.setAttribute("fill-opacity", fill.startsWith("darken") ? "0.4" : "0.14");
+    path.setAttribute("stroke", stroke ? "currentColor" : "none");
+    path.setAttribute("stroke-width", "3");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.append(path);
+  }
+  return svg;
+}
+
+/** Offers the basic shapes and those that an extension adds, and inserts the one that the person presses. */
 export function shapeGallery(
   panel: HTMLElement,
   insert: (geometry: PresetGeometry | "autoConnector") => void,
@@ -61,20 +79,7 @@ export function shapeGallery(
       button.title = item.label;
       button.setAttribute("aria-label", `${item.label}を挿入`);
       button.dataset.geometry = item.geometry;
-      const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "-16 -16 132 112");
-      svg.setAttribute("aria-hidden", "true");
-      for (const p of presetOutline(preview, 100, 80).paths) {
-        const path = doc.createElementNS(svg.namespaceURI, "path");
-        path.setAttribute("d", p.d);
-        path.setAttribute("fill", p.fill === "none" ? "none" : "currentColor");
-        path.setAttribute("fill-opacity", p.fill.startsWith("darken") ? "0.4" : "0.14");
-        path.setAttribute("stroke", p.stroke ? "currentColor" : "none");
-        path.setAttribute("stroke-width", "3");
-        path.setAttribute("stroke-linejoin", "round");
-        svg.append(path);
-      }
-      button.append(svg);
+      button.append(shapePicture(doc, preview));
       button.onclick = () => insert(item.geometry);
       grid.append(button);
       buttons.push(button);

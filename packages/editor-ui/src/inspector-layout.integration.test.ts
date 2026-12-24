@@ -195,7 +195,7 @@ it("has the settings that few need in folds, and none that nothing on the screen
   for (const label of ["名前", "行間の削減(%)", "グループ化"]) expect(panel.querySelector(`[aria-label="${label}"]`), label).toBeNull();
   ui.canvas.select(["rect"]);
   // A closed outline draws no arrows.
-  expect(panel.querySelector('[aria-label="終点の矢印"]')).toBeNull();
+  expect(section(panel, "line-ends")).toBeNull();
 });
 
 it("chooses the kind of a bullet by its icon, and its level beside it", async () => {

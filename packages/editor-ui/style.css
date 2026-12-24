@@ -2605,7 +2605,7 @@ body {
 }
 .pg-line-picture {
   width: 100%;
-  height: 16px;
+  height: 18px;
 }
 .pg-row-fields .pg-select {
   gap: var(--pg-space-4);
@@ -2615,9 +2615,6 @@ body {
 }
 .pg-row-fields .pg-select:has(> .pg-select-picture:not(:empty)) {
   --pg-picture: 22px;
-}
-.pg-line-picture path {
-  vector-effect: non-scaling-stroke;
 }
 .pg-color {
   cursor: pointer;
@@ -2760,6 +2757,12 @@ body {
 .pg-fields-popover {
   width: 264px;
 }
+/* What belongs to the item that holds, such as the size of an end of a line */
+.pg-list + .pg-fields {
+  margin-top: var(--pg-space-8);
+  padding-top: var(--pg-space-8);
+  border-top: 1px solid var(--pg-border);
+}
 .pg-list {
   position: relative;
   max-height: min(312px, calc(100vh - 32px));
@@ -2785,12 +2788,12 @@ body {
   white-space: nowrap;
   cursor: pointer;
 }
-.pg-list-item > svg:first-child {
+.pg-list:not(.pg-list-grid) .pg-list-item > svg:first-child {
   flex: none;
   width: 14px;
   height: 14px;
 }
-.pg-list-item[aria-selected="false"] > svg:first-child {
+.pg-list:not(.pg-list-grid) .pg-list-item[aria-selected="false"] > svg:first-child {
   visibility: hidden;
 }
 .pg-list-name {
@@ -2825,6 +2828,15 @@ body {
 .pg-list-grid .pg-list-name {
   flex: none;
   font: var(--pg-font-label);
+}
+.pg-list-item > .pg-shape-picture {
+  flex: none;
+  width: 28px;
+  height: 24px;
+}
+.pg-select-picture > .pg-shape-picture {
+  width: 24px;
+  height: 20px;
 }
 .pg-list-item > .pg-line-picture {
   flex: none;

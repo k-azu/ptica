@@ -252,10 +252,16 @@ export class PropertyFields {
     const button = this.#doc.createElement("button");
     button.type = "button";
     button.className = "pg-control pg-select-button";
-    const text = this.#doc.createElement("span");
-    text.className = "pg-select-text";
-    text.textContent = mixed ? "混在" : shown;
-    button.append(...(picture && !mixed ? [picture] : []), text, fieldChevron(this.#doc));
+    const part = (className: string, content: string | Node) => {
+      const node = this.#doc.createElement("span");
+      node.className = className;
+      node.append(content);
+      button.append(node);
+      return node;
+    };
+    if (picture && !mixed) part("pg-select-picture", picture);
+    const text = part("pg-select-text", mixed ? "混在" : shown);
+    button.append(fieldChevron(this.#doc));
     button.setAttribute("aria-label", `${label}: ${text.textContent}`);
     button.title = label;
     button.dataset.fieldKey = key;

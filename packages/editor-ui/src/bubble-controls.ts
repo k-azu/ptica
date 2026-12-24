@@ -12,7 +12,6 @@ import {
   getTextBody,
   isLineGeometry,
   type Line,
-  type LineEnd,
   locateElement,
   type PaintEdit,
   patchLine,
@@ -38,12 +37,13 @@ import type { EditorUiBubbleControl } from "./extensions.ts";
 import { elementFill, fillEdit, fillSource, sampleFill } from "./fill-properties.ts";
 import type { GradientStopState } from "./gradient-fields.ts";
 import { type ControlKeys, type PropertyIconName, TEXT_ALIGN_ITEMS, TEXT_ANCHOR_ITEMS } from "./icon-controls.ts";
-import { linePreview } from "./line-preview.ts";
 import {
   dashPicture,
   LINE_DASHES,
   LINE_ENDS,
+  LINE_SIDES,
   lineEdit,
+  lineEndChoices,
   lineFields,
   lineFormat,
   lineSource,
@@ -378,27 +378,16 @@ function toggle(
   };
 }
 
-function lineEndControl(selection: Selection, id: string, label: string, end: "headEnd" | "tailEnd"): BubbleControl | undefined {
+function lineEndControl(selection: Selection, id: string, end: "headEnd" | "tailEnd"): BubbleControl | undefined {
   const line = solid(selection);
   if (!line) return undefined;
+  const label = LINE_SIDES[end];
   return {
     id,
     label,
     state: LINE_ENDS.find(([type]) => type === line[end].type)?.[1],
     face: { text: label },
-    popover: (host) =>
-      optionList(
-        host,
-        `${label}の矢印`,
-        LINE_ENDS,
-        line[end].type,
-        (type) =>
-          selection.edit(
-            lineEdit(selection.ids, (own) => patchLine(own, { [end]: type as LineEnd["type"] })),
-            "線の変更",
-          ),
-        (type, doc) => linePreview(doc, type, end),
-      ),
+    popover: (host) => lineEndChoices(host, line, end, (change) => selection.edit(lineEdit(selection.ids, change), "線の変更")),
   };
 }
 
@@ -694,8 +683,8 @@ const CONTROLS = {
         ),
     };
   },
-  lineStart: (selection) => lineEndControl(selection, "line-start", "始点", "headEnd"),
-  lineEnd: (selection) => lineEndControl(selection, "line-end", "終点", "tailEnd"),
+  lineStart: (selection) => lineEndControl(selection, "line-start", "headEnd"),
+  lineEnd: (selection) => lineEndControl(selection, "line-end", "tailEnd"),
   routing({ elements, edit }) {
     const [line] = elements;
     // An imported connector of another geometry keeps its own path.

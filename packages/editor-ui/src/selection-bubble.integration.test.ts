@@ -367,23 +367,50 @@ it("shows the controls that an extension declares, and tells it of a choice", { 
   expect(document.activeElement!.closest<HTMLElement>(".pg-section")!.querySelector(".pg-section-head")!.textContent).toBe("データ1項目");
 });
 
-it("sets the width and the length of each arrow apart, and keeps them through a PPTX", async () => {
+it("sets the shape and the size of each end of a line from one list, in the panel and in the bubble", async () => {
   const root = setup({}, [createLine("line", { x: 2000000, y: 2000000 }, { x: 3000000, y: 2000000 })]);
   ui.canvas.select(["line"]);
-  const inspector = root.querySelector(".pg-inspector")!;
-  const select = (label: string) => inspector.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!;
-  expect(select("終点の矢印の大きさ")).toBeNull();
-  await change(select("終点の矢印"), "triangle");
-  const tail = select("終点の矢印の大きさ");
-  expect(tail.options).toHaveLength(9);
-  expect(tail.value).toBe("med-med");
-  await change(tail, "lg-sm");
-  await change(select("始点の矢印"), "arrow");
-  await change(select("始点の矢印の大きさ"), "sm-lg");
-  const expected = { headEnd: { type: "arrow", width: "sm", length: "lg" }, tailEnd: { type: "triangle", width: "lg", length: "sm" } };
-  expect(element("line").line).toMatchObject(expected);
+  const field = (key: string) => root.querySelector<HTMLButtonElement>(`.pg-inspector [data-field-key="${key}"]`)!;
+  const shown = () => ["headEnd", "tailEnd"].map((key) => field(key).textContent);
+  const list = () => root.querySelector<HTMLElement>(".pg-fields-popover")!;
+  const choose = async (host: HTMLElement, name: string) => {
+    host.querySelector<HTMLElement>(`[role="option"][aria-label="${name}"]`)!.click();
+    await frame();
+  };
+  const size = () => list().querySelector<HTMLElement>('[aria-label="終点の大きさ"]');
+  expect(shown()).toEqual(["なし", "なし"]);
+  field("tailEnd").click();
+  expect(size()).toBeNull();
+  await choose(list(), "三角");
+  expect(shown()[1]).toBe("三角　中");
+  expect(size()!.querySelector('[aria-checked="true"]')!.textContent).toBe("中");
+  size()!.querySelector<HTMLElement>('[role="radio"]:last-child')!.click();
+  await frame();
+  expect(element("line").line).toMatchObject({ tailEnd: { type: "triangle", width: "lg", length: "lg" } });
+  expect(shown()[1]).toBe("三角　大");
+  button(root, "始点").click();
+  await choose(popover(root)!, "丸");
+  expect(shown()).toEqual(["丸　中", "三角　大"]);
+});
+
+it("keeps an end of a line that is wider than it is long, until a person chooses a size", async () => {
+  const line = createLine("line", { x: 2000000, y: 2000000 }, { x: 3000000, y: 2000000 });
+  if (line.line.kind === "solid") line.line.tailEnd = { type: "triangle", width: "lg", length: "sm" };
+  const root = setup({}, [line]);
+  ui.canvas.select(["line"]);
+  const end = root.querySelector<HTMLButtonElement>('.pg-inspector [data-field-key="tailEnd"]')!;
+  expect(end.textContent).toBe("三角　そのまま");
+  end.click();
+  const list = root.querySelector<HTMLElement>(".pg-fields-popover")!;
+  list.querySelector<HTMLElement>('[role="option"][aria-label="くさび"]')!.click();
+  await frame();
+  expect(element("line").line).toMatchObject({ tailEnd: { type: "stealth", width: "lg", length: "sm" } });
   const reopened = importPptx((await exportPptx(ui.canvas.editor.deck)).data);
-  expect(reopened.deck.slides[0]!.elements[0]).toMatchObject({ line: expected });
+  expect(reopened.deck.slides[0]!.elements[0]).toMatchObject({ line: { tailEnd: { type: "stealth", width: "lg", length: "sm" } } });
+  list.querySelector<HTMLElement>('[aria-label="終点の大きさ"] [role="radio"]')!.click();
+  await frame();
+  expect(element("line").line).toMatchObject({ tailEnd: { type: "stealth", width: "sm", length: "sm" } });
+  expect(list.querySelectorAll('[aria-label="終点の大きさ"] [role="radio"]')).toHaveLength(3);
 });
 
 it("lines up one element with the slide, and several with each other", async () => {

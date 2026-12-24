@@ -14,9 +14,9 @@ import {
   selectionFormat,
 } from "@ptica/core/engine";
 import { attachPaint, colorEdit, type PaintSource } from "./color-field.ts";
-import { lineEndSizes, linePreview, routingPreview, widthPreview } from "./line-preview.ts";
-import type { ListItem } from "./list.ts";
-import type { PropertyFields } from "./property-fields.ts";
+import { dashPreview, endPreview, routingPreview, widthPreview } from "./line-preview.ts";
+import { type ListItem, listBox } from "./list.ts";
+import { PropertyFields } from "./property-fields.ts";
 import { measure } from "./units.ts";
 
 /** A change of a line, made from the line as it is when the change applies. */
@@ -66,7 +66,7 @@ export const ROUTINGS = [
   ["elbow", "折れ線"],
   ["auto", "自動折れ線"],
 ] as const;
-export const dashPicture = (dash: string, doc: Document): Node => linePreview(doc, dash, "dash");
+export const dashPicture = (dash: string, doc: Document): Node => dashPreview(doc, dash as SolidLine["dash"]);
 export const routingPicture = (routing: string, doc: Document): Node => routingPreview(doc, routing);
 
 /** The widths that lists offer, in points. */
@@ -140,44 +140,49 @@ export const lineWidthField = (fields: PropertyFields, width: number, mixed = fa
     ...(caption !== undefined && { caption }),
   });
 
-/** What is at the two ends of a line. */
-export function lineEndFields(fields: PropertyFields, line: SolidLine, apply: (edit: LineEdit) => void): void {
-  const ends = [
-    ["headEnd", "始点"],
-    ["tailEnd", "終点"],
-  ] as const;
-  for (const [key, name] of ends)
-    fields.row(name, () => {
-      const { type, width, length } = line[key];
-      fields.select(key, `${name}の矢印`, LINE_ENDS, type, { picture: (end, doc) => linePreview(doc, end, key) });
-      if (type !== "none")
-        fields.select(
-          `${key}Size`,
-          `${name}の矢印の大きさ`,
-          lineEndSizes.map(({ value, label }) => [value, label] as const),
-          `${width}-${length}`,
-          {
-            picture: (value, doc) => {
-              const { scaleX, scaleY } = lineEndSizes.find((size) => size.value === value)!;
-              return linePreview(doc, type, key, scaleX, scaleY);
-            },
-          },
-        );
-    });
+type Side = "headEnd" | "tailEnd";
+export const LINE_SIDES = { headEnd: "始点", tailEnd: "終点" } as const satisfies Record<Side, string>;
+const END_SIZES = { sm: "小", med: "中", lg: "大" } as const;
+const endName = (type: LineEnd["type"]): string => LINE_ENDS.find(([own]) => own === type)![1];
+/** What the sizes say of an end that is wider than it is long, or the other way round, as other programs make. */
+const OWN_SIZE = "そのまま";
+
+/** The shapes of an end of a line to choose from, with their pictures, and the size of the one that holds. */
+export function lineEndChoices(host: HTMLElement, line: SolidLine, side: Side, apply: (edit: LineEdit) => void): void {
+  const end = line[side];
+  const change = (patch: Partial<LineEnd>) => apply((own) => (own.kind === "solid" ? { ...own, [side]: { ...own[side], ...patch } } : own));
+  listBox(host, {
+    label: `${LINE_SIDES[side]}の形`,
+    items: LINE_ENDS.map(([type, label]) => ({ value: type, label, picture: (doc) => endPreview(doc, { ...end, type }, side) })),
+    value: end.type,
+    choose: (type) => change({ type: type as LineEnd["type"] }),
+  });
+  if (end.type === "none") return;
+  const fields = new PropertyFields(host);
+  const own = end.width !== end.length;
+  const sizes: Record<string, string> = own ? { ...END_SIZES, own: OWN_SIZE } : END_SIZES;
+  fields.row("大きさ", () => fields.segments<string>("endSize", `${LINE_SIDES[side]}の大きさ`, sizes, own ? "own" : end.width));
   fields.onChange(() => {
-    apply((own) => {
-      const next = patchLine(own, {});
-      for (const [key] of ends) {
-        if (fields.dirty.has(key)) next[key] = { ...next[key], type: fields.value(key) as LineEnd["type"] };
-        const size = fields.dirty.has(`${key}Size`) && lineEndSizes.find(({ value }) => value === fields.value(`${key}Size`));
-        if (size) next[key] = { ...next[key], width: size.width, length: size.length };
-      }
-      return next;
-    });
+    const size = fields.value("endSize") as keyof typeof END_SIZES;
+    change({ width: size, length: size });
   });
 }
-export const lineEndSummary = (line: SolidLine): string =>
-  [line.headEnd, line.tailEnd].map((end) => LINE_ENDS.find(([type]) => type === end.type)![1]).join(" – ");
+/** What is at the two ends of a line. */
+export function lineEndFields(parent: HTMLElement, line: SolidLine, apply: (edit: LineEdit) => void): void {
+  const fields = new PropertyFields(parent);
+  for (const side of ["headEnd", "tailEnd"] as const) {
+    const { type, width, length } = line[side];
+    const size = width === length ? END_SIZES[width] : OWN_SIZE;
+    fields.popover(
+      side,
+      LINE_SIDES[side],
+      type === "none" ? endName(type) : `${endName(type)}　${size}`,
+      (host) => lineEndChoices(host, line, side, apply),
+      { picture: endPreview(parent.ownerDocument, line[side], side) },
+    );
+  }
+}
+export const lineEndSummary = (line: SolidLine): string => [line.headEnd, line.tailEnd].map((end) => endName(end.type)).join(" – ");
 
 /** The way that a connector takes. */
 export function routingField(

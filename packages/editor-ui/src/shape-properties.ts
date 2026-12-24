@@ -1,7 +1,7 @@
 // The numbers that change the outline of a shape, which the yellow handles on the slide change too.
-import { type ShapeElement, setShapeAdjustments, shapeAdjustmentHandles } from "@ptica/core/app-api";
-import { isLineGeometry } from "@ptica/core/engine";
-import { type ApplyEdit, elementEdit } from "./property-edit.ts";
+import { createShape, type ShapeElement, type SlideElement, setShapeAdjustments, shapeAdjustmentHandles } from "@ptica/core/app-api";
+import { isLineGeometry, locateElement } from "@ptica/core/engine";
+import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
 import { measure, shownNumber, type UnitName } from "./units.ts";
 
@@ -19,6 +19,13 @@ function adjustmentName({ geometry, customGeometry }: ShapeElement, name: string
   if (STAR.test(geometry)) return "とがり具合";
   if (ARC.test(geometry)) return { adj1: "始まりの角度", adj2: "終わりの角度" }[name];
   return undefined;
+}
+
+/** The shape of an element: its own, or the one that an image is cut to. */
+export function outlineOf(element: SlideElement | undefined): ShapeElement | undefined {
+  if (element?.type === "shape") return element;
+  if (element?.type !== "image" || !element.geometry) return undefined;
+  return createShape(element.id, element.geometry, element.frame, { adjustments: element.adjustments ?? {} });
 }
 
 interface ShapeAdjustmentField {
@@ -66,10 +73,10 @@ export function shapeFields(
   }
   fields.onChange(() => {
     const values = Object.fromEntries([...fields.dirty].map((name) => [name, fields.stored(name)]));
-    apply(
-      elementEdit(shape.id, "shape", (own) => setShapeAdjustments(own, values)),
-      "図形の形状変更",
-    );
+    apply((deck) => {
+      const own = outlineOf(locateElement(deck, shape.id)?.element);
+      return own ? setShapeAdjustments(own, values) : [];
+    }, "図形の形状変更");
   });
   if (!shape.customGeometry && Object.keys(shape.adjustments).length)
     fields.link("形を元に戻す", () =>

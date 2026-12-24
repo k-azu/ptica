@@ -30,6 +30,23 @@ it("offers only the crop shapes that a basic document can store", () => {
   expect(shapes).toEqual(["rect", "roundRect", "ellipse", "triangle", "diamond"]);
 });
 
+it("changes the values of the crop shape in the section of the shape, and puts them back", async () => {
+  cropShapes();
+  const image = () => ui!.canvas.editor.deck.slides[0]!.elements[0];
+  const section = () => document.querySelector<HTMLElement>('.pg-inspector [data-section="shape"]');
+  expect(section()).toBeNull();
+  await setField(document.querySelector<HTMLSelectElement>('.pg-inspector [aria-label="切り抜く形"]')!, "roundRect");
+  expect(section()!.textContent).toContain("角の丸み 16.7 %");
+  ui!.showSection("shape");
+  await nextFrame();
+  await setField(section()!.querySelector<HTMLInputElement>('[aria-label="角の丸み"]')!, "30");
+  expect(image()).toMatchObject({ geometry: "roundRect", adjustments: { adj: 30000 } });
+  [...section()!.querySelectorAll("button")].find((button) => button.textContent === "形を元に戻す")!.click();
+  await nextFrame();
+  expect(section()!.textContent).toContain("角の丸み 16.7 %");
+  expect(section()!.textContent).not.toContain("形を元に戻す");
+});
+
 it("offers the Office crop shapes when the SDK draws Office documents", () => {
   const shapes = cropShapes({ sdk: createEditorSdk(officeRenderExtension) });
   expect(shapes).toEqual(expect.arrayContaining(["hexagon", "star5", "heart"]));

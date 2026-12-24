@@ -1,77 +1,75 @@
-const steps = [
-  ["sm", "小", 2 / 3],
-  ["med", "中", 1],
-  ["lg", "大", 5 / 3],
-] as const;
-export const lineEndSizes = steps.flatMap(([width, w, scaleY]) =>
-  steps.map(([length, l, scaleX]) => ({ value: `${width}-${length}`, label: `幅${w}・長さ${l}`, width, length, scaleX, scaleY })),
-);
+// Pictures of lines for the fields and the lists, from the shapes that the slide draws.
+import type { Line, LineEnd } from "@ptica/core/engine";
+import { dashLengths, lineEndShape } from "@ptica/renderer/adapter";
 
 const NS = "http://www.w3.org/2000/svg";
+const [WIDTH, HEIGHT] = [64, 24];
+const MIDDLE = HEIGHT / 2;
+/** The picture is 18 px high, so this many of its units are a CSS px, and this many a point. */
+const PX = HEIGHT / 18;
+const POINT = (PX * 4) / 3;
+const STROKE = 1.5 * PX;
+/** The ends of thin lines are as large as those of a line of 2 pt, as on the slide. */
+const END_BASE = 2 * POINT;
 
-/** A picture of a dash or of an end of a line, on the side that the end is on. */
-export function linePreview(doc: Document, value: string, kind: "dash" | "headEnd" | "tailEnd", scaleX = 1, scaleY = 1): SVGSVGElement {
+/** A narrow place shows the side that side names, at the same scale. */
+function linePicture(doc: Document, side: "xMin" | "xMid" | "xMax"): { svg: SVGSVGElement; path(d: string): SVGPathElement } {
   const svg = doc.createElementNS(NS, "svg");
   svg.setAttribute("class", "pg-line-picture");
-  svg.setAttribute("viewBox", "0 -2 64 24");
+  svg.setAttribute("viewBox", `0 0 ${WIDTH} ${HEIGHT}`);
+  svg.setAttribute("preserveAspectRatio", `${side}YMid slice`);
   svg.setAttribute("aria-hidden", "true");
-  const path = (d: string, fill = "none") => {
-    const p = doc.createElementNS(NS, "path");
-    p.setAttribute("d", d);
-    p.setAttribute("fill", fill);
-    p.setAttribute("stroke", "currentColor");
-    p.setAttribute("stroke-width", "1.5");
-    svg.append(p);
-    return p;
+  return {
+    svg,
+    path(d) {
+      const path = doc.createElementNS(NS, "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+      return path;
+    },
   };
-  const line = path("M5 10H59");
-  if (kind === "dash") {
-    const dash =
-      ({ solid: "", dash: "8 4", sysDot: "1 3", sysDash: "4 3", dashDot: "8 3 1 3", lgDash: "14 4" } as Record<string, string>)[value] ??
-      "";
-    if (dash) line.setAttribute("stroke-dasharray", dash);
-  } else if (value !== "none") {
-    const inset = value === "oval" || value === "diamond" ? 6 * scaleX : 2 * scaleX;
-    line.setAttribute("d", kind === "headEnd" ? `M${5 + inset} 10H59` : `M5 10H${59 - inset}`);
-    let marker: SVGElement;
-    if (value === "oval") {
-      marker = doc.createElementNS(NS, "ellipse");
-      marker.setAttribute("cx", "53");
-      marker.setAttribute("cy", "10");
-      marker.setAttribute("rx", "5");
-      marker.setAttribute("ry", "5");
-      marker.setAttribute("fill", "currentColor");
-      svg.append(marker);
-    } else
-      marker = path(
-        (
-          {
-            triangle: "M48 4L59 10L48 16Z",
-            arrow: "M48 4L59 10L48 16L48 14.4L56 10L48 5.6Z",
-            stealth: "M47 4L59 10L47 16L50 10Z",
-            diamond: "M47 10L53 4L59 10L53 16Z",
-          } as Record<string, string>
-        )[value] ?? "",
-        "currentColor",
-      );
-    marker.setAttribute("stroke", "none");
-    const flip = kind === "headEnd" ? "translate(64 0) scale(-1 1) " : "";
-    const scale = scaleX === 1 && scaleY === 1 ? "" : `translate(59 10) scale(${scaleX} ${scaleY}) translate(-59 -10)`;
-    if (flip || scale) marker.setAttribute("transform", `${flip}${scale}`.trim());
-  }
-  return svg;
+}
+function stroke(path: SVGPathElement, width: number): void {
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", String(width));
 }
 
+function straightLine(doc: Document, width: number, dash: Extract<Line, { kind: "solid" }>["dash"]): SVGSVGElement {
+  const { svg, path } = linePicture(doc, "xMid");
+  const line = path(`M0 ${MIDDLE}H${WIDTH}`);
+  stroke(line, width);
+  const lengths = dashLengths(dash, width);
+  if (lengths.length) line.setAttribute("stroke-dasharray", lengths.join(" "));
+  return svg;
+}
+export const dashPreview = (doc: Document, dash: Extract<Line, { kind: "solid" }>["dash"]): SVGSVGElement =>
+  straightLine(doc, STROKE, dash);
 /** A picture of a line of a width in points. */
-export function widthPreview(doc: Document, width: number): SVGSVGElement {
-  const svg = linePreview(doc, "solid", "dash");
-  svg.querySelector("path")!.setAttribute("stroke-width", String(Math.min(width, 12)));
+export const widthPreview = (doc: Document, width: number): SVGSVGElement => straightLine(doc, Math.max(width * POINT, PX / 2), "solid");
+
+/** A picture of an end of a line, on the side where the end is. */
+export function endPreview(doc: Document, end: LineEnd, side: "headEnd" | "tailEnd"): SVGSVGElement {
+  const { svg, path } = linePicture(doc, side === "headEnd" ? "xMin" : "xMax");
+  const shape = lineEndShape(end, STROKE, END_BASE);
+  // The part of the shape past the end of the line stays in the picture.
+  const at = WIDTH - 1 - (shape ? shape.length * (1 - shape.tip / 10) : 0);
+  const mirror = side === "headEnd" ? `translate(${WIDTH} 0) scale(-1 1) ` : "";
+  const line = path(`M0 ${MIDDLE}H${at - (shape?.cut ?? 0)}`);
+  stroke(line, STROKE);
+  if (mirror) line.setAttribute("transform", mirror.trim());
+  if (shape) {
+    const drawn = path(shape.d);
+    drawn.setAttribute("fill", "currentColor");
+    const scale = `scale(${shape.length / 10} ${shape.height / 10})`;
+    drawn.setAttribute("transform", `${mirror}translate(${at} ${MIDDLE}) ${scale} translate(${-shape.tip} -5)`);
+  }
   return svg;
 }
 
 /** A picture of the way that a connector takes. */
 export function routingPreview(doc: Document, routing: string): SVGSVGElement {
-  const svg = linePreview(doc, "solid", "dash");
-  svg.querySelector("path")!.setAttribute("d", routing === "straight" ? "M5 17L59 3" : "M5 17H32V3H59");
+  const { svg, path } = linePicture(doc, "xMid");
+  stroke(path(routing === "straight" ? "M23 21 41 3" : "M22 4H32V20H42"), STROKE);
   return svg;
 }

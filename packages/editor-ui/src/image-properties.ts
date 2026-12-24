@@ -3,12 +3,13 @@ import { editFailed, type SlideCanvas } from "@ptica/canvas";
 import { fitImage, type ImageElement, locateElement, type PresetGeometry } from "@ptica/core/engine";
 import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
+import { shapePicture } from "./shape-gallery.ts";
 
 const IMAGE_SHAPES = [
   ["rect", "四角形"],
-  ["roundRect", "角丸四角形"],
+  ["roundRect", "角丸"],
   ["ellipse", "楕円"],
-  ["triangle", "二等辺三角形"],
+  ["triangle", "三角形"],
   ["diamond", "ひし形"],
 ] as const;
 /** The shapes beyond the basic geometries, which only the Office drawing stores. */
@@ -19,8 +20,8 @@ export function imageFields(parent: HTMLElement, canvas: SlideCanvas, image: Ima
   const { mode } = canvas.state;
   const cropping = mode.kind === "crop" && mode.elementId === id;
   const fields = new PropertyFields(parent);
-  fields.row("画像", () => {
-    fields.button("差し替え", () => canvas.images.choose(id)).setAttribute("aria-label", "画像を差し替え");
+  fields.row("", () => {
+    fields.button("差し替え", () => canvas.images.choose(id), "image").setAttribute("aria-label", "画像を差し替え");
     fields.button(cropping ? "切り抜きを終了" : "切り抜き", () => {
       if (cropping) canvas.exitMode("crop");
       else canvas.startCropping(id);
@@ -34,7 +35,11 @@ export function imageFields(parent: HTMLElement, canvas: SlideCanvas, image: Ima
       fields.button(text, () => edit((deck) => fitImage(deck, id, mode), label)).setAttribute("aria-label", label);
   });
   const shapes = canvas.editor.drawingCapabilities.geometries === "full" ? OFFICE_IMAGE_SHAPES : IMAGE_SHAPES;
-  fields.select("imageGeometry", "切り抜く形", shapes, image.geometry ?? "rect", { unlisted: "その他" });
+  fields.select("imageGeometry", "切り抜く形", shapes, image.geometry ?? "rect", {
+    unlisted: "その他",
+    picture: (geometry, doc) => shapePicture(doc, geometry as PresetGeometry),
+    columns: 4,
+  });
   fields.onChange(() => {
     const geometry = fields.value("imageGeometry") as PresetGeometry;
     edit(
