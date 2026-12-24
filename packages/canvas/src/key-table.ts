@@ -9,6 +9,8 @@ export interface KeyPress {
   readonly mod?: true;
   /** With Shift, or "any" when Shift changes nothing. */
   readonly shift?: true | "any";
+  /** With Alt, or Option on a Mac. */
+  readonly alt?: true;
   /** Another key of the command, which the tooltips and the key list leave out. */
   readonly alias?: true;
 }
@@ -24,11 +26,11 @@ const NAMES: Record<string, string> = {
 };
 
 /** A key press as the person's keyboard names it, such as "Ctrl+Shift+Z", or "⇧⌘Z" on a Mac. */
-export function keyLabel({ key, mod, shift }: KeyPress, platform: string): string {
+export function keyLabel({ key, mod, shift, alt }: KeyPress, platform: string): string {
   const name = NAMES[key] ?? (key.length === 1 ? key.toUpperCase() : key);
   return /^(Mac|iP)/.test(platform)
-    ? `${shift === true ? "⇧" : ""}${mod ? "⌘" : ""}${name}`
-    : `${mod ? "Ctrl+" : ""}${shift === true ? "Shift+" : ""}${name}`;
+    ? `${alt ? "⌥" : ""}${shift === true ? "⇧" : ""}${mod ? "⌘" : ""}${name}`
+    : `${mod ? "Ctrl+" : ""}${alt ? "Alt+" : ""}${shift === true ? "Shift+" : ""}${name}`;
 }
 
 export class KeyTable<Name extends string = string> {
@@ -38,13 +40,12 @@ export class KeyTable<Name extends string = string> {
     this.#entries = Object.entries(keys) as [Name, readonly KeyPress[]][];
   }
 
-  /** The command of a key press. Alt belongs to no command. */
+  /** The command of a key press. */
   find(event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): Name | undefined {
-    if (event.altKey) return undefined;
     const pressed = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     const withMod = event.ctrlKey || event.metaKey;
-    const matches = ({ key, mod, shift }: KeyPress) =>
-      key === pressed && !!mod === withMod && (shift === "any" || !!shift === event.shiftKey);
+    const matches = ({ key, mod, shift, alt }: KeyPress) =>
+      key === pressed && !!mod === withMod && !!alt === event.altKey && (shift === "any" || !!shift === event.shiftKey);
     return this.#entries.find(([, presses]) => presses.some(matches))?.[0];
   }
 

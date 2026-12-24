@@ -50,12 +50,14 @@ import {
 } from "@ptica/core/app-api";
 import {
   deleteElements,
+  frameCapabilities,
   freezeSnapshot,
   mapTextColor,
   resolvePosition,
   setTableBorders,
   shapeTextRect,
   slideSpace,
+  supportsTransform,
   textFormat,
   visualBounds,
   wholeTableRange,
@@ -98,7 +100,7 @@ import { CanvasFind, type CanvasFindApi } from "./canvas-find.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { CanvasImages } from "./canvas-images.ts";
 import { CanvasKeys } from "./canvas-keys.ts";
-import { CanvasMenu } from "./canvas-menu.ts";
+import { CanvasMenu, type CanvasMenuApi } from "./canvas-menu.ts";
 import {
   OutputImages,
   type OutputSource,
@@ -134,7 +136,7 @@ import { findTextHost, measureTextHost } from "./canvas-text-host.ts";
 import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
 import { changedPlace } from "./changed-place.ts";
-import { ContextMenu } from "./context-menu.ts";
+import { ContextMenu, type MenuPlace } from "./context-menu.ts";
 import type { CanvasDocumentData } from "./document-codec.ts";
 import { editFailed, failureMessage, Refusal, requireFreeChildren, transactionError } from "./failure.ts";
 import { textKeys } from "./key-table.ts";
@@ -253,6 +255,12 @@ export class SlideCanvas {
     focus: () => this._focusEditing(),
     designLevel: (id) => this._designLevel(id),
     setDesignLevel: (id, level) => this._setDesignLevel(id, level),
+  };
+
+  /** The menu of what is selected. */
+  readonly menu: CanvasMenuApi = {
+    items: () => this._menu.items(),
+    open: (place, options) => this._openObjectMenu(place, options),
   };
 
   /** Tables on the shown slide. */
@@ -557,7 +565,7 @@ export class SlideCanvas {
       setFormatBrush: (brush) => this.setFormatBrush(brush),
       copyFormat: () => this.copyFormat(),
       openFind: (replace) => this._finder.open(replace),
-      openObjectMenu: (x, y) => this._openObjectMenu(x, y),
+      openObjectMenu: (x, y) => this._openObjectMenu({ x, y }),
       keyDownPlugins: (event) => this._plugins?.keyDown(event) ?? false,
       commit: (operations, label, mergeKey) => this._commit(operations, label, mergeKey),
       editStructure: (run, structureOptions) => this.editStructure(run, structureOptions),
@@ -912,14 +920,16 @@ export class SlideCanvas {
       }
     });
     // Drawing the new selection closes menus, so open this one after it.
-    this._afterCommit(() => this._openObjectMenu(event.clientX, event.clientY));
+    this._afterCommit(() => this._openObjectMenu({ x: event.clientX, y: event.clientY }));
   };
 
-  private _openObjectMenu(x: number, y: number): void {
+  private _openObjectMenu(place: MenuPlace, { first = [], focus }: Parameters<CanvasMenuApi["open"]>[1] = {}): void {
     const defaults = this._menu.items();
     const { contextMenu } = this._options;
-    const items = typeof contextMenu === "function" ? contextMenu(defaults) : defaults;
-    if (items.length) this._contextMenu.open(items, x, y, this._canvas, "スライド編集の操作");
+    const items = [...first, ...(typeof contextMenu === "function" ? contextMenu(defaults) : defaults)];
+    if (!items.length) return;
+    const editing = this._editing && findTextHost(this._canvas, this._editing, this._editingHost);
+    this._contextMenu.open(items, place, focus ?? editing ?? this._canvas, "スライド編集の操作");
   }
 
   private _zoomAt(factor: number, point: { x: number; y: number }): void {
@@ -1332,13 +1342,22 @@ export class SlideCanvas {
   private _selectionRects(): CanvasSelectionRects | undefined {
     const frame = this._screenBox(this._selection);
     if (!frame) return undefined;
-    const mark = (selector: string) => this._overlay.querySelector(`${selector} > .cx-mark`)?.getBoundingClientRect();
-    const rotateHandle = mark('[data-handle="rotate"]'),
-      moveHandle = mark("[data-element-move]");
+    let rotateHandle: DOMRect | undefined, moveHandle: DOMRect | undefined;
+    const handles: DOMRect[] = [];
+    for (const mark of this._overlay.querySelectorAll<HTMLElement>(".pg-marks :not([hidden]) > .cx-mark")) {
+      const button = mark.parentElement!,
+        rect = mark.getBoundingClientRect();
+      if (button.dataset.handle === "rotate") rotateHandle = rect;
+      else if (button.dataset.elementMove !== undefined) moveHandle = rect;
+      else handles.push(rect);
+    }
+    const elements = this._selection.flatMap((id) => locateElement(this.editor.deck, id)?.element ?? []);
     return {
       frame: new DOMRect(frame.left, frame.top, frame.width, frame.height),
+      turns: elements.every((element) => supportsTransform(element) && (elements.length > 1 || !frameCapabilities(element).line)),
       ...(rotateHandle ? { rotateHandle } : {}),
       ...(moveHandle ? { moveHandle } : {}),
+      handles,
     };
   }
 

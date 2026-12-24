@@ -23,8 +23,7 @@ it("無効な項目を飛ばして移動し、サブメニューとEscapeでフ�
       { label: "親", children: [{ label: "実行", run: () => called++ }] },
       { label: "末尾", run: () => called++ },
     ],
-    20,
-    20,
+    { x: 20, y: 20 },
     focus,
     "操作",
   );
@@ -41,7 +40,7 @@ it("無効な項目を飛ばして移動し、サブメニューとEscapeでフ�
   expect(document.activeElement).toBe(focus);
   expect(document.querySelector('[role="menu"]')).toBeNull();
   expect(called).toBe(0);
-  menu.open([{ label: "実行", run: () => called++ }], 20, 20, focus, "操作");
+  menu.open([{ label: "実行", run: () => called++ }], { x: 20, y: 20 }, focus, "操作");
   (document.activeElement as HTMLButtonElement).click();
   expect(called).toBe(1);
   expect(document.activeElement).toBe(focus);
@@ -51,12 +50,12 @@ it("外側のホイールと文書の破棄でメニューを閉じ、開く前�
   document.body.append(focus);
   const menu = new ContextMenu(document.body);
   dispose.push(() => menu.dispose());
-  menu.open([{ label: "実行" }], 0, 0, focus, "操作");
+  menu.open([{ label: "実行" }], { x: 0, y: 0 }, focus, "操作");
   document.dispatchEvent(new Event("scroll"));
   expect(document.querySelector('[role="menu"]')).not.toBeNull();
   document.dispatchEvent(new WheelEvent("wheel"));
   expect(document.querySelector('[role="menu"]')).toBeNull();
-  menu.open([{ label: "実行" }], 0, 0, focus, "操作");
+  menu.open([{ label: "実行" }], { x: 0, y: 0 }, focus, "操作");
   menu.dispose();
   expect(document.querySelector('[role="menu"]')).toBeNull();
 });

@@ -1,7 +1,7 @@
 export interface MenuItem {
   /**
-   * Identifies a top-level item of the default canvas menu, such as "insert-text" or "group", so that a contextMenu
-   * option can place its own items next to it. Host items may set their own.
+   * Identifies an item of the default canvas menu, such as "insert-text" or "group", so that a contextMenu option can place
+   * its own items next to it, and a host can offer the item elsewhere too. Host items may set their own.
    */
   id?: string;
   label: string;
@@ -12,6 +12,11 @@ export interface MenuItem {
   run?: () => void;
   children?: (MenuItem | null)[];
 }
+
+/** Where a menu opens: at a point of the pointer, or where a function puts a menu of its size. In client coordinates. */
+export type MenuPlace =
+  | { readonly x: number; readonly y: number }
+  | ((size: { readonly width: number; readonly height: number }) => { left: number; top: number });
 
 /** ホストのメニューから独立し、画面端・キーボード・フォーカス復帰を共通に扱う。 */
 export class ContextMenu {
@@ -29,12 +34,12 @@ export class ContextMenu {
     this.#doc.defaultView?.addEventListener("resize", this.#dismiss);
     this.#doc.defaultView?.addEventListener("blur", this.#dismiss);
   }
-  open(items: (MenuItem | null)[], x: number, y: number, focus: HTMLElement, label: string): void {
+  open(items: (MenuItem | null)[], place: MenuPlace, focus: HTMLElement, label: string): void {
     this.close(false);
     this.#returnFocus = focus;
-    this.#show(items, x, y, label, 0);
+    this.#show(items, place, label, 0);
   }
-  #show(items: (MenuItem | null)[], x: number, y: number, label: string, depth: number, trigger?: HTMLButtonElement): void {
+  #show(items: (MenuItem | null)[], place: MenuPlace, label: string, depth: number, trigger?: HTMLButtonElement): void {
     this.#trim(depth);
     const panel = this.#doc.createElement("div");
     panel.className = "pg-context-menu";
@@ -66,7 +71,7 @@ export class ContextMenu {
       }
       const child = () => {
         const bounds = button.getBoundingClientRect();
-        this.#show(item.children!, bounds.right + 4, bounds.top, item.label, depth + 1, button);
+        this.#show(item.children!, { x: bounds.right + 4, y: bounds.top }, item.label, depth + 1, button);
         button.setAttribute("aria-expanded", "true");
       };
       if (item.children) {
@@ -114,9 +119,11 @@ export class ContextMenu {
     this.#panels.push({ panel, ...(trigger ? { trigger } : {}) });
     const view = this.#doc.defaultView!,
       bounds = panel.getBoundingClientRect();
-    if (trigger && x + bounds.width > view.innerWidth - 8) x = trigger.getBoundingClientRect().left - bounds.width - 4;
-    panel.style.left = `${Math.max(8, Math.min(x, view.innerWidth - bounds.width - 8))}px`;
-    panel.style.top = `${Math.max(8, Math.min(y, view.innerHeight - bounds.height - 8))}px`;
+    let { left, top } = typeof place === "function" ? place(bounds) : { left: place.x, top: place.y };
+    if (trigger && left + bounds.width > view.innerWidth - 8) left = trigger.getBoundingClientRect().left - bounds.width - 4;
+    left = Math.max(8, Math.min(left, view.innerWidth - bounds.width - 8));
+    top = Math.max(8, Math.min(top, view.innerHeight - bounds.height - 8));
+    Object.assign(panel.style, { left: `${left}px`, top: `${top}px` });
     (buttons[0] ?? panel).focus({ preventScroll: true });
   }
   #trim(depth: number): void {

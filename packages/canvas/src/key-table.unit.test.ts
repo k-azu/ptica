@@ -10,7 +10,7 @@ const press = (key: string, modifiers: { ctrl?: boolean; meta?: boolean; alt?: b
 });
 const canvasKey = (...args: Parameters<typeof press>) => canvasKeys.find(press(...args));
 
-it("finds the command of a key press with Ctrl or ⌘, and none with Alt or without the modifier", () => {
+it("finds the command of a key press with Ctrl or ⌘, and none with another modifier or without it", () => {
   expect(canvasKey("b", { ctrl: true })).toBe("bold");
   expect(canvasKey("b", { meta: true })).toBe("bold");
   expect(canvasKey("b", { ctrl: true, alt: true })).toBeUndefined();
@@ -44,4 +44,12 @@ it("names the keys as the keyboard of the platform does", () => {
 it("shows a person the keys of commands without their aliases", () => {
   const table = new KeyTable({ add: [{ key: "+" }, { key: "=", alias: true }], close: [{ key: "Escape" }] });
   expect(table.presses("close", "add")).toEqual([{ key: "Escape" }, { key: "+" }]);
+});
+
+it("tells a key with Alt from the same key without it", () => {
+  const table = new KeyTable({ bubble: [{ key: "F10", alt: true }], menu: [{ key: "F10", shift: true }] });
+  expect(table.find(press("F10", { alt: true }))).toBe("bubble");
+  expect(table.find(press("F10", { shift: true }))).toBe("menu");
+  expect([table.find(press("F10")), table.find(press("F10", { alt: true, shift: true }))]).toEqual([undefined, undefined]);
+  expect([table.label("bubble", "Win32"), table.label("bubble", "MacIntel")]).toEqual(["Alt+F10", "⌥F10"]);
 });

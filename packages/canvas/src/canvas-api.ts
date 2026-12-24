@@ -205,12 +205,16 @@ export interface CanvasViewApi {
   selectionRects(): CanvasSelectionRects | undefined;
 }
 
-/** The selection in client coordinates: its frame, and the marks of the handles that lie outside it. */
+/** The selection in client coordinates: its frame and the marks of its handles. */
 export interface CanvasSelectionRects {
   readonly frame: DOMRect;
+  /** Whether the selection can turn, also while it shows no rotate handle, as while an image is cropped. */
+  readonly turns: boolean;
   readonly rotateHandle?: DOMRect;
   /** The button under an empty text box that moves it. */
   readonly moveHandle?: DOMRect;
+  /** The other handles. They can lie outside the frame, such as the one at the tip of a callout. */
+  readonly handles: readonly DOMRect[];
 }
 
 /** Space, in CSS px, that host UI covers at an edge of the canvas surface. */
@@ -323,7 +327,8 @@ export interface SlideCanvasOptions {
  *   change that ends it.
  * - text-selection: the selection in the text being edited changed.
  * - state: other state that a host may show changed, such as the format brush.
- * - layout: the zoom or the space around the slide changed, so the slide moved on the screen.
+ * - layout: the zoom or the space around the slide changed, so the slide moved on the screen, or the search box opened
+ *   or closed over it.
  * - replace: the canvas opened another document with setDocument. preserveView means that it kept the slide and the
  *   selection; imagesChanged means that image bytes changed. A view change follows.
  * - find-match: the find panel moved to a match. notes means that the match is in the speaker notes of the current
