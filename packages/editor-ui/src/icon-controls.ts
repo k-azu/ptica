@@ -65,6 +65,7 @@ const paths = {
   outdent: "M4 5h16M11 10h9M11 14h9M4 19h16M8 9l-4 3 4 3",
   indent: "M4 5h16M11 10h9M11 14h9M4 19h16M4 9l4 3-4 3",
   plus: "M12 5v14M5 12h14",
+  close: "M6 6l12 12M18 6 6 18",
   arrowUp: "M12 20V4M5 11l7-7 7 7",
   arrowDown: "M12 4v16M5 13l7 7 7-7",
   minus: "M5 12h14",

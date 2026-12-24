@@ -42,6 +42,8 @@ import type { DocumentData } from "./document-data.ts";
 import { DocumentFile, type StandardEditorFiles } from "./document-file.ts";
 import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { decorateButton, EditorShell, icon } from "./editor-shell.ts";
+import { ExportMenu } from "./export-menu.ts";
+import type { ExportedFile } from "./export-report.ts";
 import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
@@ -98,8 +100,6 @@ export interface StandardEditorOptions
    */
   fonts?: FontCheckOptions;
 }
-const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
-
 const VIEW_GUIDES = "view-guides";
 
 export class StandardEditor {
@@ -175,6 +175,7 @@ export class StandardEditor {
   /** The changes of agents, once the host connected them, and the comparison that shows one of them. */
   private _changes: AiChanges | undefined;
   private _compare: CompareView | undefined;
+  private _export!: ExportMenu;
   private _zoom!: ZoomControl;
   private _check: SlideCheck | undefined;
   /** The number of texts of the slide that overflow. Pressing it selects them one after another. */
@@ -213,7 +214,12 @@ export class StandardEditor {
         }
       }
       this._format?.releaseExtension();
-      for (const teardown of [() => this._notices?.dispose(), () => this._changes?.dispose(), () => this._compare?.dispose()]) {
+      for (const teardown of [
+        () => this._notices?.dispose(),
+        () => this._changes?.dispose(),
+        () => this._compare?.dispose(),
+        () => this._export?.dispose(),
+      ]) {
         try {
           teardown();
         } catch (error) {
@@ -539,7 +545,16 @@ export class StandardEditor {
       this._findButton.classList.add("pg-icon-button");
       shell.actions.append(this._findButton);
     }
-    const exportMenu = shell.menu(shell.actions, "書き出す", "download", { chevron: true });
+    this._export = new ExportMenu({
+      shell,
+      canvas: this.canvas,
+      sdk: this._sdk,
+      file: this._file,
+      transfers: options.files,
+      fonts: () => this._fonts,
+      notify: (notice) => this.notify(notice),
+      showDocument: () => this._compare?.close(),
+    });
     if (!options.designMode) {
       this._button(shell.slideActions, "スライドを追加", "", () =>
         this.canvas.editStructure(
@@ -662,23 +677,6 @@ export class StandardEditor {
         },
       );
     }
-    this._button(exportMenu, "PowerPoint（.pptx）", "", () => this.downloadPptx());
-    this._button(exportMenu, "PDF　全スライド", "", () => {
-      void this.canvas.output
-        .exportPdf()
-        .then((data) => {
-          if (!this._disposed) return this._file.download(data, "slides.pdf", "application/pdf");
-        })
-        .catch((error) => this._fail(error));
-    });
-    this._button(exportMenu, "PNG　このスライド", "", () => {
-      void this.canvas.output
-        .renderSlidePng()
-        .then((data) => {
-          if (!this._disposed) return this._file.download(data, "slide.png", "image/png");
-        })
-        .catch((error) => this._fail(error));
-    });
 
     for (const [label, iconName, short] of [
       ["スライドを追加", "plus", undefined],
@@ -1080,27 +1078,16 @@ export class StandardEditor {
     this._file.opened(title);
   }
 
-  async downloadPptx(): Promise<void> {
-    const { files } = this._options;
-    if (files?.exportPptx) {
-      await files.exportPptx();
-      return;
-    }
-    try {
-      const { data, diagnostics } = await this._sdk.exportPptx(
-        // The Editor holds the stored form, which this returns as it is, with the type of the SDK.
-        this._sdk.storeDocument(this.canvas.editor.deck, { validate: false }),
-        this.canvas.images.store,
-        { ...(this._fonts ? { fonts: this._fonts } : {}), drawStaticImages: this.canvas.output.drawStaticImages },
-      );
-      if (this._disposed) return;
-      await this._file.download(data, `${this.documentTitle}.pptx`, PPTX_MIME);
-      for (const d of diagnostics) console.warn(`${d.severity}: ${d.code} ${d.message}`, d.path);
-      this.canvas.showMessage(`PPTX を出力しました（診断 ${diagnostics.length} 件。内容は開発者ツールのコンソールに出力）`);
-    } catch (error) {
-      if (!this._disposed) this.canvas.showMessage(`PPTX を出力できませんでした: ${(error as Error).message}`, "error");
-    }
+  /** Exports a PPTX, as the item of the menu does. A notice says how it ended. */
+  downloadPptx(): Promise<void> {
+    return this._export.pptx();
   }
+
+  /** Says how an export ended that a command of the application started, as after an export from the menu. */
+  showExport(made: ExportedFile): void {
+    this._export.show(made);
+  }
+
   /** The panels around the canvas show its state again. The format panel waits for the end of a drag. */
   private _canvasChanged(change: CanvasChange): void {
     switch (change.kind) {
@@ -1131,6 +1118,7 @@ export class StandardEditor {
           for (const dialog of this._root.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
           this._colorPicker?.close();
           this._compare?.close();
+          this._export?.closeReport();
           this._format?.resetTransientState();
         }
         this._list?.cancelInteractions();

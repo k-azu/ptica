@@ -304,6 +304,7 @@ function open(state: Snapshot): void {
       loadDocumentSource: async () => (await call("loadDocumentSource")) ?? undefined,
       download: (data, name) => afterEdits(() => call("download", { data, name })),
       exportPptx: async () => (await afterEdits(() => call("exportPptx"))) ?? undefined,
+      exportOther: async () => (await afterEdits(() => call("exportOther"))) ?? undefined,
     },
   };
   ui = new StandardEditor(root, options);
@@ -514,6 +515,8 @@ window.addEventListener("message", (event) => {
     for (const listener of [...changes.listeners]) listener(message);
   } else if (message.kind === "file_state") {
     ui?.setFileState(message);
+  } else if (message.kind === "exported") {
+    ui?.showExport(message.made);
   } else if (message.kind === "focus_canvas") {
     // When the tab is chosen and no control has the focus, the canvas takes the keyboard.
     if (!root.inert && document.activeElement === document.body && ui?.canvas.state.mode.kind !== "text") ui?.canvas.focus();

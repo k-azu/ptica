@@ -10,6 +10,7 @@ export type {
 // Who owns the file of the document, and what the host does for the editor.
 export type { ApplicationFiles, EditorFiles, FileTransfers, StandardEditorFiles } from "./document-file.ts";
 export { createEditorSdk, type EditorExtension, type EditorSdk } from "./editor-sdk.ts";
+export type { ExportedFile, PptxExport } from "./export-report.ts";
 export type {
   EditorUiContext,
   EditorUiCustomElement,

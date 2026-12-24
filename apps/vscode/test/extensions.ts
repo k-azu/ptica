@@ -98,9 +98,19 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
   await vscode.commands.executeCommand("ptica.exportWith", "example.kpi.json", output);
   const exported = JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(output)).toString());
   assert.equal(exported[0].data.value, 360);
+  // The view says how a command of VS Code ended, not a notification of VS Code.
+  const notice = () => frame.locator(".pg-notice-text").textContent();
+  await untilEqual(notice, "KPI一覧(JSON) を書き出しました", "The view says that the export ended.");
   const pptx = vscode.Uri.joinPath(root, "kpi.pptx");
   await vscode.commands.executeCommand("ptica.exportWith", "pptx", pptx);
   assert.ok((await vscode.workspace.fs.stat(pptx)).size > 1000);
+  await until(async () => /再現できなかったもの \d+ 件$/.test((await notice()) ?? ""), "The view counts what the PPTX lost.");
+  await frame.getByRole("button", { name: "一覧を見る", exact: true }).click();
+  await until(
+    async () => (await frame.locator("button.pg-export-loss", { hasText: "見た目だけを書き出しました" }).count()) === 1,
+    "The view lists the card whose data the PPTX does not keep.",
+  );
+  await frame.locator(".pg-export-report").getByRole("button", { name: "閉じる", exact: true }).click();
   const vega = {
     type: "custom",
     extension: "ptica:vega-lite",

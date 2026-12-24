@@ -248,7 +248,17 @@ body {
   clip-path: inset(50%);
 }
 /* What floats over the editor has one look. A dialog and the notices take it as well. */
-:is(.pg-title-error, .pg-menu-panel, .pg-toolbar, .pg-line-options, .pg-color-picker, .pg-popover, .pg-bubble, .pg-notice) {
+:is(
+  .pg-title-error,
+  .pg-menu-panel,
+  .pg-toolbar,
+  .pg-line-options,
+  .pg-color-picker,
+  .pg-popover,
+  .pg-bubble,
+  .pg-notice,
+  .pg-export-report
+) {
   border: 1px solid var(--pg-border-control);
   border-radius: var(--pg-radius-float);
   background: var(--pg-raised);
@@ -369,6 +379,10 @@ body {
 .pg-menu-panel > select {
   width: 100%;
   margin: var(--pg-space-4) 0 var(--pg-space-8);
+}
+.pg-menu-panel > [role="separator"] {
+  margin: var(--pg-space-4) 0;
+  border-top: 1px solid var(--pg-border);
 }
 .pg-menu-field {
   display: flex;
@@ -2736,6 +2750,52 @@ input[data-color-alpha]::-moz-color-swatch {
   flex: none;
 }
 
+/* What a PPTX could not reproduce, over the corner of the canvas below the export button. */
+.pg-export-report {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: end;
+  display: flex;
+  flex-direction: column;
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100% - var(--pg-dock-height, 0px) - 48px);
+  margin: var(--pg-space-24) var(--pg-space-12) 0;
+  padding: var(--pg-space-8);
+  z-index: 30;
+}
+.pg-export-report > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pg-space-8);
+  padding-left: var(--pg-space-8);
+}
+.pg-export-report-title {
+  margin: 0;
+  font: var(--pg-font-title);
+}
+.pg-export-report > ul {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.ptica-editor .pg-export-loss {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  height: auto;
+  padding: var(--pg-space-8);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pg-export-loss > strong {
+  font: var(--pg-font-label);
+  font-weight: 600;
+}
+
 /* A narrow and a small editor. breakpoints.ts holds the widths. */
 .ptica-editor[data-narrow] .pg-toolbar > button,
 .ptica-editor[data-narrow] .pg-toolbar > .pg-menu > summary {
@@ -2750,8 +2810,12 @@ input[data-color-alpha]::-moz-color-swatch {
 .ptica-editor[data-small] > .pg-header .pg-header-separator {
   display: none;
 }
-/* The words name the file's menu and its save button. In a small editor their icons take the place of the words. */
-.ptica-editor[data-small] > .pg-header .pg-button-label,
+/*
+ * The words name the file's menu and its save button. In a small editor their icons take the place of the words. Of a
+ * running export the words say how far it is, so there they take the place of the icons.
+ */
+.ptica-editor[data-small] > .pg-header [data-running] > svg,
+.ptica-editor[data-small] > .pg-header :not([data-running]) > .pg-button-label,
 .ptica-editor:not([data-small]) > .pg-header .pg-header-file > button > svg,
 .ptica-editor:not([data-small]) > .pg-header .pg-header-file > .pg-menu > summary > svg:first-child {
   display: none;

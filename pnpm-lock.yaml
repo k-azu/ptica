@@ -291,6 +291,9 @@ importers:
       '@ptica/sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@ptica/zip':
+        specifier: workspace:*
+        version: link:../zip
     devDependencies:
       '@ptica/extension-chart':
         specifier: workspace:*

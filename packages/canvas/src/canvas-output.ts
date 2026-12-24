@@ -11,6 +11,8 @@ import {
   printDeck,
   type RenderOptions,
   renderSlidePng,
+  renderSlidePngs,
+  type SlideOutputOptions,
 } from "@ptica/renderer/adapter";
 import { StaticImageCache } from "@ptica/renderer/engine";
 
@@ -82,9 +84,19 @@ function assetDataUrl(images: ImageStore, asset: ImageAsset): string {
 
 const standalone = (source: OutputSource) => (asset: ImageAsset) => assetDataUrl(source.images, asset);
 
-export function outputPdf(source: OutputSource, width: number): Promise<Uint8Array> {
-  return exportPdf(source.deck, { ...source.options, document: source.document, width, resolveAssetUrl: standalone(source) });
-}
+const slideOptions = (source: OutputSource, width: number, onProgress: SlideOutputOptions["onProgress"]): SlideOutputOptions => ({
+  ...source.options,
+  document: source.document,
+  width,
+  resolveAssetUrl: standalone(source),
+  ...(onProgress && { onProgress }),
+});
+
+export const outputPdf = (source: OutputSource, width: number, onProgress?: SlideOutputOptions["onProgress"]): Promise<Uint8Array> =>
+  exportPdf(source.deck, slideOptions(source, width, onProgress));
+
+export const outputSlidePngs = (source: OutputSource, width: number, onProgress?: SlideOutputOptions["onProgress"]) =>
+  renderSlidePngs(source.deck, slideOptions(source, width, onProgress));
 
 export function outputPrintDocument(source: OutputSource, options: PrintOptions): Promise<string> {
   return createPrintDocument(source.deck, {

@@ -1,8 +1,9 @@
 // The file of the document: who keeps it, and the part of the header that shows it.
-import type { Deck, Diagnostic } from "@ptica/core/app-api";
+import type { Deck } from "@ptica/core/app-api";
 import type { DocumentData } from "./document-data.ts";
 import { DocumentTitle } from "./document-title.ts";
 import { decorateButton, type EditorShell } from "./editor-shell.ts";
+import type { ExportedFile, PptxExport } from "./export-report.ts";
 import type { EditorNotice } from "./notices.ts";
 
 /** What an application around the editor does with files. Each part that it leaves out stays with the editor and the browser. */
@@ -10,7 +11,9 @@ export interface FileTransfers {
   /** Takes a file that the editor made, such as a PDF. Resolves with false when the person canceled. */
   download?(data: Uint8Array, name: string): Promise<boolean>;
   /** Makes a PPTX of the document. Resolves with what the file could not reproduce, or undefined when the person canceled. */
-  exportPptx?(): Promise<{ diagnostics: readonly Diagnostic[] } | undefined>;
+  exportPptx?(): Promise<PptxExport | undefined>;
+  /** Asks for a format of the application's own and exports to it. Resolves with undefined when the person canceled. */
+  exportOther?(): Promise<ExportedFile | undefined>;
   /** Asks for another document, to take slides or masters from. */
   loadDocumentSource?(): Promise<DocumentData | undefined>;
 }

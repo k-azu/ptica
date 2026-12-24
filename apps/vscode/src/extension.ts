@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Deck as StoredDeck } from "@ptica/core";
 import { Editor } from "@ptica/extension-office/app-api";
-import { createEmptyDeck, type Deck, type Diagnostic, type ImageAsset, OperationError } from "@ptica/extension-office/model";
+import { createEmptyDeck, type Deck, type ImageAsset, OperationError } from "@ptica/extension-office/model";
 import {
   callHostTool,
   type HostDocument,
@@ -22,12 +22,14 @@ import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
 import { createModel, documents, imagesFor, type OpenDocument, post, postFileState, showVersion, snapshot } from "./open-documents.ts";
 import {
+  type ExportedFile,
   type HostArgs,
   type HostCall,
   type HostMethod,
   type HostResult,
   hostCall,
   hostReceives,
+  type PptxExport,
   replyError,
   type ViewArgs,
   type ViewCall,
@@ -330,29 +332,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     await installAI();
     await openSlideDocument(uri);
   });
-  register("exportPptx", async (target) => exportFile(activeModel(), "pptx", target instanceof vscode.Uri ? target : undefined));
-  register("exportWith", async (value, output) => {
-    const id =
-      typeof value === "string"
-        ? value
-        : (
-            await vscode.window.showQuickPick(
-              [{ label: "PowerPoint", id: "pptx" }, ...documentSdk().exporters.map(({ label, id }) => ({ label, id }))],
-              { placeHolder: "Select an output format" },
-            )
-          )?.id;
-    if (!id) return;
-    const model = activeModel();
-    if (id === "pptx") return exportFile(model, "pptx", output instanceof vscode.Uri ? output : undefined);
-    if (model.panels.size) await requestView(model, "flush", undefined);
-    const { sdk } = model.session;
-    if (!sdk.exporters.some((item) => item.id === id)) throw new Error(`Unknown output format: ${id}`);
-    const target = output instanceof vscode.Uri ? output : await vscode.window.showSaveDialog({ filters: { JSON: ["json"] } });
-    if (!target) return;
-    const result = await sdk.exportAs(id, model.session.editor.deck);
-    await vscode.workspace.fs.writeFile(target, result.data);
-  });
-  register("exportDocument", async (target) => exportFile(activeModel(), "ptica", target instanceof vscode.Uri ? target : undefined));
+  const registerExport = (name: string, run: (model: OpenDocument, ...args: unknown[]) => Promise<ExportedFile | undefined>) =>
+    register(name, async (...args) => {
+      const model = activeModel();
+      const made = await run(model, ...args);
+      if (made) for (const panel of model.panels) if (panel.visible) void post(panel, { kind: "exported", made });
+      return made;
+    });
+  const uriOf = (value: unknown) => (value instanceof vscode.Uri ? value : undefined);
+  registerExport("exportPptx", (model, target) => exportPptx(model, uriOf(target)));
+  registerExport("exportWith", (model, format, target) =>
+    exportOther(model, typeof format === "string" ? format : undefined, uriOf(target)),
+  );
+  registerExport("exportDocument", (model, target) => exportDocument(model, uriOf(target)));
   register("importPptx", async (value?: unknown, output?: unknown) => {
     const source =
       value instanceof vscode.Uri
@@ -640,7 +632,7 @@ const hostHandlers: {
     return true;
   },
   download: async (model, { data, name }) => {
-    if (!["template.ptica", "template-set.ptica", "slide.png", "slides.pdf"].includes(name) || data.length > 100 * 1024 * 1024)
+    if (!["template.ptica", "template-set.ptica", "slide.png", "slides.pdf", "slides.zip"].includes(name))
       throw new Error("Invalid output data.");
     const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.joinPath(model.document.uri, "..", name) });
     if (target) await vscode.workspace.fs.writeFile(target, data);
@@ -660,7 +652,8 @@ const hostHandlers: {
     const { deck, images } = model.session.sdk.loadDocument(await vscode.workspace.fs.readFile(uri), { validate: false });
     return { deck, images };
   },
-  exportPptx: async (model) => (await exportFile(model, "pptx")) ?? null,
+  exportPptx: async (model) => (await exportPptx(model)) ?? null,
+  exportOther: async (model) => (await exportOther(model)) ?? null,
   keepChoice: async (_, { key, value }) => {
     await globalState.update(VIEW_CHOICES, { ...viewChoices(), [key]: value });
     return true;
@@ -673,41 +666,58 @@ const hostHandlers: {
     return true;
   },
 };
-async function exportFile(
-  model: OpenDocument,
-  kind: "pptx" | "ptica",
-  output?: vscode.Uri,
-): Promise<{ diagnostics: Diagnostic[] } | undefined> {
+/** Where to write a file of another format: beside the document, unless the person or the command names another place. */
+async function exportTarget(model: OpenDocument, extension: string, output?: vscode.Uri): Promise<vscode.Uri | undefined> {
+  // The file holds what the person has just done in the view.
   if (model.panels.size) await requestView(model, "flush", undefined);
-  const target =
-    output ??
-    (await vscode.window.showSaveDialog({
-      defaultUri: vscode.Uri.joinPath(
-        model.document.uri,
-        "..",
-        `${model.document.uri.path
-          .split("/")
-          .at(-1)!
-          .replace(/\.ptica$/i, "")}.${kind}`,
-      ),
-      filters: { [kind]: [kind] },
-    }));
+  if (output) return output;
+  const name = model.document.uri.path
+    .split("/")
+    .at(-1)!
+    .replace(/\.ptica$/i, "");
+  return vscode.window.showSaveDialog({
+    defaultUri: vscode.Uri.joinPath(model.document.uri, "..", `${name}.${extension}`),
+    filters: { [extension]: [extension] },
+  });
+}
+async function exportPptx(model: OpenDocument, output?: vscode.Uri): Promise<PptxExport | undefined> {
+  const target = await exportTarget(model, "pptx", output);
   if (!target) return undefined;
-  if (kind === "ptica" && target.toString() === model.document.uri.toString()) {
-    if (!(await saveThroughVsCode(model.document))) throw new Error("Could not save the document.");
-    return { diagnostics: [] };
+  // Export the current version. Edits made while the view draws the charts belong to the next export.
+  const { deck } = model.session.editor;
+  const images: Record<string, Uint8Array> = Object.assign(Object.create(null), model.images);
+  const { data, diagnostics } = await model.session.sdk.exportPptx(deck, images, {
+    drawStaticImages: (deck, images, ids) => drawInView(model, deck, images, ids),
+  });
+  await vscode.workspace.fs.writeFile(target, data);
+  return { deck, diagnostics };
+}
+async function exportDocument(model: OpenDocument, output?: vscode.Uri): Promise<ExportedFile | undefined> {
+  const target = await exportTarget(model, "ptica", output);
+  if (!target) return undefined;
+  if (target.toString() !== model.document.uri.toString())
+    await vscode.workspace.fs.writeFile(target, encodeArchive({ deck: model.session.editor.deck, images: model.images }));
+  else if (!(await saveThroughVsCode(model.document))) throw new Error("Could not save the document.");
+  return { format: DOCUMENT_FORMAT.label };
+}
+const DOCUMENT_FORMAT = { id: "ptica", label: "Ptica (.ptica)" };
+/** Exports to a format by its ID, or to the one that the person picks. */
+async function exportOther(model: OpenDocument, id?: string, output?: vscode.Uri): Promise<ExportedFile | undefined> {
+  const { sdk, editor } = model.session;
+  const formats = [{ id: "pptx", label: "PowerPoint (.pptx)" }, DOCUMENT_FORMAT, ...sdk.exporters];
+  const format =
+    id === undefined
+      ? await vscode.window.showQuickPick(formats, { placeHolder: "Select an output format" })
+      : formats.find((item) => item.id === id);
+  if (!format) {
+    if (id === undefined) return undefined;
+    throw new Error(`Unknown output format: ${id}`);
   }
-  let result: { data: Uint8Array; diagnostics: readonly Diagnostic[] };
-  if (kind === "pptx") {
-    // Export the current version. Edits made while the view draws the charts belong to the next export.
-    const images: Record<string, Uint8Array> = Object.assign(Object.create(null), model.images);
-    result = await model.session.sdk.exportPptx(model.session.editor.deck, images, {
-      drawStaticImages: (deck, images, ids) => drawInView(model, deck, images, ids),
-    });
-  } else {
-    result = { data: encodeArchive({ deck: model.session.editor.deck, images: model.images }), diagnostics: [] };
-  }
-  await vscode.workspace.fs.writeFile(target, result.data);
-  void vscode.window.showInformationMessage(`Exported ${kind} with ${result.diagnostics.length} diagnostics.`);
-  return { diagnostics: [...result.diagnostics] };
+  if (format.id === "pptx") return exportPptx(model, output);
+  if (format.id === DOCUMENT_FORMAT.id) return exportDocument(model, output);
+  const target = await exportTarget(model, sdk.exporters.find((item) => item.id === format.id)!.extension, output);
+  if (!target) return undefined;
+  const { data } = await sdk.exportAs(format.id, editor.deck);
+  await vscode.workspace.fs.writeFile(target, data);
+  return { format: format.label };
 }

@@ -339,6 +339,7 @@
     "EditorUiExtension",
     "EditorUiMenuItem",
     "EditorUiToolbarMenu",
+    "ExportedFile",
     "FieldOptions",
     "FileTransfers",
     "InspectorIssue",
@@ -348,6 +349,7 @@
     "InspectorScopeItem",
     "InspectorTab",
     "InspectorTabs",
+    "PptxExport",
     "PropertyFields",
     "PropertyIconName",
     "StandardEditor",
@@ -1971,6 +1973,7 @@
     "RefreshOptions",
     "RenderLabels",
     "RenderOptions",
+    "SlideOutputOptions",
     "SlideView",
     "createPrintDocument",
     "createSlideView",
@@ -1987,7 +1990,8 @@
     "refreshTextLayout",
     "renderElementsPng",
     "renderSlide",
-    "renderSlidePng"
+    "renderSlidePng",
+    "renderSlidePngs"
   ],
   "@ptica/renderer/engine": [
     "MeasuredTextBox",
@@ -2110,6 +2114,7 @@
     "scopeBar",
     "setFileState",
     "setFonts",
+    "showExport",
     "showInspectorTab",
     "showScope",
     "showSlideSettings"

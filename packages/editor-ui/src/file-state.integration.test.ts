@@ -83,7 +83,7 @@ it("leaves opening, exporting and downloading to the host's files", async () => 
     owner: "editor" as const,
     save: vi.fn(),
     open: vi.fn(),
-    exportPptx: vi.fn(async () => ({ diagnostics: [] })),
+    exportPptx: vi.fn(async () => ({ deck: createEmptyDeck(), diagnostics: [] })),
     download: vi.fn(async () => true),
   };
   const { ui, button } = mount(files);

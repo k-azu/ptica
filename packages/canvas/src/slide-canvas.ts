@@ -103,6 +103,7 @@ import {
   outputPrintDocument,
   outputSlideInspection,
   outputSlidePng,
+  outputSlidePngs,
   type PrintOptions,
 } from "./canvas-output.ts";
 import { CellHighlight, overlayNodes, showOverlay } from "./canvas-overlay.ts";
@@ -303,10 +304,11 @@ export class SlideCanvas {
 
   /** PDF, print and pictures of the document as the canvas draws it. */
   readonly output: CanvasOutputApi = {
-    exportPdf: (width) => this._exportPdf(width),
+    exportPdf: async (width = 1920, onProgress) => outputPdf(this._outputSource(), width, onProgress),
     print: (options) => this._print(options),
     createPrintDocument: (options) => this._createPrintDocument(options),
     renderSlidePng: (slideId, width) => this._renderSlidePng(slideId, width),
+    renderSlidePngs: async (width = 1280, onProgress) => outputSlidePngs(this._outputSource(), width, onProgress),
     inspectSlide: (slideId) => this._inspectSlide(slideId),
     drawStaticImages: (deck, images, ids) => this._outputImages.draw(deck, images, ids),
   };
@@ -1728,10 +1730,6 @@ export class SlideCanvas {
     return outputSlideInspection(this._outputSource(), slideId, (deck, body, width) =>
       measureTextBody(themedDeck(deck, slideId), body, width, { document: this._doc }),
     );
-  }
-
-  private async _exportPdf(width = 1920): Promise<Uint8Array> {
-    return outputPdf(this._outputSource(), width);
   }
 
   /** A document to print, as HTML with one slide per page, for a host that makes a PDF with its own printing. */

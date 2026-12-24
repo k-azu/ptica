@@ -22,6 +22,34 @@ export async function renderSlidePng(deck: Deck, slideId: string, options: Rende
   return encodePng(canvas);
 }
 
+/** What an output of several slides takes besides the options of the drawing. */
+export interface SlideOutputOptions extends RenderOptions {
+  /** Takes the slides that a presentation skips too. Files to hand out leave them out by default. */
+  includeHidden?: boolean;
+  /** Runs before each slide is drawn, with its place among the slides of the output, from 1, and their number. */
+  onProgress?: (current: number, total: number) => void;
+}
+
+/** The IDs of the slides that an output of the document holds. */
+export function outputSlideIds(deck: Deck, { includeHidden }: SlideOutputOptions): string[] {
+  const ids = deck.slides.filter((slide) => includeHidden || !slide.hidden).map((slide) => slide.id);
+  if (!ids.length) throw new OperationError("not-found", "No slides to export.");
+  return ids;
+}
+
+/** A PNG picture of each slide, in the order of the document. */
+export async function renderSlidePngs(deck: Deck, options: SlideOutputOptions = {}): Promise<{ slideId: string; data: Uint8Array }[]> {
+  const ids = outputSlideIds(deck, options);
+  // The slides share the images of the custom elements.
+  const prepared = await prepareStaticRender(deck, options, ids);
+  const pictures: { slideId: string; data: Uint8Array }[] = [];
+  for (const [index, slideId] of ids.entries()) {
+    options.onProgress?.(index + 1, ids.length);
+    pictures.push({ slideId, data: await encodePng(await renderPreparedSlideCanvas(prepared.deck, slideId, prepared.options)) });
+  }
+  return pictures;
+}
+
 /** 選択要素を透明背景のPNGにする。widthは長辺の最大px数。元の文書の寸法は変えない。 */
 export async function renderElementsPng(deck: Deck, ids: string[], options: RenderOptions = {}): Promise<Uint8Array> {
   const maximum = options.width ?? 1280;

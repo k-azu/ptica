@@ -35,6 +35,12 @@ const Snapshot = Type.Object({
   dirty: Type.Boolean(),
 });
 export type Snapshot = Static<typeof Snapshot>;
+/** The document that went into a PPTX, without its images, and what the file does not reproduce, by position in it. */
+const PptxExport = Type.Object({ deck: Opaque<StoredDeck>(), diagnostics: Type.Array(Opaque<Diagnostic>()) });
+export type PptxExport = Static<typeof PptxExport>;
+/** What an export wrote: a PPTX, or another format by its label. */
+const ExportedFile = Type.Union([PptxExport, Type.Object({ format: Type.String() })]);
+export type ExportedFile = Static<typeof ExportedFile>;
 const DocumentPatch = Type.Object({
   baseVersion: Type.Number(),
   version: Type.Number(),
@@ -59,7 +65,9 @@ export const hostMethods = {
   download: method(Type.Object({ data: Bytes, name: Type.String() }), Type.Boolean()),
   loadDocumentSource: method(None, Type.Union([Type.Object({ deck: Opaque<StoredDeck>(), images: Images }), Type.Null()])),
   /** What the PPTX could not reproduce. Null when the person canceled. */
-  exportPptx: method(None, Type.Union([Type.Object({ diagnostics: Type.Array(Opaque<Diagnostic>()) }), Type.Null()])),
+  exportPptx: method(None, Type.Union([PptxExport, Type.Null()])),
+  /** Asks for a format and exports to it. Null when the person canceled. */
+  exportOther: method(None, Type.Union([ExportedFile, Type.Null()])),
   /** Keeps what the person chose for the view, such as the panels that are open, for the views that open later. */
   keepChoice: method(Type.Object({ key: Type.String(), value: Type.String() }), Done),
   /** What agents changed, the change written last first, with what the document says about each part. */
@@ -105,6 +113,8 @@ const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("state"), state: Snapshot }),
   Type.Object({ kind: Type.Literal("patch"), patch: DocumentPatch }),
   Type.Object({ kind: Type.Literal("file_state"), title: Type.String(), dirty: Type.Boolean() }),
+  /** A command of VS Code wrote a file. */
+  Type.Object({ kind: Type.Literal("exported"), made: ExportedFile }),
   Type.Object({ kind: Type.Literal("focus_canvas") }),
   Type.Object({ kind: Type.Literal("release_image"), id: Type.String() }),
   /**

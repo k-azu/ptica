@@ -216,11 +216,14 @@ export interface CanvasViewportInsets {
 
 /** PDF, print and pictures of the document as the canvas draws it. Each output uses the document it started with. */
 export interface CanvasOutputApi {
-  exportPdf(width?: number): Promise<Uint8Array>;
+  /** A PDF of the slides that a presentation shows. onProgress runs before each slide, which it counts from 1. */
+  exportPdf(width?: number, onProgress?: (current: number, total: number) => void): Promise<Uint8Array>;
   print(options?: PrintOptions): Promise<void>;
   createPrintDocument(options?: PrintOptions): Promise<string>;
   /** A PNG picture of a slide, the shown one by default. */
   renderSlidePng(slideId?: string, width?: number): Promise<Uint8Array>;
+  /** A PNG picture of each slide that a presentation shows. onProgress runs as for exportPdf. */
+  renderSlidePngs(width?: number, onProgress?: (current: number, total: number) => void): Promise<{ slideId: string; data: Uint8Array }[]>;
   /** Text that overflows its box and elements outside the slide, the shown slide by default. */
   inspectSlide(slideId?: string): ReturnType<typeof outputSlideInspection>;
   /**

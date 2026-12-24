@@ -89,9 +89,9 @@ it("shows a person the message of a failed save or download in a notice, without
 
   vi.spyOn(ui.canvas.output, "renderSlidePng").mockRejectedValue(new Error("The slide could not be drawn."));
   button("PNG　このスライド").click();
-  await vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: "The slide could not be drawn." }));
+  await vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: "PNG を書き出せませんでした: The slide could not be drawn." }));
 
   vi.spyOn(ui.canvas.output, "exportPdf").mockRejectedValue(new Error("The pages could not be drawn."));
   button("PDF　全スライド").click();
-  await vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: "The pages could not be drawn." }));
+  await vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: "PDF を書き出せませんでした: The pages could not be drawn." }));
 });

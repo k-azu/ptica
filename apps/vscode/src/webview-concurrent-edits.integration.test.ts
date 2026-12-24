@@ -176,6 +176,19 @@ it("goes to the slide that an undo of the host changed, and stays while an agent
   expect([position(), shown("c"), selected()]).toEqual(["2 / 2", "Second", ["c"]]);
 });
 
+it("says what an export of a command could not reproduce, and goes to its slide", async () => {
+  const lost = { severity: "warning", code: "custom-rasterized", message: "", path: ["slides", 1, "elements", 0] };
+  host.post({ kind: "exported", made: { deck: host.session.editor.deck, diagnostics: [lost] } });
+  await settle();
+  expect(document.querySelector(".pg-notice-text")!.textContent).toBe("PowerPoint を書き出しました。再現できなかったもの 1 件");
+  document.querySelector<HTMLElement>(".pg-notice-action")!.click();
+  document.querySelector<HTMLElement>("button.pg-export-loss")!.click();
+  expect(document.querySelector(".pg-slide-position")!.textContent).toBe("2 / 2");
+  host.post({ kind: "exported", made: { format: "KPI JSON" } });
+  await settle();
+  expect(document.querySelector(".pg-notice-text")!.textContent).toBe("KPI JSON を書き出しました");
+});
+
 it("holds a change until a drag ends, and then has the drag and the change", async () => {
   pointer("pointerdown", shape("a"), 10);
   pointer("pointermove", shape("a"), 60);
