@@ -869,11 +869,7 @@ export class FormatPanel {
         panel?.style?.(panels.style, el);
       } else this._renderCommonStyle(panels.style);
     }
-    if (panels.text)
-      this._renderTextProperties(
-        panels.text,
-        single ? undefined : mixedTextKeys(this.canvas.editor.drawingDeck(), this.canvas.text.targets()),
-      );
+    if (panels.text) this._renderTextProperties(panels.text, mixedTextKeys(this.canvas.editor.drawingDeck(), this.canvas.text.targets()));
     if (panels.text && el) {
       panel?.text?.(panels.text, el);
       for (const { tab, render } of extensionSections)

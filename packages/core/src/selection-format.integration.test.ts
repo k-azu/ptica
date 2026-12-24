@@ -128,17 +128,34 @@ it("存在しない要素の変形はエラーにする", () => {
   expect(() => setElementFrame(deckOf(), "missing", { x: 0 })).toThrow("Element not found");
 });
 
-it("文字の書式の混在を項目ごとに返す", () => {
+it("tells which format of the text differs, between elements and within one", () => {
   const box = (id: string, style: Parameters<typeof createTextRun>[1]) =>
     createTextBox(id, frame, createTextBody([createParagraph([createTextRun("本文", style)])]));
+  const runs = createTextBox(
+    "runs",
+    frame,
+    createTextBody([
+      createParagraph([createTextRun("一", { size: 1800 }), createTextRun("二", { size: 2400 })]),
+      createParagraph([createTextRun("三", { size: 2400 })], { align: "right" }),
+    ]),
+  );
   const deck = deckOf(
     box("a", { size: 1800, bold: true }),
     box("b", { size: 2400, bold: true }),
     box("c", { size: 1800, underline: "double" }),
+    runs,
   );
-  expect([...mixedTextKeys(deck, [{ elementId: "a" }, { elementId: "b" }])]).toEqual(["size"]);
-  expect([...mixedTextKeys(deck, [{ elementId: "a" }, { elementId: "c" }])].sort()).toEqual(["bold", "underlineOn"]);
-  expect(mixedTextKeys(deck, [{ elementId: "a" }]).size).toBe(0);
+  const mixed = (...targets: Parameters<typeof mixedTextKeys>[1]) => [...mixedTextKeys(deck, targets)].sort();
+  expect(mixed({ elementId: "a" }, { elementId: "b" })).toEqual(["size"]);
+  expect(mixed({ elementId: "a" }, { elementId: "c" })).toEqual(["bold", "underlineOn"]);
+  expect(mixed({ elementId: "a" })).toEqual([]);
+  expect(mixed({ elementId: "runs" })).toEqual(["align", "size"]);
+  // Only the selected characters count, and a caret has one style.
+  expect(mixed({ elementId: "runs", from: 0, to: 2 })).toEqual(["size"]);
+  expect(mixed({ elementId: "runs", from: 1, to: 2 })).toEqual([]);
+  expect(mixed({ elementId: "runs", from: 1, to: 1 })).toEqual([]);
+  expect(mixed({ elementId: "runs", from: 1, to: 3 })).toEqual([]);
+  expect(mixed({ elementId: "runs", from: 1, to: 4 })).toEqual(["align"]);
 });
 
 it("線がないときは既定の線から始め、変更した項目だけを重ねる", () => {

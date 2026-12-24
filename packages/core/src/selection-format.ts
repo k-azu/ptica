@@ -26,7 +26,7 @@ import { contentFrame, normalizeAngle } from "./geometry.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
 import { sameJson } from "./snapshot.ts";
 import { resizeTable, type TableRange } from "./table.ts";
-import { resolvePosition, styleAt } from "./text.ts";
+import { inlineLength, paragraphLength, resolvePosition, styleAt, textLength } from "./text.ts";
 import type { TextTarget } from "./text-format.ts";
 
 /** 複数の要素に共通の値。揃っていないときはmixedがtrueで、valueは先頭の要素の値。 */
@@ -64,7 +64,8 @@ export interface TextFormat {
   mixed: Set<MixedTextKey>;
 }
 
-type MixedTextKey = "size" | "color" | "bold" | "italic" | "underlineOn" | "strike" | "caps";
+type MixedTextKey = MixedStyleKey | "align" | "bullet" | "anchor";
+type MixedStyleKey = "size" | "color" | "bold" | "italic" | "underlineOn" | "strike" | "caps";
 
 const hasFill = (el: SlideElement): el is ShapeElement => el.type === "shape" && !isLineGeometry(el.geometry);
 const hasLine = (el: SlideElement): el is ShapeElement | ImageElement => el.type === "shape" || el.type === "image";
@@ -267,21 +268,58 @@ export function setElementFrame(deck: Deck, id: string, patch: Partial<Frame>): 
   return [...moved, ...setProps([el], { frame: { ...turned, x: turned.x + dx, y: turned.y + dy } })];
 }
 
-/** 複数の範囲で値が揃っていない文字の書式。 */
+const STYLE_VALUES: Record<MixedStyleKey, (style: TextStyle) => unknown> = {
+  size: (s) => s.size,
+  color: (s) => s.color,
+  bold: (s) => s.bold,
+  italic: (s) => s.italic,
+  caps: (s) => s.caps ?? "none",
+  underlineOn: (s) => s.underline !== "none",
+  strike: (s) => s.strike,
+};
+
+/** The styles of the characters in a range, or the style that typing takes when it holds none, and its paragraphs. */
+function rangeFormats(body: TextBody, target: TextTarget): { styles: TextStyle[]; paragraphs: Paragraph[] } {
+  const from = target.from ?? 0,
+    to = target.to ?? textLength(body);
+  const styles: TextStyle[] = [],
+    paragraphs: Paragraph[] = [];
+  let start = 0;
+  for (const paragraph of body.paragraphs) {
+    const end = start + paragraphLength(paragraph);
+    // The range ends before the paragraph whose start is its end, as when a paragraph is formatted.
+    if (from <= end && (start < to || start === from || target.to === undefined)) {
+      paragraphs.push(paragraph);
+      let position = start;
+      for (const inline of paragraph.inlines) {
+        const next = position + inlineLength(inline);
+        if (position < to && next > from) styles.push(inline.style);
+        position = next;
+      }
+    }
+    start = end + 1;
+  }
+  return { styles: styles.length ? styles : [styleAt(body, from)], paragraphs };
+}
+
+/** What differs within the text of the targets: the format of the characters, of the paragraphs, or of the text boxes. */
 export function mixedTextKeys(deck: Deck, targets: readonly TextTarget[]): Set<MixedTextKey> {
-  const styles = targets.map((target) => styleAt(getTextBody(deck, target.elementId, target.cellId, target.textSlot), target.from ?? 0));
-  const picks: Record<MixedTextKey, (style: TextStyle) => unknown> = {
-    size: (s) => s.size,
-    color: (s) => s.color,
-    bold: (s) => s.bold,
-    italic: (s) => s.italic,
-    caps: (s) => s.caps ?? "none",
-    underlineOn: (s) => s.underline !== "none",
-    strike: (s) => s.strike,
-  };
   const mixed = new Set<MixedTextKey>();
-  for (const [key, pick] of Object.entries(picks) as [MixedTextKey, (style: TextStyle) => unknown][])
-    if (new Set(styles.map((style) => JSON.stringify(pick(style)))).size > 1) mixed.add(key);
+  let first: { style: TextStyle; paragraph: Paragraph; body: TextBody } | undefined;
+  for (const target of targets) {
+    const body = getTextBody(deck, target.elementId, target.cellId, target.textSlot);
+    const { styles, paragraphs } = rangeFormats(body, target);
+    first ??= { style: styles[0]!, paragraph: paragraphs[0]!, body };
+    for (const style of styles)
+      if (style !== first.style)
+        for (const [key, value] of Object.entries(STYLE_VALUES) as [MixedStyleKey, (style: TextStyle) => unknown][])
+          if (!mixed.has(key) && !sameJson(value(style), value(first.style))) mixed.add(key);
+    for (const paragraph of paragraphs) {
+      if (paragraph.align !== first.paragraph.align) mixed.add("align");
+      if (paragraph.bullet.kind !== first.paragraph.bullet.kind) mixed.add("bullet");
+    }
+    if (body.anchor !== first.body.anchor) mixed.add("anchor");
+  }
   return mixed;
 }
 
