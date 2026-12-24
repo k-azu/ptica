@@ -85,7 +85,7 @@ export function arrangeFields(parent: HTMLElement, target: ArrangeTarget): void 
       "そろえる",
       [
         ["selection", "選んだものどうし"],
-        ["slide", "スライドに"],
+        ["slide", "スライド"],
       ],
       target.choices.toSlide ? "slide" : "selection",
       { rebuildOnChange: false },

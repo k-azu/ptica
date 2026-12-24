@@ -110,6 +110,16 @@ test("inspector-check", async ({ context }) => {
   await page.keyboard.press("Enter");
   await settle();
   assert.equal(((await state()).line as { dash: string }).dash, "dashDot");
+  // A long choice takes a line of its own, so that it and the width beside it can be read.
+  const cut = await dash.evaluate((node) => {
+    const shown = node.clientWidth;
+    node.style.flex = "none";
+    const whole = node.clientWidth;
+    node.style.flex = "";
+    return shown < whole;
+  });
+  assert.equal(cut, false);
+  assert.equal(await (await panelField(page, "線の太さ(pt)")).evaluate((node) => node.scrollWidth > node.clientWidth), false);
 
   const font = await panelField(page, "フォント");
   await font.scrollIntoViewIfNeeded();

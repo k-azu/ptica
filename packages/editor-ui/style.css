@@ -2527,6 +2527,12 @@ body {
 .pg-row-fields > .pg-field {
   flex: 1 1 0;
 }
+.pg-row-fields > .pg-field:has(> .pg-select) {
+  flex-basis: max-content;
+}
+.pg-row-fields > .pg-field:has(> .pg-control > .pg-field-list) {
+  min-width: 76px;
+}
 .pg-row-fields > .pg-check {
   flex: none;
 }
@@ -2550,6 +2556,7 @@ body {
   grid-template-columns: 1fr 1fr;
 }
 .pg-row-links > .pg-row-fields {
+  gap: var(--pg-space-4);
   justify-content: space-between;
 }
 .pg-row-tight > .pg-row-fields {
