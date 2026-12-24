@@ -11,7 +11,7 @@ import {
   type Theme,
 } from "@ptica/core/engine";
 import { colorValue } from "./color-picker.ts";
-import { glyph, iconSegments, propertyIcon } from "./icon-controls.ts";
+import { glyph, iconButton, iconSegments } from "./icon-controls.ts";
 import { detailsBlock, PropertyFields } from "./property-fields.ts";
 import { SPACING_UNITS } from "./units.ts";
 
@@ -75,13 +75,8 @@ export function bulletProperties(
       [-1, "箇条書きの階層を上げる", "outdent"],
       [1, "箇条書きの階層を下げる", "indent"],
     ] as const) {
-      const button = doc.createElement("button");
-      button.type = "button";
+      const button = iconButton(doc, label, icon, () => changeLevel(direction));
       button.className = "pg-icon-action";
-      button.setAttribute("aria-label", label);
-      button.title = label;
-      button.append(propertyIcon(doc, icon));
-      button.addEventListener("click", () => changeLevel(direction));
       row.append(button);
     }
   fields.parent.append(row);

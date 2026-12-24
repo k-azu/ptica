@@ -266,6 +266,20 @@ it("複数選択では共通の書式をタブで出し、揃っていない値�
   expect(ui!.canvas.editor.deck.slides[0]!.elements.some((el) => el.type === "group")).toBe(true);
 });
 
+it("marks a toggle whose value differs in the selection, and turns it on for all of them", async () => {
+  const root = editor();
+  ui!.canvas.select(["a"]);
+  ui!.canvas.text.format({ bold: true });
+  ui!.canvas.select(["a", "b"]);
+  const toggle = (label: string) => root.querySelector<HTMLInputElement>(`.pg-properties [aria-label="${label}"]`)!;
+  expect([toggle("太字").getAttribute("aria-pressed"), toggle("斜体").getAttribute("aria-pressed")]).toEqual(["mixed", "false"]);
+  expect(toggle("太字").closest("label")!.title).toContain("混在");
+  toggle("太字").click();
+  await frame();
+  for (const id of ["a", "b"]) expect(shape(id).text!.paragraphs[0]!.inlines[0]!.style.bold).toBe(true);
+  expect(toggle("太字").getAttribute("aria-pressed")).toBe("true");
+});
+
 it("adds the items that open its panels to the canvas menu, before the host changes the menu", () => {
   const seen: (string | undefined)[][] = [];
   const root = editor({

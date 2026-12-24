@@ -14,6 +14,7 @@ import {
   imageMatchesAsset,
   type MenuItem,
   readImageFile,
+  type ShortcutName,
   SlideCanvas,
   type SlideCanvasOptions,
   type ViewGuides,
@@ -34,7 +35,7 @@ import {
   OperationError,
   themedDeck,
 } from "@ptica/core/app-api";
-import { resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
+import { mixedTextKeys, resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
 import { createImageStore, saveDocument } from "@ptica/document";
 import { AiChanges } from "./changes/ai-changes.ts";
 import type { EditorChangeSource } from "./changes/change-source.ts";
@@ -46,6 +47,7 @@ import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { decorateButton, EditorShell } from "./editor-shell.ts";
 import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
+import { tooltip } from "./icon-controls.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { present } from "./presentation.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
@@ -244,11 +246,12 @@ export class StandardEditor {
     el.className = className;
     return el;
   }
-  private _button(parent: HTMLElement, label: string, shortcut: string, onClick: () => void): HTMLButtonElement {
+  /** tip says what the label does not, or names the shortcut that does the same. */
+  private _button(parent: HTMLElement, label: string, tip: string | { shortcut: ShortcutName }, onClick: () => void): HTMLButtonElement {
     const button = this._el("button", "");
     button.type = "button";
     button.textContent = label;
-    if (shortcut) button.title = shortcut;
+    if (tip) button.title = typeof tip === "string" ? tip : tooltip(this._doc, label, tip.shortcut);
     button.addEventListener("click", onClick);
     parent.append(button);
     return button;
@@ -577,12 +580,12 @@ export class StandardEditor {
       exportMenu.closest("details")!.hidden = true;
     }
     this._buttons = {
-      undo: this._button(shell.history, "元に戻す", "Ctrl+Z", () => this.canvas.undo()),
-      redo: this._button(shell.history, "やり直し", "Ctrl+Shift+Z", () => this.canvas.redo()),
-      delete: this._button(editMenu, "削除", "Delete", () => this.canvas.deleteSelection()),
+      undo: this._button(shell.history, "元に戻す", "", () => this.canvas.undo()),
+      redo: this._button(shell.history, "やり直し", "", () => this.canvas.redo()),
+      delete: this._button(editMenu, "削除", { shortcut: "delete" }, () => this.canvas.deleteSelection()),
     };
-    decorateButton(this._buttons.undo, "undo");
-    decorateButton(this._buttons.redo, "redo");
+    decorateButton(this._buttons.undo, "undo", undefined, "undo");
+    decorateButton(this._buttons.redo, "redo", undefined, "redo");
     this._button(shell.file, "文書を保存", "", () => {
       void this._saveFile();
     });
@@ -616,9 +619,7 @@ export class StandardEditor {
           { label: "スライドの追加" },
         ),
       );
-      this._button(shell.slideActions, "レイアウトから追加", "マスターのレイアウトを選んで追加", () =>
-        this._openSlideLayout?.(this.canvas.state.slideIndex + 1),
-      );
+      this._button(shell.slideActions, "レイアウトから追加", "", () => this._openSlideLayout?.(this.canvas.state.slideIndex + 1));
     }
     shell.slideActions.append(slideMenu.parentElement!);
     this._button(slideMenu, "スライドを複製", "", () => {
@@ -661,9 +662,9 @@ export class StandardEditor {
     shapeDetails.addEventListener("toggle", () => {
       if (shapeDetails.open) this._initializeShapeGallery();
     });
-    this._button(editMenu, "検索と置換", "Ctrl+F", () => this.canvas.find.open(true));
-    this._button(editMenu, "書式をコピー", "Ctrl+Shift+C", () => this.canvas.copyFormat());
-    this._button(editMenu, "書式を貼り付け", "Ctrl+Shift+V", () => this.canvas.pasteFormat());
+    this._button(editMenu, "検索と置換", { shortcut: "find" }, () => this.canvas.find.open(true));
+    this._button(editMenu, "書式をコピー", { shortcut: "copyFormat" }, () => this.canvas.copyFormat());
+    this._button(editMenu, "書式を貼り付け", { shortcut: "pasteFormat" }, () => this.canvas.pasteFormat());
     // The right end of the footer holds how the slide shows: the view menu, then the zoom.
     const footerEnd = this._el("div", "pg-footer-end");
     const viewMenu = shell.menu(footerEnd, "表示", "chevronDown", false, true);
@@ -705,13 +706,13 @@ export class StandardEditor {
     };
     spacingLabel.append(spacing);
     viewMenu.append(spacingLabel);
-    this._button(editMenu, "要素を複製", "Ctrl+D", () =>
+    this._button(editMenu, "要素を複製", { shortcut: "duplicate" }, () =>
       this.canvas.editStructure(() => duplicateElements(this.canvas.editor.deck, [...this.canvas.state.selection]), {
         label: "要素の複製",
       }),
     );
-    this._button(editMenu, "要素をコピー", "Ctrl+C", () => this.canvas.clipboard.copySelection());
-    this._button(editMenu, "要素を貼り付け", "Ctrl+V", () => {
+    this._button(editMenu, "要素をコピー", { shortcut: "copy" }, () => this.canvas.clipboard.copySelection());
+    this._button(editMenu, "要素を貼り付け", { shortcut: "paste" }, () => {
       if (this.canvas.clipboard.elementClipboard) this.canvas.clipboard.pasteElements(this.canvas.clipboard.elementClipboard);
     });
     this._button(toolbar, "画像を挿入", "", () => this.canvas.images.choose());
@@ -943,7 +944,8 @@ export class StandardEditor {
       this.canvas.state.selection.length === 1
         ? locateElement(this.canvas.editor.deck, this.canvas.state.selection[0]!)?.element
         : undefined;
-    const target = el && this.canvas.text.targets()[0];
+    const targets = el ? this.canvas.text.targets() : [];
+    const target = targets[0];
     let text: Parameters<typeof renderSelectionBubble>[1]["text"];
     if (target) {
       const body = getTextBody(this.canvas.editor.deck, target.elementId, target.cellId, target.textSlot);
@@ -954,6 +956,7 @@ export class StandardEditor {
         style: typing ?? styleAt(body, pos),
         paragraph: body.paragraphs[resolvePosition(body, pos).index]!,
         body,
+        mixed: mixedTextKeys(this.canvas.editor.deck, targets),
       };
     }
     // 線のオプションなどを開いたまま値を変えたときは、作り直した後も開いたままにする。
@@ -1096,7 +1099,7 @@ export class StandardEditor {
     this._changes = new AiChanges(this._doc, {
       source,
       undoTitle: (title) => {
-        this._buttons.undo.title = title ? `元に戻す：AI「${title}」（Ctrl+Z）` : "Ctrl+Z";
+        this._buttons.undo.title = tooltip(this._doc, title ? `元に戻す：AI「${title}」` : "元に戻す", "undo");
       },
       notices: this._notices,
       compare,

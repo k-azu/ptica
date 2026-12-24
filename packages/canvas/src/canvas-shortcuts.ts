@@ -2,6 +2,7 @@
 // The keys handle the state first, such as a drag or an adjustment handle.
 import { duplicateElements, getTextBody, locateElement, styleAt } from "@ptica/core/engine";
 import type { CanvasHost } from "./canvas-host.ts";
+import { shortcutOf } from "./shortcut-keys.ts";
 
 /** What the shortcuts use of the canvas. */
 export type ShortcutHost = Pick<
@@ -54,25 +55,23 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent, key
     ArrowDown: [0, step],
   };
   const slideIndex = canvas.model.slideIndex;
-  if (mod && !e.altKey && !e.shiftKey && ["b", "i", "u"].includes(key) && canvas.textTargets().length) {
+  const shortcut = shortcutOf(e);
+  if ((shortcut === "bold" || shortcut === "italic" || shortcut === "underline") && canvas.textTargets().length) {
     const target = canvas.textTargets()[0]!;
     const style = styleAt(getTextBody(canvas.editor.deck, target.elementId, target.cellId, target.textSlot), target.from ?? 0);
     canvas.formatText(
-      key === "b"
+      shortcut === "bold"
         ? { bold: !style.bold }
-        : key === "i"
+        : shortcut === "italic"
           ? { italic: !style.italic }
           : { underline: style.underline === "none" ? "single" : "none" },
     );
-  } else if (mod && !e.altKey && !e.shiftKey && key === "a")
-    canvas.select(canvas.editor.deck.slides[slideIndex]?.elements.map((el) => el.id) ?? []);
-  else if (mod && !e.altKey && !e.shiftKey && key === "d")
+  } else if (shortcut === "selectAll") canvas.select(canvas.editor.deck.slides[slideIndex]?.elements.map((el) => el.id) ?? []);
+  else if (shortcut === "duplicate")
     canvas.editStructure(() => duplicateElements(canvas.editor.deck, [...canvas.model.elements.ids]), { label: "要素の複製" });
-  else if (mod && !e.altKey && key === "z") {
-    if (e.shiftKey) canvas.redo();
-    else canvas.undo();
-  } else if (mod && !e.altKey && !e.shiftKey && key === "y") canvas.redo();
-  else if (plainKey && (key === "Delete" || key === "Backspace")) canvas.deleteSelection();
+  else if (shortcut === "undo") canvas.undo();
+  else if (shortcut === "redo") canvas.redo();
+  else if (shortcut === "delete") canvas.deleteSelection();
   else if (plainKey && key === "Escape") canvas.select([]);
   else if (plainKey && key === "PageDown") canvas.selectSlide(slideIndex + 1);
   else if (plainKey && key === "PageUp") canvas.selectSlide(slideIndex - 1);

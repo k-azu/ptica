@@ -58,6 +58,8 @@
   --pg-shadow-float: 0 4px 16px #00000024;
   /* The only motion is a change of color or opacity, and none for a person who asked for less motion. */
   --pg-motion: 0.12s;
+  /* The mark of a failure and of a problem, which takes the color of its text. */
+  --pg-icon-warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 3 20h18zM12 10v4M12 17h.01'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 /* A presentation is dark in every theme. */
@@ -261,15 +263,22 @@ body.vscode-reduce-motion .pg-theme {
 }
 :where(body.vscode-high-contrast)
   .pg-theme
-  :is(
+  :where(
     [aria-pressed="true"],
     [aria-checked="true"],
     [aria-selected="true"],
-    button[aria-expanded="true"]:where(:not([aria-pressed="false"])),
+    button[aria-expanded="true"]:not([aria-pressed="false"]),
     .pg-menu[open] > summary
   ) {
   outline: 1px solid var(--pg-accent-text);
   outline-offset: -1px;
+}
+/* The colors of the system replace the grounds, so only an outline is left to show what is on. */
+@media (forced-colors: active) {
+  .pg-theme :where([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 /* The one focus ring. */
 .pg-theme :focus-visible:not(:where(.cx-slide *)) {
@@ -334,6 +343,27 @@ body.vscode-reduce-motion .pg-theme {
   user-select: text;
   cursor: text;
   outline: none;
+}
+
+/* The status line, which a host shows where it wants. The mark says that it is a failure without its color. */
+.pg-status[data-error] {
+  color: var(--pg-danger);
+}
+.pg-status[data-error]::before {
+  content: "";
+  display: inline-block;
+  width: var(--pg-size-icon);
+  height: var(--pg-size-icon);
+  margin-right: var(--pg-space-4);
+  vertical-align: text-bottom;
+  background: currentColor;
+  mask: var(--pg-icon-warning) center / contain;
+  forced-color-adjust: none;
+}
+@media (forced-colors: active) {
+  .pg-status[data-error]::before {
+    background: CanvasText;
+  }
 }
 
 /* Rulers, grid lines and search */

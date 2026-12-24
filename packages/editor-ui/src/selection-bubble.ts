@@ -18,6 +18,7 @@ import { COLOR_DISPLAY_EVENT, colorEdit, enableColorAlpha, markColorMixed } from
 import {
   attachPopover,
   glyph,
+  iconButton,
   iconSegments,
   iconToggle,
   type PropertyIconName,
@@ -36,7 +37,7 @@ interface SelectionBubbleContext {
   /** テーマを解決済みの文書。色の表示とテーマ色の保持に使う。 */
   deck: Deck;
   /** 文字を持つ選択（図形・表のセル）のときだけ渡す。 */
-  text?: { style: TextStyle; paragraph: Paragraph; body: TextBody } | undefined;
+  text?: { style: TextStyle; paragraph: Paragraph; body: TextBody; mixed: ReadonlySet<string> } | undefined;
   apply: ApplyEdit;
   /** 表の構造の操作（行高の調整・セルの結合・行列の追加など）。表を選んだときだけ渡す。 */
   tableActions?: readonly BubbleAction[];
@@ -105,6 +106,11 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
       ? { x: "3.5", y: "3.5", width: "13", height: "13", rx: "1.5", "stroke-width": "3" }
       : { x: "2.5", y: "2.5", width: "15", height: "15", rx: "1.5", "stroke-width": "1" };
     const painted = svgNode("rect", { ...geometry, class: "pg-bubble-swatch-color" });
+    if (ring) {
+      // A line of the same color as the bubble shows by its edge.
+      const edge = { x: "1.5", y: "1.5", width: "17", height: "17", rx: "2.5", fill: "none", class: "pg-bubble-swatch-edge" };
+      svg.append(svgNode("rect", edge));
+    }
     const absent = svgNode("g", { class: "pg-bubble-none" });
     if (!ring) {
       // 20pxの見本内に4px角を並べる。模様に輪郭線を継承させず、マスの境界を濁らせない。
@@ -123,15 +129,17 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
       svgNode("rect", { ...geometry, class: "pg-bubble-none-outline", fill: "none" }),
       svgNode("path", { d: "M3 17 17 3", class: "pg-bubble-none-slash", fill: "none" }),
     );
+    const mixed = svgNode("path", { d: "M6 10h8", class: "pg-bubble-mixed", fill: "none" });
     const paint = () => {
       painted.setAttribute("fill", ring ? "none" : input.value);
       painted.setAttribute("stroke", ring ? input.value : "var(--pg-bubble-swatch-border)");
       painted.setAttribute("opacity", String(Number(input.dataset.colorAlpha ?? OPAQUE) / OPAQUE));
-      input.title = input.dataset.empty === "true" ? `${label}（${none}）` : label;
+      const state = input.dataset.mixed === "true" ? "混在" : input.dataset.empty === "true" ? none : undefined;
+      input.title = state ? `${label}（${state}）` : label;
     };
     for (const event of ["input", "change", COLOR_DISPLAY_EVENT]) input.addEventListener(event, paint);
     paint();
-    svg.append(painted, absent);
+    svg.append(painted, absent, mixed);
     wrap.append(input, svg);
     parent.append(wrap);
     return input;
@@ -178,12 +186,8 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
           "線の変更",
         );
     });
-    const options = doc.createElement("button");
-    options.type = "button";
+    const options = iconButton(doc, "線のオプション", "lineStyle");
     options.className = "pg-bubble-button";
-    options.title = "線のオプション";
-    options.setAttribute("aria-label", "線のオプション");
-    options.append(propertyIcon(doc, "lineStyle"));
     const panel = doc.createElement("div");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "線のオプション");
@@ -225,12 +229,8 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
       const edit = colorEdit(event, stroke);
       if (edit) cells.setBorderColor(edit);
     });
-    const options = doc.createElement("button");
-    options.type = "button";
+    const options = iconButton(doc, "罫線のオプション", [propertyIcon(doc, "borderAll"), propertyIcon(doc, "chevron")]);
     options.className = "pg-bubble-button";
-    options.title = "罫線のオプション";
-    options.setAttribute("aria-label", "罫線のオプション");
-    options.append(propertyIcon(doc, "borderAll"), propertyIcon(doc, "chevron"));
     const panel = doc.createElement("div");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "罫線のオプション");
@@ -248,7 +248,8 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     size.max = "4000";
     // Any size, such as 10.5 pt, as in the format panel. The arrow keys and step buttons still change it by 1 pt.
     size.step = "any";
-    size.value = String(text.style.size / 100);
+    if (text.mixed.has("size")) size.placeholder = "混在";
+    else size.value = String(text.style.size / 100);
     size.title = "文字の大きさ(pt)";
     size.setAttribute("aria-label", "文字の大きさ(pt)");
     size.addEventListener("change", () => {
@@ -270,14 +271,16 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
       input.checked = checked;
       input.setAttribute("aria-label", label);
       format.append(input);
-      iconToggle(input, glyph(doc, glyphText, css));
+      iconToggle(input, glyph(doc, glyphText, css), { keys: key, mixed: text.mixed.has(key === "underline" ? "underlineOn" : key) });
       input.addEventListener("change", () =>
         context.formatText(key === "underline" ? { underline: input.checked ? "single" : "none" } : { [key]: input.checked }),
       );
     }
     const color = doc.createElement("label");
     color.className = "pg-bubble-text-color";
-    color.title = "文字の色";
+    const mixedColor = text.mixed.has("color");
+    color.title = mixedColor ? "文字の色（混在）" : "文字の色";
+    color.toggleAttribute("data-mixed", mixedColor);
     const sample = glyph(doc, "A");
     const bar = doc.createElement("span");
     bar.className = "pg-bubble-color-bar";
@@ -290,7 +293,7 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
       bar.style.background = input.value;
       bar.style.opacity = String(Number(input.dataset.colorAlpha) / OPAQUE);
     };
-    paint();
+    if (!mixedColor) paint();
     input.addEventListener("input", paint);
     input.addEventListener("change", (event) => {
       const edit = colorEdit(event, input);
@@ -298,12 +301,9 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     });
     color.append(sample, bar, input);
     format.append(color);
-    const alignButton = doc.createElement("button");
-    alignButton.type = "button";
+    const alignIcons = [propertyIcon(doc, TEXT_ALIGN_ITEMS[text.paragraph.align].icon), propertyIcon(doc, "chevron")];
+    const alignButton = iconButton(doc, "文字の揃え", alignIcons);
     alignButton.className = "pg-bubble-button";
-    alignButton.title = "文字の揃え";
-    alignButton.setAttribute("aria-label", "文字の揃え");
-    alignButton.append(propertyIcon(doc, TEXT_ALIGN_ITEMS[text.paragraph.align].icon), propertyIcon(doc, "chevron"));
     const alignPanel = doc.createElement("div");
     alignPanel.setAttribute("role", "dialog");
     alignPanel.setAttribute("aria-label", "文字の揃え");
@@ -333,12 +333,8 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     // 表の構造の操作はキャンバス上で完結させる。よく使う行高・列幅の調整を並べ、残りはメニューに入れる。
     const table = group("表の操作");
     const action = (parent: HTMLElement, item: BubbleAction, withLabel: boolean) => {
-      const button = doc.createElement("button");
-      button.type = "button";
+      const button = iconButton(doc, item.label, item.icon);
       button.className = withLabel ? "pg-bubble-menu-item" : "pg-bubble-button";
-      button.title = item.label;
-      button.setAttribute("aria-label", item.label);
-      button.append(propertyIcon(doc, item.icon));
       if (withLabel) {
         const text = doc.createElement("span");
         text.textContent = item.label;
@@ -353,12 +349,8 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     const [primary, rest] = [context.tableActions.slice(0, 3), context.tableActions.slice(3)];
     for (const item of primary) action(table, item, false);
     if (rest.length) {
-      const more = doc.createElement("button");
-      more.type = "button";
+      const more = iconButton(doc, "表の操作", [propertyIcon(doc, "table"), propertyIcon(doc, "chevron")]);
       more.className = "pg-bubble-button";
-      more.title = "表の操作";
-      more.setAttribute("aria-label", "表の操作");
-      more.append(propertyIcon(doc, "table"), propertyIcon(doc, "chevron"));
       const panel = doc.createElement("div");
       panel.setAttribute("role", "dialog");
       panel.setAttribute("aria-label", "表の操作");

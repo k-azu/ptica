@@ -266,11 +266,10 @@ export class FormatPanel {
     return el;
   }
 
-  private _button(parent: HTMLElement, label: string, shortcut: string, onClick: () => void): HTMLButtonElement {
+  private _button(parent: HTMLElement, label: string, onClick: () => void): HTMLButtonElement {
     const button = this._el("button", "");
     button.type = "button";
     button.textContent = label;
-    if (shortcut) button.title = shortcut;
     button.addEventListener("click", onClick);
     parent.append(button);
     return button;
@@ -461,7 +460,7 @@ export class FormatPanel {
         ["straight", "図形を矢印で接続"],
         ["auto", "自動折れ線で接続"],
       ] as const)
-        this._button(fields.parent, label, "", () =>
+        this._button(fields.parent, label, () =>
           this._edit(
             (deck) =>
               addConnector(
@@ -1015,18 +1014,18 @@ export class FormatPanel {
     const fields = new PropertyFields(parent, "画像");
     const row = this._el("div", "pg-button-row");
     fields.parent.append(row);
-    this._button(row, "画像を差し替え", "", () => this.canvas.images.choose(el.id));
-    this._button(row, "画像全体を表示", "", () =>
+    this._button(row, "画像を差し替え", () => this.canvas.images.choose(el.id));
+    this._button(row, "画像全体を表示", () =>
       this._executeDrawing(fitImage(this.canvas.editor.drawingDeck(), el.id, "contain"), "画像全体を表示"),
     );
-    this._button(row, "枠を画像で埋める", "", () =>
+    this._button(row, "枠を画像で埋める", () =>
       this._executeDrawing(fitImage(this.canvas.editor.drawingDeck(), el.id, "cover"), "枠を画像で埋める"),
     );
     const cropping = () => {
       const { mode } = this.canvas.state;
       return mode.kind === "crop" && mode.elementId === el.id;
     };
-    this._button(row, cropping() ? "トリミングを終了" : "トリミング", "", () => {
+    this._button(row, cropping() ? "トリミングを終了" : "トリミング", () => {
       if (cropping()) this.canvas.exitMode("crop");
       else this.canvas.startCropping(el.id);
     });

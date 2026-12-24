@@ -22,6 +22,7 @@ import { addSlide, type Deck, type Operation } from "@ptica/core/app-api";
 import { createSlideView, type SlideView } from "@ptica/renderer";
 import { onFontsChange } from "@ptica/renderer/engine";
 import { type EditorShell, slideName } from "./editor-shell.ts";
+import { nameIcon } from "./icon-controls.ts";
 import { SlideReorder } from "./slide-reorder.ts";
 
 import type { StandardEditorOptions } from "./standard-editor.ts";
@@ -415,7 +416,7 @@ export class SlideListPanel {
         title = node.querySelector<HTMLButtonElement>(".pg-section-title")!;
       toggle.textContent = collapsed ? "▸" : "▾";
       toggle.setAttribute("aria-expanded", String(!collapsed));
-      toggle.setAttribute("aria-label", `${collapsed ? "展開" : "折りたたむ"}: ${section.name}`);
+      nameIcon(toggle, `${collapsed ? "展開" : "折りたたむ"}: ${section.name}`);
       title.textContent = `${section.name}（${section.slideIds.length}）`;
       // The dots of the slides that a collapsed section hides show on its header.
       const marked = collapsed && section.slideIds.some((id) => unseen?.has(id));

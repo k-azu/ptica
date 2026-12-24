@@ -49,7 +49,6 @@ body {
   outline: none;
 }
 
-/* 発表の画面は編集画面の配色と関係なく常に暗い。編集画面の外に置くので --pg-* は使えない。 */
 .pg-presentation {
   /* It is dark whatever the theme is, so the colors of the theme must not reach its tokens. */
   --vscode-editor-background: initial;
@@ -1035,9 +1034,6 @@ input[data-color-alpha]::-moz-color-swatch {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.pg-status[data-error] {
-  color: var(--pg-danger);
-}
 @media (max-width: 1100px) {
   .pg-document-title {
     --pg-title-max: 110px;
@@ -1522,14 +1518,28 @@ input[data-color-alpha]::-moz-color-swatch {
   background-color: var(--pg-selected);
   color: var(--pg-accent-text);
 }
+/* A dash under the letter: the selection has it only in part. */
+.pg-toggle:has(input:indeterminate)::before {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  width: 8px;
+  border-top: 2px solid;
+}
 .pg-toggle > :not(input) {
   position: relative;
   pointer-events: none;
 }
 /* The canvas's sheet does the same for the other controls. */
-:where(body.vscode-high-contrast) .ptica-editor .pg-toggle:has(input:checked) {
+:where(body.vscode-high-contrast .ptica-editor) .pg-toggle:where(:has(input:checked)) {
   outline: 1px solid var(--pg-accent-text);
   outline-offset: -1px;
+}
+@media (forced-colors: active) {
+  .pg-toggle:where(:has(input:checked)) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .pg-glyph {
   font-size: 13px;
@@ -1672,14 +1682,31 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-bubble-swatch-wrap:has(.pg-bubble-swatch[data-empty]) .pg-bubble-swatch-color {
   display: none;
 }
+/* The mark of a value that differs between the selected cells, which has no color to show. */
+.pg-bubble-mixed {
+  display: none;
+  stroke: var(--pg-text);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.pg-bubble-swatch-wrap:has(.pg-bubble-swatch[data-mixed]) .pg-bubble-mixed {
+  display: inline;
+}
+.pg-bubble-swatch-wrap:has(.pg-bubble-swatch[data-mixed]) :is(.pg-bubble-swatch-color, .pg-bubble-none) {
+  display: none;
+}
 .pg-bubble-checker-light {
   fill: var(--pg-bg);
 }
 .pg-bubble-checker-dark {
   fill: var(--pg-border-control);
 }
-.pg-bubble-none-outline {
+.pg-bubble-none-outline,
+.pg-bubble-swatch-edge {
   stroke: var(--pg-bubble-swatch-border);
+}
+.pg-bubble-swatch-wrap:has(.pg-bubble-swatch:is([data-empty], [data-mixed])) .pg-bubble-swatch-edge {
+  display: none;
 }
 .pg-bubble-stroke .pg-bubble-none-outline {
   stroke: var(--pg-text);
@@ -1729,6 +1756,9 @@ input[data-color-alpha]::-moz-color-swatch {
   height: 4px;
   border: 1px solid var(--pg-muted);
   pointer-events: none;
+}
+.pg-bubble-text-color[data-mixed] .pg-bubble-color-bar {
+  background: repeating-linear-gradient(90deg, var(--pg-text) 0 3px, transparent 0 6px);
 }
 .pg-popover {
   position: fixed;
@@ -1797,7 +1827,7 @@ input[data-color-alpha]::-moz-color-swatch {
   justify-content: flex-end;
   gap: var(--pg-space-4);
 }
-.ptica-editor .pg-gradient-action {
+.ptica-editor .pg-gradient-actions > button {
   width: var(--pg-size-control);
   padding: 0;
 }
@@ -1941,6 +1971,27 @@ input[data-color-alpha]::-moz-color-swatch {
   border: 1px solid transparent;
   border-radius: var(--pg-radius-card);
   background: var(--pg-warning-soft);
+}
+/* What failed or needs a look has a mark, so that its color is not all that says so. */
+.pg-issue::before,
+.pg-notice-error::before,
+.pg-extension-error::before,
+#error:not(:empty)::before {
+  content: "";
+  flex: none;
+  display: inline-block;
+  width: var(--pg-size-icon);
+  height: var(--pg-size-icon);
+  background: var(--pg-danger);
+  mask: var(--pg-icon-warning) center / contain;
+  forced-color-adjust: none;
+}
+.pg-extension-error::before {
+  margin-right: var(--pg-space-4);
+  vertical-align: text-bottom;
+}
+.pg-issue::before {
+  background: var(--pg-warning);
 }
 .pg-issue-message {
   flex: 1 1 120px;
@@ -2670,8 +2721,7 @@ input[data-color-alpha]::-moz-color-swatch {
   .pg-section-header[data-unseen]::before,
   .pg-thumb[data-unseen]::before,
   .pg-compare-track,
-  .pg-compare-knob,
-  .ptica-editor .pg-compare-sides button[aria-pressed="true"] {
+  .pg-compare-knob {
     forced-color-adjust: none;
   }
   .pg-slide-marker::before {
@@ -2697,9 +2747,11 @@ input[data-color-alpha]::-moz-color-swatch {
   .pg-compare-switch[aria-checked="false"] .pg-compare-knob {
     background: ButtonText;
   }
-  .ptica-editor .pg-compare-sides button[aria-pressed="true"] {
-    background: Highlight;
-    color: HighlightText;
+  .pg-issue::before,
+  .pg-notice-error::before,
+  .pg-extension-error::before,
+  #error:not(:empty)::before {
+    background: CanvasText;
   }
   .pg-compare-changed {
     outline: calc(2px / var(--pg-compare-zoom, 1)) solid Highlight;

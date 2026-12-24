@@ -30,7 +30,7 @@ import {
   wholeTableRange,
 } from "@ptica/core/engine";
 import { colorEdit, enableColorAlpha, markColorMixed } from "./color-picker.ts";
-import { type PropertyIconName, propertyIcon } from "./icon-controls.ts";
+import { iconButton, type PropertyIconName } from "./icon-controls.ts";
 import { linePicker } from "./line-picker.ts";
 import { propertyNumber } from "./property-controls.ts";
 import { PropertyFields } from "./property-fields.ts";
@@ -182,11 +182,7 @@ function tableBorderFields(
   grid.setAttribute("role", "group");
   grid.setAttribute("aria-label", "罫線の位置");
   for (const { target, icon, label } of TABLE_BORDER_BUTTONS) {
-    const button = doc.createElement("button");
-    button.type = "button";
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    button.append(propertyIcon(doc, icon));
+    const button = iconButton(doc, label, icon);
     if (target === "none") {
       // Pressed when the cells have no line at all.
       button.setAttribute("aria-pressed", String(bordersOn("all").every((border) => border.kind === "none")));
@@ -263,13 +259,8 @@ export function tablePropertyFields(parent: HTMLElement, canvas: SlideCanvas, ta
     row.setAttribute("role", "group");
     row.setAttribute("aria-label", "表の操作");
     for (const action of tableActions(canvas, table)) {
-      const node = doc.createElement("button");
+      const node = iconButton(doc, action.label, action.icon, action.run);
       node.className = "pg-icon-action";
-      node.type = "button";
-      node.setAttribute("aria-label", action.label);
-      node.title = action.label;
-      node.append(propertyIcon(doc, action.icon));
-      node.onclick = action.run;
       row.append(node);
     }
     fields.parent.append(row);

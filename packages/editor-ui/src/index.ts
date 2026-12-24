@@ -18,7 +18,7 @@ export type {
   EditorUiToolbarMenu,
 } from "./extensions.ts";
 // The parts with which a UI extension builds sections, fields, details and icons like those of the format panel.
-export { type PropertyIconName, propertyIcon } from "./icon-controls.ts";
+export { iconButton, type PropertyIconName, propertyIcon } from "./icon-controls.ts";
 // 書式パネルの見た目の部品。問題の検出（describeSlideIssues）は @ptica/core、フォント候補（getFontChoices）は @ptica/canvas にある。
 export {
   type InspectorIssue,

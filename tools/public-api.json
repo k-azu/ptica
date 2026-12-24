@@ -30,6 +30,7 @@
     "PrintOptions",
     "ShapeAdjustments",
     "ShapeHandle",
+    "ShortcutName",
     "SlideCanvas",
     "SlideCanvasOptions",
     "ViewGuides",
@@ -39,6 +40,7 @@
     "queryLocalFontFamilies",
     "readImageFile",
     "readInsertableImage",
+    "shortcutLabel",
     "whenPersonIdle"
   ],
   "@ptica/core": [
@@ -347,6 +349,7 @@
     "StandardEditorOptions",
     "createEditorSdk",
     "detailsBlock",
+    "iconButton",
     "propertyIcon"
   ],
   "@ptica/example-kpi": ["KPI_ID", "KpiData", "createKpi", "createKpiExtensions", "kpiExtension"],

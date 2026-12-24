@@ -40,11 +40,11 @@ export class FindPanel {
       parent.append(node);
       return node;
     };
-    const button = (parent: HTMLElement, label: string, text: string, run: () => void) => {
+    const button = (parent: HTMLElement, label: string, text: string, run: () => void, keys?: string) => {
       const node = doc.createElement("button");
       node.type = "button";
       node.textContent = translate(text);
-      node.title = translate(label);
+      node.title = keys ? `${translate(label)}　${keys}` : translate(label);
       node.setAttribute("aria-label", translate(label));
       node.onclick = run;
       parent.append(node);
@@ -65,9 +65,9 @@ export class FindPanel {
     this.#count.className = "pg-find-count";
     this.#count.setAttribute("role", "status");
     search.append(this.#count);
-    button(search, "前を検索", "↑", () => host.move(-1));
-    button(search, "次を検索", "↓", () => host.move(1));
-    button(search, "検索を閉じる", "×", () => host.close());
+    button(search, "前を検索", "↑", () => host.move(-1), "Shift+Enter");
+    button(search, "次を検索", "↓", () => host.move(1), "Enter");
+    button(search, "検索を閉じる", "×", () => host.close(), "Esc");
     const options = row();
     this.#matchCase = check(options, "大文字と小文字を区別");
     this.#wholeWord = check(options, "単語単位");

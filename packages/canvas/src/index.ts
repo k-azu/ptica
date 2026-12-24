@@ -28,4 +28,5 @@ export { type FontChoice, type FontChoiceOptions, getFontChoices, queryLocalFont
 export { imageMatchesAsset, readImageFile, readInsertableImage } from "./image-file.ts";
 export { whenPersonIdle } from "./person-idle.ts";
 export type { CanvasPlugin, CanvasPluginContext, CanvasPluginInstance, CanvasPluginUpdate } from "./plugins.ts";
+export { type ShortcutName, shortcutLabel } from "./shortcut-keys.ts";
 export { SlideCanvas } from "./slide-canvas.ts";

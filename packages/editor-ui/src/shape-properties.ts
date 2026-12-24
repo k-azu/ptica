@@ -36,7 +36,7 @@ import {
   patternFields,
 } from "./fill-kinds.ts";
 import { type GradientEdit, type GradientStopState, gradientFields } from "./gradient-fields.ts";
-import { iconToggle, propertyIcon, shortLabel } from "./icon-controls.ts";
+import { iconButton, iconToggle, propertyIcon, shortLabel } from "./icon-controls.ts";
 import { lineEndSizes, linePicker } from "./line-picker.ts";
 import { type ApplyEdit, elementEdit } from "./property-edit.ts";
 import { detailsBlock, PropertyFields } from "./property-fields.ts";
@@ -57,14 +57,8 @@ function sectionToggle(fields: PropertyFields, label: string, present: boolean, 
     fields.parent.prepend(heading);
   }
   heading.classList.add("pg-section-head");
-  const button = doc.createElement("button");
-  button.type = "button";
+  const button = iconButton(doc, `${label}を${present ? "削除" : "追加"}`, present ? "minus" : "plus", run);
   button.className = "pg-section-toggle";
-  const action = `${label}を${present ? "削除" : "追加"}`;
-  button.setAttribute("aria-label", action);
-  button.title = action;
-  button.append(propertyIcon(doc, present ? "minus" : "plus"));
-  button.onclick = run;
   heading.append(button);
   if (!present) fields.parent.classList.add("pg-fields-empty");
   return button;

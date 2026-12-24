@@ -11,6 +11,7 @@ import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleCanvasShortcut, type ShortcutHost } from "./canvas-shortcuts.ts";
+import { shortcutOf } from "./shortcut-keys.ts";
 
 /** What the keys use of the canvas. */
 type KeyHost = ShortcutHost &
@@ -239,14 +240,14 @@ export class CanvasKeys {
   /** Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format, also while editing text. */
   #findAndFormat(e: KeyboardEvent): true | undefined {
     const h = this.#h;
-    if (target(e)?.closest?.("input, textarea, select") || !(e.ctrlKey || e.metaKey) || e.altKey) return undefined;
-    const letter = e.key.toLowerCase();
+    if (target(e)?.closest?.("input, textarea, select")) return undefined;
+    const shortcut = shortcutOf(e);
     let handled = false;
-    if (h.options.findPanel !== false && !e.shiftKey && (letter === "f" || letter === "h")) {
-      h.openFind(letter === "h");
+    if (h.options.findPanel !== false && (shortcut === "find" || shortcut === "replace")) {
+      h.openFind(shortcut === "replace");
       handled = true;
-    } else if (e.shiftKey && letter === "c") handled = h.copyFormat();
-    else if (e.shiftKey && letter === "v" && h.formatCopied) {
+    } else if (shortcut === "copyFormat") handled = h.copyFormat();
+    else if (shortcut === "pasteFormat" && h.formatCopied) {
       h.pasteFormat();
       handled = true;
     }
