@@ -205,9 +205,11 @@ export interface CanvasViewApi {
   selectionRects(): CanvasSelectionRects | undefined;
 }
 
-/** The selection in client coordinates: its frame and the marks of its handles. */
+/** The selection in client coordinates: its frame, what it shows and the marks of its handles. */
 export interface CanvasSelectionRects {
   readonly frame: DOMRect;
+  /** The frame together with the texts that run out of it, with the line of the caret in the text being edited. */
+  readonly shown: DOMRect;
   /** Whether the selection can turn, also while it shows no rotate handle, as while an image is cropped. */
   readonly turns: boolean;
   readonly rotateHandle?: DOMRect;

@@ -22,6 +22,8 @@ export interface BubblePlace {
 export interface BubbleSurroundings {
   /** The box around the selection as it shows, turned or not. */
   readonly frame: Box;
+  /** The frame together with the text that runs out of it, which the bubble keeps clear of. */
+  readonly shown: Box;
   /** Whether the selection can turn. Then the bubble goes below, since the rotate handle is above. */
   readonly turns: boolean;
   readonly rotateHandle?: Box | undefined;
@@ -66,11 +68,11 @@ function clearLeft(wanted: number, top: number, size: Size, area: Box, blockers:
  * the side it had so far, which it keeps while there is room.
  */
 export function placeBubble(size: Size, around: BubbleSurroundings, side?: BubbleSide): BubblePlace {
-  const { frame, rotateHandle, moveHandle, handles, covers, area } = around;
+  const { frame, shown, rotateHandle, moveHandle, handles, covers, area } = around;
   const tops = {
-    above: Math.min(frame.top - FRAME_GAP, (rotateHandle?.top ?? Infinity) - HANDLE_GAP) - size.height,
+    above: Math.min(shown.top - FRAME_GAP, (rotateHandle?.top ?? Infinity) - HANDLE_GAP) - size.height,
     below: Math.max(
-      frame.bottom + FRAME_GAP,
+      shown.bottom + FRAME_GAP,
       (rotateHandle?.bottom ?? -Infinity) + HANDLE_GAP,
       (moveHandle?.bottom ?? -Infinity) + HANDLE_GAP,
     ),
@@ -81,7 +83,7 @@ export function placeBubble(size: Size, around: BubbleSurroundings, side?: Bubbl
   const open = sides.filter(
     (candidate) => tops[candidate] >= area.top + EDGE_GAP && tops[candidate] + size.height <= area.bottom - EDGE_GAP,
   );
-  const wanted = (frame.left + frame.right - size.width) / 2;
+  const wanted = (shown.left + shown.right - size.width) / 2;
   const marks = [...handles, ...(rotateHandle ? [rotateHandle] : []), ...(moveHandle ? [moveHandle] : [])];
   // Right at the selection first. Only when a handle is in the way on both sides, beside that handle.
   for (const candidate of open) {
@@ -95,7 +97,8 @@ export function placeBubble(size: Size, around: BubbleSurroundings, side?: Bubbl
   }
   const start = area.top + EDGE_GAP;
   const rows = [start, ...covers.map((box) => box.bottom + EDGE_GAP).filter((top) => top > start)].toSorted((a, b) => a - b);
-  for (const blockers of [[...covers, ...marks], covers])
+  // Beside the selection when the canvas is wide enough, so that what is written there stays legible.
+  for (const blockers of [[...covers, ...marks, shown], [...covers, ...marks], covers])
     for (const top of rows) {
       if (top + size.height > area.bottom - EDGE_GAP) continue;
       const left = clearLeft(wanted, top, size, area, blockers);
@@ -110,7 +113,7 @@ export function placeBubble(size: Size, around: BubbleSurroundings, side?: Bubbl
  * `before` is the frame that it was placed for.
  */
 export function staysPlaced(place: BubblePlace, size: Size, around: BubbleSurroundings, before: Box): boolean {
-  const { frame, rotateHandle, moveHandle, handles, covers, area } = around;
+  const { frame, shown, rotateHandle, moveHandle, handles, covers, area } = around;
   const width = (box: Box) => box.right - box.left,
     height = (box: Box) => box.bottom - box.top;
   const same = (a: number, b: number) => Math.abs(a - b) < 1;
@@ -125,8 +128,8 @@ export function staysPlaced(place: BubblePlace, size: Size, around: BubbleSurrou
   if (covers.some((cover) => overlaps(box, cover))) return false;
   // At the top of the visible part it covers the selection because there is no other room. Look for room again.
   if (place.side === "top") return false;
-  const marks = [frame, ...handles, ...(rotateHandle ? [rotateHandle] : []), ...(moveHandle ? [moveHandle] : [])];
-  return !marks.some((mark) => overlaps(box, mark)) && overlaps(box, frame, NEAR);
+  const marks = [shown, ...handles, ...(rotateHandle ? [rotateHandle] : []), ...(moveHandle ? [moveHandle] : [])];
+  return !marks.some((mark) => overlaps(box, mark)) && overlaps(box, shown, NEAR);
 }
 
 /**

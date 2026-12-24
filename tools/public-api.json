@@ -2065,6 +2065,7 @@
     "drawnElementPath",
     "drawnText",
     "drawnTextSlotAt",
+    "drawnTexts",
     "escapeHtml",
     "inInteractiveCustom",
     "interactiveCustomFocusTarget",

@@ -8,6 +8,7 @@ export {
   drawnElementPath,
   drawnText,
   drawnTextSlotAt,
+  drawnTexts,
   inInteractiveCustom,
   interactiveCustomFocusTarget,
   markComposing,

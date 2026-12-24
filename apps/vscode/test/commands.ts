@@ -3,7 +3,7 @@ import { chmod } from "node:fs/promises";
 import type { Browser, Page } from "playwright";
 import * as vscode from "vscode";
 import { createDocument, openDocument } from "./scenario-document.ts";
-import { editorFrame, untilEqual, vscodeMessages } from "./wait.ts";
+import { clearVscodeMessages, editorFrame, untilEqual, vscodeMessages } from "./wait.ts";
 
 /** The commands of Ptica that the command palette offers. */
 async function palette(page: Page): Promise<string[]> {
@@ -62,6 +62,7 @@ export async function checkCommands(root: vscode.Uri, browser: Browser): Promise
   const target = vscode.Uri.joinPath(folder, "locked.pptx");
   await vscode.workspace.fs.writeFile(target, new Uint8Array());
   await chmod(target.fsPath, 0o444);
+  await clearVscodeMessages();
   await vscode.commands.executeCommand("ptica.exportPptx", target);
   const failure = frame.locator(".pg-notice-error");
   await untilEqual(
@@ -69,7 +70,7 @@ export async function checkCommands(root: vscode.Uri, browser: Browser): Promise
     ["PPTX を書き出せませんでした。ファイルの権限を確かめてから、もう一度試してください。"],
     "An export from the palette that fails tells of it in the editor",
   );
-  assert.deepEqual(await vscodeMessages(browser), []);
+  assert.deepEqual(await vscodeMessages(browser), [], "VS Code tells nothing beside the editor");
   await failure.getByRole("button", { name: "閉じる" }).click();
   await untilEqual(() => failure.count(), 0, "The person closes the notice");
 
