@@ -5,6 +5,7 @@ import type { Operation } from "./drawing-operations.ts";
 import type { Deck, Paragraph, SlideElement, TextStyle } from "./drawing-view.ts";
 import { walkElements } from "./element-traits.ts";
 import { type Rect, visualBounds } from "./geometry.ts";
+import { slideSpace } from "./slide-space.ts";
 import { resolvePosition, styleAt, textLength } from "./text.ts";
 import type { TextLocation } from "./text-format.ts";
 
@@ -126,14 +127,15 @@ export function moveBy(deck: Deck, ids: string[], dx: number, dy: number): Opera
 export type AlignEdge = "left" | "center" | "right" | "top" | "middle" | "bottom";
 
 /**
- * 要素の見た目の外接矩形をそろえる。
- * target を省略すると、選んだ要素全体の外接矩形を基準にする。
+ * Aligns the bounding boxes of elements as they look on the slide, also inside groups. Without a target, aligns them to
+ * the box around all of them.
  */
 export function align(deck: Deck, ids: string[], edge: AlignEdge, target?: Rect): Operation[] {
-  const elements = requireElements(deck, ids);
+  const space = slideSpace(deck, ids);
+  const elements = requireElements(space.deck, ids);
   const boxes = elements.map(visualBounds);
   const ref = target ?? union(boxes);
-  return elements.flatMap((el, i) => {
+  const operations = elements.flatMap((el, i) => {
     const b = boxes[i]!;
     const dx =
       edge === "left"
@@ -153,13 +155,15 @@ export function align(deck: Deck, ids: string[], edge: AlignEdge, target?: Rect)
             : 0;
     return translate(el, Math.round(dx), Math.round(dy));
   });
+  return space.operations(operations);
 }
 
-/** 要素の間隔を均等にする。両端の要素は動かさない。 */
+/** Makes the gaps between elements equal as they look on the slide. The first and the last element stay where they are. */
 export function distribute(deck: Deck, ids: string[], axis: "horizontal" | "vertical"): Operation[] {
   if (ids.length < 3) return [];
   const h = axis === "horizontal";
-  const items = requireElements(deck, ids)
+  const space = slideSpace(deck, ids);
+  const items = requireElements(space.deck, ids)
     .map((el) => ({ el, b: visualBounds(el) }))
     .sort((a, b) => (h ? a.b.x - b.b.x : a.b.y - b.b.y));
   const first = items[0]!.b;
@@ -168,11 +172,12 @@ export function distribute(deck: Deck, ids: string[], axis: "horizontal" | "vert
   const total = items.reduce((n, { b }) => n + (h ? b.cx : b.cy), 0);
   const gap = (span - total) / (items.length - 1);
   let cursor = h ? first.x : first.y;
-  return items.flatMap(({ el, b }) => {
+  const operations = items.flatMap(({ el, b }) => {
     const pos = Math.round(cursor);
     cursor += (h ? b.cx : b.cy) + gap;
     return h ? translate(el, pos - b.x, 0) : translate(el, 0, pos - b.y);
   });
+  return space.operations(operations);
 }
 
 function union(rects: Rect[]): Rect {

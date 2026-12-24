@@ -40,7 +40,6 @@ export {
   parentVectorToFrame,
   visualBounds,
 } from "./geometry.ts";
-export * from "./group-resize.ts";
 export * from "./header-footer.ts";
 export * from "./image.ts";
 export * from "./image-attachments.ts";
@@ -54,11 +53,14 @@ export * from "./preset-geometry.ts";
 export * from "./quality.ts";
 export * from "./rebase.ts";
 export * from "./rebase-over.ts";
+export { type ResizeDirection, resizeHandlePoint } from "./resize-frame.ts";
 export * from "./resize-snapping.ts";
 export * from "./sections.ts";
 export * from "./selection-format.ts";
+export * from "./selection-transform.ts";
 export * from "./slide-issues.ts";
 export * from "./slide-list.ts";
+export { slideSpace } from "./slide-space.ts";
 export * from "./snapping.ts";
 export { freezeSnapshot, memoizeOnSnapshot, sameJson } from "./snapshot.ts";
 export {

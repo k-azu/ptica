@@ -1,51 +1,41 @@
 import { locateElement, OperationError } from "./apply.ts";
 import type { Deck, Frame } from "./drawing-view.ts";
 import { frameVectorToParent, parentVectorToFrame, visualBounds } from "./geometry.ts";
-import { resizeImage } from "./image.ts";
-import { resizeShape } from "./object-commands.ts";
+import { directionSigns, type ResizeDirection, resizeFrame, resizeHandlePoint } from "./resize-frame.ts";
+import { selectionFrame } from "./selection-transform.ts";
 import type { SnapGuide } from "./snapping.ts";
 
-export type ResizeDirection = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
-
-/** 回転・反転を適用した、リサイズする辺の中央または角の座標（EMU）。 */
-export function resizeHandlePoint(frame: Frame, direction: ResizeDirection): { x: number; y: number } {
-  const sx = direction.includes("w") ? -1 : direction.includes("e") ? 1 : 0;
-  const sy = direction.includes("n") ? -1 : direction.includes("s") ? 1 : 0;
-  const offset = frameVectorToParent(frame, { x: (sx * frame.cx) / 2, y: (sy * frame.cy) / 2 });
-  return { x: frame.x + frame.cx / 2 + offset.x, y: frame.y + frame.cy / 2 + offset.y };
-}
-
-/** ローカル座標のリサイズ量を補正する。対向辺・対角と、画像・グループの縦横比を保つ。 */
+/**
+ * Corrects the displacement of an edge or corner of the frame of elements on a slide, along the frame's own axes, so that
+ * it meets another element or the slide. With `keepRatio`, and for images, groups and several elements, the frame keeps
+ * its ratio.
+ */
 export function snapResize(
   deck: Deck,
-  id: string,
+  ids: readonly string[],
   direction: ResizeDirection,
   dx: number,
   dy: number,
   tolerance: number,
+  keepRatio = false,
 ): { dx: number; dy: number; guides: SnapGuide[] } {
   if (!/^(nw|n|ne|e|se|s|sw|w)$/.test(direction) || ![dx, dy, tolerance].every(Number.isFinite) || tolerance < 0)
     throw new OperationError("invalid-snap", "Supply an edge or corner, finite displacement, and a nonnegative tolerance.");
-  const loc = locateElement(deck, id);
-  if (!loc || loc.parentId !== null) throw new OperationError("invalid-target", "Select a top-level slide element.");
-  const el = loc.element,
-    f = el.frame;
-  const proportional = el.type === "image" || el.type === "group";
-  const sx = direction.includes("w") ? -1 : direction.includes("e") ? 1 : 0;
-  const sy = direction.includes("n") ? -1 : direction.includes("s") ? 1 : 0;
-  if (proportional && (!sx || !sy)) throw new OperationError("invalid-target", "Select a corner for images and groups.");
-  if (proportional && (f.cx <= 0 || f.cy <= 0))
+  const loc = locateElement(deck, ids[0] ?? "");
+  if (!loc || loc.parentId !== null) throw new OperationError("invalid-target", "Select top-level slide elements.");
+  const f = selectionFrame(deck, ids),
+    { x: sx, y: sy } = directionSigns(direction);
+  const whole = ids.length > 1 || loc.element.type === "image" || loc.element.type === "group",
+    proportional = keepRatio || whole;
+  if (whole && (!sx || !sy)) throw new OperationError("invalid-target", "Select a corner for images, groups and several elements.");
+  if (proportional && f.cx <= 0 && f.cy <= 0)
     throw new OperationError("invalid-target", "Cannot proportionally resize an element with zero dimensions.");
-  const resize = (x: number, y: number): Frame => {
-    const op = proportional ? resizeImage(el, direction as "nw" | "ne" | "sw" | "se", x, y)[0]! : resizeShape(el, direction, x, y)[0]!;
-    if (op.type !== "setElementProps" || !op.props.frame) throw new OperationError("invalid-snap", "Resized frame not found.");
-    return op.props.frame;
-  };
+  const resize = (x: number, y: number): Frame => resizeFrame(f, direction, x, y, proportional);
   const raw = resize(dx, dy),
     point = resizeHandlePoint(raw, direction);
   const targets = [
     { x: 0, y: 0, ...deck.slideSize },
-    ...deck.slides[loc.slideIndex]!.elements.filter((e) => e.id !== id).map(visualBounds),
+    ...deck.slides[loc.slideIndex]!.elements.filter((e) => !ids.includes(e.id)).map(visualBounds),
   ];
   const positions = (axis: "x" | "y") =>
     targets.flatMap((b) => [0, 0.5, 1].map((n) => Math.round(b[axis] + n * b[axis === "x" ? "cx" : "cy"])));

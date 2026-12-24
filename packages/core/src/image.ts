@@ -2,6 +2,7 @@ import { locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, Frame, ImageAsset, ImageElement } from "./drawing-view.ts";
 import { localRectFrame } from "./geometry.ts";
+import { resizeFrame } from "./resize-frame.ts";
 
 /** 縦横比を保ち、全体を枠内に収めるか、中央で切り取って枠を埋める。 */
 export function imagePlacement(
@@ -61,19 +62,7 @@ export function resizeImage(
   dx: number,
   dy: number,
 ): Operation[] {
-  const f = image.frame,
-    sx = corner.includes("w") ? -1 : 1,
-    sy = corner.includes("n") ? -1 : 1;
-  const factor = Math.max(1 / Math.min(f.cx, f.cy), 1 + (sx * dx * f.cx + sy * dy * f.cy) / (f.cx * f.cx + f.cy * f.cy));
-  const cx = Math.max(1, Math.round(f.cx * factor)),
-    cy = Math.max(1, Math.round(f.cy * factor));
-  return [
-    {
-      type: "setElementProps",
-      elementId: image.id,
-      props: { frame: localRectFrame(f, { x: sx < 0 ? f.cx - cx : 0, y: sy < 0 ? f.cy - cy : 0, cx, cy }) },
-    },
-  ];
+  return [{ type: "setElementProps", elementId: image.id, props: { frame: resizeFrame(image.frame, corner, dx, dy, true) } }];
 }
 
 /** 切り取り辺を移動する。表示部分の拡大率を保ち、元画像の範囲内で枠を伸縮する。 */

@@ -3,9 +3,10 @@ import { mapElementAssets } from "./asset-references.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, SlideElement } from "./drawing-view.ts";
 import { copier } from "./element-copy.ts";
-import { supportsTransform, walkElements } from "./element-traits.ts";
+import { supportsTransform } from "./element-traits.ts";
 import { createGroup } from "./factory.ts";
-import { localRectFrame, normalizeAngle } from "./geometry.ts";
+import { childFrameToParent } from "./geometry.ts";
+import { withFrame } from "./slide-space.ts";
 import { copyJson, sameJson } from "./snapshot.ts";
 import { resolveThemeReferences, slideTheme } from "./theme.ts";
 
@@ -33,22 +34,8 @@ export function ungroupElements(deck: Deck, ids: string[]): Operation[] {
   const operations: Operation[] = [];
   for (const source of elements.toReversed()) {
     if (source.type !== "group") throw new OperationError("invalid-target", "Select a group to ungroup.");
-    const f = source.frame;
     const children = source.children.map((child) => {
-      const c = child.frame,
-        placed = localRectFrame(f, { x: c.x - f.x, y: c.y - f.y, cx: c.cx, cy: c.cy });
-      const next = copyJson(child),
-        dx = placed.x - c.x,
-        dy = placed.y - c.y;
-      walkElements([next], (e) => {
-        e.frame = { ...e.frame, x: e.frame.x + dx, y: e.frame.y + dy };
-      });
-      next.frame = {
-        ...next.frame,
-        rot: normalizeAngle(f.rot + (f.flipH !== f.flipV ? -c.rot : c.rot)),
-        flipH: f.flipH !== c.flipH,
-        flipV: f.flipV !== c.flipV,
-      };
+      const next = withFrame(child, childFrameToParent(source.frame, child.frame));
       if (!supportsTransform(next) && (next.frame.rot || next.frame.flipH || next.frame.flipV))
         throw new OperationError("invalid-table-transform", "Cannot ungroup while a table or chart would retain rotation or reflection.");
       return next;

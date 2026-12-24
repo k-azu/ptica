@@ -5,10 +5,11 @@ import { copier } from "./element-copy.ts";
 import { supportsTransform, walkElements } from "./element-traits.ts";
 import { createImage, createParagraph, createShape, createSlide, createTextBody, createTextBox, createTextRun } from "./factory.ts";
 import { mapFlowLayout } from "./flow-layout.ts";
-import { localRectFrame, normalizeAngle } from "./geometry.ts";
+import { normalizeAngle } from "./geometry.ts";
 import { imagePlacement } from "./image.ts";
 import { applyMasterLayout } from "./masters.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
+import { type ResizeDirection, resizeFrame } from "./resize-frame.ts";
 import { copyJson } from "./snapshot.ts";
 import { createTable } from "./table.ts";
 
@@ -149,11 +150,8 @@ export function reorderElements(deck: Deck, ids: string[], order: "front" | "bac
 export function resizeShape(shape: Pick<ShapeElement, "id" | "frame">, direction: string, dx: number, dy: number): Operation[] {
   if (!/^(nw|n|ne|e|se|s|sw|w)$/.test(direction) || !Number.isFinite(dx) || !Number.isFinite(dy))
     throw new OperationError("invalid-resize", "Specify an edge or corner and a finite displacement.");
-  const f = shape.frame;
-  const cx = Math.max(1, Math.round(f.cx + (direction.includes("w") ? -dx : direction.includes("e") ? dx : 0)));
-  const cy = Math.max(1, Math.round(f.cy + (direction.includes("n") ? -dy : direction.includes("s") ? dy : 0)));
-  const local = { x: direction.includes("w") ? f.cx - cx : 0, y: direction.includes("n") ? f.cy - cy : 0, cx, cy };
-  return [{ type: "setElementProps", elementId: shape.id, props: { frame: localRectFrame(f, local) } }];
+  const frame = resizeFrame(shape.frame, direction as ResizeDirection, dx, dy);
+  return [{ type: "setElementProps", elementId: shape.id, props: { frame } }];
 }
 
 export function rotateElement(deck: Deck, id: string, angle: number): Operation[] {

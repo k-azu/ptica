@@ -136,7 +136,7 @@ export class DragSession {
     const centerX = this.#deck.slideSize.cx / 2,
       centerY = this.#deck.slideSize.cy / 2;
     if (direction && this.#options.snap && snapping) {
-      const snapped = snapResize(this.#deck, el.id, direction, dx, dy, 6 * scale);
+      const snapped = snapResize(this.#deck, [el.id], direction, dx, dy, 6 * scale);
       dx = snapped.dx;
       dy = snapped.dy;
       guides = snapped.guides;
