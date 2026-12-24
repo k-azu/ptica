@@ -17,6 +17,8 @@ interface Unit {
 
 export const UNITS = {
   cm: { suffix: "cm", size: EMU_PER_CM, digits: 1, step: 0.1 },
+  /** A length within the frame of a text, such as an inset. */
+  textCm: { suffix: "cm", size: EMU_PER_CM, digits: 2, step: 0.1 },
   /** A length such as the width of a line. */
   pt: { suffix: "pt", size: EMU_PER_POINT, digits: 2, step: 1 },
   /** What the document counts in 1/100 pt: the size of text and the space around it. */

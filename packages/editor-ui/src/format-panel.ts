@@ -2,14 +2,16 @@
 // is in element-sections.ts. Here are the path and the problems above them, and when and how the panel draws itself again.
 import type { CanvasMode, SlideCanvas } from "@ptica/canvas";
 import { type DescribedIssue, describeSlideIssues } from "@ptica/core";
-import { type CustomElement, type Deck, getTextBody, locateElement, type SlideElement } from "@ptica/core/app-api";
+import { type CustomElement, type Deck, documentFonts, getTextBody, locateElement, type SlideElement } from "@ptica/core/app-api";
 import type { ArrangeChoices } from "./arrange-properties.ts";
 import { controlPlaces, fieldKeys, redrawControls } from "./control-places.ts";
 import type { EditorShell } from "./editor-shell.ts";
-import { elementKind, elementSections, type SectionsContext } from "./element-sections.ts";
+import { elementKind, elementSections, type SectionsContext, type SplitFields } from "./element-sections.ts";
 import type { EditorUiBubbleControl, EditorUiContext, EditorUiExtension } from "./extensions.ts";
 import type { ShowFailure } from "./failure.ts";
+import { fieldProblem, showFieldProblem } from "./field-problem.ts";
 import { fillSummary } from "./fill-properties.ts";
+import type { FontSources } from "./font-picker.ts";
 import type { GradientStopState } from "./gradient-fields.ts";
 import { documentHeaderFooterFields, headerFooterSummary } from "./header-footer.ts";
 import {
@@ -23,8 +25,8 @@ import { documentPageNumberingFields } from "./page-numbering.ts";
 import { drawSection, type PanelSection } from "./panel-section.ts";
 import { openPopovers } from "./popover.ts";
 import { type ApplyEdit, applyEdit, editorRoot } from "./property-edit.ts";
-import { fieldProblem, keepsPanel, PropertyFields, showFieldProblem } from "./property-fields.ts";
-import { issueOptions, issueWords, type SlideCheck, selectableId } from "./slide-check.ts";
+import { keepsPanel, PropertyFields } from "./property-fields.ts";
+import { FIX_NAMES, issueOptions, issueText, type SlideCheck, selectableId } from "./slide-check.ts";
 import { backgroundFields, documentTheme, layoutFields, layoutName, visibilityFields, visibilitySummary } from "./slide-properties.ts";
 import type { StandardEditorOptions } from "./standard-editor.ts";
 import { TableBorderPen } from "./table-properties.ts";
@@ -137,7 +139,7 @@ export class FormatPanel {
   #shown: { context: string; ids: Set<string> } = { context: "", ids: new Set() };
   /** What the sections that are drawn hold until the next redraw. */
   #releases: (() => void)[] = [];
-  #splitFonts = false;
+  readonly #split = new Set<SplitFields>();
   /** The stop of a gradient that the person works on, shared by the panel and the bubble. */
   readonly gradientStop: GradientStopState = { index: 0 };
   readonly #arrange: ArrangeChoices = { toSlide: false, keepRatio: new Map() };
@@ -171,6 +173,11 @@ export class FormatPanel {
   private _textMode(): Extract<CanvasMode, { kind: "text" }> | null {
     const { mode } = this.canvas.state;
     return mode.kind === "text" ? mode : null;
+  }
+
+  /** The fonts that the fields offer. */
+  #fonts(): FontSources {
+    return { ...this._host.fonts(), used: () => documentFonts(this.canvas.editor.drawingDeck()).keys() };
   }
 
   /** An extension that fails must not take the rest of the panel with it. */
@@ -573,27 +580,23 @@ export class FormatPanel {
     return found
       .filter((issue) => !(editing && issue.issue.code === "text-overflow" && issue.elementId === editing.elementId))
       .map((issue) => {
-        const { fix, elementId } = issue;
-        const words = issueWords(issue);
+        const { fixes, elementId } = issue;
+        const text = issueText(issue);
         const name = elementIds?.length === 1 ? undefined : locateElement(this.canvas.editor.deck, elementId)?.element.name;
         return {
           key: issue.key,
           severity: issue.severity,
-          message: name ? `${name}：${words.text}` : words.text,
+          message: name ? `${name}：${text}` : text,
           elementId,
           actions: [
-            ...(fix
-              ? [
-                  {
-                    label: words.fix,
-                    run: () => {
-                      if (this.canvas.state.busy) return;
-                      this.canvas.exitMode("text");
-                      this._edit((deck) => fix.operations(deck), words.fix);
-                    },
-                  },
-                ]
-              : []),
+            ...fixes.map((fix) => ({
+              label: FIX_NAMES[fix.code],
+              run: () => {
+                if (this.canvas.state.busy) return;
+                this.canvas.exitMode("text");
+                this._edit((deck) => fix.operations(deck), FIX_NAMES[fix.code]);
+              },
+            })),
             ...(elementIds ? [] : [{ label: "選択", run: () => this.canvas.select([selectableId(this.canvas, elementId) ?? elementId]) }]),
           ],
         };
@@ -619,7 +622,7 @@ export class FormatPanel {
         title: `フォント${of}`,
         summary: themeFontSummary(theme),
         open: true,
-        render: (host) => themeFontFields(host, theme, apply, this._host.fonts()),
+        render: (host) => themeFontFields(host, theme, apply, this.#fonts()),
       },
     ];
     if (designMode) return sections;
@@ -729,8 +732,9 @@ export class FormatPanel {
       }
     });
     const hidden = single ? this.#hiddenSections(deck, single.id) : new Set<string>();
-    const setSplitFonts = (split: boolean) => {
-      this.#splitFonts = split;
+    const setSplit = (fields: SplitFields, on: boolean) => {
+      if (on) this.#split.add(fields);
+      else this.#split.delete(fields);
       this.renderPanels(true);
     };
     const context: SectionsContext = {
@@ -742,9 +746,9 @@ export class FormatPanel {
       pen: this.borderPen,
       gradientStop: this.gradientStop,
       arrange: this.#arrange,
-      splitFonts: this.#splitFonts,
-      setSplitFonts,
-      fonts: () => this._host.fonts(),
+      split: this.#split,
+      setSplit,
+      fonts: () => this.#fonts(),
       nameOf: (element) => this._nameOf(element),
       openDocument: () => this.showScope("document"),
       redraw: () => this.renderPanels(true),

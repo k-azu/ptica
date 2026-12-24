@@ -1,7 +1,7 @@
 // The check of the shown slide for texts that overflow and the like. The footer counts the texts, and the format panel
 // lists everything.
 import type { SlideCanvas } from "@ptica/canvas";
-import { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "@ptica/core";
+import { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssueOptions, scanSlideIssues } from "@ptica/core";
 import { type Deck, fitTableRows, locateElement } from "@ptica/core/app-api";
 import { themedDeck } from "@ptica/core/engine";
 import { measureTextBody } from "@ptica/renderer/adapter";
@@ -25,18 +25,28 @@ export function issueOptions(canvas: SlideCanvas): SlideIssueOptions {
   };
 }
 
-/** What the person reads of an issue, and the name of the edit that corrects it. */
-export function issueWords({ issue }: DescribedIssue): { text: string; fix: string } {
+/** The names of the edits that correct an issue. */
+export const FIX_NAMES = {
+  "move-inside": "スライドの中へ移動",
+  "restore-ratio": "縦横比を戻す",
+  "standard-line-spacing": "行間を標準に戻す",
+  "fit-rows": "高さを中身に合わせる",
+  "expand-frame": "枠を広げる",
+  "shrink-text": "文字を縮める",
+} as const satisfies Record<IssueFix["code"], string>;
+
+/** What the person reads of an issue. */
+export function issueText({ issue }: DescribedIssue): string {
   switch (issue.code) {
     case "outside-slide":
-      return { text: "スライドの外にはみ出しています", fix: "スライドの中へ移動" };
+      return "スライドの外にはみ出しています";
     case "image-distorted":
-      return { text: "画像の縦横比が変わっています", fix: "縦横比を戻す" };
+      return "画像の縦横比が変わっています";
     case "text-line-overlap":
-      return { text: "文字の行が重なっています", fix: "行間を標準に戻す" };
+      return "文字の行が重なっています";
     case "text-overflow":
-      if (issue.cellId) return { text: "セルの文字が入りきりません", fix: "行の高さを合わせる" };
-      return { text: issue.withinInsets ? "文字が内側の余白にかかっています" : "文字が枠からはみ出しています", fix: "枠を広げる" };
+      if (issue.cellId) return "セルの文字が入りきりません";
+      return issue.withinInsets ? "文字が内側の余白にかかっています" : "文字が枠からはみ出しています";
   }
 }
 

@@ -28,22 +28,30 @@ function environment(available = ["Arial", "Meiryo", "NotoSansJP-Regular"]) {
   return { win, doc: win.document as unknown as Document, load };
 }
 
-describe("端末のフォントの取得", () => {
-  it("reports that an unsupported browser cannot list local fonts, and adds no button to the picker", async () => {
-    const { win, doc } = environment();
-    await expect(queryLocalFontFamilies(win as unknown as Window)).rejects.toThrow("This browser cannot list local fonts");
-    const select = fontPicker(doc, "Existing Custom Font");
-    doc.body.append(select);
-    await vi.waitFor(() => expect(select.getAttribute("aria-busy")).toBe("false"));
-    expect(select.value).toBe("Existing Custom Font");
-    expect(doc.querySelector("button")).toBeNull();
-  });
+it("reports that an unsupported browser cannot list local fonts, and adds no button to the picker", async () => {
+  const { win, doc } = environment();
+  await expect(queryLocalFontFamilies(win as unknown as Window)).rejects.toThrow("This browser cannot list local fonts");
+  const select = fontPicker(doc, "Existing Custom Font");
+  doc.body.append(select);
+  await loaded(select);
+  expect(select.value).toBe("Existing Custom Font");
+  expect(doc.querySelector("button")).toBeNull();
 });
+
+const named = (value: string) => ({ kind: "name", value }) as const;
+/** The offered fonts by the names of their groups. */
+const groups = (select: HTMLSelectElement) =>
+  Object.fromEntries(
+    [...select.querySelectorAll("optgroup")].map(({ label, children }) => [label, [...children].map((o) => o.textContent)]),
+  );
+const loaded = (select: HTMLSelectElement) => vi.waitFor(() => expect(select.getAttribute("aria-busy")).toBe("false"));
 
 const plainText = (apply: TextFields["apply"]): TextFields => ({
   format: () => ({ style: createTextStyle(), paragraph: createParagraph([]), body: createTextBody([]) }),
   mixed: new Set(),
   theme: createEmptyDeck().theme,
+  splitFonts: false,
+  onSplitFonts: () => {},
   apply,
 });
 
@@ -75,26 +83,30 @@ describe("the font fields of the panel", () => {
   });
 });
 
-it.each(["Yu Gothic", "YuGothic", "游ゴシック体"])("%s を検出して共通の游ゴシック候補を使い、現在値を保持する", async (family) => {
-  const { doc } = environment([family]);
-  const catalog = await getFontChoices(doc);
-  expect(catalog.filter((f) => ["游ゴシック", "YuGothic", "Yu Gothic", "游ゴシック体"].includes(f.family))).toEqual([
-    { family: "游ゴシック", supported: true, group: "Windows / macOS", status: "available" },
-  ]);
-  // UI用の書体は別のフォントなので、游ゴシックが見つかっても利用可能にしない。
-  expect(catalog.find((f) => f.family === "Yu Gothic UI")?.status).toBe("unavailable");
-  const select = fontPicker(doc, family);
-  doc.body.append(select);
-  await vi.waitFor(() => expect(select.getAttribute("aria-busy")).toBe("false"));
-  expect(select.value).toBe(family);
-  expect(select.selectedOptions[0]!.disabled).toBe(false);
-});
+it.each(["Yu Gothic", "YuGothic", "游ゴシック体"])(
+  "finds %s, offers the one name of the catalog for it, and keeps the name of the text",
+  async (family) => {
+    const { doc } = environment([family]);
+    const catalog = await getFontChoices(doc);
+    expect(catalog.filter((f) => ["游ゴシック", "YuGothic", "Yu Gothic", "游ゴシック体"].includes(f.family))).toEqual([
+      { family: "游ゴシック", supported: true, script: "eastAsian", status: "available" },
+    ]);
+    // The font for user interfaces is another one, so finding 游ゴシック does not make it available.
+    expect(catalog.find((f) => f.family === "Yu Gothic UI")?.status).toBe("unavailable");
+    const select = fontPicker(doc, family);
+    doc.body.append(select);
+    await loaded(select);
+    expect(select.value).toBe(family);
+    expect(select.selectedOptions[0]).toMatchObject({ disabled: false, textContent: family });
+    expect(groups(select)).toMatchObject({ 使っているもの: [family], 日本語: ["游ゴシック"] });
+  },
+);
 
 it("aligns the text while the field of its size holds a wrong value", () => {
   const { doc } = environment();
   const apply = vi.fn();
   characterFields(doc.body, plainText(apply));
-  paragraphFields(doc.body, plainText(apply), {});
+  paragraphFields(doc.body, plainText(apply), { images: [], imageUrl: () => undefined, importImage: vi.fn(), changeLevel: vi.fn() });
   const size = doc.querySelector<HTMLInputElement>('[aria-label="文字の大きさ(pt)"]')!;
   size.value = "0";
   size.dispatchEvent(new doc.defaultView!.Event("change", { bubbles: true }));
@@ -104,35 +116,71 @@ it("aligns the text while the field of its size holds a wrong value", () => {
   expect(doc.querySelector('[role="radio"][aria-label="中央揃え"]')!.getAttribute("aria-checked")).toBe("true");
 });
 
-describe("対応フォントの一覧による選択欄", () => {
-  it("一覧に無い現在値は名前を保ったまま「未対応」と表示し、一覧外の欄に置く", async () => {
+describe("the fonts to choose from", () => {
+  it("lists the fonts of the theme, those in use, and the Japanese and Latin ones of this computer, each once in its own face", async () => {
     const { doc } = environment();
-    const select = fontPicker(doc, "Existing Custom Font");
+    const { fonts } = createEmptyDeck().theme;
+    const theme = { fonts: { ...fonts, major: { latin: "Arial", eastAsian: "メイリオ" } }, script: "eastAsian" } as const;
+    const select = fontPicker(doc, "Courier New", { used: () => ["メイリオ", "Noto Sans JP", "Courier New"] }, { theme });
     doc.body.append(select);
-    await vi.waitFor(() => expect(select.getAttribute("aria-busy")).toBe("false"));
-    expect(select.value).toBe("Existing Custom Font");
-    const option = select.selectedOptions[0]!;
-    expect(option.textContent).toBe("Existing Custom Font（未対応）");
-    expect(option.disabled).toBe(false);
-    expect(option.parentElement?.getAttribute("label")).toBe("対応一覧にないフォント");
-    // 一覧のフォントは、一覧外の欄に混ざらない。
-    expect(select.querySelector('optgroup[label="対応一覧にないフォント"] option[value="Arial"]')).toBeNull();
+    await loaded(select);
+    const shown = groups(select);
+    expect(Object.keys(shown)).toEqual(["文書のフォント", "使っているもの", "日本語", "欧文"]);
+    expect(shown).toMatchObject({
+      文書のフォント: ["見出し（メイリオ）", `本文（${fonts.minor.eastAsian}）`],
+      使っているもの: ["Noto Sans JP", "Courier New（この PC にない）"],
+    });
+    expect(select.value).toBe("Courier New");
+    const face = (value: string) => [...select.options].find((option) => option.value === value)!.style.fontFamily;
+    expect(face("Noto Sans JP")).toContain("Noto Sans JP");
+    expect(face("Courier New")).toBe("");
   });
 
-  it("ホストが渡した一覧だけを候補にし、外したフォントを使った文書では未対応と表示する", async () => {
+  it("follows a font of the theme by its role, for each script and for both", async () => {
+    const { doc, win } = environment();
+    const apply = vi.fn();
+    characterFields(doc.body, plainText(apply));
+    const field = doc.querySelector<HTMLSelectElement>('[aria-label="フォント"]')!;
+    expect([field.value, field.selectedOptions[0]!.textContent]).toEqual([
+      "+minor",
+      `本文（${createEmptyDeck().theme.fonts.minor.eastAsian}）`,
+    ]);
+    field.value = "+major";
+    field.dispatchEvent(new win.Event("change", { bubbles: true }) as unknown as Event);
+    const major = { kind: "theme", value: "major" };
+    expect(apply).toHaveBeenCalledWith({ fonts: { latin: major, eastAsian: major } }, {});
+  });
+
+  it("names both fonts while they differ, and takes one for both again", () => {
+    const { doc } = environment();
+    const apply = vi.fn();
+    const onSplitFonts = vi.fn();
+    const style = createTextStyle({ fonts: { eastAsian: named("メイリオ"), latin: named("Arial") } });
+    const text = { ...plainText(apply), onSplitFonts, format: () => ({ style, paragraph: createParagraph([]), body: createTextBody([]) }) };
+    characterFields(doc.body, text);
+    const field = doc.querySelector<HTMLSelectElement>('[aria-label="フォント"]')!;
+    expect(field.selectedOptions[0]).toMatchObject({ textContent: "メイリオ／Arial", disabled: true });
+    expect(doc.querySelector<HTMLSelectElement>('[aria-label="欧文フォント"]')!.value).toBe("Arial");
+    const split = doc.querySelector<HTMLInputElement>('[aria-label="日本語と欧文を分ける"]')!;
+    expect(split.checked).toBe(true);
+    split.click();
+    expect(onSplitFonts).toHaveBeenCalledWith(false);
+    expect(apply).toHaveBeenCalledWith({ fonts: { latin: named("メイリオ") } }, {});
+  });
+
+  it("offers only the fonts of the catalog of the host, and tells of one outside it", async () => {
     const { doc } = environment();
     const select = fontPicker(doc, "Arial", {
       catalog: standardFontCatalog.filter((font) => ["メイリオ", "Noto Sans JP"].includes(font.family)),
     });
     doc.body.append(select);
-    await vi.waitFor(() => expect(select.getAttribute("aria-busy")).toBe("false"));
-    expect([...select.options].map((o) => o.textContent)).toEqual(["メイリオ", "Noto Sans JP", "Arial（未対応）"]);
-    expect(select.value).toBe("Arial");
+    await loaded(select);
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Arial", "メイリオ", "Noto Sans JP"]);
+    expect(select.selectedOptions[0]).toMatchObject({ value: "Arial", disabled: false });
+    expect(select.selectedOptions[0]!.title).toContain("対応フォントの一覧にない");
   });
-});
 
-describe("エディタごとの候補", () => {
-  it("同じDocumentでも別の一覧を持つ欄を作り直せる", async () => {
+  it("keeps the catalog of each editor of a document apart, also when a field is drawn again", async () => {
     const { doc } = environment(["Arial", "Courier New"]);
     const a = { catalog: standardFontCatalog.filter((f) => f.family === "Arial") };
     const b = { catalog: standardFontCatalog.filter((f) => f.family === "Courier New") };
@@ -140,38 +188,25 @@ describe("エディタごとの候補", () => {
     const second = fontPicker(doc, "Courier New", b);
     const recreated = fontPicker(doc, "Arial", a);
     doc.body.append(first, second, recreated);
-    await vi.waitFor(() => expect(recreated.getAttribute("aria-busy")).toBe("false"));
-    expect([...first.options].map((o) => o.value)).toEqual(["Arial"]);
-    expect([...second.options].map((o) => o.value)).toEqual(["Courier New"]);
-    expect([...recreated.options].map((o) => o.textContent)).toEqual(["Arial"]);
+    await loaded(recreated);
+    expect([first, second, recreated].map((select) => [...select.options].map((o) => o.value))).toEqual([
+      ["Arial"],
+      ["Courier New"],
+      ["Arial"],
+    ]);
   });
 
-  it("端末のフォントを足した一覧は、渡した欄にだけ出る", async () => {
+  it("offers a font that the host adds in the field that got its catalog alone", async () => {
     const { doc } = environment(["Arial", "CompanyFont-Regular"]);
     const catalog = standardFontCatalog.filter((f) => f.family === "Arial");
+    const own = { family: "Company Font", aliases: ["CompanyFont-Regular"] };
     const restricted = fontPicker(doc, "Arial", { catalog });
     const expanded = fontPicker(doc, "Arial", {
-      catalog: extendFontCatalog(catalog, [{ family: "Company Font", aliases: ["CompanyFont-Regular"] }], {
-        script: "latin",
-        category: "sans",
-      }),
+      catalog: extendFontCatalog(catalog, [own], { script: "latin", category: "sans" }),
     });
-    const current = fontPicker(doc, "Existing Font", { catalog });
-    doc.body.append(restricted, expanded, current);
-    await vi.waitFor(() => expect(current.getAttribute("aria-busy")).toBe("false"));
+    doc.body.append(restricted, expanded);
+    await loaded(expanded);
     expect([...restricted.options].map((o) => o.value)).toEqual(["Arial"]);
-    expect(expanded.querySelector<HTMLOptionElement>('option[value="Company Font"]')?.disabled).toBe(false);
-    expect([...current.options].map((o) => o.value)).toEqual(["Arial", "Existing Font"]);
-    expect(current.value).toBe("Existing Font");
-  });
-
-  it.each(["Yu Gothic", "YuGothic", "游ゴシック体"])("別名 %s の現在値を未対応にしない", async (family) => {
-    const { doc } = environment([family]);
-    const select = fontPicker(doc, family);
-    doc.body.append(select);
-    await vi.waitFor(() => expect(select.getAttribute("aria-busy")).toBe("false"));
-    expect(select.value).toBe(family);
-    expect(select.selectedOptions[0]!.textContent).toBe(family);
-    expect(select.selectedOptions[0]!.parentElement?.getAttribute("label")).toBe("利用可能");
+    expect(groups(expanded)).toEqual({ 使っているもの: ["Arial"], 欧文: ["Company Font"] });
   });
 });

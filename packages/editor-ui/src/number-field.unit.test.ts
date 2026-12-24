@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from "vitest";
 import { press, setField } from "../../../tests/fixtures/panel.ts";
-import { fieldProblem, PropertyFields } from "./property-fields.ts";
+import { fieldProblem } from "./field-problem.ts";
+import { PropertyFields } from "./property-fields.ts";
 
 let fields: PropertyFields;
 beforeEach(() => {

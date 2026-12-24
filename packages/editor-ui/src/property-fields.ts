@@ -1,11 +1,12 @@
-import type { FontChoiceOptions } from "@ptica/canvas";
 import { type Color, OperationError, resolveColor, type Theme } from "@ptica/core/app-api";
 import { applyColorEdit } from "@ptica/core/engine";
 import { colorEdit, colorField, enableColorAlpha, markColorMixed } from "./color-field.ts";
-import { fontPicker } from "./font-picker.ts";
-import { iconSegments, type SegmentItem } from "./icon-controls.ts";
+import { fieldProblem } from "./field-problem.ts";
+import { attachFields } from "./fields-popover.ts";
+import { type FontFieldOptions, type FontSources, fontPicker } from "./font-picker.ts";
+import { fieldChevron, iconSegments, type PropertyIconName, propertyIcon, type SegmentItems } from "./icon-controls.ts";
 import { listSelect } from "./list.ts";
-import { dragNumber, isNumberField, type NumberFieldOptions, numberBar, numberField, numberProblem, typedNumber } from "./number-field.ts";
+import { dragNumber, isNumberField, type NumberFieldOptions, numberBar, numberField, typedNumber } from "./number-field.ts";
 import type { UnitName } from "./units.ts";
 
 /**
@@ -48,45 +49,11 @@ export interface SelectOptions extends FieldOptions {
   picture?: (value: string, doc: Document) => Node;
   /** What to call a value of the document that is not among the options. It is offered first until a person chooses another. */
   unlisted?: string;
+  /** Offers the pictures above their names, in this many columns. */
+  columns?: number;
 }
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-
-/**
- * Why a field holds no value to apply, in the words of the editor UI, or undefined when it holds one: a number field with
- * no number or one out of its limits, or a field that fails its HTML validation.
- */
-export function fieldProblem(field: Field): string | undefined {
-  if (isNumberField(field)) return numberProblem(field);
-  const { validity } = field;
-  if (validity.valueMissing) return "値を入力してください";
-  return validity.valid ? undefined : field.validationMessage;
-}
-
-/** Says below a field why its value cannot be taken, or takes that away when problem is undefined. */
-export function showFieldProblem(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, problem: string | undefined): void {
-  const shown = problems.get(field);
-  if (problem === undefined) {
-    shown?.remove();
-    problems.delete(field);
-    field.removeAttribute("aria-invalid");
-    field.removeAttribute("aria-describedby");
-    return;
-  }
-  const node = shown ?? field.ownerDocument.createElement("span");
-  if (node.textContent !== problem) node.textContent = problem;
-  if (shown) return;
-  node.id = `pg-field-problem-${++nextProblem}`;
-  node.className = "pg-field-problem";
-  node.setAttribute("role", "alert");
-  problems.set(field, node);
-  const row = field.closest(".pg-row") ?? field.closest("label");
-  if (row) row.append(node);
-  else (field.closest(".pg-control") ?? field).after(node);
-  field.setAttribute("aria-invalid", "true");
-  field.setAttribute("aria-describedby", node.id);
-}
-const problems = new WeakMap<Field, HTMLElement>();
-let nextProblem = 0;
+const isCheck = ({ type }: Field): boolean => type === "checkbox" || type === "radio";
 
 const keepPanel = new WeakSet<EventTarget>();
 /** Whether a change event of target leaves the format panel as it is. */
@@ -127,11 +94,11 @@ export class PropertyFields {
   /** Where the next fields go: the section, a fold or a row. */
   #target: HTMLElement;
   #inRow = false;
-  readonly #fonts: FontChoiceOptions;
+  readonly #fonts: FontSources;
   readonly #doc: Document;
   /** The heading of the section, when it has a title. */
   readonly heading: HTMLHeadingElement | undefined;
-  constructor(parent: HTMLElement, title?: string, fonts: FontChoiceOptions = {}) {
+  constructor(parent: HTMLElement, title?: string, fonts: FontSources = {}) {
     this.#fonts = fonts;
     this.#doc = parent.ownerDocument;
     this.parent = this.#doc.createElement("div");
@@ -224,9 +191,11 @@ export class PropertyFields {
     });
     return field!;
   }
-  check(key: string, label: string, value: boolean, options: FieldOptions = {}): HTMLInputElement {
+  /** radio is the name of a group of which one holds. */
+  check(key: string, label: string, value: boolean, { radio, ...options }: FieldOptions & { radio?: string } = {}): HTMLInputElement {
     const node = this.#doc.createElement("input");
-    node.type = "checkbox";
+    node.type = radio ? "radio" : "checkbox";
+    if (radio) node.name = radio;
     node.checked = value;
     if (options.mixed) node.indeterminate = true;
     this.#add(key, label, node, options);
@@ -237,7 +206,7 @@ export class PropertyFields {
     label: string,
     choices: readonly (readonly [string, string])[],
     value: string,
-    { picture, unlisted, ...options }: SelectOptions = {},
+    { picture, unlisted, columns, ...options }: SelectOptions = {},
   ): HTMLSelectElement {
     const node = this.#doc.createElement("select");
     const add = (value: string, text: string) => {
@@ -248,14 +217,14 @@ export class PropertyFields {
       return option;
     };
     if (options.mixed) add("", "混在").disabled = true;
-    else if (!choices.some(([own]) => own === value)) add(value, unlisted ?? value);
+    else if (!choices.some(([own]) => own === value)) add(value, unlisted ?? value).dataset.unlisted = "true";
     for (const [value, text] of choices) add(value, text);
     node.value = options.mixed ? "" : value;
-    this.#add(key, label, node, options, () => listSelect(node, { ...(picture && { picture }) }));
+    this.#add(key, label, node, options, () => listSelect(node, { picture, columns }));
     return node;
   }
-  /** Icons of which one holds. Put them in a row, which names them. */
-  segments<T extends string>(key: string, label: string, items: Readonly<Record<T, SegmentItem>>, value: T | undefined): HTMLSelectElement {
+  /** Icons or words of which one holds. Put them in a row, which names them. wide lets them take all of it. */
+  segments<T extends string>(key: string, label: string, items: SegmentItems<T>, value: T | undefined, wide = false): HTMLSelectElement {
     const node = this.#doc.createElement("select");
     for (const own of Object.keys(items)) {
       const option = this.#doc.createElement("option");
@@ -266,8 +235,41 @@ export class PropertyFields {
     node.setAttribute("aria-label", label);
     this.#target.append(node);
     this.#keep(key, node);
-    iconSegments(node, items);
+    if (wide) iconSegments(node, items).classList.add("pg-joined-wide");
+    else iconSegments(node, items);
     return node;
+  }
+  /** A field that says in shown what holds, and opens a popover with the fields that draw makes. */
+  popover(
+    key: string,
+    label: string,
+    shown: string,
+    draw: (host: HTMLElement) => void,
+    { caption = this.#inRow ? "" : label, mixed, picture }: Pick<FieldOptions, "caption" | "mixed"> & { picture?: Node | undefined } = {},
+  ): HTMLButtonElement {
+    const field = this.#doc.createElement("div");
+    field.className = "pg-field";
+    const button = this.#doc.createElement("button");
+    button.type = "button";
+    button.className = "pg-control pg-select-button";
+    const text = this.#doc.createElement("span");
+    text.className = "pg-select-text";
+    text.textContent = mixed ? "混在" : shown;
+    button.append(...(picture && !mixed ? [picture] : []), text, fieldChevron(this.#doc));
+    button.setAttribute("aria-label", `${label}: ${text.textContent}`);
+    button.title = label;
+    button.dataset.fieldKey = key;
+    field.append(...(caption ? [this.#name(caption)] : []), button);
+    this.#target.append(field);
+    attachFields(button, { label, draw });
+    return button;
+  }
+  /** What the program did with the field above, in words that nobody changes. */
+  note(text: string): void {
+    const node = this.#doc.createElement("p");
+    node.className = "pg-field-note";
+    node.textContent = text;
+    this.#target.append(node);
   }
   textarea(key: string, label: string, value: string, options: FieldOptions & { rows?: number } = {}): HTMLTextAreaElement {
     const node = this.#doc.createElement("textarea");
@@ -301,9 +303,13 @@ export class PropertyFields {
     const edit = colorEdit(event, this.fields.get(key) as HTMLInputElement);
     return edit && edit.kind !== "none" ? applyColorEdit(previous, edit) : undefined;
   }
-  font(key: string, label: string, value: string, options: FieldOptions = {}): HTMLSelectElement {
-    const node = fontPicker(this.#doc, value, this.#fonts, options.mixed);
-    this.#add(key, label, node, options, () => listSelect(node, { search: true }));
+  /** A font by its name, or +major or +minor for one that the theme sets. */
+  font(key: string, label: string, value: string | undefined, options: FieldOptions & FontFieldOptions = {}): HTMLSelectElement {
+    const node = fontPicker(this.#doc, value, this.#fonts, {
+      ...options,
+      instead: options.mixed ? "混在" : options.instead,
+    });
+    this.#add(key, label, node, options, () => listSelect(node, { search: "フォントを探す" }));
     return node;
   }
   #name(text: string): HTMLElement {
@@ -317,7 +323,7 @@ export class PropertyFields {
     const wrap = this.#doc.createElement("label");
     const caption = options.caption ?? (this.#inRow ? "" : label);
     if (caption !== label) wrap.title = label;
-    const checks = node instanceof this.#doc.defaultView!.HTMLInputElement && node.type === "checkbox";
+    const checks = isCheck(node);
     wrap.className = checks ? "pg-field pg-check" : "pg-field";
     if (options.wide) wrap.classList.add("pg-field-wide");
     if (options.rebuildOnChange === false) keepPanel.add(node);
@@ -341,7 +347,7 @@ export class PropertyFields {
     node.dataset.fieldKey = key;
     this.fields.set(key, node);
     node.addEventListener("input", () => {
-      if (node.value === this.#drawn.get(key) && !["checkbox", "color"].includes(node.type)) this.dirty.delete(key);
+      if (node.value === this.#drawn.get(key) && !isCheck(node) && node.type !== "color") this.dirty.delete(key);
       else this.dirty.add(key);
     });
     node.addEventListener("change", () => this.dirty.add(key));
@@ -362,8 +368,10 @@ export class PropertyFields {
   checked(key: string): boolean {
     return (this.fields.get(key) as HTMLInputElement).checked;
   }
-  button(label: string, run: () => void): HTMLButtonElement {
-    return this.#button(label, "pg-button", run);
+  button(label: string, run: () => void, icon?: PropertyIconName): HTMLButtonElement {
+    const button = this.#button(label, "pg-button", run);
+    if (icon) button.prepend(propertyIcon(this.#doc, icon));
+    return button;
   }
   /** A command that reads as a link, such as one that goes elsewhere or puts something back. */
   link(label: string, run: () => void): HTMLButtonElement {

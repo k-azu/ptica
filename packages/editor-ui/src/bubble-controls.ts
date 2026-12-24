@@ -29,7 +29,7 @@ import {
 } from "@ptica/core/engine";
 import { cssColor } from "@ptica/renderer/adapter";
 import { actionGrid, actionList, segments } from "./bubble-popovers.ts";
-import { bulletKinds, newBullet, type ParagraphProps } from "./bullet-properties.ts";
+import { BULLET_KINDS, newBullet, type ParagraphProps } from "./bullet-properties.ts";
 import type { PaintSource } from "./color-field.ts";
 import type { IconName } from "./editor-shell.ts";
 import { descriptionField } from "./element-info.ts";
@@ -535,7 +535,7 @@ const CONTROLS = {
       face: { icon: "bullets" },
       pressed: mixed ? "mixed" : bullet.kind !== "none",
       popover: (host) => {
-        segments(host, "箇条書き", bulletKinds(host.ownerDocument), mixed || bullet.kind === "image" ? undefined : bullet.kind, (kind) =>
+        segments(host, "箇条書き", BULLET_KINDS, mixed || bullet.kind === "image" ? undefined : bullet.kind, (kind) =>
           format(selection, {}, { bullet: newBullet(kind) }),
         );
         actionGrid(host, "箇条書きの階層", [

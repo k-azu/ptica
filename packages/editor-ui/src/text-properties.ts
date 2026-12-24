@@ -1,9 +1,9 @@
 // The format of characters and of paragraphs, for the text of shapes and cells and for the text that is selected.
-import type { FontChoiceOptions } from "@ptica/canvas";
 import {
   applyColorEdit,
   type Color,
   type Paragraph,
+  sameJson,
   type TextBody,
   type TextFormat,
   type TextStyle,
@@ -14,9 +14,10 @@ import {
 } from "@ptica/core/engine";
 import { type BulletOptions, bulletFields, bulletSummary, indentFields, type ParagraphProps } from "./bullet-properties.ts";
 import { colorEdit } from "./color-field.ts";
+import { type FontFieldOptions, type FontSources, fontOf, fontValue } from "./font-picker.ts";
 import { type ControlKeys, glyph, iconToggle, TEXT_ALIGN_ITEMS, TEXT_ANCHOR_ITEMS } from "./icon-controls.ts";
 import type { ListItem } from "./list.ts";
-import { PropertyFields } from "./property-fields.ts";
+import { type FieldOptions, PropertyFields } from "./property-fields.ts";
 import { measure, SPACING_UNITS, type UnitName } from "./units.ts";
 
 /** The text that the fields are for. */
@@ -26,13 +27,13 @@ export interface TextFields {
   /** What differs within the text. */
   readonly mixed: ReadonlySet<string>;
   readonly theme: Theme;
-  readonly fonts?: FontChoiceOptions | undefined;
+  readonly fonts?: FontSources | undefined;
   apply(style: TextStylePatch, paragraph: ParagraphProps, anchor?: TextBody["anchor"]): void;
   /** Changes each color of the text, so that a new opacity leaves the colors as they are, and a new color the opacities. */
   applyColor?(map: (color: Color) => Color): void;
   /** Shows a field for each script, also while both have the same font. */
-  readonly splitFonts?: boolean;
-  onSplitFonts?(split: boolean): void;
+  readonly splitFonts: boolean;
+  onSplitFonts(split: boolean): void;
 }
 
 /** The sizes that lists offer, in points. */
@@ -65,6 +66,8 @@ const LETTERS = [
   ["strike", "取り消し線", "S", { textDecoration: "line-through" }, undefined],
 ] as const satisfies readonly (readonly [string, string, string, Partial<CSSStyleDeclaration>, ControlKeys | undefined])[];
 
+const BASELINES = { "0": "標準", "30000": "上付き", "-25000": "下付き" } as const;
+
 export function characterFields(parent: HTMLElement, text: TextFields): void {
   const drawn = text.format();
   if (!drawn) return;
@@ -74,13 +77,14 @@ export function characterFields(parent: HTMLElement, text: TextFields): void {
   const fields = new PropertyFields(parent, undefined, text.fonts);
   const isMixed = (key: string) => ({ mixed: mixed.has(key) });
 
-  const font = (script: "latin" | "eastAsian") => textFontName(style, script, theme);
-  const same = font("latin") === font("eastAsian") && mixed.has("latin") === mixed.has("eastAsian");
-  const split = !same || text.splitFonts === true;
-  if (split) {
-    fields.font("eastAsian", "日本語フォント", font("eastAsian"), { caption: "日本語", ...isMixed("eastAsian") });
-    fields.font("latin", "欧文フォント", font("latin"), { caption: "欧文", ...isMixed("latin") });
-  } else fields.font("fonts", "フォント", font("eastAsian"), isMixed("eastAsian"));
+  const differ = !sameJson(style.fonts.latin, style.fonts.eastAsian) || mixed.has("latin") !== mixed.has("eastAsian");
+  const split = differ || text.splitFonts;
+  const font = (key: string, label: string, script: "latin" | "eastAsian", options: FieldOptions & FontFieldOptions) =>
+    fields.font(key, label, fontValue(style.fonts[script]), { theme: { fonts: theme.fonts, script }, ...options });
+  font("fonts", "フォント", "eastAsian", {
+    mixed: mixed.has("latin") || mixed.has("eastAsian"),
+    ...(differ && { instead: `${textFontName(style, "eastAsian", theme)}／${textFontName(style, "latin", theme)}` }),
+  });
   fields.row("大きさ・色", () => {
     sizeField(fields, style.size, mixed.has("size"));
     fields.color("color", "文字の色", style.color, theme, isMixed("color"));
@@ -92,52 +96,46 @@ export function characterFields(parent: HTMLElement, text: TextFields): void {
   });
 
   fields.details("文字の詳細", "textDetails");
-  if (text.onSplitFonts && (same || text.splitFonts))
-    fields.link(split ? "フォントを1つにまとめる" : "日本語と欧文を分ける", () => text.onSplitFonts!(!split));
-  fields.select(
-    "underline",
-    "下線の種類",
-    [
-      ["none", "なし"],
-      ["single", "一重"],
-      ["double", "二重"],
-    ],
-    style.underline,
-    isMixed("underline"),
+  const held = (key: string, value: string) => (mixed.has(key) ? undefined : value);
+  fields.row("下線", () =>
+    fields.segments("underline", "下線の種類", { none: "なし", single: "一重", double: "二重" }, held("underline", style.underline)),
   );
-  fields.select(
-    "baseline",
-    "上付き・下付き",
-    [
-      ["0", "標準"],
-      ["30000", "上付き"],
-      ["-25000", "下付き"],
-    ],
-    String(style.baseline),
-    { unlisted: `${style.baseline > 0 ? "上" : "下"}に${measure(Math.abs(style.baseline), "percent")}`, ...isMixed("baseline") },
-  );
+  fields.row("上・下付き", () => fields.segments("baseline", "上付き・下付き", BASELINES, held("baseline", String(style.baseline))));
+  if (!mixed.has("baseline") && !(style.baseline in BASELINES))
+    fields.note(`今は${style.baseline > 0 ? "上" : "下"}に ${measure(Math.abs(style.baseline), "percent")}`);
   fields.select(
     "caps",
-    "大文字・小型大文字",
+    "大文字",
     [
-      ["none", "元の文字のまま"],
+      ["none", "元のまま"],
       ["all", "すべて大文字"],
       ["small", "小型大文字"],
     ],
     style.caps ?? "none",
-    { caption: "大文字", ...isMixed("caps") },
+    isMixed("caps"),
   );
-  fields.number("characterSpacing", "文字間隔(pt)", style.characterSpacing, {
+  fields.number("characterSpacing", "文字の間隔(pt)", style.characterSpacing, {
     unit: "textPt",
     min: -4000,
     max: 4000,
     step: 0.5,
-    caption: "文字間隔",
+    caption: "文字の間隔",
     ...isMixed("characterSpacing"),
   });
   const link = fields.input("link", "リンク(URL)", mixed.has("link") ? "" : (style.link?.url ?? ""), "url", { caption: "リンク" });
-  link.placeholder = mixed.has("link") ? "混在" : "https://…（空欄でリンクを外す）";
+  link.placeholder = mixed.has("link") ? "混在" : "https://…";
   link.maxLength = 2048;
+  const scripts = fields.check("scripts", "日本語と欧文を分ける", split, { rebuildOnChange: false });
+  scripts.addEventListener("change", (event) => {
+    event.stopPropagation();
+    text.onSplitFonts(scripts.checked);
+    const own = text.format()?.style.fonts;
+    if (own && differ && !scripts.checked) text.apply({ fonts: { latin: own.eastAsian } }, {});
+  });
+  if (split) {
+    font("eastAsian", "日本語フォント", "eastAsian", { caption: "日本語", ...isMixed("eastAsian") });
+    font("latin", "欧文フォント", "latin", { caption: "欧文", ...isMixed("latin") });
+  }
 
   fields.onChange((event) => {
     const { dirty } = fields;
@@ -150,13 +148,13 @@ export function characterFields(parent: HTMLElement, text: TextFields): void {
       dirty.delete("color");
       return;
     }
-    const named = (key: string) => ({ kind: "name" as const, value: fields.value(key) });
+    const chosen = (key: string) => fontOf(fields.value(key));
     const patch: TextStylePatch = {};
-    if (dirty.has("fonts")) patch.fonts = { latin: named("fonts"), eastAsian: named("fonts") };
+    if (dirty.has("fonts")) patch.fonts = { latin: chosen("fonts"), eastAsian: chosen("fonts") };
     else if (dirty.has("latin") || dirty.has("eastAsian"))
       patch.fonts = {
-        ...(dirty.has("latin") && { latin: named("latin") }),
-        ...(dirty.has("eastAsian") && { eastAsian: named("eastAsian") }),
+        ...(dirty.has("latin") && { latin: chosen("latin") }),
+        ...(dirty.has("eastAsian") && { eastAsian: chosen("eastAsian") }),
       };
     if (dirty.has("size")) patch.size = fields.stored("size");
     for (const key of ["bold", "italic", "strike"] as const) if (dirty.has(key)) patch[key] = fields.checked(key);

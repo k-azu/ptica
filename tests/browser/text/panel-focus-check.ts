@@ -11,6 +11,7 @@ import {
   type ShapeElement,
   type TableElement,
 } from "@ptica/extension-office/model";
+import { openFields } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -70,15 +71,21 @@ test("panel-focus-check", async ({ context }) => {
     const field = page.getByLabel(label, { exact: true });
     await field.selectOption(await field.evaluate((n, i) => (n as HTMLSelectElement).options[i]?.value ?? "", index));
   };
+  const mark = async (name: string) => {
+    const choices = await openFields(page, "記号と番号を選ぶ");
+    await choices.getByRole("radio", { name, exact: true }).click();
+    // The choices stay open until Escape, which goes back to the text.
+    await page.keyboard.press("Escape");
+  };
   const steps: [string, () => Promise<void>][] = [
     ["記号の箇条書き", () => page.getByRole("radio", { name: "記号の箇条書き", exact: true }).click()],
-    ["記号の候補", () => select("記号の候補", 2)],
+    ["a mark in the choices of the bullets", () => mark("○")],
     ["番号の箇条書き", () => page.getByRole("radio", { name: "番号の箇条書き", exact: true }).click()],
-    ["番号形式", () => select("番号形式", 1)],
+    ["a form of the numbers", () => mark("1)")],
     ["階層を下げる", () => page.getByRole("button", { name: "箇条書きの階層を下げる", exact: true }).click()],
     ["中央揃え", () => page.locator(".pg-properties").getByRole("radio", { name: "中央揃え", exact: true }).click()],
     ["太字", () => page.locator('.pg-properties [aria-label="太字"]').locator("xpath=..").click()],
-    ["日本語フォント", () => select("日本語フォント", 3)],
+    ["the font", () => select("フォント", 1)],
     ["文字の詳細", () => page.locator('.pg-properties details[data-details="文字の詳細"] > summary').click()],
     [
       "文字サイズ（Enter）",

@@ -61,7 +61,7 @@ test("autofit-check", async ({ context }) => {
   assert.equal((await element()).text!.paragraphs[0]!.endStyle.size, 2800);
   assert.ok((await element()).frame.cy >= wide.frame.cy);
   assert.equal(await page.getByRole("button", { name: "文字書式を適用", exact: true }).count(), 0);
-  await (await panelField(page, "図形内でテキストを折り返す")).check();
+  await (await panelField(page, "枠の幅で折り返す")).check();
   await property("横幅(cm)", "4");
   const wrapped = await element();
   assert.equal(wrapped.frame.cx, 1440000);

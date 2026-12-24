@@ -14,7 +14,7 @@ import {
 } from "@ptica/extension-office/model";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
-import { panelField, revealProperty } from "../../playwright/editor-controls.ts";
+import { openFields, panelField } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -106,11 +106,13 @@ test("bullet-spacing-check", async ({ context }) => {
   await settle();
   const panel = getTextBody(await state(), "panel").paragraphs[0]!;
   assert.deepEqual([panel.marginLeft, panel.indent, panel.bullet], [auto.marginLeft, auto.indent, auto.bullet]);
-  await (await panelField(page, "記号の候補")).selectOption("●");
+  const choices = await openFields(page, "記号と番号を選ぶ");
+  const circle = choices.getByRole("radio", { name: "●", exact: true });
+  await circle.click();
   await settle();
   const beforeSize = await state();
-  await (await revealProperty(page.getByLabel("記号・番号の大きさ", { exact: true }))).fill("200");
-  await (await panelField(page, "記号・番号の大きさ")).press("Enter");
+  await choices.getByLabel("箇条書きの大きさ", { exact: true }).fill("200");
+  await choices.getByLabel("箇条書きの大きさ", { exact: true }).press("Enter");
   await settle();
   assert.deepEqual(getTextBody(await state(), "panel").paragraphs[0]!.bullet, {
     kind: "char",
@@ -128,7 +130,8 @@ test("bullet-spacing-check", async ({ context }) => {
   await page.evaluate(() => window.playground.canvas.editor.redo());
   await settle();
   assert.deepEqual(await state(), afterSize);
-  assert.equal(await (await panelField(page, "記号の候補")).inputValue(), "●");
+  assert.equal(await circle.getAttribute("aria-checked"), "true");
+  await page.keyboard.press("Escape");
   const markers = page.locator('.pg-canvas [data-element-id="panel"] .cx-bullet');
   assert.ok((await markers.count()) > 0, "表示する記号がある");
   assert.equal(await markers.locator("svg,img").count(), 0, "黒丸も画像に置き換えずフォントで描く");
@@ -215,12 +218,12 @@ test("bullet-spacing-check", async ({ context }) => {
   assert.ok((await placement("number"))[0]!.body > (await placement("number"))[0]!.margin, "長い番号は1行目の本文だけを後ろへ送る");
   assert.equal(await adjust.count(), 0, "長い番号も調整ボタンなしで描画する");
   const before = await state();
-  await (await revealProperty(page.getByLabel("本文位置(pt)", { exact: true }))).fill("80");
-  await (await panelField(page, "本文位置(pt)")).press("Enter");
+  await (await panelField(page, "2行目からの位置(cm)")).fill("3");
+  await (await panelField(page, "2行目からの位置(cm)")).press("Enter");
   await settle();
   const after = await state();
   const paragraphs = getTextBody(after, "number").paragraphs;
-  assert.equal(paragraphs[0]!.marginLeft, points(80));
+  assert.equal(paragraphs[0]!.marginLeft, 1080000);
   assert.equal(paragraphs[0]!.marginLeft, paragraphs[1]!.marginLeft);
   for (const p of paragraphs) assert.equal(p.marginLeft + p.indent, points(6), "記号位置を保持");
   await naturalPlacement("number");

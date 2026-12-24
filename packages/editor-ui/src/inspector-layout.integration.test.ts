@@ -15,7 +15,7 @@ import {
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { afterEach, expect, it, vi } from "vitest";
-import { nextFrame as frame, setField } from "../../../tests/fixtures/panel.ts";
+import { nextFrame as frame, openPopover, press, setField } from "../../../tests/fixtures/panel.ts";
 import { StandardEditor } from "./standard-editor.ts";
 import type { ViewStorage } from "./view-storage.ts";
 
@@ -132,12 +132,12 @@ it("has only the sections that apply to every selected element", () => {
 it("has the direction of the text of several elements beside the title of 枠と文字, and changes it for all of them", async () => {
   const panel = setup();
   ui.canvas.select(["a"]);
-  const direction = () => panel.querySelector<HTMLSelectElement>('[aria-label="文字の方向"]')!;
+  const direction = () => panel.querySelector<HTMLSelectElement>('[aria-label="文字の向き"]')!;
   await setField(direction(), "eaVert");
   ui.canvas.select(["a", "b"]);
   expect(shownValue(panel, "text-box")).toBe("混在");
   await setField(direction(), "vert270");
-  expect(shownValue(panel, "text-box")).toBe("左へ90度回転");
+  expect(shownValue(panel, "text-box")).toBe("左へ90°");
   const elements = ui.canvas.editor.deck.slides[0]!.elements.filter(({ id }) => id === "a" || id === "b");
   expect(elements.map((element) => element.type === "shape" && element.text!.vertical)).toEqual(["vert270", "vert270"]);
 });
@@ -189,10 +189,9 @@ it("has the settings that few need in folds, and none that nothing on the screen
   ui.canvas.select(["a"]);
   for (const label of ["文字の大きさ(pt)", "文字の色", "太字", "下線", "横揃え", "縦揃え", "行間", "段落前の間隔", "箇条書き"])
     expect(foldOf(panel, label), label).toBeUndefined();
-  for (const label of ["下線の種類", "上付き・下付き", "大文字・小型大文字", "文字間隔(pt)", "リンク(URL)"])
+  for (const label of ["下線の種類", "上付き・下付き", "大文字", "文字の間隔(pt)", "リンク(URL)", "日本語と欧文を分ける"])
     expect(foldOf(panel, label), label).toBe("文字の詳細");
-  expect(foldOf(panel, "本文位置(pt)")).toBe("字下げと Tab");
-  expect(foldOf(panel, "上余白(pt)")).toBe("余白");
+  expect(foldOf(panel, "2行目からの位置(cm)")).toBe("字下げと Tab");
   for (const label of ["名前", "行間の削減(%)", "グループ化"]) expect(panel.querySelector(`[aria-label="${label}"]`), label).toBeNull();
   ui.canvas.select(["rect"]);
   // A closed outline draws no arrows.
@@ -205,7 +204,6 @@ it("chooses the kind of a bullet by its icon, and its level beside it", async ()
   section(panel, "paragraph").querySelector<HTMLButtonElement>('[role="radio"][aria-label="番号の箇条書き"]')!.click();
   await frame();
   expect(element("a").text!.paragraphs[0]!.bullet.kind).toBe("number");
-  expect(foldOf(panel, "番号形式")).toBeUndefined();
   section(panel, "paragraph").querySelector<HTMLButtonElement>('[aria-label="箇条書きの階層を下げる"]')!.click();
   await frame();
   expect(element("a").text!.paragraphs[0]!.level).toBe(1);
@@ -216,7 +214,8 @@ it("turns on a single underline by the letter, and a double one in the fold", as
   ui.canvas.select(["a"]);
   await setField(panel.querySelector<HTMLInputElement>('[aria-label="下線"]')!, true);
   expect(element("a").text!.paragraphs[0]!.inlines[0]).toMatchObject({ style: { underline: "single" } });
-  await setField(panel.querySelector<HTMLSelectElement>('[aria-label="下線の種類"]')!, "double");
+  panel.querySelector<HTMLElement>('[aria-label="下線の種類"] [aria-label="二重"]')!.click();
+  await frame();
   expect(element("a").text!.paragraphs[0]!.inlines[0]).toMatchObject({ style: { underline: "double" } });
   expect(panel.querySelector<HTMLInputElement>('[aria-label="下線"]')!.checked).toBe(true);
 });
@@ -229,7 +228,7 @@ it("keeps the details that the user opened open when another element is selected
   expect(open("文字の詳細").open).toBe(true);
   ui.canvas.select(["b"]);
   expect(open("文字の詳細").open).toBe(true);
-  expect(open("余白").open).toBe(false);
+  expect(open("字下げと Tab").open).toBe(false);
   await toggle(open("文字の詳細"));
   ui.canvas.select(["a"]);
   expect(open("文字の詳細").open).toBe(false);
@@ -252,7 +251,7 @@ it("keeps the details that the user opened or closed when a field change redraws
   await bold();
   expect(details("文字の詳細")).not.toBe(opened);
   expect(details("文字の詳細").open).toBe(true);
-  expect(details("余白").open).toBe(false);
+  expect(details("字下げと Tab").open).toBe(false);
   await toggle(details("文字の詳細"));
   await bold();
   expect(details("文字の詳細").open).toBe(false);
@@ -303,15 +302,19 @@ it("offers in each editor the fonts of its own host, also after one of them gets
     expect(fields(first.root)).toHaveLength(4);
     first.editor.canvas.select(["t"]);
     second.editor.canvas.select(["t"]);
-    await expectChoices(first.root, ["Arial"]);
-    await expectChoices(second.root, ["Courier New"]);
-    expect(first.root.querySelector('[aria-label="記号・番号の指定フォント"]')).not.toBeNull();
+    const theme = ["+major", "+minor"];
+    await expectChoices(first.root, [...theme, "Arial"]);
+    await expectChoices(second.root, [...theme, "Courier New"]);
+    openPopover(first.root.querySelector<HTMLElement>('[aria-label="記号と番号を選ぶ"]')!);
+    const ofBullet = first.root.querySelector<HTMLSelectElement>('[aria-label="箇条書きのフォント"]')!;
+    await vi.waitFor(() => expect([...ofBullet.options].map((option) => option.value)).toEqual(["", ...theme, "Arial"]));
+    press(ofBullet, "Escape");
     // The fonts of the device go to the editor whose host adds them.
     const catalog = standardFontCatalog.filter((f) => f.family === "Courier New");
     second.editor.setFonts({ catalog: extendFontCatalog(catalog, ["Arial", "Company Font"], { script: "latin", category: "sans" }) });
-    await expectChoices(first.root, ["Arial"]);
-    await expectChoices(second.root, ["Courier New", "Arial", "Company Font"]);
-    expect([...fields(second.root)[0]!.options].some((option) => option.textContent?.includes("未対応"))).toBe(false);
+    await expectChoices(first.root, [...theme, "Arial"]);
+    await expectChoices(second.root, [...theme, "Courier New", "Arial", "Company Font"]);
+    expect([...fields(second.root)[0]!.options].some((option) => option.title)).toBe(false);
     first.editor.showScope("document");
     await expectChoices(first.root, ["Arial"]);
   } finally {

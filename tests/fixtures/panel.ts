@@ -18,18 +18,26 @@ const COLOR_PICKER = ".pg-color-picker";
 /** The color popovers that are open, the inner one last. */
 export const colorPickers = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(COLOR_PICKER)];
 
-/** Opens the color popover of a field, unless it is open. */
-export function openColorPicker(field: HTMLElement): HTMLElement {
+/** Opens the popover of a field, unless it is open. */
+export function openPopover(field: HTMLElement): HTMLElement {
   if (field.getAttribute("aria-expanded") !== "true") field.click();
   return document.getElementById(field.getAttribute("aria-controls")!)!;
 }
 
 /** Chooses a kind of fill, such as グラデーション, in the color popover of a field. The popover stays open. */
 export async function chooseFillKind(field: HTMLElement, kind: string): Promise<HTMLElement> {
-  const picker = openColorPicker(field);
+  const picker = openPopover(field);
   [...picker.querySelectorAll<HTMLElement>('[aria-label="塗りの種類"] [role="radio"]')].find((tab) => tab.textContent === kind)!.click();
   await nextFrame();
   return picker;
+}
+
+/** Asks for a file for the bullets of the selected text, from the choices of the bullets in the panel. */
+export async function askForBulletImage(root: ParentNode): Promise<void> {
+  const popover = openPopover(root.querySelector<HTMLElement>('.pg-properties [aria-label="記号と番号を選ぶ"]')!);
+  popover.querySelector<HTMLElement>('[role="radio"][aria-label="画像"]')!.click();
+  await nextFrame();
+  [...popover.querySelectorAll("button")].find((button) => button.textContent === "画像を選ぶ")!.click();
 }
 
 export function press(target: Element, key: string, init: KeyboardEventInit = {}): KeyboardEvent {
@@ -40,7 +48,7 @@ export function press(target: Element, key: string, init: KeyboardEventInit = {}
 
 /** Types an opacity in the color popover of a field, and closes it. */
 export async function setOpacity(field: HTMLElement, percent: string): Promise<void> {
-  const picker = openColorPicker(field);
+  const picker = openPopover(field);
   await setField(picker.querySelector<HTMLInputElement>('[aria-label="不透明度(%)"]')!, percent);
   press(picker, "Escape");
   await nextFrame();

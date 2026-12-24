@@ -14,7 +14,7 @@ import {
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { afterEach, expect, it } from "vitest";
-import { chooseFillKind, colorPickers, nextFrame as frame, openColorPicker, press, setField } from "../../../tests/fixtures/panel.ts";
+import { chooseFillKind, colorPickers, nextFrame as frame, openPopover, press, setField } from "../../../tests/fixtures/panel.ts";
 import { ColorPicker } from "./color-picker.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
@@ -115,7 +115,7 @@ it("applies a typed value by Enter with the focus still in the popover, which Es
     createShape("shape", "rect", createFrame(0, 0, 1000000, 1000000), { fill: { kind: "solid", color: { kind: "rgb", value: "112233" } } }),
   );
   ui!.canvas.select(["shape"]);
-  openColorPicker(field("塗りの色"));
+  openPopover(field("塗りの色"));
   const code = field("色コード");
   code.focus();
   code.value = "#ABCDEF";
@@ -267,7 +267,7 @@ it("changes only the opacity of a stop in several gradients, and keeps the color
   );
   ui!.canvas.select(["a", "b", "c"]);
   await frame();
-  const gradients = openColorPicker(field("塗りの色"));
+  const gradients = openPopover(field("塗りの色"));
   gradients.querySelectorAll<HTMLElement>(".pg-gradient-stop")[1]!.focus();
   await setField(field("分岐点の不透明度(%)"), "30");
   await closePanel();
@@ -374,7 +374,7 @@ it("changes the angle, a color and the order of several gradients, and keeps the
   ui!.canvas.select(["a", "b", "c"]);
   await frame();
   const fills = () => (ui!.canvas.editor.deck.slides[0]!.elements as ShapeElement[]).map((shape) => shape.fill);
-  openColorPicker(field("塗りの色"));
+  openPopover(field("塗りの色"));
   await setField(field("グラデーションの角度(度)"), "45");
   expect(fills()).toEqual([{ ...gradient("111111", "222222", 2700000) }, { ...gradient("333333", "444444", 2700000) }, solid]);
   field("分岐点の色").click();
@@ -424,7 +424,7 @@ it("changes only one setting of several patterns, and keeps the rest and the oth
   ui!.canvas.select(["a", "b", "c"]);
   await frame();
   const fills = () => (ui!.canvas.editor.deck.slides[0]!.elements as ShapeElement[]).map((shape) => shape.fill);
-  openColorPicker(field("塗りの色"));
+  openPopover(field("塗りの色"));
   find<HTMLElement>('input[aria-label="線の色"]').click();
   pick("アクセント 2");
   await frame();
@@ -588,7 +588,7 @@ it("keeps an opacity just set for several gradients when their color changes", a
   );
   ui!.canvas.select(["a", "b"]);
   await frame();
-  openColorPicker(field("塗りの色"));
+  openPopover(field("塗りの色"));
   field("分岐点の色").click();
   await slide(40);
   pick("アクセント 2");

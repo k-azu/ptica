@@ -2378,7 +2378,7 @@ body {
   font: var(--pg-font-label);
   overflow-wrap: anywhere;
 }
-.pg-field > :is(input:not([type="checkbox"]), textarea, .pg-control) {
+.pg-field > :is(input:not([type="checkbox"], [type="radio"]), textarea, .pg-control) {
   flex: 1 1 0;
 }
 /* The name stands above a field that needs the whole width. */
@@ -2414,10 +2414,13 @@ body {
 .pg-field:not(.pg-field-wide, .pg-check):has(> .pg-field-name) > .pg-field-problem {
   margin-left: 72px;
 }
-.pg-field-status {
+:is(.pg-field-status, .pg-field-note) {
   margin: 0;
   color: var(--pg-muted);
   font: var(--pg-font-label);
+}
+.pg-field-note {
+  margin: calc(-1 * var(--pg-space-4)) 0 0 72px;
 }
 
 /* Several fields or buttons behind one name */
@@ -2431,6 +2434,9 @@ body {
 }
 .pg-row-fields > .pg-field {
   flex: 1 1 0;
+}
+.pg-row-fields > .pg-check {
+  flex: none;
 }
 .pg-row-fields > .pg-number-short {
   flex: 0 0 64px;
@@ -2446,6 +2452,10 @@ body {
 .ptica-editor .pg-row-even button {
   padding: 0;
   white-space: nowrap;
+}
+.pg-row-pairs > .pg-row-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
 }
 .pg-row-links > .pg-row-fields {
   justify-content: space-between;
@@ -2463,8 +2473,11 @@ body {
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
 }
-.pg-fields > :is(.pg-joined, .pg-segments) {
+:is(.pg-fields, .pg-details-body) > :is(.pg-joined, .pg-segments) {
   align-self: flex-start;
+}
+.pg-fields > .pg-joined-wide {
+  align-self: stretch;
 }
 
 /* The frame of a field */
@@ -2640,7 +2653,20 @@ body {
   justify-content: space-between;
   width: 100%;
 }
-.pg-fields > :is(.pg-button, .pg-link) {
+.ptica-editor button.pg-control {
+  min-width: 0;
+  padding: 0 var(--pg-space-8);
+  border: 1px solid var(--pg-border-control);
+  background-color: var(--pg-field);
+  text-align: start;
+}
+.pg-select-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.pg-fields, .pg-details-body) > :is(.pg-button, .pg-link) {
   align-self: flex-start;
 }
 .pg-menu-panel > .pg-fields {
@@ -2697,6 +2723,9 @@ body {
   padding: var(--pg-space-4);
   overflow: hidden;
 }
+.pg-fields-popover {
+  width: 264px;
+}
 .pg-list {
   position: relative;
   max-height: min(312px, calc(100vh - 32px));
@@ -2705,14 +2734,14 @@ body {
 .ptica-editor .pg-list:focus-visible {
   outline: none;
 }
-.ptica-editor .pg-list-search {
-  width: 100%;
+.pg-list-search {
   margin-bottom: var(--pg-space-4);
 }
 .pg-list-search + .pg-list {
   max-height: min(280px, calc(100vh - 64px));
 }
 .pg-list-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--pg-space-8);
@@ -2733,6 +2762,36 @@ body {
 .pg-list-name {
   flex: 1;
 }
+.pg-list-item[data-unlisted]:not(:last-child) {
+  margin-bottom: 9px;
+}
+.pg-list-item[data-unlisted]:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -5px;
+  left: 0;
+  border-top: 1px solid var(--pg-border);
+}
+/* Pictures of which one is chosen, each above its name */
+.pg-list-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--pg-columns), 60px);
+  gap: var(--pg-space-4);
+  padding: var(--pg-space-8);
+}
+.pg-list-grid > .pg-list-item {
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: var(--pg-space-4) 0;
+  border: 1px solid var(--pg-border-control);
+}
+.pg-list-grid .pg-list-name {
+  flex: none;
+  font: var(--pg-font-label);
+}
 .pg-list-item > .pg-line-picture {
   flex: none;
   width: 48px;
@@ -2746,7 +2805,7 @@ body {
   color: var(--pg-accent-text);
 }
 .pg-list:focus-visible .pg-list-item[data-active],
-.pg-list-search:focus-visible + .pg-list .pg-list-item[data-active] {
+.pg-list-search:focus-within + .pg-list .pg-list-item[data-active] {
   outline: 2px solid var(--pg-focus);
   outline-offset: -2px;
 }
@@ -2808,6 +2867,20 @@ body {
 .ptica-editor .pg-choice-grid > button[aria-checked="true"] {
   outline: 2px solid var(--pg-focus);
   outline-offset: 1px;
+}
+/* Marks and pictures to choose from, such as those of a bullet */
+.ptica-editor .pg-mark-grid > button {
+  height: 34px;
+  border-color: var(--pg-border-control);
+  border-radius: var(--pg-radius-control);
+  background: var(--pg-field) center / 24px 24px no-repeat;
+}
+.ptica-editor .pg-mark-grid > button[aria-checked="true"] {
+  background-color: var(--pg-selected);
+  color: var(--pg-accent-text);
+}
+.ptica-editor .pg-mark-grid > button[aria-checked="true"]:not(:focus-visible) {
+  outline: none;
 }
 .ptica-editor .pg-color-samples > button {
   height: 21px;

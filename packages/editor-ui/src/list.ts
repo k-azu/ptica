@@ -11,14 +11,20 @@ export interface ListItem {
   /** The heading above the items of the same group. */
   readonly group?: string | undefined;
   readonly title?: string | undefined;
+  /** A CSS font family to show the name in. */
+  readonly font?: string | undefined;
+  /** The value that the document has, and that a list does not offer otherwise. A line sets it apart from the others. */
+  readonly unlisted?: boolean;
 }
 interface ListOptions {
   readonly label: string;
   readonly items: readonly ListItem[];
   /** The value that holds, or undefined when the values of the selection differ. */
   readonly value: string | undefined;
-  /** Filters a long list by name. */
-  readonly search?: boolean;
+  /** Filters a long list by name, with a field that says this. */
+  readonly search?: string | undefined;
+  /** Shows the pictures above their names, in this many columns. */
+  readonly columns?: number | undefined;
   choose(value: string): void;
 }
 
@@ -26,26 +32,29 @@ interface ListOptions {
 const WORD_MS = 700;
 
 /** Fills host with the values and marks the one that holds. The arrows move, Enter chooses, and letters find a name. */
-export function listBox(host: HTMLElement, { label, items, value, search = false, choose }: ListOptions): { focus(): void } {
+export function listBox(host: HTMLElement, { label, items, value, search, columns, choose }: ListOptions): { focus(): void } {
   const doc = host.ownerDocument,
     view = doc.defaultView!;
   const id = `pg-list-${crypto.randomUUID()}`;
   const list = doc.createElement("div");
-  list.className = "pg-list";
+  list.className = columns ? "pg-list pg-list-grid" : "pg-list";
+  if (columns) list.style.setProperty("--pg-columns", String(columns));
   list.id = id;
   list.tabIndex = -1;
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", label);
-  const field = search ? doc.createElement("input") : undefined;
-  if (field) {
+  const field = search === undefined ? undefined : doc.createElement("input");
+  if (field && search !== undefined) {
     field.type = "text";
-    field.className = "pg-list-search";
-    field.placeholder = "名前で探す";
+    field.placeholder = search;
     field.setAttribute("role", "combobox");
     field.setAttribute("aria-label", `${label}を名前で探す`);
     field.setAttribute("aria-controls", id);
     field.setAttribute("aria-expanded", "true");
-    host.append(field);
+    const frame = doc.createElement("div");
+    frame.className = "pg-control pg-list-search";
+    frame.append(propertyIcon(doc, "search"), field);
+    host.append(frame);
   }
   host.append(list);
   const focused = field ?? list;
@@ -93,11 +102,13 @@ export function listBox(host: HTMLElement, { label, items, value, search = false
       node.setAttribute("aria-label", item.label);
       node.setAttribute("aria-selected", String(item.value === value));
       if (item.title) node.title = item.title;
+      if (item.unlisted) node.dataset.unlisted = "true";
       const name = doc.createElement("span");
       name.className = "pg-list-name";
       name.textContent = item.label;
-      node.append(propertyIcon(doc, "check"), name);
-      if (item.picture) node.append(item.picture(doc));
+      if (item.font) name.style.fontFamily = item.font;
+      if (columns) node.append(...(item.picture ? [item.picture(doc)] : []), name);
+      else node.append(propertyIcon(doc, "check"), name, ...(item.picture ? [item.picture(doc)] : []));
       node.addEventListener("pointermove", () => {
         if (active !== index) show(index);
       });
@@ -133,8 +144,14 @@ export function listBox(host: HTMLElement, { label, items, value, search = false
     const last = shown.length - 1;
     const page = Math.max(1, Math.floor(list.clientHeight / (shown[0]?.node.offsetHeight || 28)) - 1);
     const moves: Record<string, number> = {
-      ArrowDown: active < last ? active + 1 : 0,
-      ArrowUp: active > 0 ? active - 1 : last,
+      ...(columns
+        ? {
+            ArrowRight: Math.min(last, active + 1),
+            ArrowLeft: Math.max(0, active - 1),
+            ArrowDown: active + columns <= last ? active + columns : active,
+            ArrowUp: active - columns >= 0 ? active - columns : active,
+          }
+        : { ArrowDown: active < last ? active + 1 : 0, ArrowUp: active > 0 ? active - 1 : last }),
       PageDown: Math.min(last, active + page),
       PageUp: Math.max(0, active - page),
       ...(!field && { Home: 0, End: last }),
@@ -205,7 +222,7 @@ export function openList(control: HTMLElement): void {
     label: source().label,
     role: "group",
     className: "pg-list-popover",
-    matchWidth: true,
+    matchWidth: !source().columns,
     onFollow: fill,
   });
   fill(control);
@@ -221,14 +238,15 @@ export function attachList(control: HTMLElement, source: ListSource): void {
 interface ListSelectOptions {
   /** A picture for each value, in the closed field too. */
   readonly picture?: ((value: string, doc: Document) => Node) | undefined;
-  readonly search?: boolean;
+  readonly search?: string | undefined;
+  readonly columns?: number | undefined;
 }
 
 /**
  * Shows the options of a select in our list in place of that of the browser. The select stays: it holds the value and
  * sends its change event. Returns the field around it.
  */
-export function listSelect(select: HTMLSelectElement, { picture, search }: ListSelectOptions = {}): HTMLElement {
+export function listSelect(select: HTMLSelectElement, { picture, search, columns }: ListSelectOptions = {}): HTMLElement {
   const doc = select.ownerDocument,
     view = doc.defaultView!;
   const field = doc.createElement("span");
@@ -248,13 +266,16 @@ export function listSelect(select: HTMLSelectElement, { picture, search }: ListS
   attachList(select, () => ({
     label: select.getAttribute("aria-label") ?? "",
     value: select.value,
-    ...(search !== undefined && { search }),
+    search,
+    columns,
     items: [...select.options]
       .filter((option) => !option.disabled)
       .map((option) => ({
         value: option.value,
         label: option.textContent ?? "",
         ...(option.title && { title: option.title }),
+        ...(option.style.fontFamily && { font: option.style.fontFamily }),
+        ...(option.dataset.unlisted && { unlisted: true }),
         ...(option.parentElement instanceof view.HTMLOptGroupElement && { group: option.parentElement.label }),
         ...(picture && { picture: () => picture(option.value, doc) }),
       })),

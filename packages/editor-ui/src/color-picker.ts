@@ -9,17 +9,18 @@ import {
   colorState,
   colorValue,
   holdColor,
-  PAINT_KINDS,
   type PaintKind,
+  paintName,
   paintOf,
   THEME_COLOR_LABELS,
 } from "./color-field.ts";
 import { fromHsv, type Hsv, toHsv } from "./color-space.ts";
-import { redrawControls } from "./control-places.ts";
+import { fieldProblem, showFieldProblem } from "./field-problem.ts";
+import { FieldsPopover } from "./fields-popover.ts";
 import { iconButton } from "./icon-controls.ts";
-import { type PlacePopover, Popover } from "./popover.ts";
-import { EDITOR_ROOT, followDrag, PROPERTY_EDIT_END, PropertyEditSession, propertyEditing } from "./property-edit.ts";
-import { fieldProblem, PropertyFields, showFieldProblem } from "./property-fields.ts";
+import type { PlacePopover, Popover } from "./popover.ts";
+import { EDITOR_ROOT, followDrag, PropertyEditSession } from "./property-edit.ts";
+import { PropertyFields } from "./property-fields.ts";
 import { ViewChoices } from "./view-storage.ts";
 
 const RECENT = "recent-colors";
@@ -57,8 +58,6 @@ interface ColorPickerOptions {
   choices?: ViewChoices;
   /** What the colors are chosen for, such as the selected elements. The popover closes once it is something else. */
   subject?(): string;
-  /** Takes the focus when the person closes the popover, in place of what opened it. Returns whether it did. */
-  takeFocus?(opener: HTMLElement): boolean;
 }
 /** The control that opens the popover for a field that does not show itself, and where the popover goes. */
 interface ColorPickerOpener {
@@ -70,86 +69,40 @@ type ScreenPicker = new () => { open(): Promise<{ sRGBHex: string }> };
 /** One open popover. Another can open from a color field inside it, such as that of a stop of a gradient. */
 class ColorWindow {
   readonly #owner: ColorPicker;
-  readonly popover: Popover;
+  readonly #window: FieldsPopover;
   #input: HTMLInputElement;
   /** Keeps the hue while the color is gray or black, which have none. */
   #made: { hsv: Hsv; hex: string } | undefined;
-  #typing = false;
-  #owed = false;
   #keys: string | undefined;
 
   constructor(owner: ColorPicker, input: HTMLInputElement, opener?: ColorPickerOpener) {
     this.#owner = owner;
     this.#input = input;
-    this.popover = new Popover(opener?.control ?? input, {
+    this.#window = new FieldsPopover(opener?.control ?? input, {
       label: `${input.getAttribute("aria-label") ?? "色"}の選択`,
-      role: "dialog",
       className: "pg-color-picker",
       place: opener?.place,
-      takeFocus: owner.takeFocus,
       onFollow: (next) => {
         if (!opener && owner.isColor(next)) this.#input = next;
-        this.update();
       },
       onClose: () => owner.closed(this),
-    });
-    const { element } = this.popover;
-    element.addEventListener("input", (event) => {
-      this.#typing = event.target instanceof element.ownerDocument.defaultView!.HTMLInputElement && event.target.type === "text";
-    });
-    element.addEventListener(
-      "change",
-      (event) => {
-        this.#typing = false;
-        const field = event.target as HTMLInputElement;
-        showFieldProblem(field, fieldProblem(field));
-      },
-      true,
-    );
-    element.addEventListener("focusout", () => {
-      this.#typing = false;
-    });
-    // Enter applies what was typed. The focus stays in the popover, which Escape then closes.
-    element.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.isComposing || !this.#typing) return;
-      const field = event.target as HTMLInputElement;
-      const { fieldKey } = field.dataset;
-      event.preventDefault();
-      field.blur();
-      (field.isConnected ? field : element.querySelector<HTMLElement>(`[data-field-key="${fieldKey}"]`))?.focus({ preventScroll: true });
+      draw: (host) => this.#draw(host),
     });
   }
   get input(): HTMLInputElement {
     return this.#input;
   }
+  get popover(): Popover {
+    return this.#window.popover;
+  }
   get #theme(): Theme {
     return this.#owner.theme();
   }
-
   open(): void {
-    this.#draw();
-    this.popover.position();
-    const { element } = this.popover;
-    (element.querySelector<HTMLElement>('[aria-checked="true"]') ?? element.querySelector<HTMLElement>("button"))?.focus({
-      preventScroll: true,
-    });
+    this.#window.open();
   }
-
-  /** Shows what the field holds by now, unless the person drags or types here. */
   update(): void {
-    if (propertyEditing(this.#owner.root) || this.#typing) {
-      this.#owed = true;
-      return;
-    }
-    this.#owed = false;
-    const { element } = this.popover;
-    if (!element.isConnected) return;
-    const { offsetHeight } = element;
-    redrawControls(element, () => this.#draw());
-    if (element.offsetHeight !== offsetHeight) this.popover.position();
-  }
-  settle(): void {
-    if (this.#owed) this.update();
+    this.#window.update();
   }
 
   /** The color that holds, or undefined without one, or when the colors of the selection differ. */
@@ -179,9 +132,7 @@ class ColorWindow {
     if (remember) this.update();
   }
 
-  #draw(): void {
-    const { element } = this.popover;
-    element.replaceChildren();
+  #draw(element: HTMLElement): void {
     const source = paintOf(this.#input);
     if (source) this.#drawKinds(source.kinds, source.kind, (kind) => source.choose(kind));
     if (source?.render && !["none", "solid"].includes(source.kind)) source.render(element);
@@ -196,10 +147,10 @@ class ColorWindow {
       "塗りの種類",
       kinds.length,
       kinds.map((kind) => ({
-        label: PAINT_KINDS[kind],
+        label: paintName(kind, paintOf(this.#input)),
         checked: kind === current && !mixed,
         dress: (cell) => {
-          cell.textContent = PAINT_KINDS[kind];
+          cell.textContent = paintName(kind, paintOf(this.#input));
         },
         choose: () => {
           if (kind !== current || mixed) choose(kind);
@@ -328,7 +279,7 @@ class ColorWindow {
           },
           end: () => {
             remember();
-            this.#owed = true;
+            this.#window.owe();
           },
         });
       });
@@ -370,7 +321,7 @@ class ColorWindow {
     const row = fields.row("色コード", () => {
       const code = fields.input("code", "色コード", shown ? `#${resolveColor(shown, this.#theme)}` : "", "text");
       code.spellcheck = false;
-      if (!shown) code.placeholder = this.#input.dataset.mixed === "true" ? "混在" : PAINT_KINDS.none;
+      if (!shown) code.placeholder = this.#input.dataset.mixed === "true" ? "混在" : paintName("none", paintOf(this.#input));
       code.addEventListener("input", () => code.setCustomValidity(""));
       code.addEventListener("change", (event) => {
         event.stopPropagation();
@@ -426,7 +377,7 @@ class ColorWindow {
       if (mixed) this.#input.dataset.mixed = mixed;
       this.#notify(edit);
     });
-    alpha.addEventListener("change", () => this.settle());
+    alpha.addEventListener("change", () => this.#window.settle());
   }
 }
 
@@ -464,7 +415,6 @@ export class ColorPicker {
     root.addEventListener("input", this.#changed, true);
     root.addEventListener("change", this.#changed, true);
     root.addEventListener(COLOR_DISPLAY_EVENT, this.#shown, true);
-    root.addEventListener(PROPERTY_EDIT_END, this.#settled);
   }
   isColor(target: EventTarget | null): target is HTMLInputElement {
     return (
@@ -472,9 +422,6 @@ export class ColorPicker {
       target.type === "color" &&
       target.closest(`[${EDITOR_ROOT}]`) === this.root
     );
-  }
-  get takeFocus() {
-    return this.#options.takeFocus;
   }
   get makerOpen(): boolean {
     return this.#choices.read<{ open: boolean }>(MAKER)?.open === true;
@@ -511,9 +458,6 @@ export class ColorPicker {
   readonly #shown = (event: Event): void => {
     for (const window of this.#windows) if (window.input === event.target) window.update();
   };
-  readonly #settled = (): void => {
-    for (const window of [...this.#windows]) window.settle();
-  };
   /** The field that the popover is open for. */
   get target(): HTMLInputElement | undefined {
     return this.#windows[0]?.input;
@@ -542,6 +486,5 @@ export class ColorPicker {
     this.root.removeEventListener("input", this.#changed, true);
     this.root.removeEventListener("change", this.#changed, true);
     this.root.removeEventListener(COLOR_DISPLAY_EVENT, this.#shown, true);
-    this.root.removeEventListener(PROPERTY_EDIT_END, this.#settled);
   }
 }

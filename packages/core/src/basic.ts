@@ -142,7 +142,7 @@ export {
 } from "./schema.ts";
 export { addSection, deleteSection, moveSection, removeSection, renameSection } from "./sections.ts";
 export { resizeGroup } from "./selection-transform.ts";
-export { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
+export { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";
 export {
   changeTableAxis,

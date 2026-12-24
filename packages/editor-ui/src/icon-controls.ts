@@ -63,6 +63,7 @@ const paths = {
   chevron: "m7 10 5 5 5-5",
   check: "M5 12.5 9.5 17 19 7.5",
   pickColor: "M13 7l4 4M15 5l4 4-9 9-5 1 1-5zM4 20h.01",
+  search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   image: "M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6M15.5 8.5h.01",
   outdent: "M4 5h16M11 10h9M11 14h9M4 19h16M8 9l-4 3 4 3",
@@ -103,6 +104,9 @@ const paths = {
   columnRight: "M4 3h9v18H4zM8.5 3v18M15 12h6M18 9v6",
   replace: "M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4",
   crop: "M7 2v15h15M2 7h15v15",
+  noBullets: "M5 19 19 5",
+  numbers:
+    "M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M3.8 11.2c.6-1 2.4-.8 2.2.5-.1.8-2.2 1.6-2.2 2.3H6M4 16h2l-1.2 1.6c1.6 0 1.6 2.2 0 2.4-.5 0-.8-.2-1-.5",
   bullets: "M9 6h11M9 12h11M9 18h11M4.5 5.6v.8M4.5 11.6v.8M4.5 17.6v.8",
   more: "M5 11.5v1M12 11.5v1M19 11.5v1",
   deleteRow: "M3 8h18v8H3zM9 10l6 4M15 10l-6 4",
@@ -190,9 +194,11 @@ export interface SegmentItem {
   readonly icon: PropertyIconName | (() => Node);
   readonly label: string;
 }
+/** The values by what stands for each: an icon with a name, or a word. */
+export type SegmentItems<T extends string = string> = Readonly<Record<T, SegmentItem | string>>;
 
-/** Shows the options of a select as icons. The select stays: it holds the value and sends its change event. */
-export function iconSegments(select: HTMLSelectElement, items: Readonly<Record<string, SegmentItem>>): HTMLElement {
+/** Shows the options of a select beside each other. The select stays: it holds the value and sends its change event. */
+export function iconSegments(select: HTMLSelectElement, items: SegmentItems): HTMLElement {
   const doc = select.ownerDocument,
     label = select.getAttribute("aria-label") ?? "";
   const group = doc.createElement("span");
@@ -221,8 +227,9 @@ export function iconSegments(select: HTMLSelectElement, items: Readonly<Record<s
   };
   for (const option of select.options) {
     const item = items[option.value];
-    if (!item) continue;
-    const button = iconButton(doc, item.label, typeof item.icon === "string" ? item.icon : [item.icon()], () => choose(option.value));
+    if (item === undefined) continue;
+    const { label, icon } = typeof item === "string" ? { label: item, icon: () => doc.createTextNode(item) } : item;
+    const button = iconButton(doc, label, typeof icon === "string" ? icon : [icon()], () => choose(option.value));
     button.setAttribute("role", "radio");
     button.dataset.value = option.value;
     buttons.push(button);

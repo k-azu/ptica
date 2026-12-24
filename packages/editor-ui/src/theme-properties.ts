@@ -1,6 +1,6 @@
-import type { FontChoiceOptions } from "@ptica/canvas";
 import type { Theme } from "@ptica/core/engine";
 import { THEME_COLOR_LABELS } from "./color-field.ts";
+import type { FontSources } from "./font-picker.ts";
 import { PropertyFields } from "./property-fields.ts";
 
 /** Applies an edit to the theme as it is at that moment, which can be newer than the one the fields show. */
@@ -32,7 +32,7 @@ const ROLES = [
   ["minor", "本文"],
 ] as const;
 /** The fonts of headings and of the text. One field changes both scripts until they have fonts of their own. */
-export function themeFontFields(parent: HTMLElement, theme: Theme, apply: ApplyTheme, fonts: FontChoiceOptions = {}): void {
+export function themeFontFields(parent: HTMLElement, theme: Theme, apply: ApplyTheme, fonts: FontSources = {}): void {
   const fields = new PropertyFields(parent, undefined, fonts);
   const split = ROLES.some(([role]) => theme.fonts[role].latin !== theme.fonts[role].eastAsian);
   for (const [role, name] of ROLES)

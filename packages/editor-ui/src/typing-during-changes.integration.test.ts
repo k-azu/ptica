@@ -14,7 +14,7 @@ import {
   type Operation,
 } from "@ptica/extension-office/model";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { colorPickers, nextFrame as frame, openColorPicker } from "../../../tests/fixtures/panel.ts";
+import { askForBulletImage, colorPickers, nextFrame as frame, openPopover } from "../../../tests/fixtures/panel.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 let ui: StandardEditor;
@@ -127,7 +127,7 @@ function gradient(): void {
     props: { fill: { kind: "gradient", angle: 0, scaled: false, stops: [stop(0, "000000"), stop(100000, "FFFFFF")] } },
   });
   ui.canvas.select(["a"]);
-  openColorPicker(field("塗りの色"));
+  openPopover(field("塗りの色"));
   root.querySelector(".pg-gradient-track")!.getBoundingClientRect = () => new DOMRect(0, 0, 100, 10);
 }
 const fill = () => {
@@ -162,7 +162,7 @@ it.each([
 /** Opens the color popover of a gradient, and in it that of the color of a stop. */
 function openStopColor(): void {
   gradient();
-  openColorPicker(colorPickers()[0]!.querySelector<HTMLElement>('[aria-label="分岐点の色"]')!);
+  openPopover(colorPickers()[0]!.querySelector<HTMLElement>('[aria-label="分岐点の色"]')!);
 }
 
 it.each(["edit", "document"] as const)("keeps the color picker open through a change as a new %s", async (as) => {
@@ -192,7 +192,7 @@ it.each([
   });
   vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
   for (const side of ["naturalWidth", "naturalHeight"] as const) vi.spyOn(HTMLImageElement.prototype, side, "get").mockReturnValue(4);
-  [...root.querySelectorAll<HTMLButtonElement>(".pg-properties button")].find((b) => b.textContent === "画像を箇条書きに使う…")!.click();
+  await askForBulletImage(root);
   change.edit(operation as Operation);
   Object.defineProperty(chooser, "files", { value: [new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "bullet.png")] });
   chooser.onchange!(new Event("change"));

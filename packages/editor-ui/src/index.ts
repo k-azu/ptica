@@ -22,9 +22,12 @@ export type {
 } from "./extensions.ts";
 // How the editor tells of a failure, and where its reason goes.
 export { type EditorLog, type FailureOptions, FILE_ADVICE } from "./failure.ts";
+// What a field says below itself when its value cannot be taken.
+export { showFieldProblem } from "./field-problem.ts";
 // What a host tells the editor of a change to the file that the unsaved edits do not know of.
 export type { FileConflict, FileConflictActions, FileConflictChanges } from "./file-conflict.ts";
-export { iconButton, type PropertyIconName, propertyIcon } from "./icon-controls.ts";
+export type { FontFieldOptions, FontSources } from "./font-picker.ts";
+export { iconButton, type PropertyIconName, propertyIcon, type SegmentItem, type SegmentItems } from "./icon-controls.ts";
 // The parts at the top of the format panel. What finds the issues (describeSlideIssues) is in @ptica/core.
 export {
   type InspectorIssue,
@@ -43,6 +46,6 @@ export type { NumberFieldOptions } from "./number-field.ts";
 export { type PageMessage, pageMessage } from "./page-message.ts";
 // What a UI extension adds to the format panel.
 export type { PanelSection } from "./panel-section.ts";
-export { detailsBlock, type FieldOptions, PropertyFields, type SelectOptions, showFieldProblem } from "./property-fields.ts";
+export { detailsBlock, type FieldOptions, PropertyFields, type SelectOptions } from "./property-fields.ts";
 export { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 export type { ViewStorage } from "./view-storage.ts";

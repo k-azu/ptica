@@ -42,6 +42,8 @@ export interface PaintSource {
   readonly kind: PaintKind;
   /** The kinds to choose from, at the top of the popover. */
   readonly kinds: readonly PaintKind[];
+  /** What it means to have no color, such as 本文と同じ. The field then shows the color that holds in its place. */
+  readonly none?: string;
   /** The CSS background that shows a paint of more than one color. */
   readonly css?: string | undefined;
   /** Gives the document another kind of paint. */
@@ -51,6 +53,8 @@ export interface PaintSource {
 }
 const paints = new WeakMap<HTMLInputElement, PaintSource>();
 export const paintOf = (input: HTMLInputElement): PaintSource | undefined => paints.get(input);
+export const paintName = (kind: PaintKind, source: PaintSource | undefined): string =>
+  kind === "none" ? (source?.none ?? PAINT_KINDS.none) : PAINT_KINDS[kind];
 
 /** Tells the field and its popover to show the color again. It changes nothing in the document. */
 export const COLOR_DISPLAY_EVENT = "ptica-color-display";
@@ -140,13 +144,14 @@ export function colorField(input: HTMLInputElement, theme: Theme): HTMLElement {
     const single = !source || source.kind === "solid";
     const none = empty === "true";
     sample.toggleAttribute("data-mixed", mixed === "true");
-    sample.toggleAttribute("data-none", none && !mixed);
-    paint.style.background = mixed || none ? "" : (source?.css ?? input.value);
+    const blank = none && source?.none === undefined;
+    sample.toggleAttribute("data-none", blank && !mixed);
+    paint.style.background = mixed || blank ? "" : (source?.css ?? input.value);
     paint.style.opacity = single && !source?.css ? String(alpha / OPAQUE) : "";
     name.textContent = mixed
       ? "混在"
       : none
-        ? PAINT_KINDS.none
+        ? paintName("none", source)
         : single
           ? `${colorName(colorValue(input), theme)}${alpha < OPAQUE ? ` ${alpha / 1000}%` : ""}`
           : PAINT_KINDS[source.kind];

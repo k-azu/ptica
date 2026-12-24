@@ -407,7 +407,7 @@ it("shows short names beside the numbers, and gives a screen reader the full one
   const x = inspector.querySelector<HTMLInputElement>('[aria-label="位置X(cm)"]')!;
   expect(x.closest(".pg-number")!.querySelector(".pg-field-prefix")!.textContent).toBe("X");
   const insets = [...inspector.querySelectorAll('[data-section="text-box"] .pg-number input')];
-  expect(insets.map((input) => input.getAttribute("aria-label"))).toEqual(["左余白(pt)", "右余白(pt)", "上余白(pt)", "下余白(pt)"]);
+  expect(insets.map((input) => input.getAttribute("aria-label"))).toEqual(["横の余白(cm)", "縦の余白(cm)"]);
   for (const label of ["太字", "左右反転"]) {
     const toggle = inspector.querySelector(`.pg-toggle [aria-label="${label}"]`)!;
     expect(toggle.closest<HTMLElement>(".pg-toggle")!.title).toContain(label);

@@ -111,7 +111,7 @@ test("inspector-check", async ({ context }) => {
   await settle();
   assert.equal(((await state()).line as { dash: string }).dash, "dashDot");
 
-  const font = await panelField(page, "日本語フォント");
+  const font = await panelField(page, "フォント");
   await font.scrollIntoViewIfNeeded();
   const fit = await font.evaluate((node) => {
     const panel = node.closest(".pg-tab-panel")!.getBoundingClientRect(),
@@ -120,12 +120,12 @@ test("inspector-check", async ({ context }) => {
   });
   assert.ok(fit.left && fit.right && fit.width > 150, JSON.stringify(fit));
   // A redraw after a change far down, and one after an undo, keep the place that is shown.
-  const inset = await panelField(page, "下余白(pt)");
+  const inset = await panelField(page, "縦の余白(cm)");
   await inset.scrollIntoViewIfNeeded();
   await inset.focus();
   const before = await scroll();
   assert.ok(before > 100, `scrolled to ${before}`);
-  await inset.fill("6");
+  await inset.fill("0.2");
   await inset.press("Enter");
   await settle();
   assert.ok(Math.abs((await scroll()) - before) <= 1, `a change scrolls the panel: ${before} to ${await scroll()}`);

@@ -15,7 +15,7 @@ import {
 } from "@ptica/extension-office/model";
 import { CustomRendererRegistry } from "@ptica/renderer";
 import { afterEach, expect, it, vi } from "vitest";
-import { colorPickers, nextFrame as frame, openColorPicker, setField } from "../../../tests/fixtures/panel.ts";
+import { colorPickers, nextFrame as frame, openPopover, setField } from "../../../tests/fixtures/panel.ts";
 import { createEditorSdk } from "./editor-sdk.ts";
 import { InspectorIssues, InspectorScopeBar, PropertyFields } from "./index.ts";
 import { StandardEditor } from "./standard-editor.ts";
@@ -214,12 +214,12 @@ it("takes away the line and the fill by the color field, and brings them back by
   const section = (id: string) => root.querySelector<HTMLElement>(`.pg-properties [data-section="${id}"]`)!;
   // Without a line there is nothing else to set of it.
   expect([field("線の太さ(pt)"), section("line").querySelector(".pg-section-value")!.textContent]).toEqual([null, "なし"]);
-  openColorPicker(field("線の色")).querySelector<HTMLButtonElement>('[aria-label="テーマの色"] [role="radio"]')!.click();
+  openPopover(field("線の色")).querySelector<HTMLButtonElement>('[aria-label="テーマの色"] [role="radio"]')!.click();
   await frame();
   expect(shape("rect").line.kind).toBe("solid");
   expect(field("線の太さ(pt)")).not.toBeNull();
   const kind = (name: string) =>
-    [...openColorPicker(field("塗りの色")).querySelectorAll<HTMLElement>('[role="radio"]')].find((tab) => tab.textContent === name)!;
+    [...openPopover(field("塗りの色")).querySelectorAll<HTMLElement>('[role="radio"]')].find((tab) => tab.textContent === name)!;
   kind("なし").click();
   await frame();
   expect(shape("rect").fill).toEqual({ kind: "none" });
@@ -258,8 +258,12 @@ it("has one field for a font that Japanese and English share, and splits it on r
   const panel = root.querySelector<HTMLElement>(".pg-properties")!;
   expect(panel.querySelector('[aria-label="フォント"]')).not.toBeNull();
   expect(panel.querySelector('[aria-label="日本語フォント"]')).toBeNull();
-  [...panel.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "日本語と欧文を分ける")!.click();
+  const split = () => panel.querySelector<HTMLInputElement>('[aria-label="日本語と欧文を分ける"]')!;
+  split().click();
+  expect(split().checked).toBe(true);
   expect(panel.querySelector('[aria-label="日本語フォント"]')).not.toBeNull();
+  split().click();
+  expect(panel.querySelector('[aria-label="日本語フォント"]')).toBeNull();
 });
 
 it("shows a format that differs in the selection as 混在, in its field and beside the closed title, and sets it for all of them", async () => {
@@ -508,7 +512,7 @@ it("goes on editing the text while its paragraphs and its box change", async () 
   await frame();
   expect(shape().text!.paragraphs[0]!.level).toBe(1);
   await setField(field<HTMLSelectElement>("自動調整"), "resizeShape");
-  await setField(field<HTMLSelectElement>("文字の方向"), "eaVert");
+  await setField(field<HTMLSelectElement>("文字の向き"), "eaVert");
   document.querySelector<HTMLElement>('.pg-bubble [aria-label="箇条書き"]')!.click();
   await frame();
   document.querySelector<HTMLElement>('.pg-bubble-popover [aria-label="箇条書きの階層を上げる"]')!.click();

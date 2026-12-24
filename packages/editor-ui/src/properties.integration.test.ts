@@ -15,9 +15,10 @@ import {
 } from "@ptica/extension-office/model";
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
 import { afterEach, expect, it } from "vitest";
-import { chooseFillKind, colorPickers, nextFrame, openColorPicker, press, setField, setOpacity } from "../../../tests/fixtures/panel.ts";
+import { chooseFillKind, colorPickers, nextFrame, openPopover, press, setField, setOpacity } from "../../../tests/fixtures/panel.ts";
 import { createEditorSdk } from "./editor-sdk.ts";
 import { StandardEditor } from "./standard-editor.ts";
+import { textBoxFields } from "./text-box-properties.ts";
 
 // Renders the full editor in happy-dom, where style updates take most of the time.
 // It takes over a second in a full run, so give it room under concurrent load.
@@ -174,7 +175,7 @@ it("adds a stop between two colors where the bar is pressed, and stays on the sa
   expect(colorPickers()).toEqual([]);
   ui.canvas.select(["r0"]);
   await nextFrame();
-  openColorPicker(field(root, "塗りの色"));
+  openPopover(field(root, "塗りの色"));
   expect(field(root, "分岐点の位置(%)").value).toBe("0");
 });
 
@@ -235,7 +236,7 @@ it("marks none of the nine centers for an imported one, and keeps it through ano
   const operations = ui.canvas.editor.storeDrawingOperations([{ type: "setElementProps", elementId: "r0", props: { fill: gradient } }]);
   expect(ui.canvas.editor.transact({ operations }).ok).toBe(true);
   await nextFrame();
-  const picker = openColorPicker(field(root, "塗りの色"));
+  const picker = openPopover(field(root, "塗りの色"));
   expect(picker.querySelectorAll('[aria-label="中心の位置"] [role="radio"]')).toHaveLength(9);
   expect(picker.querySelectorAll('[aria-label="中心の位置"] [aria-checked="true"]')).toHaveLength(0);
   await change(root, "グラデーションの形", "rect");
@@ -311,8 +312,9 @@ it("sets and takes away the strike-through, superscript, spacing and link of tex
   const root = setup();
   ui.canvas.select(["t0"]);
   await change(root, "取り消し線", true);
-  await change(root, "上付き・下付き", "30000");
-  await change(root, "文字間隔(pt)", "-1.5");
+  root.querySelector<HTMLElement>('.pg-properties [aria-label="上付き"]')!.click();
+  await nextFrame();
+  await change(root, "文字の間隔(pt)", "-1.5");
   await change(root, "リンク(URL)", "https://example.com/");
   const style = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[0] as ShapeElement).text!.paragraphs[0]!.inlines[0]!.style;
   expect(style()).toMatchObject({ strike: true, baseline: 30000, characterSpacing: -150, link: { url: "https://example.com/" } });
@@ -328,8 +330,45 @@ it("turns and flips a shape, and changes the insets of a text box", async () => 
   const shape = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).frame;
   expect(shape()).toMatchObject({ rot: 270 * 60000, flipH: true, flipV: false });
   ui.canvas.select(["t0"]);
-  await change(root, "左余白(pt)", "10");
-  expect((ui.canvas.editor.drawingDeck().slides[0]!.elements[0] as ShapeElement).text!.insets.left).toBe(127000);
+  const insets = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[0] as ShapeElement).text!.insets;
+  const { top, bottom } = insets();
+  await change(root, "横の余白(cm)", "0.5");
+  expect(insets()).toEqual({ left: 180000, top, right: 180000, bottom });
+});
+
+it("has a field for each side of the text on request, and always while the two sides of a pair differ", async () => {
+  const root = setup();
+  ui.canvas.select(["t0"]);
+  const labels = () =>
+    [...root.querySelectorAll('.pg-properties [data-section="text-box"] .pg-number input')].map((input) =>
+      input.getAttribute("aria-label"),
+    );
+  const insets = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[0] as ShapeElement).text!.insets;
+  expect(labels()).toEqual(["横の余白(cm)", "縦の余白(cm)"]);
+  await change(root, "辺ごとに変える", true);
+  expect(labels()).toEqual(["左の余白(cm)", "右の余白(cm)", "上の余白(cm)", "下の余白(cm)"]);
+  await change(root, "辺ごとに変える", false);
+  expect(labels()).toHaveLength(2);
+  await change(root, "辺ごとに変える", true);
+  const before = insets();
+  await change(root, "左の余白(cm)", "1");
+  // The others keep their exact values, which two digits of a cm cannot say.
+  expect(insets()).toEqual({ ...before, left: 360000 });
+  ui.canvas.select([]);
+  ui.canvas.select(["t0"]);
+  expect(labels()).toHaveLength(4);
+  expect(field<HTMLInputElement>(root, "辺ごとに変える")).toMatchObject({ checked: true, disabled: true });
+});
+
+it("tells how much of the size is left of text that shrinks to fit", () => {
+  const note = (fontScale: number) => {
+    const text = createTextBody([], { autofit: { kind: "shrinkText", fontScale } });
+    const host = document.createElement("div");
+    textBoxFields(host, createTextBox("t", createFrame(0, 0, 1, 1), text), () => {}, { eachSide: false, setEachSide: () => {} });
+    expect(host.querySelector<HTMLSelectElement>('[aria-label="自動調整"]')!.selectedOptions[0]!.textContent).toBe("はみ出す文字を縮める");
+    return host.querySelector(".pg-field-note")?.textContent;
+  };
+  expect([note(80000), note(100000)]).toEqual(["今は 80 %", undefined]);
 });
 
 it("changes the alternative text, and has no field for the name, which nothing on the screen shows", async () => {

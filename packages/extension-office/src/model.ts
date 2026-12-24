@@ -112,6 +112,7 @@ export {
   ImageCrop,
   ImageElement,
   Inline,
+  type IssueFix,
   importMasters,
   inches,
   insertLineBreak,

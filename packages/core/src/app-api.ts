@@ -86,7 +86,7 @@ export { addSection, deleteSection, moveSection, removeSection, renameSection } 
 export type { PaintEdit, TableBorderTarget, TextFormat } from "./selection-format.ts";
 export { resizeGroup } from "./selection-transform.ts";
 export * from "./shape-adjustments.ts";
-export { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
+export { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";
 export type { SnapGuide } from "./snapping.ts";
 export { isSnapshot, sameJson } from "./snapshot.ts";

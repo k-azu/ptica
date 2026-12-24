@@ -1,13 +1,13 @@
-// スライドの検査結果を、画面に出す文言と直す操作に変える。どのUIでも使えるよう、DOMに依存しない。
-// 検査の基準は inspectSlide（LLM の inspect_slide と同じ）で、文字の計測はホストが渡す。
-import { locateElement, OperationError } from "./apply.ts";
+// Turns what the check of a slide finds into a message and the edits that correct it, for any UI and without the DOM.
+// The check is inspectSlide, the same as the inspect_slide tool of an agent has. The host measures the text.
+import { applyOperation, getTextBody, locateElement, OperationError } from "./apply.ts";
 import { moveBy } from "./commands.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, TableElement, TextBody } from "./drawing-view.ts";
 import { inspectSlide, type SlideIssue } from "./quality.ts";
 import type { FlowLayout } from "./schema.ts";
 import { tableCellFrame } from "./table.ts";
-import { autoFitTextBox, FIT_TOLERANCE, type TextExtent, type TextMeasurer } from "./text-fit.ts";
+import { autoFitTextBox, FIT_TOLERANCE, resolvedTextBody, type TextExtent, type TextMeasurer } from "./text-fit.ts";
 import { setParagraphStyle } from "./text-format.ts";
 
 /**
@@ -72,7 +72,27 @@ export function expandTextFrames(
   return operations;
 }
 
-/** 検査で見つかった問題と、それを直す操作。操作は呼んだ時点の文書から作る。 */
+/**
+ * Makes the text of a shape small enough for its frame, once: the sizes in the document change, and the setting that would
+ * fit the text from now on stays as it is.
+ */
+function shrinkFrameText(deck: Deck, elementId: string, measure: TextMeasurer): Operation[] {
+  const text = getTextBody(deck, elementId);
+  const probe = applyOperation(deck, { type: "setTextBodyProps", elementId, props: { autofit: { kind: "shrinkText" } } }).deck;
+  const [fitted] = autoFitTextBox(probe, elementId, measure);
+  if (fitted?.type !== "setTextBodyProps" || !fitted.props.autofit) return [];
+  const { paragraphs } = resolvedTextBody({ ...text, autofit: fitted.props.autofit });
+  return [{ type: "setElementProps", elementId, props: { text: { ...text, paragraphs } } }];
+}
+
+/** An edit that corrects an issue. It makes its operations from the document that it gets, which can be a newer one. */
+export interface IssueFix {
+  readonly code: "move-inside" | "restore-ratio" | "standard-line-spacing" | "fit-rows" | "expand-frame" | "shrink-text";
+  readonly label: string;
+  operations(deck: Deck): Operation[];
+}
+
+/** An issue that the check found. */
 export interface DescribedIssue {
   key: string;
   severity: "error" | "warning";
@@ -80,7 +100,8 @@ export interface DescribedIssue {
   elementId: string;
   cellId?: string;
   issue: SlideIssue;
-  fix?: { label: string; operations(deck: Deck): Operation[] };
+  /** What corrects it, the first choice first. Any of them does it alone. */
+  fixes: readonly IssueFix[];
 }
 
 export interface SlideIssueOptions {
@@ -204,9 +225,15 @@ function describeIssues(
         ...base,
         severity: "warning",
         message: `${prefix(issue.elementId)}extends beyond the slide`,
-        ...(move
-          ? { fix: { label: "Move inside slide", operations: (d: Deck) => moveBy(d, [issue.elementId], move.dx ?? 0, move.dy ?? 0) } }
-          : {}),
+        fixes: move
+          ? [
+              {
+                code: "move-inside",
+                label: "Move inside slide",
+                operations: (d) => moveBy(d, [issue.elementId], move.dx ?? 0, move.dy ?? 0),
+              },
+            ]
+          : [],
       };
     }
     if (issue.code === "image-distorted") {
@@ -215,25 +242,27 @@ function describeIssues(
         ...base,
         severity: "warning",
         message: `${prefix(issue.elementId)}image aspect ratio is distorted`,
-        ...(resize?.height !== undefined
-          ? {
-              fix: {
-                label: "Restore aspect ratio",
-                operations: (d: Deck) => {
-                  const current = locateElement(d, issue.elementId)?.element;
-                  return current
-                    ? [
-                        {
-                          type: "setElementProps" as const,
-                          elementId: issue.elementId,
-                          props: { frame: { ...current.frame, cy: resize.height! } },
-                        },
-                      ]
-                    : [];
+        fixes:
+          resize?.height === undefined
+            ? []
+            : [
+                {
+                  code: "restore-ratio",
+                  label: "Restore aspect ratio",
+                  operations: (d) => {
+                    const current = locateElement(d, issue.elementId)?.element;
+                    return current
+                      ? [
+                          {
+                            type: "setElementProps",
+                            elementId: issue.elementId,
+                            props: { frame: { ...current.frame, cy: resize.height! } },
+                          },
+                        ]
+                      : [];
+                  },
                 },
-              },
-            }
-          : {}),
+              ],
       };
     }
     if (issue.code === "text-line-overlap")
@@ -241,17 +270,20 @@ function describeIssues(
         ...base,
         severity: "error",
         message: `${prefix(issue.elementId)}${issue.message}`,
-        fix: {
-          label: "Restore standard line spacing",
-          operations: (d) =>
-            setParagraphStyle(
-              d,
-              { elementId: issue.elementId, ...(issue.cellId ? { cellId: issue.cellId } : {}) },
-              {
-                lineSpacing: { kind: "percent", value: 100000 },
-              },
-            ),
-        },
+        fixes: [
+          {
+            code: "standard-line-spacing",
+            label: "Restore standard line spacing",
+            operations: (d) =>
+              setParagraphStyle(
+                d,
+                { elementId: issue.elementId, ...(issue.cellId ? { cellId: issue.cellId } : {}) },
+                {
+                  lineSpacing: { kind: "percent", value: 100000 },
+                },
+              ),
+          },
+        ],
       };
     if (issue.cellId) {
       const table = locateElement(deck, issue.elementId)?.element;
@@ -259,32 +291,40 @@ function describeIssues(
         ...base,
         severity: "error",
         message: `${prefix(issue.elementId)}cell text does not fit`,
-        ...(table?.type === "table" && options.fitTableRows
-          ? {
-              fix: {
-                label: "Fit row height",
-                operations: (d: Deck) => {
-                  const current = locateElement(d, issue.elementId)?.element;
-                  return current?.type === "table" ? options.fitTableRows!(d, current) : [];
+        fixes:
+          table?.type === "table" && options.fitTableRows
+            ? [
+                {
+                  code: "fit-rows",
+                  label: "Fit row height",
+                  operations: (d) => {
+                    const current = locateElement(d, issue.elementId)?.element;
+                    return current?.type === "table" ? options.fitTableRows!(d, current) : [];
+                  },
                 },
-              },
-            }
-          : {}),
+              ]
+            : [],
       };
     }
-    const top = locateElement(deck, issue.elementId)?.parentId === null;
+    const found = locateElement(deck, issue.elementId);
+    const shape = found?.parentId === null && found.element.type === "shape" ? found.element : undefined;
+    const measure = options.measure && ((body: TextBody, width: number) => options.measure!(body, width));
+    const fixes: IssueFix[] = [];
+    if (shape && measure) {
+      fixes.push({
+        code: "expand-frame",
+        label: "Expand frame",
+        operations: (d) => expandTextFrames(d, slideId, [shape.id], measure),
+      });
+      // A text that is shrunk all the time is as small as it can get.
+      if (shape.text?.autofit.kind !== "shrinkText")
+        fixes.push({ code: "shrink-text", label: "Shrink text", operations: (d) => shrinkFrameText(d, shape.id, measure) });
+    }
     return {
       ...base,
       severity: issue.withinInsets ? "warning" : "error",
       message: `${prefix(issue.elementId)}${issue.withinInsets ? "text extends into the padding" : "text overflows the frame"}`,
-      ...(top && options.measure
-        ? {
-            fix: {
-              label: "Expand frame",
-              operations: (d: Deck) => expandTextFrames(d, slideId, [issue.elementId], (body, width) => options.measure!(body, width)),
-            },
-          }
-        : {}),
+      fixes,
     };
   });
 }

@@ -1,4 +1,4 @@
-import { showFieldProblem } from "./property-fields.ts";
+import { showFieldProblem } from "./field-problem.ts";
 
 /**
  * Section boundaries are managed on the thumbnails; this dialog only takes the name. apply returns false when it could

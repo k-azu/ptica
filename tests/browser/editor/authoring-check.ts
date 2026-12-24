@@ -66,7 +66,7 @@ test("authoring-check", async ({ context }) => {
   await page.keyboard.insertText("This is a long sentence that needs several lines in a small box. More words for measuring.");
   await page.keyboard.press("Escape");
   await (await panelField(page, "自動調整")).selectOption("none");
-  await (await panelField(page, "図形内でテキストを折り返す")).check();
+  await (await panelField(page, "枠の幅で折り返す")).check();
   await setEditorProperty(page, "横幅(cm)", "4");
   await setEditorProperty(page, "高さ(cm)", "1.6");
   // はみ出しは書式パネルの先頭の問題の通知に出す。

@@ -41,15 +41,21 @@ export function elementEdit<T extends SlideElement["type"]>(
 export const EDITOR_ROOT = "data-editor-root";
 export const editorRoot = (node: Element): HTMLElement => node.closest<HTMLElement>(`[${EDITOR_ROOT}]`) ?? (node as HTMLElement);
 
-/** How the editor of a root makes several edits one step of undo, and takes that step back. */
+/** What the fields need of the editor around them. */
 interface PropertyEdits {
+  /** Makes several edits one step of undo. */
   merge(key: string, run: () => void): void;
+  /** Takes that step back. */
   cancel(key: string): void;
+  /** Gives the focus to the text that is edited, if a control is for that text. Returns whether it did. */
+  focusText?(control: HTMLElement): boolean;
 }
 const editors = new WeakMap<HTMLElement, PropertyEdits>();
 export function connectPropertyEdits(root: HTMLElement, edits: PropertyEdits): void {
   editors.set(root, edits);
 }
+
+export const focusText = (control: HTMLElement): boolean => editors.get(editorRoot(control))?.focusText?.(control) ?? false;
 
 /** Tells that such an operation ended, so that the panel makes up for a redraw it held back. */
 export const PROPERTY_EDIT_END = "ptica-property-edit-end";

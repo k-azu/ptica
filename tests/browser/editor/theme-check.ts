@@ -74,7 +74,7 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
   "the lists of the panel, one with a search and one with pictures": async (page, look) => {
     await select(page, "shape");
     await setColorCode(page, "線の色", "112233");
-    for (const label of ["日本語フォント", "線の種類"]) {
+    for (const label of ["フォント", "線の種類"]) {
       await (await panelField(page, label)).click();
       await page.locator(".pg-list-popover").waitFor();
       await look();

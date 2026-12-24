@@ -16,10 +16,10 @@ import { attachPaint, colorEdit, enableColorAlpha, markColorMixed } from "./colo
 import type { ColorPicker } from "./color-picker.ts";
 import { redrawControls } from "./control-places.ts";
 import { icon } from "./editor-shell.ts";
+import { fieldProblem, showFieldProblem } from "./field-problem.ts";
 import { glyph, isPropertyIcon, propertyIcon, tooltip } from "./icon-controls.ts";
 import { openPopovers, Popover } from "./popover.ts";
 import { editorRoot } from "./property-edit.ts";
-import { fieldProblem, showFieldProblem } from "./property-fields.ts";
 
 interface BubbleHost {
   readonly canvas: SlideCanvas;

@@ -76,6 +76,14 @@ export async function revealProperty(control: Locator): Promise<Locator> {
 export const settled = (page: Page): Promise<void> =>
   page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
+/** Opens the popover that a field of the panel has for its settings, and returns it. */
+export async function openFields(page: Page, label: string): Promise<Locator> {
+  await (await panelField(page, label)).click();
+  const popover = page.locator(".pg-fields-popover").last();
+  await popover.waitFor();
+  return popover;
+}
+
 /** Opens the popover of a color field, and returns it. */
 export async function openColor(page: Page, label: string): Promise<Locator> {
   await (await panelField(page, label)).click();

@@ -1,6 +1,7 @@
 import type { Editor, Slide } from "@ptica/core/app-api";
 import type { InspectorIssues, InspectorScope, InspectorScopeBar } from "./inspector-parts.ts";
 import { openLayoutPicker, openMasterLibrary } from "./master-library.ts";
+import { openPopovers } from "./popover.ts";
 import { applyEdit, connectPropertyEdits, PROPERTY_EDIT_END, propertyEditing } from "./property-edit.ts";
 import { shapeGallery } from "./shape-gallery.ts";
 
@@ -910,6 +911,11 @@ export class StandardEditor {
     connectPropertyEdits(root, {
       merge: (key, run) => this.canvas.batch(run, { mergeKey: key }),
       cancel: (key) => this.canvas.cancelEdits(key),
+      focusText: (control) => {
+        if (this.canvas.state.mode.kind !== "text" || !this._format.element.contains(control)) return false;
+        this.canvas.text.focus();
+        return true;
+      },
     });
     this._colorPicker = new ColorPicker(root, () => themedDeck(this.canvas.editor.deck, this.canvas.state.slideId).theme, {
       choices: this._choices,
@@ -921,12 +927,6 @@ export class StandardEditor {
           this.canvas.state.cells,
           this._format.inspectorScope,
         ]),
-      // Escape goes back to the text that the color is for, as after any other field of the panel.
-      takeFocus: (opener) => {
-        if (this.canvas.state.mode.kind !== "text" || !this._format.element.contains(opener)) return false;
-        this.canvas.text.focus();
-        return true;
-      },
     });
     const loadSource = options.files?.loadDocumentSource?.bind(options.files);
     const loadDocumentSource =
@@ -1189,6 +1189,8 @@ export class StandardEditor {
   private _comparisonChanged(): void {
     if (this._disposed) return;
     const comparing = this._compare?.showing === true;
+    // Its panel hides, and Escape is for the comparison.
+    if (comparing) for (const popover of [...openPopovers(this._root)]) if (this._shell.design.contains(popover.opener)) popover.close();
     if (comparing && !this.canvas.state.busy) this.canvas.exitMode("text");
     // Nothing the person does may change the document that the comparison hides, whichever menu or list they reach for.
     // The canvas refuses the edits itself, so every way to edit through it stops at once.

@@ -68,7 +68,7 @@ test("smartart-check", async ({ page }) => {
   await toList();
   await expect(page.getByLabel("SmartArtの項目1", { exact: true })).toBeVisible();
   await click("項目1の文字の書式");
-  await expect(page.getByLabel("日本語フォント", { exact: true })).toBeFocused();
+  await expect(page.getByLabel("フォント", { exact: true })).toBeFocused();
   await setEditorProperty(page, "文字の大きさ(pt)", "20");
   // The box of the text cannot keep a fill in the exported file, and the layout places the items.
   for (const section of ["fill", "arrange"]) assert.equal(await page.locator(`.pg-inspector [data-section="${section}"]`).count(), 0);

@@ -8,7 +8,7 @@ interface PopoverSize {
 }
 export type PlacePopover = (size: PopoverSize) => { left: number; top: number };
 
-interface PopoverOptions {
+export interface PopoverOptions {
   readonly label: string;
   readonly role: "dialog" | "listbox" | "group";
   readonly className: string;

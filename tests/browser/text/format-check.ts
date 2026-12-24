@@ -20,17 +20,12 @@ test("format-check", async ({ context }) => {
       ) as TableElement;
     });
   let t = await table();
-  const fontSelect = page.getByLabel("日本語フォント", { exact: true });
-  await fontSelect.locator('option[value="メイリオ"]').waitFor({ state: "attached" });
-  const family = await fontSelect.evaluate((node) => {
-    const options = [...(node as HTMLSelectElement).options];
-    return (
-      options.find((option) => option.value === "メイリオ" && !option.disabled)?.value ??
-      options.find((option) => option.parentElement?.getAttribute("label") === "利用可能")?.value
-    );
-  });
-  assert.ok(family, "検証環境に利用可能なフォントが必要");
-  await setEditorProperty(page, "日本語フォント", family);
+  const fontSelect = page.getByLabel("フォント", { exact: true });
+  await fontSelect.and(page.locator('[aria-busy="false"]')).waitFor({ state: "attached" });
+  const offered = await fontSelect.evaluate((node) => [...(node as HTMLSelectElement).options].map((option) => option.value));
+  const family = ["メイリオ", ...offered.filter((value) => !value.startsWith("+"))].find((value) => offered.includes(value));
+  assert.ok(family, "The check needs a font on this computer");
+  await setEditorProperty(page, "フォント", family);
   await setEditorProperty(page, "文字の大きさ(pt)", "24");
   await (await panelField(page, "太字")).check();
   t = await table();
@@ -39,9 +34,8 @@ test("format-check", async ({ context }) => {
   assert.equal(t.cells[1]!.text.paragraphs[0]!.endStyle.size, 1800);
   // 端末のフォントの取得は本体の画面に置かない。選択欄は対応フォントの一覧から選ぶ。
   assert.equal(await page.getByRole("button", { name: "端末のフォント一覧を取得", exact: true, includeHidden: true }).count(), 0);
-  const noto = (await panelField(page, "日本語フォント")).locator('option[value="Noto Sans JP"]');
-  if (await noto.evaluate((node) => !(node as HTMLOptionElement).disabled)) {
-    await setEditorProperty(page, "日本語フォント", "Noto Sans JP");
+  if (offered.includes("Noto Sans JP")) {
+    await setEditorProperty(page, "フォント", "Noto Sans JP");
     assert.equal((await table()).cells[0]!.text.paragraphs[0]!.endStyle.fonts.eastAsian.value, "Noto Sans JP");
     await page.getByRole("button", { name: "元に戻す", exact: true }).click();
     assert.equal((await table()).cells[0]!.text.paragraphs[0]!.endStyle.fonts.eastAsian.value, family);

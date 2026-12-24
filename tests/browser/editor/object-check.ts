@@ -22,7 +22,7 @@ test("object-check", async ({ context }) => {
   await page.locator(`.pg-canvas .cx-element[data-element-id="${id}"]`).dblclick();
   await page.keyboard.insertText("新しい本文");
   await page.keyboard.press("Control+a");
-  await setEditorProperty(page, "日本語フォント", "Meiryo UI");
+  await setEditorProperty(page, "フォント", "Meiryo UI");
   await page.keyboard.press("Escape");
   await page.locator('summary[aria-label="図形"]').click();
   await click("楕円を挿入");

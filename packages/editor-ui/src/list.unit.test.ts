@@ -106,7 +106,7 @@ it("filters a long list by a part of the name", () => {
   document.body.append(host);
   const items = ["Noto Sans JP", "Noto Serif JP", "メイリオ"].map((name) => ({ value: name, label: name }));
   const chosen: string[] = [];
-  listBox(host, { label: "フォント", items, value: undefined, search: true, choose: (value) => chosen.push(value) }).focus();
+  listBox(host, { label: "フォント", items, value: undefined, search: "名前で探す", choose: (value) => chosen.push(value) }).focus();
   const search = host.querySelector("input")!;
   expect(document.activeElement).toBe(search);
   const names = () => [...host.querySelectorAll('[role="option"]')].map((option) => option.textContent);

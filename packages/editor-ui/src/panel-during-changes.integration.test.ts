@@ -23,7 +23,7 @@ import {
   setPageNumbering,
 } from "@ptica/extension-office/model";
 import { afterEach, describe, expect, it } from "vitest";
-import { colorPickers, nextFrame as frame, openColorPicker, setField } from "../../../tests/fixtures/panel.ts";
+import { nextFrame as frame, openPopover, setField } from "../../../tests/fixtures/panel.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 let ui: StandardEditor;
@@ -92,10 +92,12 @@ const agent = {
 };
 /** A field of the panel, or of the popover that is open. */
 const field = (label: string) => {
-  const places = [...colorPickers().reverse(), root.querySelector(".pg-properties")!];
+  const places: Element[] = [...document.querySelectorAll(".pg-popover")].reverse().concat(root.querySelector(".pg-properties")!);
   const node = places
     .map((place) =>
-      place.querySelector<HTMLInputElement | HTMLSelectElement>(`input[aria-label="${label}"], select[aria-label="${label}"]`),
+      place.querySelector<HTMLInputElement | HTMLSelectElement>(
+        `input[aria-label="${label}"], select[aria-label="${label}"], button[aria-label="${label}"]`,
+      ),
     )
     .find(Boolean);
   if (!node) throw new Error(`No field: ${label}`);
@@ -127,7 +129,7 @@ interface Case {
   elements: SlideElement[];
   prepare?: (deck: Deck) => Operation[];
   scope?: "slide" | "document";
-  /** The color field whose popover has the field. */
+  /** The field whose popover has the field. */
   popover?: string;
   /** What the person does before. */
   before?: () => void;
@@ -239,16 +241,17 @@ const cases: Case[] = [
   {
     what: "a margin of a text box",
     elements: [createTextBox("a", box, paragraph({}))],
-    label: "上余白(pt)",
-    value: "10",
+    label: "縦の余白(cm)",
+    value: "1",
     writes: { type: "setTextBodyProps", elementId: "a", props: { insets: { left: 1, top: 2, right: 3, bottom: 4 } } },
     read: () => text()!.insets,
-    expected: { left: 1, top: 127000, right: 3, bottom: 4 },
+    expected: { left: 1, top: 360000, right: 3, bottom: 360000 },
   },
   {
     what: "the number that a list starts at",
     elements: [createTextBox("a", box, paragraph({ bullet: { kind: "number", scheme: "arabicPeriod", startAt: 1 } }))],
-    label: "開始番号",
+    popover: "記号と番号を選ぶ",
+    label: "始めの番号",
     value: "5",
     writes: setParagraph({ bullet: { kind: "number", scheme: "alphaUcPeriod", startAt: 1 } }),
     read: () => text()!.paragraphs[0]!.bullet,
@@ -257,11 +260,11 @@ const cases: Case[] = [
   {
     what: "the place of a bullet",
     elements: [createTextBox("a", box, paragraph({ marginLeft: 254000, indent: 0 }))],
-    label: "記号・1行目の位置(pt)",
-    value: "10",
+    label: "1行目の位置(cm)",
+    value: "1",
     writes: setParagraph({ marginLeft: 508000 }),
     read: () => text()!.paragraphs[0],
-    expected: { marginLeft: 508000, indent: -381000 },
+    expected: { marginLeft: 508000, indent: -148000 },
   },
   {
     what: "a space before a paragraph in another unit",
@@ -284,11 +287,11 @@ const cases: Case[] = [
   {
     what: "the default space between tabs",
     elements: [createTextBox("a", box, paragraph({ tabs: [{ position: 127000, align: "left" }] }))],
-    label: "既定のタブ間隔(pt)",
-    value: "10",
+    label: "Tab の幅(cm)",
+    value: "1",
     writes: setParagraph({ tabs: [{ position: 254000, align: "right" }] }),
     read: () => text()!.paragraphs[0],
-    expected: { defaultTabSize: 127000, tabs: [{ position: 254000, align: "right" }] },
+    expected: { defaultTabSize: 360000, tabs: [{ position: 254000, align: "right" }] },
   },
   {
     what: "the background of a slide",
@@ -343,7 +346,7 @@ describe.each(["edit", "document"] as const)("a change that arrives as a new %s"
       if (scope === "document") ui.showScope("document");
       else if (elements.length) ui.canvas.select(["a"]);
       before?.();
-      if (popover) openColorPicker(field(popover));
+      if (popover) openPopover(field(popover));
       await apply(label, value, () => agent[as](...(typeof writes === "function" ? writes(deck()) : [writes])));
       expect(read()).toMatchObject(expected);
     },

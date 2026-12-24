@@ -1,5 +1,5 @@
 // Which sections the format panel has for what is selected, in which order, and which are open from the start.
-import { editFailed, type FontChoiceOptions, type SlideCanvas } from "@ptica/canvas";
+import { editFailed, type SlideCanvas } from "@ptica/canvas";
 import {
   changeListLevel,
   type Deck,
@@ -17,6 +17,7 @@ import { chooseBulletImage } from "./bullet-image.ts";
 import { descriptionField } from "./element-info.ts";
 import type { ShowFailure } from "./failure.ts";
 import { elementFill, fillField, fillSummary } from "./fill-properties.ts";
+import type { FontSources } from "./font-picker.ts";
 import type { GradientStopState } from "./gradient-fields.ts";
 import { type PropertyIconName, propertyIcon } from "./icon-controls.ts";
 import { imageFields } from "./image-properties.ts";
@@ -34,8 +35,10 @@ import {
   tableBorderFields,
   tablePresetField,
 } from "./table-properties.ts";
-import { autofitSummary, textBoxFields, verticalField, verticalSummary } from "./text-box-properties.ts";
+import { autofitSummary, TEXT_BOX_TITLE, textBoxFields, VERTICAL_NAME, verticalField, verticalSummary } from "./text-box-properties.ts";
 import { characterFields, characterSummary, paragraphFields, paragraphSummary, type TextFields } from "./text-properties.ts";
+
+export type SplitFields = "fonts" | "insets";
 
 /** What the sections need of the panel. */
 export interface SectionsContext {
@@ -48,10 +51,10 @@ export interface SectionsContext {
   readonly pen: TableBorderPen;
   readonly gradientStop: GradientStopState;
   readonly arrange: ArrangeChoices;
-  /** The panel shows a font field for each script. */
-  readonly splitFonts: boolean;
-  setSplitFonts(split: boolean): void;
-  fonts(): FontChoiceOptions | undefined;
+  /** What the person wants in several fields also while one is enough: a font for each script, or an inset for each side. */
+  readonly split: ReadonlySet<SplitFields>;
+  setSplit(fields: SplitFields, on: boolean): void;
+  fonts(): FontSources;
   /** The name of an element for the person, such as 図形. */
   nameOf(element: SlideElement): string;
   openDocument(): void;
@@ -157,7 +160,7 @@ export function elementSections(context: SectionsContext, elements: readonly Sli
 
 /** The format of the text that is selected, and the edits of its fields. An element without text has none to share. */
 function selectedText(
-  { canvas, splitFonts, setSplitFonts, fonts }: SectionsContext,
+  { canvas, split, setSplit, fonts }: SectionsContext,
   elements: readonly SlideElement[],
   deck: Deck,
 ): Selection["text"] {
@@ -178,8 +181,8 @@ function selectedText(
       }
     },
     applyColor: (map) => canvas.text.formatColor(map),
-    splitFonts,
-    onSplitFonts: setSplitFonts,
+    splitFonts: split.has("fonts"),
+    onSplitFonts: (on) => setSplit("fonts", on),
   };
   return { fields, format };
 }
@@ -256,6 +259,7 @@ const BUILDERS = {
       render: (host) =>
         paragraphFields(host, fields, {
           images: deck.assets,
+          imageUrl: (image) => canvas.view.renderOptions().resolveAssetUrl?.(image),
           importImage: () => chooseBulletImage(host.ownerDocument, canvas, failed),
           changeLevel: (direction) => {
             if (canvas.state.busy) return;
@@ -264,16 +268,16 @@ const BUILDERS = {
         }),
     };
   },
-  "text-box"({ element, text, canvas, edit }) {
+  "text-box"({ element, text, canvas, edit, split, setSplit }) {
     // A table has the direction of its text beside the fill of its cells.
     if (!text || element?.type === "table") return undefined;
     const direction = [text.format.body.vertical ?? "horz", text.fields.mixed.has("vertical")] as const;
     const shape = element?.type === "shape" ? element : undefined;
     return {
-      title: "枠と文字",
+      title: TEXT_BOX_TITLE,
       summary: shape?.text ? autofitSummary(shape.text) : verticalSummary(...direction),
       render: (host) => {
-        if (shape?.text) textBoxFields(host, shape, edit);
+        if (shape?.text) textBoxFields(host, shape, edit, { eachSide: split.has("insets"), setEachSide: (on) => setSplit("insets", on) });
         verticalField(host, ...direction, (vertical) => setVertical(canvas, edit, vertical));
       },
     };
@@ -349,7 +353,7 @@ function setVertical(canvas: SlideCanvas, edit: ApplyEdit, vertical: Parameters<
         ...(textSlot && { textSlot }),
         props: { vertical },
       })),
-    "文字の方向を変更",
+    `${VERTICAL_NAME}の変更`,
   );
 }
 
