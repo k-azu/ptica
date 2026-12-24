@@ -114,7 +114,8 @@ export const viewMethods = {
     Type.Object({ fonts: Type.Array(Opaque<FontChoice>()) }),
   ),
   flush: method(None, Done),
-  auto_save_ready: method(None, Type.Boolean()),
+  settle: method(None, Done),
+  idle: method(None, Type.Boolean()),
   inspect_slide: method(SlideRequest, Opaque<Awaited<ReturnType<HostDocument["inspect"]>> & { version: number }>()),
   render_slide: method(SlideRequest, Type.Object({ version: Type.Number(), mimeType: Type.Literal("image/png"), data: Type.String() })),
   layout: method(

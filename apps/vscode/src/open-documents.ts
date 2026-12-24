@@ -3,15 +3,19 @@
 import type { Deck } from "@ptica/extension-office/model";
 import { DocumentSession, toolError } from "@ptica/host-tools";
 import type * as vscode from "vscode";
-import type { DocumentAutoSave } from "./auto-save.ts";
 import { documentSdk } from "./extensions.ts";
 import type { ImageTransfer } from "./image-transfer.ts";
 import type { FileState, Snapshot, ToView } from "./protocol.ts";
 import type { DocumentData, SlideDocument } from "./slide-document.ts";
 
+/** Whether a view has opened the document, or closed before it did. */
+export interface PanelReady {
+  promise: Promise<void>;
+  resolve(): void;
+  done: boolean;
+}
 /** A slide document open in the slide editor, with its session and views. */
 export interface OpenDocument {
-  autoSave?: DocumentAutoSave;
   document: SlideDocument;
   session: DocumentSession;
   /**
@@ -22,7 +26,7 @@ export interface OpenDocument {
   /** Images read for a call or sent with an edit, until the call or the edit ends. A write takes those that it uses. */
   stagedImages: Record<string, Uint8Array>;
   panels: Set<vscode.WebviewPanel>;
-  ready: Map<vscode.WebviewPanel, { promise: Promise<void>; resolve(): void }>;
+  ready: Map<vscode.WebviewPanel, PanelReady>;
   transfers: WeakMap<vscode.WebviewPanel, ImageTransfer>;
   requests: Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>;
 }

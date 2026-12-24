@@ -15,12 +15,21 @@ import {
 import { createDeckTools } from "@ptica/llm-tools";
 import type { PreparedCustomDocument } from "@ptica/renderer";
 import * as vscode from "vscode";
-import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
 import { startBridge } from "./bridge.ts";
 import { documentExtensions, documentSdk } from "./extensions.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
-import { createModel, documents, imagesFor, type OpenDocument, post, postFileState, showVersion, snapshot } from "./open-documents.ts";
+import {
+  createModel,
+  documents,
+  imagesFor,
+  type OpenDocument,
+  type PanelReady,
+  post,
+  postFileState,
+  showVersion,
+  snapshot,
+} from "./open-documents.ts";
 import {
   type ExportedFile,
   type HostArgs,
@@ -63,6 +72,27 @@ export interface PticaTestApi {
   viewRequest(uri: vscode.Uri, method: string, args?: unknown): Promise<unknown>;
 }
 
+/**
+ * `ptica.autoSave` once saved slide documents by itself. VS Code's own setting does that now, but for the files of all
+ * editors, so the person who had it on decides about that. Told once for each place that sets it.
+ */
+async function tellOfAutoSave({ globalState, workspaceState }: vscode.ExtensionContext): Promise<void> {
+  const old = vscode.workspace.getConfiguration("ptica").inspect("autoSave");
+  const values = [old?.workspaceFolderValue, old?.workspaceValue, old?.globalValue];
+  if (values.find((value) => value !== undefined) !== "afterDelay") return;
+  if (vscode.workspace.getConfiguration("files").get("autoSave") !== "off") return;
+  const state = old?.globalValue === "afterDelay" ? globalState : workspaceState;
+  if (state.get(AUTO_SAVE_TOLD)) return;
+  await state.update(AUTO_SAVE_TOLD, true);
+  const open = "Open Setting";
+  const choice = await vscode.window.showWarningMessage(
+    "Slide documents are no longer saved automatically by ptica.autoSave. Set files.autoSave instead.",
+    open,
+  );
+  if (choice === open) await vscode.commands.executeCommand("workbench.action.openSettings", "files.autoSave");
+}
+const AUTO_SAVE_TOLD = "autoSaveTold";
+
 /** Where the choices of a person for the view stand, under one key. A webview has a storage of its own for each document. */
 const VIEW_CHOICES = "viewChoices";
 let globalState: vscode.Memento;
@@ -70,19 +100,7 @@ const viewChoices = () => globalState.get<Record<string, string>>(VIEW_CHOICES, 
 
 export async function activate(context: vscode.ExtensionContext): Promise<PticaTestApi | undefined> {
   globalState = context.globalState;
-  const autoSaveOutput = vscode.window.createOutputChannel("Ptica autosave");
-  context.subscriptions.push(
-    autoSaveOutput,
-    {
-      dispose: () => {
-        for (const model of documents.values()) model.autoSave?.dispose();
-      },
-    },
-    vscode.workspace.onDidChangeConfiguration((event) => {
-      for (const model of documents.values())
-        if (event.affectsConfiguration("ptica", model.document.uri) || event.affectsConfiguration("files")) model.autoSave?.changed();
-    }),
-  );
+  void tellOfAutoSave(context);
   const reference = createDeckTools(new Editor(createEmptyDeck(), { extensions: documentExtensions() }));
   const workspace: HostWorkspace = {
     reference,
@@ -184,15 +202,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   let bridgeFailure: string | undefined;
   const resolveEditor = async (model: OpenDocument, panel: vscode.WebviewPanel) => {
     let disposed = false;
-    let ready: { promise: Promise<void>; resolve(): void } | undefined;
-    // Register disposal before any await so closing the tab early cannot leak panels or autoSave.
+    let ready: PanelReady | undefined;
+    // Register disposal before any await so closing the tab early cannot leak panels.
     panel.onDidDispose(() => {
       disposed = true;
       model.panels.delete(panel);
-      if (!model.panels.size) {
-        model.autoSave?.dispose();
-        delete model.autoSave;
-      }
       ready?.resolve();
       model.ready.delete(panel);
       for (const p of model.requests.values()) p.reject(toolError("editor-closed", "The editor view closed."));
@@ -208,36 +222,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       });
     if (disposed) return;
     model.panels.add(panel);
-    if (!model.autoSave) {
-      model.autoSave = new DocumentAutoSave({
-        delay: () => {
-          const config = vscode.workspace.getConfiguration("ptica", model.document.uri);
-          // The native afterDelay of a custom document uses the settings of no folder or language.
-          const native = vscode.workspace.getConfiguration("files");
-          return autoSaveDelay(config.get("autoSave"), config.get("autoSaveDelay"), native.get("autoSave"));
-        },
-        dirty: () => model.document.isDirty && model.panels.size > 0,
-        prepare: async () => {
-          for (const view of model.panels) if (!(await requestView(model, "auto_save_ready", undefined, view))) return false;
-          return true;
-        },
-        save: () => saveThroughVsCode(model.document),
-        error: (error) => {
-          autoSaveOutput.appendLine(`${model.document.uri.toString()}: ${String(error)}`);
-          void vscode.window
-            .showWarningMessage("Ptica autosave failed. Unsaved changes are available. Try saving manually.", "Show details")
-            .then((action) => {
-              if (action) autoSaveOutput.show(true);
-            });
-        },
-      });
-      model.autoSave.changed();
-    }
     let resolveReady!: () => void;
     const promise = new Promise<void>((resolve) => {
       resolveReady = resolve;
     });
-    ready = { promise, resolve: resolveReady };
+    ready = { promise, resolve: resolveReady, done: false };
     model.ready.set(panel, ready);
     model.transfers.set(panel, new ImageTransfer());
     const focusActiveCanvas = () => {
@@ -273,6 +262,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         const value = await dispatch(model, request, panel);
         if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, value });
         if (request.method === "ready") {
+          ready!.done = true;
           ready!.resolve();
           focusActiveCanvas();
         }
@@ -284,7 +274,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     const nonce = randomBytes(16).toString("hex");
     panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-view-choices="${attribute(JSON.stringify(viewChoices()))}"><div id="app"></div><div id="error" class="pg-theme" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
   };
-  context.subscriptions.push(...registerSlideEditor({ createModel, resolveEditor, requestView, showVersion, postFileState }));
+  context.subscriptions.push(...registerSlideEditor({ createModel, resolveEditor, settle, idle, showVersion, postFileState }));
   const register = (name: string, run: (...args: unknown[]) => unknown) =>
     context.subscriptions.push(
       vscode.commands.registerCommand(`ptica.${name}`, async (...args: unknown[]) => {
@@ -383,7 +373,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     if (operations.length) {
       await model.session.apply(operations, baseVersion);
       // Through VS Code, so that its save point follows.
-      if (!(await saveThroughVsCode(model.document))) throw new Error("Could not save the imported table row heights.");
+      if (!(await saveThroughVsCode(model.document))) return;
     }
     if (!result.diagnostics.length) {
       void vscode.window.showInformationMessage(`Imported ${result.deck.slides.length} slides.`);
@@ -450,7 +440,7 @@ function documentHost(model: OpenDocument): HostDocument {
   return {
     session: model.session,
     async settle() {
-      if (model.panels.size) await requestView(model, "flush", undefined);
+      await askViews(model, "flush");
     },
     measure: (write) => requestView(model, "measure", write),
     async inspect(deck, slideId, version) {
@@ -609,6 +599,16 @@ function requestView<M extends ViewMethod>(
       );
   });
 }
+/** Asks every view of a document that has opened it. One that has not has no edits, and may never answer. */
+const askViews = <M extends "flush" | "settle" | "idle">(model: OpenDocument, method: M): Promise<ViewResult<M>[]> =>
+  Promise.all(
+    [...model.panels].flatMap((panel) =>
+      // The three methods take no arguments, which TypeScript does not find out for one of them.
+      model.ready.get(panel)?.done ? [requestView(model, method, undefined as ViewArgs<M>, panel)] : [],
+    ),
+  );
+const settle = async (model: OpenDocument) => void (await askViews(model, "settle"));
+const idle = async (model: OpenDocument) => (await askViews(model, "idle")).every(Boolean);
 const attribute = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 async function dispatch(model: OpenDocument, request: HostCall, panel?: vscode.WebviewPanel): Promise<unknown> {
   // TypeScript does not relate the arguments in the union of requests to the handler of their method.
@@ -691,7 +691,7 @@ const hostHandlers: {
 /** Where to write a file of another format: beside the document, unless the person or the command names another place. */
 async function exportTarget(model: OpenDocument, extension: string, output?: vscode.Uri): Promise<vscode.Uri | undefined> {
   // The file holds what the person has just done in the view.
-  if (model.panels.size) await requestView(model, "flush", undefined);
+  await askViews(model, "flush");
   if (output) return output;
   const name = model.document.uri.path
     .split("/")
@@ -719,7 +719,7 @@ async function exportDocument(model: OpenDocument, output?: vscode.Uri): Promise
   if (!target) return undefined;
   if (target.toString() !== model.document.uri.toString())
     await vscode.workspace.fs.writeFile(target, encodeArchive({ deck: model.session.editor.deck, images: model.images }));
-  else if (!(await saveThroughVsCode(model.document))) throw new Error("Could not save the document.");
+  else if (!(await saveThroughVsCode(model.document))) return undefined;
   return { format: DOCUMENT_FORMAT.label };
 }
 const DOCUMENT_FORMAT = { id: "ptica", label: "Ptica (.ptica)" };

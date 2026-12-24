@@ -2,7 +2,6 @@ import { DEFAULT_MAX_DOCUMENT_BYTES } from "@ptica/document";
 import * as vscode from "vscode";
 import { FileChangeReader, watchPattern } from "./file-change-reader.ts";
 import { askAboutConflict, documents, type OpenDocument } from "./open-documents.ts";
-import type { ViewResult } from "./protocol.ts";
 import { showError } from "./show-error.ts";
 import {
   checkFileSize,
@@ -29,7 +28,13 @@ export interface SlideEditorHost {
   createModel(document: SlideDocument): OpenDocument;
   /** Set up the view of a document in a panel. */
   resolveEditor(model: OpenDocument, panel: vscode.WebviewPanel): Promise<void>;
-  requestView<M extends "flush" | "auto_save_ready">(model: OpenDocument, method: M, args: undefined): Promise<ViewResult<M>>;
+  /**
+   * Lets the edits that the person has finished in the views reach the document. It does not wait for a composition or a
+   * drag that goes on, whose edits come with a later save.
+   */
+  settle(model: OpenDocument): Promise<void>;
+  /** Whether the person neither composes text nor drags, and the views have no edits that the document does not have. */
+  idle(model: OpenDocument): Promise<boolean>;
   /** Show a version that undo, redo or a read of the file restored in the views. */
   showVersion(model: OpenDocument, data: DocumentData): void;
   postFileState(model: OpenDocument): void;
@@ -66,13 +71,17 @@ const storage: Storage = {
   },
 };
 
+/** The documents whose last save failed, which the person has been told of. */
+const refused = new WeakSet<SlideDocument>();
 /**
  * Save a document through VS Code, which then moves its save point. VS Code reports a failure when another editor of the
- * file saves nothing, so the document is saved when it has no unsaved edits. A save that the view asks about saves nothing.
+ * file saves nothing, so the document is saved when it has no unsaved edits. Returns false after a save that failed, which
+ * the person has been told of.
  */
 export async function saveThroughVsCode(document: SlideDocument): Promise<boolean> {
+  refused.delete(document);
   const saved = await vscode.workspace.save(document.uri).then(undefined, (error: unknown) => {
-    if (document.conflict) return undefined;
+    if (refused.has(document)) return undefined;
     throw error;
   });
   return Boolean(saved) || !document.isDirty;
@@ -95,9 +104,6 @@ async function tellHidden({ document, panels }: OpenDocument): Promise<void> {
 /** Register the editor of .ptica documents. */
 export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] {
   const changes = new vscode.EventEmitter<SlideChange>();
-  const flush = async (model: OpenDocument) => {
-    if (model.panels.size) await host.requestView(model, "flush", undefined);
-  };
 
   // VS Code decides whether a document has unsaved edits from its own undo stack, which the extension does not see, and
   // the two can disagree. VS Code keeps the position of its save point when an edit drops the edits after it, counts the
@@ -133,8 +139,6 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
         // The tab is found by its URI, where another document may have opened since.
         if (model?.document !== document || !document.isDirty || reverting.has(document) || tabOf(document)?.isDirty !== false) return;
         changes.fire({ document });
-        // An autosave that VS Code took for a save of a saved document runs again.
-        model.autoSave?.changed();
       }, 300),
     );
   };
@@ -174,20 +178,17 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
           changes.fire({ document, ...edit });
         }
         host.postFileState(model);
-        model.autoSave?.changed();
       };
       document.onRestore = (data) => {
         host.showVersion(model, data);
         // After the content, so that the view shows the restored version first.
         host.postFileState(model);
-        model.autoSave?.changed();
       };
       const watch = watchFile(model, host);
       document.onChangedOnDisk = watch.changed;
       document.onDispose = () => {
         watch.dispose();
         cancelCheck(document);
-        model.autoSave?.dispose();
         if (documents.get(uri.toString()) === model) documents.delete(uri.toString());
         offerCommands();
         // The edits kept for a rename that failed go with the document. After a rename, they wait for the new path.
@@ -209,19 +210,24 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
     saveCustomDocument: async (document, token) => {
       const model = documents.get(document.uri.toString())!;
       try {
-        await flush(model);
+        await host.settle(model);
         await document.save(token);
       } catch (error) {
-        if (!(error instanceof FileConflictError)) throw error;
-        askAboutConflict(model);
-        await tellHidden(model);
+        refused.add(document);
+        if (error instanceof FileConflictError) {
+          askAboutConflict(model);
+          await tellHidden(model);
+        } else if (!token.isCancellationRequested) {
+          // VS Code shows the reason of a save that the person asked for, but none of an autosave.
+          showError(new Error(`Cannot save ${fileName(document.uri)}: ${reason(error)}`));
+        }
         // VS Code keeps the document unsaved, as after any failure, and shows no message of its own for this error.
         throw new vscode.CancellationError();
       }
       host.postFileState(model);
     },
     saveCustomDocumentAs: async (document, target, token) => {
-      await flush(documents.get(document.uri.toString())!);
+      await host.settle(documents.get(document.uri.toString())!);
       await document.saveAs(target, token);
     },
     revertCustomDocument: async (document) => {
@@ -240,7 +246,8 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
       if (model) host.postFileState(model);
     },
     backupCustomDocument: async (document, backupContext, token) => {
-      await flush(documents.get(document.uri.toString())!);
+      // A backup without the last input of a view that does not answer is better than none.
+      await host.settle(documents.get(document.uri.toString())!).catch(() => {});
       return document.backup(backupContext.destination, token);
     },
   };
@@ -268,8 +275,8 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
               if (key !== source && !key.startsWith(`${source}/`)) continue;
               const document = model.document;
               try {
-                // A view that does not answer, such as during IME composition, keeps its last input.
-                await flush(model).catch(() => {});
+                // A view that does not answer keeps its last input.
+                await host.settle(model).catch(() => {});
                 // VS Code returns to its save point by itself before it moves the file.
                 if (document.isDirty) await document.save();
                 host.postFileState(model);
@@ -310,8 +317,7 @@ function watchFile(model: OpenDocument, host: SlideEditorHost): { changed(): voi
     async () => {
       // When the file differs from the saved version, edits still in the view reach the document first, so that they
       // count as unsaved. During IME composition, and when the view does not answer, the file is read later.
-      const settle = async () => !model.panels.size || (await host.requestView(model, "auto_save_ready", undefined).catch(() => false));
-      if (!(await document.reload(settle))) return false;
+      if (!(await document.reload(() => host.idle(model).catch(() => false)))) return false;
       host.postFileState(model);
       finished();
       return true;

@@ -29,7 +29,7 @@ it("types the arguments and the result of each request from one definition", () 
   expectTypeOf<HostArgs<"download">["data"]>().toEqualTypeOf<Uint8Array>();
   expectTypeOf<HostArgs<"state">>().toEqualTypeOf<undefined>();
   expectTypeOf<ViewResult<"prepare_custom">["images"]>().toEqualTypeOf<{ [id: string]: Uint8Array }>();
-  expectTypeOf<ViewResult<"auto_save_ready">>().toEqualTypeOf<boolean>();
+  expectTypeOf<ViewResult<"idle">>().toEqualTypeOf<boolean>();
   // @ts-expect-error A request names one of the methods of the extension host.
   const unknown: ToHost = { kind: "request", id: 1, method: "unknown", args: undefined };
   // @ts-expect-error The arguments of a request are those of its method.

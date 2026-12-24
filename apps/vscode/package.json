@@ -144,29 +144,6 @@
           "group": "navigation"
         }
       ]
-    },
-    "configuration": {
-      "title": "Ptica",
-      "properties": {
-        "ptica.autoSave": {
-          "type": "string",
-          "enum": [
-            "off",
-            "afterDelay"
-          ],
-          "default": "off",
-          "scope": "resource",
-          "description": "Save open slide documents when editing pauses. Set off to use only the VS Code autosave setting."
-        },
-        "ptica.autoSaveDelay": {
-          "type": "integer",
-          "default": 1000,
-          "minimum": 100,
-          "maximum": 60000,
-          "scope": "resource",
-          "description": "Autosave delay in milliseconds. Active IME composition completes before saving."
-        }
-      }
     }
   },
   "dependencies": {

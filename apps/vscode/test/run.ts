@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { runTests } from "@vscode/test-electron";
@@ -8,6 +8,10 @@ async function runInNewWorkspace(only?: string) {
   const workspace = await mkdtemp(`${tmpdir()}/ptica-vscode-`);
   const userData = await mkdtemp(`${tmpdir()}/ptica-vscode-user-`);
   try {
+    if (!only || only === "auto-save") {
+      await mkdir(`${workspace}/.vscode`);
+      await writeFile(`${workspace}/.vscode/settings.json`, JSON.stringify({ "ptica.autoSave": "afterDelay" }));
+    }
     await runTests({
       version: "1.144.0",
       extensionDevelopmentPath: resolve("apps/vscode"),
@@ -27,6 +31,7 @@ async function runInNewWorkspace(only?: string) {
         PTICA_TEST: "1",
         PTICA_ROOT: process.cwd(),
         PTICA_DEBUG_PORT: String(debugPort),
+        PTICA_USER_DATA: userData,
         ...(only ? { PTICA_TEST_ONLY: only } : {}),
       },
     });

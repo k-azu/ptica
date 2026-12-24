@@ -26,7 +26,7 @@ import { exportPptx, loadDocument, officeSdk } from "../../../tests/fixtures/off
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { checkArchive } from "./archive.ts";
-import { checkAutoSave } from "./auto-save.ts";
+import { checkAutoSave, checkOldAutoSave } from "./auto-save.ts";
 import { checkCommands } from "./commands.ts";
 import { checkConcurrentEdits } from "./concurrent-edits.ts";
 import { checkConnectors } from "./connectors.ts";
@@ -559,6 +559,7 @@ export async function run(): Promise<void> {
       await checkArchive(root, browser);
       return;
     }
+    if (!process.env.PTICA_TEST_ONLY || process.env.PTICA_TEST_ONLY === "auto-save") await checkOldAutoSave(browser);
     if (process.env.PTICA_TEST_ONLY === "auto-save") {
       await checkAutoSave(root, browser);
       return;

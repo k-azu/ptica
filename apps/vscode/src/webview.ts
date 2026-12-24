@@ -75,7 +75,7 @@ const sync: {
 };
 /**
  * The person composes text or drags. What the host sends waits for that to end, since showing it would cut the input
- * short, and so do the writes and the saves that ask with flush.
+ * short, and so do the writes and the exports that ask with flush.
  */
 const personBusy = () => ui?.personBusy ?? false;
 /** The width in CSS pixels at which the canvas shows a slide at 100%. */
@@ -440,6 +440,14 @@ function installPatch(patch: DocumentPatch): void {
   catchUp();
 }
 
+/** What the person has finished reaches the host, including edits queued while an earlier one settled. */
+async function settle(): Promise<void> {
+  for (let current = sync.chain; ; current = sync.chain) {
+    await current;
+    if (sync.chain === current) return;
+  }
+}
+
 /** The handler of each request of the extension host, by its method. */
 const viewHandlers: { [M in ViewMethod]: (args: ViewArgs<M>) => Promise<ViewResult<M>> } = {
   prepare_custom: async (state) => {
@@ -467,19 +475,16 @@ const viewHandlers: { [M in ViewMethod]: (args: ViewArgs<M>) => Promise<ViewResu
     }
   },
   list_fonts: async ({ families }) => ({ fonts: await getFontChoices(document, families) }),
+  settle: async () => {
+    await settle();
+    return true;
+  },
   flush: async () => {
-    // What the person has finished goes to the host first, including edits queued while an earlier one settled.
-    const settle = async () => {
-      for (let current = sync.chain; ; current = sync.chain) {
-        await current;
-        if (sync.chain === current) return;
-      }
-    };
     if (!(await whenPersonIdle({ busy: personBusy, settle })))
       throw viewError("editor-busy", "The user is composing text or dragging in the editor. Wait a moment and retry.");
     return true;
   },
-  auto_save_ready: async () => {
+  idle: async () => {
     const chain = sync.chain;
     await chain;
     return ui !== undefined && !personBusy() && sync.chain === chain;

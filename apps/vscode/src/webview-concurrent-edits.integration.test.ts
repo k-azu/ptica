@@ -366,7 +366,7 @@ it("lets a write that is not the person's wait for a drag, and gives up on a com
   let ready = false;
   const waiting = host.ask("flush").then(() => (ready = true));
   await settle();
-  expect([ready, await host.ask("auto_save_ready")]).toEqual([false, false]);
+  expect([ready, await host.ask("idle")]).toEqual([false, false]);
   pointer("pointerup", shape("a"), 60);
   await waiting;
   // The drag has reached the host by then.
