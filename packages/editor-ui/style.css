@@ -315,7 +315,6 @@ body {
 .pg-menu > summary::-webkit-details-marker {
   display: none;
 }
-/* A fold. The summary of a menu is a button instead. */
 .ptica-editor details:not(.pg-menu) > summary {
   display: flex;
   align-items: center;
@@ -1464,7 +1463,6 @@ input[data-color-alpha]::-moz-color-swatch {
   grid-column: auto;
   align-self: end;
 }
-/* Choices side by side in one frame. */
 :is(.pg-segments, .pg-border-targets, .pg-inspector-tablist, .pg-compare-sides) {
   border: 1px solid var(--pg-border-control);
   border-radius: var(--pg-radius-control);
@@ -2057,7 +2055,6 @@ input[data-color-alpha]::-moz-color-swatch {
   gap: var(--pg-space-8);
   min-width: 0;
 }
-/* A button that reads as text. */
 .ptica-editor :is(.pg-link-button, .pg-compare-link) {
   justify-self: start;
   min-height: 0;

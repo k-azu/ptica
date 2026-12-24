@@ -1143,7 +1143,6 @@ export class FormatPanel {
     });
   }
 
-  /** Arrange: the alignment, the position and size, the rows and columns of a table, and the order and groups. */
   private _renderArrange(parent: HTMLElement, el: SlideElement | undefined, panel?: ElementPanel<SlideElement>): void {
     this._renderArrangeFields(parent);
     if (el) frameProperties(parent, el, this._edit);

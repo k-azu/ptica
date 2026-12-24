@@ -85,8 +85,8 @@ body.vscode-dark .pg-theme,
   color-scheme: dark;
 }
 /*
- * High contrast takes the borders and the focus color of VS Code and needs no shadow. Muted text, and errors in the
- * light one, have a fixed color, because the ones of VS Code stay below 7:1.
+ * High contrast takes the borders and the focus color of VS Code and needs no shadow. In the light one, muted text and
+ * errors have a fixed color, because the ones of VS Code stay below 7:1.
  */
 body.vscode-high-contrast .pg-theme {
   --pg-bg: var(--vscode-editor-background, #000000);
@@ -98,7 +98,7 @@ body.vscode-high-contrast .pg-theme {
   --pg-selected: #c9bffa33;
   --pg-warning-soft: var(--pg-bg);
   --pg-text: var(--vscode-foreground, #ffffff);
-  --pg-muted: #d9d9d9;
+  --pg-muted: var(--vscode-descriptionForeground, #d9d9d9);
   --pg-disabled: var(--vscode-disabledForeground, #a5a5a5);
   --pg-accent-text: #c9bffa;
   --pg-danger: var(--vscode-errorForeground, #f48771);
@@ -282,7 +282,6 @@ body.vscode-reduce-motion .pg-theme {
     outline-offset: -2px;
   }
 }
-/* The one focus ring. */
 .pg-theme :focus-visible:not(:where(.cx-slide *)) {
   outline: 2px solid var(--pg-focus);
   outline-offset: 1px;
@@ -368,7 +367,6 @@ body.vscode-reduce-motion .pg-theme {
   }
 }
 
-/* Rulers, grid lines and search */
 .pg-grid,
 .pg-find-hits {
   position: absolute;
