@@ -55,10 +55,10 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
 
   // A file that cannot be read makes the revert fail, and the edits stay unsaved.
   const saved = await vscode.workspace.fs.readFile(uri);
-  const errors = api.errors().length;
+  const errors = api.failures().length;
   await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode("{"));
   await vscode.commands.executeCommand("workbench.action.files.revert");
-  await until(() => /Cannot revert deck\.ptica/.test(api.errors().slice(errors).join("\n")), "The revert of the file fails");
+  await until(() => /Cannot revert deck\.ptica/.test(api.failures().slice(errors).join("\n")), "The revert of the file fails");
   assert.equal(notes(), "D");
   await until(() => tab()?.isDirty === true, "VS Code keeps a document unsaved when its revert fails");
   await vscode.workspace.fs.writeFile(uri, saved);
@@ -134,14 +134,14 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
   await until(() => tab()?.isDirty === true, "VS Code shows the edit as unsaved before the file is deleted");
   await vscode.workspace.fs.delete(uri);
   await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
-  const shown = api.errors().length;
+  const shown = api.failures().length;
   await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
   // The check is that no error appears, which a wait on a state cannot show.
   await settle(1000);
   assert.equal(tab(), undefined);
   assert.deepEqual(
     api
-      .errors()
+      .failures()
       .slice(shown)
       .filter((message) => message.startsWith("Cannot revert")),
     [],

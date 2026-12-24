@@ -46,12 +46,11 @@ it("keeps the KPI value when the value field is cleared", () => {
   expect(canvas.editor.canUndo).toBe(false);
 });
 
-it("does not write other fields while the value field is empty", () => {
-  const { canvas, kpi, change } = open();
+it("writes the other fields and keeps the KPI value while the value field is empty", () => {
+  const { kpi, change } = open();
   change("KPIの値", "");
   change("KPIの単位", "万円");
-  expect(kpi().data).toEqual(data);
-  expect(canvas.editor.canUndo).toBe(false);
+  expect(kpi().data).toEqual({ ...data, unit: "万円" });
 });
 
 it("writes a KPI value typed into the value field", () => {

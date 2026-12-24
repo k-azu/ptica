@@ -51,15 +51,15 @@ async function measureInput(root: vscode.Uri, browser: Browser, name: string, co
     for (const context of browser.contexts())
       for (const page of context.pages()) {
         // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
-        console.log("読込失敗時のVSCode", (await page.locator("body").innerText()).slice(-5000));
+        console.log("VS Code after the failed read", (await page.locator("body").innerText()).slice(-5000));
         for (const f of page.frames())
           console.log(
-            "フレーム",
+            "frame",
             f.url(),
             await f
               .locator("#error, .pg-notice")
               .textContent({ timeout: 100 })
-              .catch(() => "なし"),
+              .catch(() => "none"),
           );
       }
     throw error;

@@ -1,6 +1,8 @@
 // The changes of agents in the editor. It follows the host's changes and shows them in every place that tells of them: the
 // list in the AI tab, the dots of the slides, the notice of a change that just arrived, and the comparison.
 
+import { OperationError } from "@ptica/core/app-api";
+import type { ShowFailure } from "../failure.ts";
 import type { EditorNotice, Notices } from "../notices.ts";
 import { ChangeList } from "./change-list.ts";
 import type { EditorChange, EditorChangeEvent, EditorChangeSource } from "./change-source.ts";
@@ -9,6 +11,8 @@ import type { CompareView } from "./compare-view.ts";
 interface AiChangesOptions {
   source: EditorChangeSource;
   notices: Notices;
+  failed: ShowFailure;
+  log: (what: string, error: unknown) => void;
   compare: CompareView;
   /** The slides of the document. */
   slides: () => readonly { id: string }[];
@@ -18,8 +22,6 @@ interface AiChangesOptions {
   marked: () => void;
   undoTitle: (title: string | undefined) => void;
 }
-
-const COMPARE_FAILED = "変更を表示できませんでした。もう一度お試しください。";
 
 export class AiChanges {
   readonly #options: AiChangesOptions;
@@ -106,7 +108,7 @@ export class AiChanges {
       } catch (error) {
         // The next event asks again, and then the arrivals of this read are told too.
         this.#arrived.unshift(...arrived);
-        console.error("The changes of the AI could not be read:", error);
+        this.#options.log("AI の変更の一覧を読めませんでした", error);
       }
     }
     // In the same step as the last look at #again, so that a call which comes now starts a read of its own.
@@ -157,12 +159,10 @@ export class AiChanges {
   async #undo(version: number): Promise<void> {
     if (this.#disposed) return;
     try {
-      if (!(await this.#options.source.undoLatest?.(version))) {
-        this.#fail("文書が更新されたため、元に戻せませんでした。");
-      }
+      if (!(await this.#options.source.undoLatest?.(version)))
+        throw new OperationError("change-not-latest", "The document has changed since the change to undo.");
     } catch (error) {
-      console.error("Undo failed:", error);
-      this.#fail("元に戻せませんでした。");
+      if (!this.#disposed) this.#options.failed("AI の変更を元に戻せませんでした", error);
     }
     if (!this.#disposed && this.#notice) this.#options.notices.dismiss(this.#notice.notice);
   }
@@ -180,13 +180,9 @@ export class AiChanges {
       if (this.#eventSeq !== eventSeq) void this.refresh();
     } catch (error) {
       if (this.#disposed || seq !== this.#compareSeq) return;
-      console.error("The change of the AI could not be compared:", error);
-      this.#fail(COMPARE_FAILED);
+      this.#options.failed("AI の変更を表示できませんでした", error, {
+        actions: [{ label: "もう一度", run: () => void this.compare(id) }],
+      });
     }
-  }
-
-  /** What went wrong is written for developers, so the person reads what failed and the console keeps the reason. */
-  #fail(text: string): void {
-    if (!this.#disposed) this.#options.notices.show({ kind: "error", text });
   }
 }

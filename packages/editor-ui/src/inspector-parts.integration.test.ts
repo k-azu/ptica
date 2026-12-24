@@ -107,12 +107,12 @@ function changeSlide() {
 it("checks a slide with many elements in parts after the change, and then shows what it found", async () => {
   const root = largeEditor();
   await settled();
-  expect(root.querySelector(".pg-issue")?.textContent).toContain("extends beyond the slide");
+  expect(root.querySelector(".pg-issue")?.textContent).toContain("スライドの外にはみ出しています");
   changeSlide();
   // The change itself does not wait for a check of every element.
   expect(root.querySelector(".pg-issue")).toBeNull();
   await settled();
-  expect(root.querySelector(".pg-issue")?.textContent).toContain("extends beyond the slide");
+  expect(root.querySelector(".pg-issue")?.textContent).toContain("スライドの外にはみ出しています");
 });
 
 it("does not show the result of the slide for an element that was selected during the check", async () => {
@@ -189,7 +189,7 @@ it("スライドの外に出た要素は、問題の通知から内側へ移動�
   });
   ui!.canvas.select(["rect"]);
   const issue = root.querySelector<HTMLElement>(".pg-issue")!;
-  expect(issue.textContent).toContain("extends beyond the slide");
+  expect(issue.textContent).toContain("スライドの外にはみ出しています");
   issue.querySelector<HTMLButtonElement>("button")!.click();
   await frame();
   expect(shape("rect").frame.x).toBe(0);

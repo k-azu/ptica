@@ -96,7 +96,7 @@ test("clipboard-image-check", async ({ context }) => {
       },
       { data: [...bytes], deck, preserveView },
     );
-    assert.equal(result.status, preserveView ? "ok" : "読み込み中に文書が切り替わりました");
+    assert.equal(result.status, preserveView ? "ok" : "画像を入れられませんでした。途中で別の文書に替わりました。もう一度試してください。");
     assert.equal(result.count, preserveView ? 1 : 0);
   }
   await page.evaluate((deck) => {

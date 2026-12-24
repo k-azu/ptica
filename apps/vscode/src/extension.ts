@@ -17,6 +17,7 @@ import type { PreparedCustomDocument } from "@ptica/renderer";
 import * as vscode from "vscode";
 import { startBridge } from "./bridge.ts";
 import { documentExtensions, documentSdk } from "./extensions.ts";
+import { collectFailures, log, tellFailure } from "./failures.ts";
 import { readWorkspaceImage } from "./image-source.ts";
 import { ImageTransfer } from "./image-transfer.ts";
 import {
@@ -32,6 +33,7 @@ import {
 } from "./open-documents.ts";
 import {
   type ExportedFile,
+  type FailedOperation,
   type HostArgs,
   type HostCall,
   type HostMethod,
@@ -47,7 +49,6 @@ import {
   viewResult,
 } from "./protocol.ts";
 import { setupAI, setupNotice } from "./setup.ts";
-import { collectErrors, showError } from "./show-error.ts";
 import { checkFileSize, encodeArchive } from "./slide-document.ts";
 import { registerSlideEditor, reloadCount, SLIDE_EDITOR, saveThroughVsCode } from "./slide-editor.ts";
 import { applyViewEdit } from "./view-edit.ts";
@@ -66,8 +67,8 @@ export interface PticaTestApi {
   replaceDocument(uri: vscode.Uri, deck: Deck): void;
   /** What the extension holds of an open document, weakly, to check that nothing keeps it once its editor is closed. */
   held(uri: vscode.Uri): WeakRef<object> | undefined;
-  /** The error messages that the extension has shown. */
-  errors(): string[];
+  /** What failed, as the extension told the person, with the reasons. */
+  failures(): string[];
   /** Send a request from the slide editor of an open document, as its view does. The request is checked as one from the view. */
   viewRequest(uri: vscode.Uri, method: string, args?: unknown): Promise<unknown>;
 }
@@ -156,9 +157,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   let bridge: Promise<Awaited<ReturnType<typeof startBridge>>> | undefined;
   const ensureBridge = async () => {
     if (bridge) return bridge;
-    if (!vscode.workspace.isTrusted) throw new Error("Configure AI integration in a trusted project.");
+    if (!vscode.workspace.isTrusted) throw new OperationError("no-project", "Configure AI integration in a trusted project.");
     const roots = (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === "file").map((f) => f.uri.fsPath);
-    if (!roots.length) throw new Error("Open a local or remote project.");
+    if (!roots.length) throw new OperationError("no-project", "Open a local or remote project.");
     bridge = startBridge(roots, {
       definitions: () => hostToolDefinitions(reference),
       call: (name, args) => callHostTool(workspace, name, args),
@@ -168,9 +169,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     });
     await bridge;
   };
-  const setupOutput = vscode.window.createOutputChannel("Ptica AI integration");
-  const importOutput = vscode.window.createOutputChannel("Ptica PPTX import");
-  context.subscriptions.push(setupOutput, importOutput);
+  context.subscriptions.push(log);
   let settingAI = false;
   const installAI = async () => {
     if (settingAI) {
@@ -180,7 +179,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     settingAI = true;
     try {
       const folder = vscode.workspace.workspaceFolders?.[0];
-      if (folder?.uri.scheme !== "file") throw new Error("Open the project folder.");
+      if (folder?.uri.scheme !== "file") throw new OperationError("no-project", "Open the project folder.");
       const result = await setupAI(
         folder.uri.fsPath,
         await readFile(vscode.Uri.joinPath(context.extensionUri, "dist/mcp.cjs").fsPath),
@@ -188,12 +187,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       );
       await ensureBridge();
       const notice = setupNotice(result);
-      setupOutput.appendLine(`\nWorkspace: ${folder.uri.fsPath}\n${notice.details}`);
+      log.info(`Workspace: ${folder.uri.fsPath}\n${notice.details}`);
       const notification = notice.warning
         ? vscode.window.showWarningMessage(notice.message, "Show details")
         : vscode.window.showInformationMessage(notice.message, "Show details");
       void notification.then((action) => {
-        if (action === "Show details") setupOutput.show(true);
+        if (action === "Show details") log.show(true);
       });
     } finally {
       settingAI = false;
@@ -212,16 +211,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       for (const p of model.requests.values()) p.reject(toolError("editor-closed", "The editor view closed."));
       model.requests.clear();
     });
-    // The slide editor works without AI integration. Each editor that opens tries again, and shows a reason once.
+    model.panels.add(panel);
+    // The slide editor works without AI integration. Each editor that opens tries again, and tells of a reason once.
     if (vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length)
-      await ensureBridge().catch((error: unknown) => {
+      void ensureBridge().catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         if (message === bridgeFailure) return;
         bridgeFailure = message;
-        void vscode.window.showWarningMessage(`Ptica AI integration is not available: ${message}`);
+        tellFailure("connect-ai", error, model);
       });
-    if (disposed) return;
-    model.panels.add(panel);
     let resolveReady!: () => void;
     const promise = new Promise<void>((resolve) => {
       resolveReady = resolve;
@@ -246,7 +244,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       try {
         message = hostReceives(received);
       } catch (error) {
-        showError(error);
+        tellFailure("message", error, model);
         return;
       }
       if (message.kind === "reply") {
@@ -275,25 +273,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-view-choices="${attribute(JSON.stringify(viewChoices()))}"><div id="app"></div><div id="error" class="pg-theme" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
   };
   context.subscriptions.push(...registerSlideEditor({ createModel, resolveEditor, settle, idle, showVersion, postFileState }));
-  const register = (name: string, run: (...args: unknown[]) => unknown) =>
+  const register = (name: string, operation: FailedOperation, run: (...args: unknown[]) => unknown) =>
     context.subscriptions.push(
       vscode.commands.registerCommand(`ptica.${name}`, async (...args: unknown[]) => {
         try {
           return await run(...args);
         } catch (error) {
-          showError(error);
+          tellFailure(operation, error);
         }
       }),
     );
-  register("open", async (value?: unknown) => {
+  register("open", "open", async (value?: unknown) => {
     const uri = value instanceof vscode.Uri ? value : undefined;
     const file = uri ?? (await vscode.window.showOpenDialog({ filters: { "Ptica documents": ["ptica"] }, canSelectMany: false }))?.[0];
     if (file) await openSlideDocument(file);
   });
-  register("setupAI", installAI);
-  register("newDocument", async (value?: unknown) => {
+  register("setupAI", "set-up-ai", installAI);
+  register("newDocument", "create", async (value?: unknown) => {
     const folder = vscode.workspace.workspaceFolders?.[0];
-    if (!folder) throw new Error("Open the project folder first.");
+    if (!folder) throw new OperationError("no-project", "Open the project folder first.");
     const explicit =
       value && typeof value === "object" && "target" in value && value.target instanceof vscode.Uri ? value.target : undefined;
     let directory = vscode.Uri.joinPath(folder.uri, "slides");
@@ -309,45 +307,66 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       }));
     if (!uri) return;
     const owner = vscode.workspace.getWorkspaceFolder(uri);
-    if (!owner || uri.scheme !== "file") throw new Error("Create the file inside the workspace.");
+    if (!owner || uri.scheme !== "file") throw new OperationError("invalid-input", "Create the file inside the workspace.");
     await createProjectDocument(owner.uri.fsPath, uri.fsPath);
     await openSlideDocument(uri);
     return uri;
   });
-  register("createProject", async () => {
+  register("createProject", "create-project", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
-    if (!folder) throw new Error("Open the project folder first.");
-    if (folder.uri.scheme !== "file") throw new Error("Open a local or remote project.");
+    if (!folder) throw new OperationError("no-project", "Open the project folder first.");
+    if (folder.uri.scheme !== "file") throw new OperationError("no-project", "Open a local or remote project.");
     const uri = vscode.Uri.file(await createProjectDocument(folder.uri.fsPath, "slides/presentation.ptica"));
     await installAI();
     await openSlideDocument(uri);
   });
-  const registerExport = (name: string, run: (model: OpenDocument, ...args: unknown[]) => Promise<ExportedFile | undefined>) =>
-    register(name, async (...args) => {
+  const registerExport = (
+    name: string,
+    operation: "export-pptx" | "export",
+    run: (model: OpenDocument, ...args: unknown[]) => Promise<ExportedFile | undefined>,
+  ) =>
+    register(name, operation, async (...args) => {
       const model = activeModel();
-      const made = await run(model, ...args);
-      if (made) for (const panel of model.panels) if (panel.visible) void post(panel, { kind: "exported", made });
-      return made;
+      try {
+        const made = await run(model, ...args);
+        if (made) for (const panel of model.panels) if (panel.visible) void post(panel, { kind: "exported", made });
+        return made;
+      } catch (error) {
+        tellFailure(operation, error, model);
+        return undefined;
+      }
     });
   const uriOf = (value: unknown) => (value instanceof vscode.Uri ? value : undefined);
-  registerExport("exportPptx", (model, target) => exportPptx(model, uriOf(target)));
-  registerExport("exportWith", (model, format, target) =>
+  registerExport("exportPptx", "export-pptx", (model, target) => exportPptx(model, uriOf(target)));
+  registerExport("exportWith", "export", (model, format, target) =>
     exportOther(model, typeof format === "string" ? format : undefined, uriOf(target)),
   );
-  registerExport("exportDocument", (model, target) => exportDocument(model, uriOf(target)));
-  register("showKeys", () => {
-    for (const panel of activeModel().panels) if (panel.active) void post(panel, { kind: "toggle_key_list" });
+  registerExport("exportDocument", "export", (model, target) => exportDocument(model, uriOf(target)));
+  register("showKeys", "message", () => {
+    for (const { panels } of documents.values())
+      for (const panel of panels) if (panel.active) void post(panel, { kind: "toggle_key_list" });
   });
-  register("importPptx", async (value?: unknown, output?: unknown) => {
+  register("importPptx", "import-pptx", async (value?: unknown, output?: unknown) => {
     const source =
       value instanceof vscode.Uri
         ? value
         : (await vscode.window.showOpenDialog({ filters: { PowerPoint: ["pptx"] }, canSelectMany: false }))?.[0];
     if (!source) return;
-    if ((await vscode.workspace.fs.stat(source)).size > 100 * 1024 * 1024) throw new Error("Files must be at most 100 MiB.");
-    const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Importing PPTX" }, async () =>
-      documentSdk().importPptx(await vscode.workspace.fs.readFile(source)),
-    );
+    if ((await vscode.workspace.fs.stat(source)).size > 100 * 1024 * 1024)
+      throw new OperationError("limit-exceeded", "Files must be at most 100 MiB.");
+    const bytes = await vscode.workspace.fs.readFile(source);
+    const result = await vscode.window
+      .withProgress({ location: vscode.ProgressLocation.Notification, title: "Importing PPTX" }, async () =>
+        documentSdk().importPptx(bytes),
+      )
+      .then(undefined, (error: unknown) => {
+        // The codes name parts of the file format, which all come to the same for a person: a file that is not good.
+        if (error instanceof OperationError && error.code !== "limit-exceeded") {
+          const { part } = error as OperationError & { part?: string };
+          throw new OperationError("not-powerpoint", `${error.message} [${error.code}${part ? ` in ${part}` : ""}]`, { cause: error });
+        }
+        throw error;
+      });
     const target =
       output instanceof vscode.Uri
         ? output
@@ -365,7 +384,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     if (!target) return;
     // An open document would keep its version, and the row heights below would be measured for it.
     if (documents.has(target.toString()))
-      throw new Error(`${target.path.split("/").pop()} is open in the slide editor. Close it, or import into another file.`);
+      throw new OperationError("document-is-open", `${target.path.split("/").pop()} is open in the slide editor.`);
     await vscode.workspace.fs.writeFile(target, encodeArchive(result));
     const model = await openSlideDocument(target);
     const baseVersion = model.session.editor.version;
@@ -379,28 +398,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       void vscode.window.showInformationMessage(`Imported ${result.deck.slides.length} slides.`);
       return;
     }
-    importOutput.clear();
-    importOutput.appendLine(`Some content in ${source.fsPath} could not be imported faithfully.`);
-    for (const d of result.diagnostics)
-      importOutput.appendLine(
-        `- ${d.message} (${{ omitted: "omitted", approximated: "approximated", image: "image fallback", missing: "missing" }[d.action]}, ${d.count} occurrences)`,
-      );
+    const actions = { omitted: "omitted", approximated: "approximated", image: "image fallback", missing: "missing" };
+    log.info(
+      [
+        `Some content in ${source.fsPath} could not be imported faithfully.`,
+        ...result.diagnostics.map((d) => `- ${d.message} (${actions[d.action]}, ${d.count} occurrences)`),
+      ].join("\n"),
+    );
     const choice = await vscode.window.showWarningMessage(
       `Imported ${result.deck.slides.length} slides with ${result.diagnostics.length} types of fidelity issues.`,
       "Show details",
     );
-    if (choice) importOutput.show(true);
+    if (choice) log.show(true);
   });
   context.subscriptions.push({
     dispose: () => {
       documents.clear();
-      void bridge?.then((server) => server.close()).catch(showError);
+      void bridge?.then((server) => server.close()).catch((error: unknown) => log.error(String(error)));
     },
   });
   if (context.extensionMode !== vscode.ExtensionMode.Test) return undefined;
-  const errors = collectErrors();
+  const failures = collectFailures();
   return {
-    errors,
+    failures,
     document(uri) {
       const model = documents.get(uri.toString());
       return (
@@ -475,7 +495,7 @@ function documentHost(model: OpenDocument): HostDocument {
 function activeModel(): OpenDocument {
   const models = [...documents.values()];
   const model = models.find((m) => [...m.panels].some((p) => p.active)) ?? (models.length === 1 ? models[0] : undefined);
-  if (!model) throw new Error("Open the slide document to edit.");
+  if (!model) throw new OperationError("no-active-document", "Open the slide document to edit.");
   return model;
 }
 async function openSlideDocument(uri: vscode.Uri): Promise<OpenDocument> {
@@ -620,6 +640,15 @@ const hostHandlers: {
   [M in HostMethod]: (model: OpenDocument, args: HostArgs<M>, panel?: vscode.WebviewPanel) => Promise<HostResult<M>>;
 } = {
   ready: async () => true,
+  save: async ({ document }) => saveThroughVsCode(document),
+  log: async ({ document }, { what, message, code }) => {
+    log.error(`${document.uri.path.split("/").pop()}: ${what} ${message}${code ? ` [${code}]` : ""}`);
+    return true;
+  },
+  showLog: async () => {
+    log.show(true);
+    return true;
+  },
   state: async (model, _, panel) => snapshot(model, panel ?? viewPanel(model), true),
   transact: async (model, args, panel) => {
     const result = await applyViewEdit(model, args);
@@ -649,7 +678,7 @@ const hostHandlers: {
         filters: { Ptica: ["ptica"] },
       })) ?? [];
     if (!uri) return null;
-    if (!uri.path.toLowerCase().endsWith(".ptica")) throw new Error("Select a .ptica file.");
+    if (!uri.path.toLowerCase().endsWith(".ptica")) throw new OperationError("unsupported-format", "Select a .ptica file.");
     checkFileSize((await vscode.workspace.fs.stat(uri)).size);
     // The editor of the view checks the document when it takes slides from it.
     const { deck, images } = model.session.sdk.loadDocument(await vscode.workspace.fs.readFile(uri), { validate: false });

@@ -1,6 +1,7 @@
 // The person's edits from a view of the document, as the extension host applies them to the document session. It needs
 // nothing of VS Code.
 import { sameJson } from "@ptica/extension-office/app-api";
+import { OperationError } from "@ptica/extension-office/model";
 import { type AppliedEdit, toolError } from "@ptica/host-tools";
 import { FROM_VIEW, type OpenDocument } from "./open-documents.ts";
 import type { HostArgs, HostResult } from "./protocol.ts";
@@ -17,7 +18,7 @@ export async function applyViewEdit(
     throw toolError("stale-write", "The document changed.", { version: model.session.editor.version });
   if (Object.keys(input.images).length) {
     const proposal = model.session.editor.propose({ baseVersion: input.baseVersion, operations: input.operations, origin: "user" });
-    if (!proposal.preview) throw new Error("Invalid operation.");
+    if (!proposal.preview) throw new OperationError(proposal.errors[0]!.code, proposal.errors.map(({ message }) => message).join(" / "));
     for (const [id, data] of Object.entries(input.images)) {
       if (!proposal.preview.assets.some((asset) => asset.id === id)) throw new Error("The document does not contain this image.");
       if (model.images[id] && !Buffer.from(model.images[id]).equals(data)) throw new Error("An image with this ID already exists.");

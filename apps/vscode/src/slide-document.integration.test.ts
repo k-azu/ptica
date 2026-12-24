@@ -664,7 +664,7 @@ it("opens the file and reports when the backup cannot be read", async () => {
   // VS Code passes the backup again at each open, so a failure to open would keep the document closed.
   const opened = await SlideDocument.open(path, storage, { unsaved, report });
   expect(opened.isDirty).toBe(false);
-  expect(report).toHaveBeenCalledWith(expect.stringContaining("backup is gone"));
+  expect(report).toHaveBeenCalledWith(new Error("backup is gone"));
   // Without the file either, the open fails with the reason of the file.
   files.delete(path.toString());
   await expect(SlideDocument.open(path, storage, { unsaved, report })).rejects.toThrow("File not found");

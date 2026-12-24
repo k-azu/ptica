@@ -257,6 +257,7 @@ body {
 /* What floats over the editor has one look. A dialog and the notices take it as well. */
 :is(
   .pg-title-error,
+  .pg-bubble .pg-field-problem,
   .pg-menu-panel,
   .pg-toolbar,
   .pg-line-options,
@@ -1498,12 +1499,26 @@ input[data-color-alpha]::-moz-color-swatch {
   color: var(--pg-accent-text);
   background: var(--pg-selected);
 }
-.pg-extension-error {
-  grid-column: 1 / -1;
-  margin: 0;
+/* Why the value of a field cannot be taken, below the field. */
+.pg-field-problem {
   color: var(--pg-danger);
   font: var(--pg-font-label);
   overflow-wrap: anywhere;
+}
+.ptica-editor :is(input, textarea)[aria-invalid="true"],
+.pg-number-control:has(input[aria-invalid="true"]) {
+  border-color: var(--pg-danger);
+}
+.pg-bubble-group:has(.pg-field-problem) {
+  position: relative;
+}
+.pg-bubble .pg-field-problem {
+  position: absolute;
+  top: calc(100% + var(--pg-space-8));
+  left: 0;
+  padding: var(--pg-space-4) var(--pg-space-8);
+  color: var(--pg-danger);
+  white-space: nowrap;
 }
 
 /* アイコンの行・セグメント・トグル（サイドパネルとバブルで共通） */
@@ -1625,6 +1640,14 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-field-prefix svg {
   width: 14px;
   height: 14px;
+}
+/* The fields of one row stay in line when one of them has a problem below it. */
+.ptica-editor label.pg-field-inline:is(:has(.pg-field-problem), :has(+ label .pg-field-problem), :has(.pg-field-problem) + label) {
+  justify-content: flex-start;
+}
+.pg-field-inline:is(:has(.pg-field-problem), :has(+ label .pg-field-problem), :has(.pg-field-problem) + label) .pg-field-prefix {
+  top: 0;
+  bottom: auto;
 }
 .pg-shape-grid button svg {
   width: 100%;
@@ -2032,7 +2055,6 @@ input[data-color-alpha]::-moz-color-swatch {
 /* What failed or needs a look has a mark, so that its color is not all that says so. */
 .pg-issue::before,
 .pg-notice-error::before,
-.pg-extension-error::before,
 #error:not(:empty)::before {
   content: "";
   flex: none;
@@ -2042,10 +2064,6 @@ input[data-color-alpha]::-moz-color-swatch {
   background: var(--pg-danger);
   mask: var(--pg-icon-warning) center / contain;
   forced-color-adjust: none;
-}
-.pg-extension-error::before {
-  margin-right: var(--pg-space-4);
-  vertical-align: text-bottom;
 }
 .pg-issue::before {
   background: var(--pg-warning);
@@ -2792,7 +2810,6 @@ input[data-color-alpha]::-moz-color-swatch {
   }
   .pg-issue::before,
   .pg-notice-error::before,
-  .pg-extension-error::before,
   #error:not(:empty)::before {
     background: CanvasText;
   }
@@ -2844,6 +2861,16 @@ input[data-color-alpha]::-moz-color-swatch {
   display: flex;
   gap: var(--pg-space-8);
   margin-left: auto;
+}
+
+/* In front of a dialog or the presentation, which cover the editor. */
+:is(dialog, .pg-presentation) > .pg-notices {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  width: max-content;
+  margin-bottom: 16px;
+  transform: translateX(-50%);
 }
 
 /* The file has other content than the unsaved edits know of. */

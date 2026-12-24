@@ -132,9 +132,9 @@ import { CanvasZoom } from "./canvas-zoom.ts";
 import { changedPlace } from "./changed-place.ts";
 import { ContextMenu } from "./context-menu.ts";
 import type { CanvasDocumentData } from "./document-codec.ts";
+import { editFailed, failureMessage, Refusal, transactionError } from "./failure.ts";
 import { textKeys } from "./key-table.ts";
 import { handleLabels, renderLabels, TEXT_EDITING_LABELS } from "./labels.ts";
-import { failureText, refusalText } from "./refusal.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
 
@@ -144,6 +144,7 @@ const MAX_ZOOM = 4;
 const SLIDE_MARGIN = 24;
 /** Space, in CSS px, around the selection when the view zooms to it. */
 const SELECTION_MARGIN = 48;
+const SAVE_VIEW_FAILED = "グラフの表示状態を保存できませんでした";
 
 /** What a flush draws and tells. */
 interface Round {
@@ -530,7 +531,8 @@ export class SlideCanvas {
       afterCommit: (run) => this._afterCommit(run),
       notify: (change) => this._notify(change),
       render: () => this._render(),
-      showMessage: (text, kind) => this.showMessage(text, kind),
+      showMessage: (text) => this.showMessage(text),
+      showFailure: (what, error, action) => this.showFailure(what, error, action),
       gestureChanged: () => {
         this._round.state = true;
         this._store.invalidate();
@@ -663,13 +665,11 @@ export class SlideCanvas {
 
   private _onDrop = (event: DragEvent): void => {
     event.preventDefault();
-    if (!this._editable()) {
-      this.showMessage(refusalText("not-editable"), "error");
-      return;
-    }
-    void this._imageInsertion.insertFiles([...(event.dataTransfer?.files ?? [])]).catch((error) => {
-      if (!this._disposed) this.showMessage(failureText(error), "error");
-    });
+    const failed = (error: unknown) => {
+      if (!this._disposed) this.showFailure("画像を入れられませんでした", error);
+    };
+    if (this._editable()) void this._imageInsertion.insertFiles([...(event.dataTransfer?.files ?? [])]).catch(failed);
+    else failed(new Refusal("not-editable", "The canvas cannot edit now: the host locked it or text is being composed."));
   };
   private _fitCanvas(): void {
     const { cx, cy } = this.editor.deck.slideSize;
@@ -833,7 +833,7 @@ export class SlideCanvas {
     try {
       return this.execute(this.editor.command(name, input), label);
     } catch (error) {
-      this.showMessage(failureText(error), "error");
+      this.showFailure(editFailed(label), error);
       return false;
     }
   }
@@ -951,7 +951,7 @@ export class SlideCanvas {
       const currentSlide = this._model.slideId;
       const result = this.editor.transact({ operations, label, origin: "user", ...(mergeKey ? { mergeKey } : {}) });
       if (!result.ok) {
-        this.showMessage(result.errors.map((e) => e.message).join(" / "), "error");
+        this.showFailure(editFailed(label), transactionError(result.errors));
         return;
       }
       if (result.changes.scope === "order") return;
@@ -977,7 +977,7 @@ export class SlideCanvas {
       );
       if (ids.length && !keepSlides) this.select(ids);
     } catch (error) {
-      this.showMessage(failureText(error), "error");
+      this.showFailure(editFailed(label), error);
     }
   }
 
@@ -1058,7 +1058,10 @@ export class SlideCanvas {
             this._canvas.focus({ preventScroll: true });
             if (!current()) return;
             if (mode.slideId !== null && !this.editor.deck.slides.some((slide) => slide.id === mode.slideId)) {
-              this.showMessage("作図を始めたスライドが削除されたため、図形を追加しませんでした", "error");
+              this.showFailure(
+                "図形を追加できませんでした",
+                new Refusal("slide-deleted", "The slide where the drawing began was deleted."),
+              );
               return;
             }
             this._insertElement(() => element, label, mode.slideId);
@@ -1175,14 +1178,14 @@ export class SlideCanvas {
         !sameJson(now.data, element.data) ||
         !this.canExecute("edit")
       ) {
-        this.showMessage(refusalText("document-changed"), "error");
+        this.showFailure(SAVE_VIEW_FAILED, new Refusal("document-changed", "The element changed while its view state was captured."));
         return false;
       }
       if (sameJson(data, element.data)) return true;
       return this.execute([{ type: "setCustomData", elementId: id, dataVersion: element.dataVersion, data }], "グラフの表示状態を保存");
     } catch (error) {
       // A failure of work for a document that is no longer shown says nothing about the current one.
-      if (current()) this.showMessage(failureText(error), "error");
+      if (current()) this.showFailure(SAVE_VIEW_FAILED, error);
       return false;
     }
   }
@@ -1328,16 +1331,27 @@ export class SlideCanvas {
   }
 
   /** Tells the person what happened, as the canvas does for its own operations. See SlideCanvasOptions.onMessage. */
-  showMessage(text: string, kind: CanvasMessage["kind"] = "info"): void {
-    // During a change the message waits until the change is drawn, which shows the guidance.
-    if (this._store.busy) this._afterCommit(() => this._sendMessage(text, kind));
-    else this._sendMessage(text, kind);
+  showMessage(text: string): void {
+    this._tell({ kind: "info", text });
   }
 
-  private _sendMessage(text: string, kind: CanvasMessage["kind"]): void {
-    const { onMessage } = this._options;
-    if (onMessage) onMessage({ kind, text: this._translate(text) });
-    else this._writeStatus(text, kind === "error");
+  /**
+   * Tells the person what could not be done, such as 「画像を読み込めませんでした」, and what to do next about the error. The
+   * message of the error is for a log, so the person does not read it.
+   */
+  showFailure(what: string, error: unknown, action?: CanvasMessage["action"]): void {
+    this._tell(failureMessage(what, error, action));
+  }
+
+  private _tell(message: CanvasMessage): void {
+    const send = () => {
+      const { onMessage } = this._options;
+      if (onMessage) onMessage({ ...message, text: this._translate(message.text) });
+      else this._writeStatus(message.text, message.kind === "error");
+    };
+    // During a change the message waits until the change is drawn, which shows the guidance.
+    if (this._store.busy) this._afterCommit(send);
+    else send();
   }
 
   /** ブラウザでの文字の実測。LLMの配置の計算などに渡す（単位はEMU）。 */
@@ -1856,7 +1870,7 @@ export class SlideCanvas {
     try {
       this._copiedFormat = copyFormat(this.editor.deck, target);
     } catch (error) {
-      this.showMessage((error as Error).message, "error");
+      this.showFailure(editFailed("書式のコピー"), error);
       return false;
     }
     this.setFormatBrush(brush);
@@ -2150,7 +2164,7 @@ export class SlideCanvas {
     if (!result.ok) {
       // ドラッグ中の見た目の移動を戻す。
       this._render();
-      this.showMessage(`${label}できませんでした: ${result.errors.map((e) => e.message).join(" / ")}`, "error");
+      this.showFailure(editFailed(label), transactionError(result.errors));
     }
     return result.ok;
   }

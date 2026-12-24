@@ -24,6 +24,10 @@ export const presentationKeys = new KeyTable({
 interface PresentationOptions {
   /** Opens with the view for the presenter: the current and the next slide, the notes and the timer. */
   presenter?: boolean;
+  /** The window for the audience did not open. */
+  windowBlocked?: () => void;
+  /** The presentation ended, by whichever way. */
+  closed?: () => void;
   /** タイマーと時計の時刻（ミリ秒）。省略時は実行環境の時計。 */
   now?: () => number;
 }
@@ -194,6 +198,7 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     host.remove();
     win.removeEventListener("resize", draw);
     previous?.focus();
+    presentation.closed?.();
   };
   const button = (parent: HTMLElement, label: string, run: () => void) => {
     const node = doc.createElement("button");
@@ -207,14 +212,13 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     if (doc.fullscreenElement === host) void doc.exitFullscreen?.().catch(() => {});
     else void host.requestFullscreen?.().catch(() => {});
   };
-  const openAudience = (notice: HTMLElement) => {
+  const openAudience = () => {
     if (audience && !audience.closed) return audience.focus();
     audience = win.open("", "ptica-audience", "popup,width=1280,height=720");
     if (!audience) {
-      notice.textContent = "このホストでは別のウィンドウを開けません";
+      presentation.windowBlocked?.();
       return;
     }
-    notice.textContent = "";
     audience.document.title = "スライド発表";
     Object.assign(audience.document.body.style, { margin: "0", background: "#000", overflow: "hidden" });
     audience.addEventListener("keydown", onKey);
@@ -264,11 +268,8 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
       tick();
     });
     bar.append(clock);
-    const notice = doc.createElement("span");
-    notice.setAttribute("role", "status");
-    button(bar, "聴衆用ウィンドウ", () => openAudience(notice));
+    button(bar, "聴衆用ウィンドウ", openAudience);
     button(bar, "全画面", fullscreen);
-    bar.append(notice);
     const current = doc.createElement("div");
     current.className = "pg-presenter-current";
     canvas.className = "pg-presenter-slide";

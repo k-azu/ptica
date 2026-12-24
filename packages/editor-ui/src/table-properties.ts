@@ -1,6 +1,6 @@
 // Table formatting, the fill and borders of cells, and the size and structure of rows and columns. Used by the format
 // panel and the format bubble.
-import type { SlideCanvas } from "@ptica/canvas";
+import { editFailed, type SlideCanvas } from "@ptica/canvas";
 import {
   applyColorEdit,
   applyFillEdit,
@@ -307,7 +307,7 @@ export function tableActions(canvas: SlideCanvas, table: TableElement): BubbleAc
       try {
         canvas.execute(run(own), label);
       } catch (error) {
-        canvas.showMessage((error as Error).message, "error");
+        canvas.showFailure(editFailed(label), error);
       }
     },
   });

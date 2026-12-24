@@ -1,8 +1,9 @@
 import { imageMatchesAsset, readImageFile } from "@ptica/canvas";
-import type { Deck, Operation, SlideMaster } from "@ptica/core/app-api";
+import { type Deck, type Operation, OperationError, type SlideMaster } from "@ptica/core/app-api";
 import { importMasters } from "@ptica/core/engine";
 import { loadDocument } from "@ptica/document";
 import type { DocumentData } from "./document-data.ts";
+import { FILE_ADVICE, type ShowFailure } from "./failure.ts";
 
 interface Options {
   deck(): Deck;
@@ -12,6 +13,7 @@ interface Options {
   release(preview: Element): void;
   apply(operations: Operation[], images: DocumentData["images"], masterId: string): void;
   close(): void;
+  failed: ShowFailure;
 }
 
 /** マスター編集内で選択する。読み込み・画像検証が完了するまで原本を変更しない。 */
@@ -48,31 +50,33 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
     b.onclick = run;
     return b;
   };
-  /** Runs work that returns the message to show when it cannot go on. Errors from below show their message too. */
-  const run = async (work: () => Promise<string | undefined>) => {
+  const run = async (work: () => Promise<void>) => {
     if (busy) return;
     busy = true;
     browse.disabled = true;
     accept.disabled = true;
     status.textContent = "読み込み中…";
     try {
-      const message = await work();
-      if (message !== undefined) status.textContent = message;
+      await work();
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
+      status.textContent = "";
+      if (panel.isConnected)
+        options.failed("この文書のマスターは取り込めませんでした", error, {
+          advice: FILE_ADVICE,
+          actions: [{ label: "選び直す", run: () => browse.click() }],
+        });
     } finally {
       busy = false;
       browse.disabled = false;
       accept.disabled = !source || ![...choices.values()].some((c) => c.checked);
     }
   };
-  /** Shows the masters of a document, or returns why it cannot. */
-  const show = (data: DocumentData): string | undefined => {
+  const show = (data: DocumentData) => {
     if (!panel.isConnected) return;
     clearSource();
     if (data.deck.slideSize.cx !== options.deck().slideSize.cx || data.deck.slideSize.cy !== options.deck().slideSize.cy)
-      return "スライド寸法が異なるため取り込めません。同じ寸法の文書を選んでください。";
-    if (!data.deck.masters?.length) return "この文書にはマスターがありません。";
+      throw new OperationError("slide-size-differs", "The document to import masters from has another slide size.");
+    if (!data.deck.masters?.length) throw new OperationError("no-masters", "The document to import masters from has no masters.");
     source = data;
     for (const master of data.deck.masters) {
       const card = doc.createElement("label");
@@ -104,8 +108,8 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
     if (!selected) return;
     void run(async () => {
       clearSource();
-      if (selected.size > 100 * 1024 * 1024) return "文書ファイルは100MiB以内にしてください";
-      return show(loadDocument(new Uint8Array(await selected.arrayBuffer())));
+      if (selected.size > 100 * 1024 * 1024) throw new OperationError("limit-exceeded", "The document file is larger than 100 MiB.");
+      show(loadDocument(new Uint8Array(await selected.arrayBuffer())));
     });
     file.value = "";
   };
@@ -134,10 +138,14 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
         const images: DocumentData["images"] = {};
         for (const [id, originalId] of Object.entries(imported.assetIds)) {
           const bytes = data.images[originalId];
-          if (!bytes?.length) return `画像データがありません: ${originalId}`;
+          if (!bytes?.length) throw new OperationError("missing-media", `The document has no bytes for the image ${originalId}.`);
           const asset = data.deck.assets.find((a) => a.id === originalId)!;
           const image = await readImageFile(new File([bytes as Uint8Array<ArrayBuffer>], originalId), doc, { allowSvg: true });
-          if (!imageMatchesAsset(image, asset)) return `画像と文書内の寸法・形式が一致しません: ${originalId}`;
+          if (!imageMatchesAsset(image, asset))
+            throw new OperationError(
+              "invalid-image",
+              `The image ${originalId} does not have the size or the format that the document records.`,
+            );
           images[id] = bytes.slice();
         }
         if (!panel.isConnected) return;

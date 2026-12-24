@@ -1,18 +1,29 @@
-import { createDocumentEditor, getFontChoices, KeyTable, whenPersonIdle } from "@ptica/canvas";
+import { createDocumentEditor, failureText, getFontChoices, KeyTable, transactionError, whenPersonIdle } from "@ptica/canvas";
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
-import { type EditorChangeEvent, type EditorChangeSource, StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
+import { OperationError } from "@ptica/core/app-api";
+import {
+  type EditorChangeEvent,
+  type EditorChangeSource,
+  type FailureOptions,
+  StandardEditor,
+  type StandardEditorOptions,
+} from "@ptica/editor-ui";
 import type { Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { MirroredDocument, type ViewUpdate } from "@ptica/host-tools";
 import { prepareImportedTables } from "@ptica/renderer/adapter";
 import { base64 } from "./base64.ts";
 import { vscodeEditorUi } from "./editor-ui.ts";
+import { HOST_ADVICE, HOST_FAILURES } from "./host-failures.ts";
 import { imageMetadata, prepareImage } from "./mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "./mcp-view.ts";
 
 import {
   type DocumentPatch,
+  type ExportedFile,
+  type FailedOperation,
   type HostArgs,
   type HostCall,
+  type HostEvent,
   type HostMethod,
   type HostResult,
   hostResult,
@@ -182,19 +193,21 @@ function call<M extends HostMethod>(method: M, ...[args]: HostArgs<M> extends un
     post({ kind: "request", id, ...request, extensions: extensions.capabilities() });
   });
 }
-/**
- * Shows an error at the foot of the view: only its text, until the person closes it.
- * The page's box shows an error that comes before the editor.
- */
-function showError(error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error);
+/** Writes a failure to the log of the extension. An answer about the log itself would only fail again. */
+function writeLog(what: string, error: unknown): void {
+  const { error: message = "", code } = replyError(error);
+  call("log", { what, message, ...(code !== undefined && { code }) }).catch((reason: unknown) => console.error(what, error, reason));
+}
+/** Tells that `what` could not be done, in a notice, or in the box of the page before there is an editor. */
+function showFailure(what: string, error: unknown, options?: FailureOptions): void {
   if (ui) {
-    ui.notify({ kind: "error", text: message });
+    ui.showFailure(what, error, options);
     return;
   }
+  writeLog(what, error);
   const box = document.getElementById("error")!;
   const text = document.createElement("span");
-  text.textContent = message;
+  text.textContent = failureText(what, error, HOST_ADVICE);
   const close = document.createElement("button");
   close.type = "button";
   close.textContent = "閉じる";
@@ -233,7 +246,7 @@ function catchUp(): void {
   sync.snapshot = undefined;
   if (state) installRest(state);
   tellLost(mirror);
-  if (mirror.behind) void call("state").then(install).catch(showError);
+  if (mirror.behind) readState();
 }
 function show(mirror: MirroredDocument, { deck, operations }: ViewUpdate): void {
   // The canvas takes new images only when it opens a document.
@@ -252,8 +265,17 @@ function show(mirror: MirroredDocument, { deck, operations }: ViewUpdate): void 
 /** An edit that no longer fits the document after another change, such as one of a deleted shape, is left out. The person hears of it once. */
 function tellLost(mirror: MirroredDocument): void {
   if (!mirror.takeLost()) return;
-  showError("ほかの変更と重なったため、反映できなかった編集があります。");
+  showFailure("一部の編集を反映できませんでした", new OperationError("concurrent-edit", "An edit no longer fits the document."), {
+    advice: { "concurrent-edit": "ほかの変更と重なりました。文書を確かめて、足りない編集をやり直してください。" },
+  });
 }
+/** Asks the host for the whole document, when what the view has does not follow from its changes. */
+function readState(): void {
+  void call("state")
+    .then(install)
+    .catch((error: unknown) => showFailure(READ_FAILED, error));
+}
+const READ_FAILED = "文書を読み込めませんでした";
 function install(state: Snapshot): void {
   extensions.assertCapabilities(state.extensions);
   receiveImages(state.images);
@@ -282,12 +304,15 @@ function open(state: Snapshot): void {
     width: SLIDE_WIDTH,
     title: state.title,
     fitToViewport: true,
+    failureAdvice: HOST_ADVICE,
+    log: { write: writeLog, open: () => void call("showLog") },
     createEditor,
     viewStorage: {
       getItem: (key) => choices.get(key) ?? null,
       setItem: (key, value) => {
         choices.set(key, value);
-        void call("keepChoice", { key, value }).catch(showError);
+        // Only this view has the choice then, which costs the person nothing now.
+        void call("keepChoice", { key, value }).catch((error: unknown) => writeLog("Cannot keep a choice for the view", error));
       },
     },
     files: {
@@ -330,7 +355,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
         .then(async () => {
           await call("undo");
         })
-        .catch(showError);
+        .catch((error: unknown) => showFailure("元に戻せませんでした", error));
       return null;
     }
     override redo(): null {
@@ -339,7 +364,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
         .then(async () => {
           await call("redo");
         })
-        .catch(showError);
+        .catch((error: unknown) => showFailure("やり直せませんでした", error));
       return null;
     }
     override get canUndo(): boolean {
@@ -359,7 +384,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     receiving = true;
     try {
       const result = editor.transact({ operations: [...operations], origin: "external" });
-      if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
+      if (!result.ok) throw transactionError(result.errors);
     } finally {
       receiving = false;
     }
@@ -379,7 +404,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     // Changes with the same mergeKey, such as typing in one text, make one step of undo in the host. The host merges the
     // calls that it gets, and changes that wait for the same call go in it.
     if (sync.document.edited(event.operations, { mergeKey: event.mergeKey, images }))
-      sync.chain = sync.chain.then(sendEdit).catch(showError);
+      sync.chain = sync.chain.then(sendEdit).catch((error: unknown) => showFailure("編集を反映できませんでした", error));
   });
   return editor;
 }
@@ -422,7 +447,7 @@ async function sendEdit(): Promise<void> {
 }
 function installPatch(patch: DocumentPatch): void {
   if (!ui || !sync.document) {
-    void call("state").then(install).catch(showError);
+    readState();
     return;
   }
   receiveImages(patch.images);
@@ -509,12 +534,29 @@ function handle(request: ViewCall): Promise<unknown> {
   const handler = viewHandlers[request.method] as (args: unknown) => Promise<unknown>;
   return handler(request.args);
 }
+/** Tells of what the host could not do, with another try where the view can ask for one. */
+function hostFailed({ operation, message, code = "" }: Extract<HostEvent, { kind: "failure" }>): void {
+  const { what, next, advice, again } = HOST_FAILURES[operation];
+  showFailure(what, new OperationError(code, message), {
+    actions: again ? [{ label: "もう一度", run: () => void tryAgain(operation, again) }] : [],
+    ...((next || advice) && { advice: next ? { [code]: next } : advice! }),
+  });
+}
+async function tryAgain(operation: FailedOperation, method: "save" | "exportPptx" | "exportOther"): Promise<void> {
+  try {
+    const made = await afterEdits<boolean | ExportedFile | null>(() => call(method));
+    if (made && typeof made === "object") ui?.showExport(made);
+  } catch (error) {
+    const { error: message = "", code } = replyError(error);
+    hostFailed({ kind: "failure", operation, message, ...(code !== undefined && { code }) });
+  }
+}
 window.addEventListener("message", (event) => {
   let message: ReturnType<typeof viewReceives>;
   try {
     message = viewReceives(event.data);
   } catch (error) {
-    showError(error);
+    showFailure("文書の更新を受け取れませんでした", error, { advice: { "": "文書を開き直してください。" } });
     return;
   }
   if (!message) return;
@@ -524,6 +566,8 @@ window.addEventListener("message", (event) => {
     ui?.setFileState(message);
   } else if (message.kind === "save_refused") {
     ui?.saveRefused();
+  } else if (message.kind === "failure") {
+    hostFailed(message);
   } else if (message.kind === "exported") {
     ui?.showExport(message.made);
   } else if (message.kind === "toggle_key_list") {
@@ -554,4 +598,4 @@ void call("state")
     install(state);
     await call("ready");
   })
-  .catch(showError);
+  .catch((error: unknown) => showFailure(READ_FAILED, error));

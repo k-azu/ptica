@@ -28,7 +28,7 @@ function paste(target: Element, image = true) {
 }
 // The pasted bytes are not an image, so an insertion that takes the file fails to read it and tells why. That shows that
 // the paste reached the insertion of the canvas.
-const READ_ERROR = "Select a PNG, JPEG, GIF, or SVG image.";
+const READ_ERROR = "画像を貼り付けられませんでした。PNG、JPEG、GIF、SVG のどれかを選んでください。";
 const insertionFailed = () => vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: READ_ERROR }));
 const closeNotice = () => root.querySelector<HTMLButtonElement>(".pg-notice-close")!.click();
 /** Lets an insertion that a paste would have started read its file and fail. */

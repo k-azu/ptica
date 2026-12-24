@@ -5,6 +5,7 @@ import type { Comparison, ComparisonWords } from "./changes/change-source.ts";
 import type { CompareView } from "./changes/compare-view.ts";
 import type { DocumentData } from "./document-data.ts";
 import { icon } from "./editor-shell.ts";
+import type { ShowFailure } from "./failure.ts";
 
 /** The file has content that the unsaved edits do not know of, so a save would write over it. */
 export interface FileConflict {
@@ -39,7 +40,7 @@ interface FileConflictBarOptions {
   deck: () => Deck;
   /** The content of the file took the place of the edits. */
   taken: () => void;
-  failed: (what: string, error: unknown) => void;
+  failed: ShowFailure;
   /** The bar went with the focus in it. */
   leave: () => void;
 }
@@ -201,18 +202,18 @@ export class FileConflictBar {
       if (again) compare.update(this.#comparison(this.#file));
       else compare.open(this.#comparison(this.#file));
     } catch (error) {
-      if (reading === this.#reading) this.#options.failed("ファイルとの違いを表示", error);
+      if (reading === this.#reading) this.#options.failed("ファイルとの違いを表示できませんでした", error);
     }
   }
 
   async #take(): Promise<void> {
-    await this.#choose("ファイルの内容に", async (id) => {
+    await this.#choose("ファイルの内容にできませんでした", async (id) => {
       if (await this.#options.actions.take(id)) this.#options.taken();
     });
   }
 
   async #overwrite(): Promise<void> {
-    await this.#choose("保存", (id) => this.#options.actions.overwrite(id));
+    await this.#choose("文書を保存できませんでした", (id) => this.#options.actions.overwrite(id));
   }
 
   /** Runs a choice while the bar takes no other. */

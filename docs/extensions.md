@@ -313,7 +313,7 @@ const progressUi: EditorUiExtension = {
 
 - `id` is the ID of the element's extension when the part has `customElement`.
 - `customElement.version` is the data version that the panel edits. `createEditorSdk` throws when no registered extension has the element at this version.
-- `properties` fills the format panel when one of your elements is selected. `PropertyFields` builds fields that look like the rest of the panel. Its `onChange` runs after a field changes, unless a changed field fails its HTML validation or a number field holds no number. The format panel then tells the person why in a notice.
+- `properties` fills the format panel when one of your elements is selected. `PropertyFields` builds fields that look like the rest of the panel. Its `onChange` runs after a field changes, unless that field fails its HTML validation or is a number field without a number. The format panel then says why below the field and keeps what the person typed. For a check of your own, call `showFieldProblem(field, reason)`, and call it with `undefined` once the value is good. When something else fails, call `canvas.showFailure(what, error)`, which shows a notice.
 - `insert` adds a button to the toolbar.
 - `keys` adds the keys of your own tool to the key list. Let the tool match its key presses with a `KeyTable`, and give the list the keys of that table, so that both stay the same.
 

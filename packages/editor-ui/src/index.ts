@@ -22,6 +22,8 @@ export type {
   EditorUiMenuItem,
   EditorUiToolbarMenu,
 } from "./extensions.ts";
+// How the editor tells of a failure, and where its reason goes.
+export { type EditorLog, type FailureOptions, FILE_ADVICE } from "./failure.ts";
 // What a host tells the editor of a change to the file that the unsaved edits do not know of.
 export type { FileConflict, FileConflictActions, FileConflictChanges } from "./file-conflict.ts";
 // The parts with which a UI extension builds sections, fields, details and icons like those of the format panel.
@@ -40,6 +42,6 @@ export {
 export type { KeyListGroup, KeyListRow } from "./key-list.ts";
 // What a host tells the person at the foot of the editing area, in place of a notification of its own application.
 export type { EditorNotice, EditorNoticeAction } from "./notices.ts";
-export { detailsBlock, type FieldOptions, PropertyFields } from "./property-fields.ts";
+export { detailsBlock, type FieldOptions, PropertyFields, showFieldProblem } from "./property-fields.ts";
 export { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 export type { ViewStorage } from "./view-storage.ts";

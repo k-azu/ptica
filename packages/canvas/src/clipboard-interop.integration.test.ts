@@ -132,7 +132,7 @@ it("says that pasting elements needs a slide", () => {
   const { ui } = setup(createEmptyDeck());
   ui.clipboard.pasteElements(text);
   expect(ui.editor.deck.slides).toEqual([]);
-  expect(ui.view.layout.status.textContent).toBe("この操作にはスライドが必要です");
+  expect(ui.view.layout.status.textContent).toBe("「要素の貼り付け」ができませんでした。スライドを追加してから、もう一度試してください。");
 });
 it("キャンバスへ外部の文字とHTML表を1回でUndoできる要素として貼る", () => {
   const { ui, clipboard } = setup();
@@ -183,7 +183,7 @@ it("不正な結合・過剰な列・入れ子の表は部分的に変換しな�
     expect(parseClipboardTable(document, html, "t", frame)).toBeUndefined();
 });
 
-it("メニューコピーをホストへ委譲し、書き込み失敗時も内部貼り付けを保つ", async () => {
+it("gives a copy from the menu to the host, and still pastes it in the editor when the host fails to write it", async () => {
   const deck = {
     ...createEmptyDeck(),
     slides: [
@@ -209,7 +209,9 @@ it("メニューコピーをホストへ委譲し、書き込み失敗時も内�
   menu("コピー");
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(written).toEqual(["ホストへ"]);
-  expect(root.querySelector(".pg-status")!.textContent).toBe("アプリ内にはコピーしました。外部へのコピーに失敗しました: 書き込み拒否");
+  expect(root.querySelector(".pg-status")!.textContent).toBe(
+    "Ptica の中にはコピーしましたが、ほかのアプリへはコピーできませんでした。もう一度試してください。",
+  );
   menu("貼り付け");
   expect(ui.editor.deck.slides[0]!.elements).toHaveLength(2);
   ui.undo();

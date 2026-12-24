@@ -17,8 +17,8 @@ import { editSectionName } from "./sections.ts";
 // プレイグラウンドの画面。描画は @ptica/renderer に任せ、文書の変更はすべて Editor に Operation を渡して行う。
 // 選択・変形は interaction に任せ、イベントと画面の接続は利用側で行う。
 
-import { ContextMenu, canvasKeys, KeyTable, type MenuItem, type SlideCanvas } from "@ptica/canvas";
-import { addSlide, type Deck, type Operation } from "@ptica/core/app-api";
+import { ContextMenu, canvasKeys, editFailed, KeyTable, type MenuItem, type SlideCanvas } from "@ptica/canvas";
+import { addSlide, type Deck, type Operation, OperationError } from "@ptica/core/app-api";
 import { createSlideView, type SlideView } from "@ptica/renderer";
 import { onFontsChange } from "@ptica/renderer/engine";
 import { type EditorShell, slideName } from "./editor-shell.ts";
@@ -635,13 +635,17 @@ export class SlideListPanel {
     const section = this.canvas.editor.deck.sections?.find((s) => s.id === id);
     editSectionName(this._root, id ? "セクション名を変更" : "セクションを追加", section?.name ?? "新しいセクション", (name) => {
       const { deck } = this.canvas.editor;
-      if (id ? !deck.sections?.some((s) => s.id === id) : !deck.slides.some((s) => s.id === slideId))
-        return "文書が更新されました。名前の入力を閉じてやり直してください。";
-      const done = this.canvas.execute(
-        id ? renameSection(deck, id, name) : addSection(deck, `section-${crypto.randomUUID()}`, name, slideId!),
-        "セクションの変更",
-      );
-      return done ? undefined : "セクションを変更できませんでした";
+      try {
+        if (id ? !deck.sections?.some((s) => s.id === id) : !deck.slides.some((s) => s.id === slideId))
+          throw new OperationError("not-found", "The section or its first slide was removed while the dialog was open.");
+        return this.canvas.execute(
+          id ? renameSection(deck, id, name) : addSection(deck, `section-${crypto.randomUUID()}`, name, slideId!),
+          "セクションの変更",
+        );
+      } catch (error) {
+        this.canvas.showFailure(editFailed("セクションの変更"), error);
+        return false;
+      }
     });
   }
 

@@ -455,10 +455,10 @@ describe("pointer gestures", () => {
     const node = root.querySelector<HTMLElement>('.cx-element[data-element-id="t"]')!;
     pointer("pointerdown", node, 10);
     pointer("pointermove", node, 60);
-    vi.spyOn(editor, "accept").mockReturnValue({ ok: false, errors: [{ message: "Rejected by the host" }] } as never);
+    vi.spyOn(editor, "accept").mockReturnValue({ ok: false, errors: [{ code: "locked", message: "Rejected by the host" }] } as never);
     pointer("pointerup", node, 60);
     expect(canvas.state.gesture).toBeNull();
-    expect(canvas.view.layout.status.textContent).toBe("Rejected by the host");
+    expect(canvas.view.layout.status.textContent).toBe("ドラッグした変更を反映できませんでした。もう一度試してください。");
     expect(canvas.view.layout.status.hasAttribute("data-error")).toBe(true);
     expect([...root.querySelectorAll<HTMLElement>('[data-element-id="t"]')].filter((element) => element.style.translate)).toEqual([]);
   });

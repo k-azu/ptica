@@ -162,15 +162,19 @@ it("names the code of a document that it cannot show while text is composed", ()
   );
 });
 
-it("shows a paste or a structure change that fails on the status line, without throwing", () => {
-  const canvas = mount({}, true, { checkTransaction: () => [refusal] });
-  const status = () => canvas.view.layout.status.textContent;
+it("tells the host of a paste or a structure change that fails, without throwing", () => {
+  const onMessage = vi.fn();
+  const canvas = mount({ onMessage }, true, { checkTransaction: () => [refusal] });
+  const told = (what: string, code: string, message: string) =>
+    expect(onMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "error", text: expect.stringContaining(what), failure: { what, error: coded(code, message) } }),
+    );
   canvas.clipboard.pasteElements("text");
-  expect(status()).toBe("The clipboard does not contain Ptica elements.");
+  told("「要素の貼り付け」ができませんでした", "unsupported-format", "The clipboard does not contain Ptica elements.");
   canvas.clipboard.pasteSlides("text");
-  expect(status()).toBe("The clipboard does not contain Ptica slides.");
-  canvas.editStructure(() => [{ type: "deleteSlide", slideId: "s" }], { label: "delete" });
-  expect(status()).toBe("Refused.");
+  told("「スライドの貼り付け」ができませんでした", "unsupported-format", "The clipboard does not contain Ptica slides.");
+  canvas.editStructure(() => [{ type: "deleteSlide", slideId: "s" }], { label: "スライドの削除" });
+  told("「スライドの削除」ができませんでした", "test-refusal", "Refused.");
   expect(canvas.editor.deck.slides).toHaveLength(1);
 });
 

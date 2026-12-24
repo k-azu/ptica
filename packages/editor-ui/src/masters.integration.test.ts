@@ -124,7 +124,7 @@ it("画像が欠落した原本は一部だけ取り込まず、原本編集に�
   await vi.waitFor(() => expect(root.querySelector('[aria-label="取り込む: 標準マスター"]')).not.toBeNull());
   root.querySelector<HTMLInputElement>('[aria-label="取り込む: 標準マスター"]')!.click();
   button(root, "選択したマスターを取り込む").click();
-  await vi.waitFor(() => expect(root.querySelector(".pg-master-import [role=status]")!.textContent).toContain("画像データがありません"));
+  await vi.waitFor(() => expect(ui.notice?.text).toContain("この文書のマスターは取り込めませんでした"));
   button(root, "マスター編集に戻る").click();
   button(root, "変更を保存して終了").click();
   expect(ui.canvas.editor.deck).toEqual(before);
@@ -139,11 +139,11 @@ it("寸法違い・マスターなし・読み込み中のキャンセルでは�
   button(root, "マスター編集").click();
   button(root, "別のファイルから取り込む").click();
   button(root, "Pticaファイルを選ぶ").click();
-  await vi.waitFor(() => expect(root.querySelector(".pg-master-import [role=status]")!.textContent).toContain("寸法が異なる"));
+  await vi.waitFor(() => expect(ui.notice?.text).toContain("スライドの寸法が違います"));
   expect(button(root, "選択したマスターを取り込む").disabled).toBe(true);
   load.mockResolvedValueOnce({ deck: createEmptyDeck(), images: {} });
   button(root, "Pticaファイルを選ぶ").click();
-  await vi.waitFor(() => expect(root.querySelector(".pg-master-import [role=status]")!.textContent).toContain("マスターがありません"));
+  await vi.waitFor(() => expect(ui.notice?.text).toContain("マスターのある文書を選んでください"));
   let resolve!: (value: typeof data) => void;
   load.mockImplementationOnce(
     () =>
@@ -201,7 +201,9 @@ it("使用中・既定の原本は削除メニューを無効にし、理由を�
   const dialog = open(root);
   button(dialog, "マスターの操作").click();
   expect(button(dialog, "マスターを削除（配下のレイアウトを含む）").disabled).toBe(true);
-  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain("default layout");
+  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain(
+    "このマスターは削除できません。追加時の既定のレイアウトです。",
+  );
   button(dialog, "レイアウト: タイトル").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   expect(button(dialog, "追加時の既定に設定").disabled).toBe(true);
   expect(button(dialog, "レイアウトを削除").disabled).toBe(true);
@@ -413,7 +415,9 @@ it("refuses to delete a layout in use, and saves the masters on what others chan
     dialog = open(root);
   choose(dialog, "レイアウト: タイトル");
   originalAction(dialog, "選択した原本を削除");
-  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain("using this layout");
+  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain(
+    "このレイアウトは削除できません。使っているスライドがあります。",
+  );
   color(dialog, "#123456");
   const { masters, masterLayouts } = ui.canvas.editor.deck;
   const rename = <T extends { id: string }>(items: T[] = []) => items.map((item) => ({ ...item, name: "By others" }));
@@ -573,7 +577,11 @@ it("applies a layout chosen from a list opened before others changed the documen
   });
   const before = ui.canvas.editor.deck;
   choose(second, "適用: 標準 / タイトル");
-  expect(second.querySelector('[role="status"]')!.textContent).toBe("文書が更新されました。レイアウトの一覧を開き直してください。");
+  expect(ui.notice?.text).toBe("レイアウトを変更できませんでした。対象がなくなりました。選び直してから、もう一度試してください。");
+  // Outside of a modal dialog, nothing can be reached.
+  expect(second.querySelector(".pg-notice-error .pg-notice-close")).not.toBeNull();
+  second.close();
+  expect(root.querySelector(".pg-workspace .pg-notice-error")).not.toBeNull();
   expect(ui.canvas.editor.deck).toBe(before);
 });
 
@@ -653,4 +661,19 @@ describe("saves the masters when others changed what the person's work refers to
     others((deck) => setDefaultMasterLayout(deck, "l2"));
     expect(save()).toEqual([["m", "m2"], ["l", "l2"], "l2"]);
   });
+});
+
+it("tells of a failure in the editor of the masters above its dialog, and keeps it when the dialog closes", async () => {
+  const root = setup();
+  button(root, "マスター編集").click();
+  const dialog = root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
+  const data = new DataTransfer();
+  data.items.add(new File(["broken"], "clipboard.png", { type: "image/png" }));
+  dialog.querySelector(".pg-canvas")!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+  await vi.waitFor(() => expect(ui.notice?.text).toContain("画像を貼り付けられませんでした"));
+  expect(dialog.querySelectorAll(".pg-notice")).toHaveLength(1);
+  // Only a child of the dialog itself lies above all of it.
+  expect(dialog.querySelector(":scope > .pg-notices > .pg-notice-error")).not.toBeNull();
+  dialog.close();
+  expect(root.querySelector(".pg-workspace > .pg-notices > .pg-notice-error")).not.toBeNull();
 });

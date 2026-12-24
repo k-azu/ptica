@@ -26,6 +26,8 @@ export type { ClipboardContent } from "./clipboard.ts";
 export { ContextMenu, type MenuItem } from "./context-menu.ts";
 export type { CanvasDocumentCodec, CanvasDocumentData } from "./document-codec.ts";
 export { createDocumentEditor, type DocumentEditorOptions } from "./document-editor.ts";
+// What a person reads of a failure, for the parts of an editor around the canvas.
+export { editFailed, type FailureAdvice, failureAdvice, failureText, transactionError } from "./failure.ts";
 export { type FontChoice, type FontChoiceOptions, getFontChoices, queryLocalFontFamilies } from "./fonts.ts";
 export { imageMatchesAsset, readImageFile, readInsertableImage } from "./image-file.ts";
 export { type CanvasKeyName, canvasKeys, findKeys, type KeyPress, KeyTable, keyLabel, textKeys } from "./key-table.ts";

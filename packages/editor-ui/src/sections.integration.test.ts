@@ -147,7 +147,7 @@ it("changes nothing on cancel, and names a section on what others changed while 
   button(root, "このスライドからセクションを追加").click();
   ui.canvas.editor.transact({ operations: [{ type: "deleteSlide", slideId: "s1" }] });
   name(root, "次の章");
-  expect(root.querySelector('dialog.pg-section-name [role="status"]')!.textContent).toContain("文書が更新");
+  expect(ui.notice?.text).toBe("「セクションの変更」ができませんでした。対象がなくなりました。選び直してから、もう一度試してください。");
   expect(ui.canvas.editor.deck.sections).toHaveLength(1);
 });
 
@@ -157,7 +157,7 @@ it("asks for a section name without closing the dialog, then adds the section", 
   button(root, "このスライドからセクションを追加").click();
   const dialog = root.querySelector<HTMLDialogElement>("dialog.pg-section-name")!;
   name(root, " ");
-  expect(dialog.querySelector('[role="status"]')!.textContent).toBe("セクション名を入力してください");
+  expect(dialog.querySelector(".pg-field-problem")!.textContent).toBe("セクション名を入力してください");
   expect(dialog.open).toBe(true);
   name(root, "章");
   expect(dialog.isConnected).toBe(false);

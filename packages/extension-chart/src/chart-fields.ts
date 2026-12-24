@@ -90,7 +90,7 @@ function axisFields(
   // apart. The section heading names the axis on the screen.
   const name = (label: string) => `${heading}の${label}`;
   const input = (key: string, label: string, value: string | number | boolean, type: string) =>
-    fields.input(`${prefix}${key}`, name(label), value, type, { caption: label });
+    fields.input(`${prefix}${key}`, name(label), value, type, { caption: label, mayBeEmpty: type === "number" });
   if (title) input("Title", "軸ラベル", axis?.title ?? "", "text");
   input("Hidden", "軸を隠す", !!axis?.hidden, "checkbox");
   if (grid !== undefined) input("Grid", "目盛り線", axis?.gridlines ?? grid, "checkbox");

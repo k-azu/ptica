@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { type Deck, unitsBetween } from "@ptica/core/app-api";
+import { type Deck, OperationError, unitsBetween } from "@ptica/core/app-api";
 import type { CancellationToken, CustomDocument, CustomDocumentBackup, Uri } from "vscode";
 import { documentSdk } from "./extensions.ts";
 
@@ -43,7 +43,10 @@ export const MAX_DOCUMENT_FILE_BYTES = 100 * 1024 * 1024;
 export function checkFileSize(bytes: number, maxBytes = MAX_DOCUMENT_FILE_BYTES): void {
   const mib = 1024 * 1024;
   if (bytes > maxBytes)
-    throw new Error(`Document files must be at most ${maxBytes % mib ? `${maxBytes} bytes` : `${maxBytes / mib} MiB`}.`);
+    throw new OperationError(
+      "limit-exceeded",
+      `Document files must be at most ${maxBytes % mib ? `${maxBytes} bytes` : `${maxBytes / mib} MiB`}.`,
+    );
 }
 /** A .ptica archive of the data that the extension can open again. */
 export function encodeArchive(data: DocumentData, maxBytes = MAX_DOCUMENT_FILE_BYTES): Uint8Array {
@@ -190,7 +193,7 @@ export class SlideDocument implements CustomDocument {
   static async open(
     uri: Uri,
     storage: Storage,
-    options: { unsaved?: Unsaved | undefined; maxBytes?: number; report?: (message: string) => void } = {},
+    options: { unsaved?: Unsaved | undefined; maxBytes?: number; report?: (error: unknown) => void } = {},
   ): Promise<SlideDocument> {
     const { unsaved, maxBytes = MAX_DOCUMENT_FILE_BYTES } = options;
     let bytes: Uint8Array | undefined;
@@ -213,7 +216,7 @@ export class SlideDocument implements CustomDocument {
     } catch (error) {
       // VS Code passes a backup that cannot be read again at each open, so the file opens instead.
       if (!saved) throw failure;
-      options.report?.(`The unsaved edits could not be restored: ${error instanceof Error ? error.message : String(error)}`);
+      options.report?.(error);
       return create(saved);
     }
     // The file changed after the edits were kept, such as by a pull while VS Code was closed, so a save reports the change.
@@ -419,7 +422,7 @@ export class SlideDocument implements CustomDocument {
   }
   async saveAs(destination: Uri, token?: CancellationToken): Promise<void> {
     // VS Code opens files with the editor whatever the case of their names.
-    if (!destination.path.toLowerCase().endsWith(".ptica")) throw new Error("Save as a .ptica file.");
+    if (!destination.path.toLowerCase().endsWith(".ptica")) throw new OperationError("invalid-input", "Save as a .ptica file.");
     if (destination.toString() === this.uri.toString()) return this.save(token);
     await this.#serialize(async () => {
       this.#cancel(token);
@@ -437,7 +440,7 @@ export class SlideDocument implements CustomDocument {
       await this.#look();
       // A file that is gone has nothing to read, and the document stays as it is.
       if (this.#outside === null) return;
-      if (current !== this.#current) throw new Error("The document changed during reload. Retry.");
+      if (current !== this.#current) throw new OperationError("document-changed", "The document changed during reload. Retry.");
       this.#reread(this.#outside ?? this.#disk);
     });
   }

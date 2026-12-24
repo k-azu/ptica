@@ -1,6 +1,6 @@
 import type { CustomElement, JsonValue } from "@ptica/core";
 import { isSnapshot } from "@ptica/core/app-api";
-import { type EditorUiContext, PropertyFields } from "@ptica/editor-ui";
+import { type EditorUiContext, PropertyFields, showFieldProblem } from "@ptica/editor-ui";
 import { type VegaLiteData, validateVegaLite } from "./index.ts";
 
 /** 書式パネルのタブ。操作と表示状態を「グラフ」、パラメーターと仕様を組み込みのグラフと同じ「データ」に置く。 */
@@ -23,6 +23,10 @@ function specText(spec: VegaLiteData["spec"]): string {
   }
   return shownText;
 }
+
+/** What validateVegaLite refuses. */
+const INVALID_SPEC =
+  "Vega-Lite 6 の仕様に合っていません。データは values か datasets に入れてください。外部の URL、画像のマーク、乱数、現在の時刻は使えません。";
 
 /**
  * 書式パネルの他の節と同じ部品（PropertyFields）で組み立てる。説明の文章は置かず、
@@ -50,14 +54,6 @@ export const vegaLiteProperties = (
     parent.append(control);
     return control;
   };
-  const alert = (parent: HTMLElement) => {
-    const node = doc.createElement("p");
-    node.className = "pg-extension-error";
-    node.setAttribute("role", "alert");
-    node.hidden = true;
-    parent.append(node);
-    return node;
-  };
   /** The value of JSON text, or undefined for text that is not JSON. */
   const parse = (text: string): { value: JsonValue } | undefined => {
     try {
@@ -66,11 +62,7 @@ export const vegaLiteProperties = (
       return undefined;
     }
   };
-  const invalidJson = "JSON形式を確認してください。文字列は二重引用符で囲み、括弧やカンマを確認してください。";
-  const report = (status: HTMLElement, error?: unknown) => {
-    status.textContent = error instanceof Error ? error.message : error === undefined ? "" : String(error);
-    status.hidden = error === undefined;
-  };
+  const invalidJson = "JSON として読めません。文字列を二重引用符で囲み、括弧とカンマを確かめてください。";
 
   // グラフ: 操作モードの切り替えと、表示状態の保存・復元。
   const operate = new PropertyFields(chartTab, "操作");
@@ -95,18 +87,10 @@ export const vegaLiteProperties = (
   const save = button(row, "現在の状態を保存", () => {
     if (saving || !operating()) return;
     saving = true;
-    report(status);
     sync();
     void canvas
       .saveCustomState(element.id)
-      .then(
-        (ok) => {
-          if (!disposed && !ok) report(status, "保存できませんでした。画面下のメッセージを確認してください。");
-        },
-        (error: unknown) => {
-          if (!disposed) report(status, error);
-        },
-      )
+      .catch((error: unknown) => canvas.showFailure("グラフの表示状態を保存できませんでした", error))
       .finally(() => {
         if (disposed) return;
         saving = false;
@@ -119,7 +103,6 @@ export const vegaLiteProperties = (
     canvas.startCustomInteraction(element.id);
   });
   describe(reset, "未保存の操作を破棄し、最後に保存した表示に戻します");
-  const status = alert(state.parent);
   const sync = () => {
     const active = operating();
     const editable = canvas.canExecute("edit");
@@ -158,16 +141,16 @@ export const vegaLiteProperties = (
         rebuildOnChange: false,
       });
       field.setAttribute("aria-label", `保存するパラメーター ${param.name}`);
-      const error = alert(initial.parent);
-      /** Apply the typed value, and return the message to show when it cannot be applied. */
-      const apply = (): string | undefined => {
+      button(initial.parent, `${param.name}の初期値を適用`, () => {
         const parsed = parse(field.value);
-        if (!parsed) return invalidJson;
-        if (!canvas.executeCommand("vegaLite.setParameter", { elementId: element.id, name: param.name, value: parsed.value }))
-          return "初期値を更新できませんでした。画面下のメッセージを確認してください。";
-        return undefined;
-      };
-      button(initial.parent, `${param.name}の初期値を適用`, () => report(error, apply()));
+        showFieldProblem(field, parsed ? undefined : invalidJson);
+        if (parsed)
+          canvas.executeCommand(
+            "vegaLite.setParameter",
+            { elementId: element.id, name: param.name, value: parsed.value },
+            "グラフの初期値の変更",
+          );
+      });
     }
   }
   const advanced = new PropertyFields(dataTab, "仕様（JSON）");
@@ -181,26 +164,12 @@ export const vegaLiteProperties = (
   input.className = "pg-chart-data";
   describe(input, "データ・見た目・操作の定義を編集します。「仕様を適用」でグラフ全体を更新します");
   input.spellcheck = false;
-  const error = alert(advanced.parent);
-  /** Apply the typed specification, and return the message to show when it cannot be applied. */
-  const apply = (): string | undefined => {
-    const parsed = parse(input.value);
-    if (!parsed) return invalidJson;
-    const errors = validateVegaLite({ spec: parsed.value });
-    if (errors.length) return errors.join(" / ");
-    if (!canvas.executeCommand("vegaLite.update", { elementId: element.id, spec: parsed.value }))
-      return "仕様を更新できませんでした。画面下のメッセージを確認してください。";
-    return undefined;
-  };
   button(advanced.parent, "仕様を適用", () => {
-    const message = apply();
-    if (message !== undefined) input.setAttribute("aria-invalid", "true");
-    report(error, message);
+    const parsed = parse(input.value);
+    const problem = !parsed ? invalidJson : validateVegaLite({ spec: parsed.value }).length ? INVALID_SPEC : undefined;
+    showFieldProblem(input, problem);
+    if (parsed && !problem) canvas.executeCommand("vegaLite.update", { elementId: element.id, spec: parsed.value }, "グラフの仕様の変更");
   });
-  input.oninput = () => {
-    input.removeAttribute("aria-invalid");
-    report(error);
-  };
   sync();
   const unsubscribe = canvas.subscribe(sync);
   return () => {

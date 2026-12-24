@@ -12,6 +12,8 @@ export class DocumentTitle {
   readonly #doc: Document;
   // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
   readonly #rename: ((name: string) => Promise<string | void>) | undefined;
+  /** The text for a name that the host could not use. */
+  readonly #failed: (error: unknown) => string;
   #title: string;
   #revision = 0;
   #pending: string | undefined;
@@ -21,10 +23,16 @@ export class DocumentTitle {
   #blurPending = false;
   #timer: number | undefined;
   #disposed = false;
-  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
-  constructor(doc: Document, title: string, rename?: (name: string) => Promise<string | void>) {
+  constructor(
+    doc: Document,
+    title: string,
+    // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
+    rename: ((name: string) => Promise<string | void>) | undefined,
+    failed: (error: unknown) => string,
+  ) {
     this.#doc = doc;
     this.#rename = rename;
+    this.#failed = failed;
     this.#title = title;
     this.element = doc.createElement("div");
     this.element.className = "pg-document-title";
@@ -169,7 +177,7 @@ export class DocumentTitle {
         this.#close(focus);
       }
     } catch (error) {
-      if (revision === this.#revision && !this.#disposed) this.#showError(error instanceof Error ? error.message : String(error));
+      if (revision === this.#revision && !this.#disposed) this.#showError(this.#failed(error));
     } finally {
       if (revision === this.#revision) this.#clearPending();
     }

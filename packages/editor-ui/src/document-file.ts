@@ -4,8 +4,8 @@ import type { DocumentData } from "./document-data.ts";
 import { DocumentTitle } from "./document-title.ts";
 import { decorateButton, type EditorShell } from "./editor-shell.ts";
 import type { ExportedFile, PptxExport } from "./export-report.ts";
+import { FILE_ADVICE, type ShowFailure } from "./failure.ts";
 import type { FileConflictActions } from "./file-conflict.ts";
-import type { EditorNotice } from "./notices.ts";
 
 /** What an application around the editor does with files. Each part that it leaves out stays with the editor and the browser. */
 export interface FileTransfers {
@@ -53,7 +53,9 @@ interface DocumentFileOptions {
   /** The document as a .ptica file. */
   save(): Uint8Array;
   open(bytes: Uint8Array, title: string): Promise<void>;
-  notify(notice: EditorNotice): void;
+  failed: ShowFailure;
+  /** The text under the name that could not be used. */
+  renameFailed(error: unknown): string;
 }
 
 export class DocumentFile {
@@ -84,7 +86,7 @@ export class DocumentFile {
     if (files?.importPptx) item("PPTX を取り込む", () => files.importPptx!());
     menu.parentElement!.hidden = !menu.childElementCount;
     const rename = files ? files.rename && ((name: string) => files.rename!(name)) : async () => {};
-    this.#title = new DocumentTitle(this.#doc, options.title, rename);
+    this.#title = new DocumentTitle(this.#doc, options.title, rename, options.renameFailed);
     const save = this.#button("保存", () => void this.save());
     decorateButton(save, "save", "保存");
     this.#label = this.#doc.createElement("span");
@@ -146,7 +148,7 @@ export class DocumentFile {
         this.#saved = { deck, downloaded: true };
       }
     } catch (error) {
-      this.#fail(error);
+      this.#options.failed("文書を保存できませんでした", error, { actions: [{ label: "もう一度", run: () => void this.save() }] });
     } finally {
       this.#saving = false;
       if (!this.#disposed) this.update();
@@ -183,13 +185,14 @@ export class DocumentFile {
         .then((data) => {
           if (!this.#disposed) return this.#options.open(new Uint8Array(data), file.name.replace(/\.ptica$/i, ""));
         })
-        .catch((error) => this.#fail(error));
+        .catch((error) =>
+          this.#options.failed("文書を開けませんでした", error, {
+            advice: FILE_ADVICE,
+            actions: [{ label: "選び直す", run: () => this.#choose() }],
+          }),
+        );
     });
     input.click();
-  }
-
-  #fail(error: unknown): void {
-    if (!this.#disposed) this.#options.notify({ kind: "error", text: error instanceof Error ? error.message : String(error) });
   }
 
   #button(label: string, run: () => void): HTMLButtonElement {

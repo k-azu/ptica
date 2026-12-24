@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// A person reads why the editor UI did not do something in its Japanese, in a notice. A host that calls a public
+// A person reads why the editor UI did not take a value in its Japanese, below the field. A host that calls a public
 // method reads the code and the English message of the error it throws.
 import { type CustomElement, createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/core";
 import { addStandardMaster, Editor, ExtensionRegistry, JsonValue, OperationError } from "@ptica/core/app-api";
@@ -48,23 +48,35 @@ function commit(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-it("tells a person why the format panel did not apply an empty or out-of-range number, and shows the value again", async () => {
+it("says below a field of the format panel why its value cannot be taken, until the person corrects it", async () => {
   const { ui, root } = mount();
   ui.canvas.select(["rect"]);
   const before = ui.canvas.editor.deck;
-  const x = field(root, "位置X(cm)").value;
+  const problem = (label: string) => field(root, label).closest("label")!.querySelector('[role="alert"]')?.textContent;
   commit(field(root, "位置X(cm)"), "");
-  expect(ui.notice).toEqual({ kind: "error", text: "数値を入力してください" });
+  expect(problem("位置X(cm)")).toBe("数値を入力してください");
   commit(field(root, "回転(度)"), "999");
-  expect(ui.notice).toEqual({ kind: "error", text: "-360〜360 の範囲で入力してください" });
+  expect(problem("回転(度)")).toBe("-360〜360 の範囲で入力してください");
   commit(field(root, "横幅(cm)"), "0");
-  expect(ui.notice).toEqual({ kind: "error", text: "0.00001 以上の値を入力してください" });
+  expect(problem("横幅(cm)")).toBe("0.00001 以上の値を入力してください");
   expect(ui.canvas.editor.deck).toBe(before);
+  expect(ui.notice).toBeUndefined();
+
+  // Another field of the section applies its value, and the wrong ones stay as the person typed them.
+  commit(field(root, "位置Y(cm)"), "5");
   await frame();
-  expect([field(root, "位置X(cm)").value, field(root, "回転(度)").value]).toEqual([x, "0"]);
+  const { frame: moved } = ui.canvas.editor.deck.slides[0]!.elements[0]!;
+  expect(moved).toEqual({ ...before.slides[0]!.elements[0]!.frame, y: 1800000 });
+  expect([field(root, "位置X(cm)").value, field(root, "回転(度)").value]).toEqual(["", "999"]);
+  expect(problem("回転(度)")).toBe("-360〜360 の範囲で入力してください");
+
+  commit(field(root, "回転(度)"), "90");
+  await frame();
+  expect(ui.canvas.editor.deck.slides[0]!.elements[0]!.frame.rot).toBe(90 * 60000);
+  expect([problem("回転(度)"), problem("位置X(cm)")]).toEqual([undefined, "数値を入力してください"]);
 });
 
-it("tells a person why an extension's fields were not applied, without running its onChange", () => {
+it("says below a field of an extension why it was not applied, without running its onChange", () => {
   const changed = vi.fn();
   const sdk = createEditorSdk({
     id: "test:card",
@@ -91,10 +103,12 @@ it("tells a person why an extension's fields were not applied, without running i
   const { ui, root } = mount(sdk);
   ui.canvas.select(["card"]);
   commit(field(root, "Title"), "");
-  expect(ui.notice).toEqual({ kind: "error", text: "値を入力してください" });
+  const problem = (label: string) => field(root, label).closest("label")!.querySelector('[role="alert"]')?.textContent;
+  expect(problem("Title")).toBe("値を入力してください");
   commit(field(root, "Title"), "b");
+  expect(problem("Title")).toBeUndefined();
   commit(field(root, "Count"), "");
-  expect(ui.notice).toEqual({ kind: "error", text: "数値を入力してください" });
+  expect(problem("Count")).toBe("数値を入力してください");
   expect(changed).toHaveBeenCalledTimes(1);
 });
 
@@ -104,7 +118,7 @@ it("throws an English error with a code when a host reads a field that holds no 
   expect(() => fields.number("size")).toThrow(new OperationError("invalid-number", "The field size holds no number."));
 });
 
-it("shows the dialog's text for a master edited into more than one slide, from the code of the error", () => {
+it("tells of a master that was edited into more than one slide", () => {
   const editor = new Editor(createEmptyDeck());
   editor.transact({ operations: [{ type: "insertSlide", index: 0, slide: createSlide("s") }] });
   editor.transact({ operations: addStandardMaster(editor.deck, "m") });
@@ -112,10 +126,12 @@ it("shows the dialog's text for a master edited into more than one slide, from t
   const root = document.createElement("div");
   document.body.append(root);
   let child!: StandardEditor;
+  const failures: string[] = [];
   openMasterLibrary(root, {
     sdk,
     current: () => ({ deck: editor.deck, images: {}, slideId: "s", version: editor.version }),
     apply: () => true,
+    failed: (_what, error) => failures.push((error as OperationError).code),
     edit: (host, data) => {
       child = new StandardEditor(host, { ...data, sdk, designMode: true });
       editors.push(child);
@@ -125,5 +141,5 @@ it("shows the dialog's text for a master edited into more than one slide, from t
   child.canvas.editor.transact({ operations: [{ type: "insertSlide", index: 1, slide: createSlide("extra") }] });
   const dialog = root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
   [...dialog.querySelectorAll("button")].find((button) => button.textContent === "標準マスターを追加")!.click();
-  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toBe("マスターとレイアウトは、スライド1枚で編集してください。");
+  expect(failures).toEqual(["invalid-slide-count"]);
 });

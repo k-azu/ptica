@@ -1,8 +1,9 @@
 import { DEFAULT_MAX_DOCUMENT_BYTES } from "@ptica/document";
 import * as vscode from "vscode";
+import { tellFailure } from "./failures.ts";
 import { FileChangeReader, watchPattern } from "./file-change-reader.ts";
 import { askAboutConflict, documents, type OpenDocument } from "./open-documents.ts";
-import { showError } from "./show-error.ts";
+import type { FailedOperation } from "./protocol.ts";
 import {
   checkFileSize,
   type DocumentData,
@@ -46,7 +47,6 @@ const reloads = new WeakMap<SlideDocument, number>();
 export const reloadCount = (document: SlideDocument) => reloads.get(document) ?? 0;
 
 const fileName = (uri: vscode.Uri) => uri.path.split("/").pop();
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const notFound = (error: unknown) => error instanceof vscode.FileSystemError && error.code === "FileNotFound";
 const read = async (uri: vscode.Uri, limit = MAX_DOCUMENT_FILE_BYTES) => {
   checkFileSize((await vscode.workspace.fs.stat(uri)).size, limit);
@@ -157,12 +157,15 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
   };
   // The unsaved edits of documents whose save before a rename failed, by the URI that the rename gives them. They open
   // with the document at that URI once the file has moved there.
-  const carried = new Map<string, { unsaved: Unsaved; source: SlideDocument }>();
+  const carried = new Map<string, { unsaved: Unsaved; source: SlideDocument; failure: { error: unknown } | undefined }>();
   // A rename that failed leaves the file of its document in place, and the edits stay with that document. A rename
   // that changes only the case of a path counts as done, since the old path still finds the file where paths ignore
   // case. So does a file that cannot be checked, which keeps the edits.
   const renameFailed = async (target: string, source: SlideDocument) =>
     target.toLowerCase() !== source.uri.toString().toLowerCase() && (await storage.exists(source.uri).catch(() => false));
+
+  /** What failed while documents opened, until they have a view that tells of it. */
+  const opening = new WeakMap<SlideDocument, { operation: FailedOperation; error: unknown }[]>();
 
   const provider: vscode.CustomEditorProvider<SlideDocument> = {
     // VS Code takes each event by its kind: an edit with undo and redo, or a change of content. The API asks an editor to
@@ -173,6 +176,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
       carried.delete(uri.toString());
       const moved = entry && !(await renameFailed(uri.toString(), entry.source)) ? entry.unsaved : undefined;
       const backup = openContext.backupId ? parseBackupId(openContext.backupId) : undefined;
+      let unread: { error: unknown } | undefined;
       const document = await SlideDocument.open(uri, storage, {
         unsaved:
           moved ??
@@ -181,7 +185,9 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
             // A backup holds all images, up to the limit of archives.
             data: async () => decodeArchive(await read(vscode.Uri.parse(backup.file), DEFAULT_MAX_DOCUMENT_BYTES)),
           }),
-        report: (message) => showError(new Error(`${fileName(uri)}: ${message}`)),
+        report: (error) => {
+          unread = { error };
+        },
       });
       const model = host.createModel(document);
       document.onEdit = (edit, merged) => {
@@ -215,11 +221,19 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
             });
       };
       documents.set(uri.toString(), model);
+      opening.set(document, [
+        ...(unread ? [{ operation: "restore-edits" as const, error: unread.error }] : []),
+        // The view of the old path, which was told of it, is gone.
+        ...(moved && entry?.failure ? [{ operation: "save-before-rename" as const, error: entry.failure.error }] : []),
+      ]);
       offerCommands();
       return document;
     },
     resolveCustomEditor: async (document, panel) => {
-      await host.resolveEditor(documents.get(document.uri.toString())!, panel);
+      const model = documents.get(document.uri.toString())!;
+      await host.resolveEditor(model, panel);
+      for (const { operation, error } of opening.get(document) ?? []) tellFailure(operation, error, model);
+      opening.delete(document);
       // VS Code does not know of the unsaved edits that a renamed document opens with.
       compareLater(document);
     },
@@ -239,8 +253,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
           askAboutConflict(model);
           await tellHidden(model);
         } else if (!token.isCancellationRequested) {
-          // VS Code shows the reason of a save that the person asked for, but none of an autosave.
-          showError(new Error(`Cannot save ${fileName(document.uri)}: ${reason(error)}`));
+          tellFailure("save", error, model);
         }
         // VS Code keeps the document unsaved, as after any failure, and shows no message of its own for this error.
         throw new vscode.CancellationError();
@@ -248,16 +261,22 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
       host.postFileState(model);
     },
     saveCustomDocumentAs: async (document, target, token) => {
-      await host.settle(documents.get(document.uri.toString())!);
-      await document.saveAs(target, token);
+      const model = documents.get(document.uri.toString())!;
+      try {
+        await host.settle(model);
+        await document.saveAs(target, token);
+      } catch (error) {
+        if (!token.isCancellationRequested) tellFailure("save-as", error, model);
+        throw new vscode.CancellationError();
+      }
     },
     revertCustomDocument: async (document) => {
       reverting.add(document);
       try {
         await document.revert();
       } catch (error) {
-        // VS Code shows the document as saved whether the revert worked or not, so the reason is shown here.
-        showError(new Error(`Cannot revert ${fileName(document.uri)}: ${reason(error)}`));
+        // VS Code shows the document as saved whether the revert worked or not.
+        tellFailure("revert", error, documents.get(document.uri.toString()));
         throw error;
       } finally {
         reverting.delete(document);
@@ -296,6 +315,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
             for (const [key, model] of [...documents]) {
               if (key !== source && !key.startsWith(`${source}/`)) continue;
               const document = model.document;
+              let unsaved: { error: unknown } | undefined;
               try {
                 // A view that does not answer keeps its last input.
                 await host.settle(model).catch(() => {});
@@ -304,15 +324,19 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
                 host.postFileState(model);
               } catch (error) {
                 // The document at the new path has the conflict too, and its view tells of it.
-                if (!(error instanceof FileConflictError))
-                  showError(
-                    new Error(`Cannot save ${fileName(document.uri)} before the rename, so its edits stay unsaved: ${reason(error)}`),
-                  );
+                if (!(error instanceof FileConflictError)) {
+                  unsaved = { error };
+                  tellFailure("save-before-rename", error, model);
+                }
               }
               // Edits that could not be saved open with the document at its new path.
               for (const [target, entry] of carried) if (entry.source === document) carried.delete(target);
               if (document.isDirty)
-                carried.set(newUri.toString() + key.slice(source.length), { unsaved: document.unsaved(), source: document });
+                carried.set(newUri.toString() + key.slice(source.length), {
+                  unsaved: document.unsaved(),
+                  source: document,
+                  failure: unsaved,
+                });
             }
           }
         })(),
@@ -345,7 +369,7 @@ function watchFile(model: OpenDocument, host: SlideEditorHost): { changed(): voi
       return true;
     },
     (error) => {
-      if (!reported) showError(new Error(`Cannot read the changed file ${fileName(uri)}: ${reason(error)}`));
+      if (!reported) tellFailure("read-file", error, model);
       reported = true;
       finished();
     },

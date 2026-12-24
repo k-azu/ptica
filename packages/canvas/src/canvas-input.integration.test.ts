@@ -673,17 +673,21 @@ it("tells a person, instead of throwing, why an action that needs a slide or an 
   const { canvas, editor, root } = mount([], { onMessage });
   canvas.lockEditing(true);
   root.querySelector(".pg-canvas")!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true }));
-  expect(onMessage).toHaveBeenLastCalledWith({ kind: "error", text: "編集中の変換や AI の変更の確認を終えてください" });
+  const told = (text: string, code: string) =>
+    expect(onMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "error", text, failure: { what: expect.any(String), error: expect.objectContaining({ code }) } }),
+    );
+  told("画像を入れられませんでした。文字の変換や AI の変更の確認を終えてから、もう一度試してください。", "not-editable");
   canvas.lockEditing(false);
 
   editor.transact({ operations: ["A", "B"].map((slideId) => ({ type: "deleteSlide" as const, slideId })), origin: "user" });
   expect(canvas.state.slideId).toBeNull();
   canvas.clipboard.copyImage("slide");
-  await vi.waitFor(() => expect(onMessage).toHaveBeenLastCalledWith({ kind: "error", text: "コピーするスライドがありません" }));
+  await vi.waitFor(() => told("画像としてコピーできませんでした。スライドを追加してから、もう一度試してください。", "no-slide-to-copy"));
   expect(canvas.view.layout.status.textContent).toBe("");
 });
 
-it("shows the message of a failure on the status line where the host shows none, without the name of the error class", async () => {
+it("says on the status line, where the host shows no messages, what failed and what to do next", async () => {
   const extensions = new ExtensionRegistry({
     commands: [
       defineCommand({
@@ -703,12 +707,12 @@ it("shows the message of a failure on the status line where the host shows none,
   const status = () => canvas.view.layout.status.textContent;
 
   expect(canvas.executeCommand("test.edit", {})).toBe(false);
-  expect(status()).toBe("The chart to edit was removed.");
+  expect(status()).toBe("「拡張の編集」ができませんでした。対象がなくなりました。選び直してから、もう一度試してください。");
 
   const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
   Object.defineProperty(drop, "dataTransfer", { value: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })] } });
   root.querySelector(".pg-canvas")!.dispatchEvent(drop);
-  await vi.waitFor(() => expect(status()).toBe("Select a PNG, JPEG, GIF, or SVG image."));
+  await vi.waitFor(() => expect(status()).toBe("画像を入れられませんでした。PNG、JPEG、GIF、SVG のどれかを選んでください。"));
 });
 
 describe("what an undo or a redo shows", () => {

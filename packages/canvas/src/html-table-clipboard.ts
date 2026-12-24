@@ -11,7 +11,7 @@ import {
   type TableElement,
 } from "@ptica/core/engine";
 import { clipboardHtmlRoot, parseClipboardHtml } from "@ptica/text-editor";
-import { Refusal } from "./refusal.ts";
+import { Refusal } from "./failure.ts";
 
 /** HTML表の格子を明示してから作る。結合の重なりや上限超過は部分的に取り込まない。 */
 export function parseClipboardTable(

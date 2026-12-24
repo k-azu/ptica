@@ -103,23 +103,23 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     await sleep(6000);
     assert.ok(!(await texts()).includes("へんかん"), "what is not decided yet is not saved");
     assert.ok((await editable.textContent())?.includes("へんかん"), "the composition goes on");
-    assert.deepEqual(
-      (await vscodeMessages(browser)).filter((message) => message.includes("deck.ptica")),
-      [],
-    );
-    assert.equal(await frame.locator(".pg-notice[data-kind=error]").count(), 0);
+    const messages = async () => (await vscodeMessages(browser)).filter((message) => message.includes("deck.ptica"));
+    assert.deepEqual(await messages(), []);
+    assert.equal(await frame.locator(".pg-notice-error").count(), 0);
     await ime.send("Input.insertText", { text: "変換" });
     await until(async () => (await texts()).includes("before 変換"), "the composed text is saved once it is finished");
     await page.keyboard.press("Escape");
     await until(() => tab()?.isDirty === false, "VS Code shows the document as saved");
 
     // A save that fails is reported, and the next change saves again.
+    const failure = frame.locator(".pg-notice-error");
     await chmod(uri.fsPath, 0o444);
     await type("not writable");
     await until(
-      async () => (await vscodeMessages(browser)).some((message) => message.startsWith("Cannot save deck.ptica")),
+      async () => /文書を保存できませんでした。ファイルの権限/.test((await failure.textContent({ timeout: 100 }).catch(() => null)) ?? ""),
       "a save that failed by itself is reported",
     );
+    assert.deepEqual(await messages(), [], "VS Code tells of nothing that the editor tells of");
     assert.deepEqual([tab()?.isDirty, doc.isDirty], [true, true], "the edits stay unsaved");
     await chmod(uri.fsPath, 0o644);
     await type("writable again");

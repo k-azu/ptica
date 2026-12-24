@@ -27,6 +27,7 @@
     "ClipboardContent",
     "ContextMenu",
     "DocumentEditorOptions",
+    "FailureAdvice",
     "FontChoice",
     "FontChoiceOptions",
     "KeyPress",
@@ -40,6 +41,9 @@
     "ViewGuides",
     "canvasKeys",
     "createDocumentEditor",
+    "editFailed",
+    "failureAdvice",
+    "failureText",
     "findKeys",
     "getFontChoices",
     "imageMatchesAsset",
@@ -48,6 +52,7 @@
     "readImageFile",
     "readInsertableImage",
     "textKeys",
+    "transactionError",
     "whenPersonIdle"
   ],
   "@ptica/core": [
@@ -334,6 +339,7 @@
     "EditorChangeSource",
     "EditorExtension",
     "EditorFiles",
+    "EditorLog",
     "EditorNotice",
     "EditorNoticeAction",
     "EditorSdk",
@@ -345,6 +351,8 @@
     "EditorUiMenuItem",
     "EditorUiToolbarMenu",
     "ExportedFile",
+    "FILE_ADVICE",
+    "FailureOptions",
     "FieldOptions",
     "FileConflict",
     "FileConflictActions",
@@ -371,7 +379,8 @@
     "createEditorSdk",
     "detailsBlock",
     "iconButton",
-    "propertyIcon"
+    "propertyIcon",
+    "showFieldProblem"
   ],
   "@ptica/example-kpi": ["KPI_ID", "KpiData", "createKpi", "createKpiExtensions", "kpiExtension"],
   "@ptica/example-text-card": [
@@ -2069,6 +2078,7 @@
     "setDocument",
     "setFormatBrush",
     "showChange",
+    "showFailure",
     "showMessage",
     "shownDeck",
     "startCropping",
@@ -2131,6 +2141,7 @@
     "setFileState",
     "setFonts",
     "showExport",
+    "showFailure",
     "showInspectorTab",
     "showScope",
     "showSlideSettings",

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { OperationError } from "@ptica/extension-office/model";
 
 export interface SetupEntry {
   path: string;
@@ -28,8 +29,9 @@ export async function setupAI(root: string, bundle: Uint8Array, skill: string): 
   const jsonPath = ".mcp.json",
     tomlPath = ".codex/config.toml";
   const previous = await readOptional(join(root, jsonPath));
-  const json = previous === null ? {} : JSON.parse(previous.toString("utf8"));
-  if (!record(json) || (json.mcpServers !== undefined && !record(json.mcpServers))) throw new Error("Invalid .mcp.json format.");
+  const json = previous === null ? {} : readConfig(previous.toString("utf8"));
+  if (!record(json) || (json.mcpServers !== undefined && !record(json.mcpServers)))
+    throw new OperationError("invalid-mcp-config", "Invalid .mcp.json format.");
   const servers = (json.mcpServers ?? {}) as Record<string, unknown>;
   const existingConfig = Object.hasOwn(servers, "ptica") ? canonical(servers.ptica) : null;
   const desiredConfig = canonical(config);
@@ -147,6 +149,13 @@ function canonical(value: unknown): string {
           )
         : v;
   return JSON.stringify(sort(value));
+}
+function readConfig(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new OperationError("invalid-mcp-config", `Invalid .mcp.json format: ${(error as Error).message}`, { cause: error });
+  }
 }
 async function readState(root: string, warnings: string[]): Promise<SetupState> {
   const bytes = await readOptional(join(root, statePath));

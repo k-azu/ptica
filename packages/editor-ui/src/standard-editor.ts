@@ -12,6 +12,10 @@ import {
   type CanvasKeyName,
   createDocumentEditor,
   type DocumentEditorOptions,
+  editFailed,
+  type FailureAdvice,
+  failureAdvice,
+  failureText,
   imageMatchesAsset,
   type MenuItem,
   readImageFile,
@@ -45,6 +49,7 @@ import { decorateButton, EditorShell, icon } from "./editor-shell.ts";
 import { ExportMenu } from "./export-menu.ts";
 import type { ExportedFile } from "./export-report.ts";
 import type { EditorUiContext } from "./extensions.ts";
+import { EDITOR_ADVICE, type EditorLog, type FailureOptions, type ShowFailure } from "./failure.ts";
 import { type FileConflict, FileConflictBar } from "./file-conflict.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
@@ -111,6 +116,13 @@ export interface StandardEditorOptions
    * 端末のフォントを候補にするときは、ホストが取得して extendFontCatalog で足し、setFonts で渡す。
    */
   fonts?: FontCheckOptions;
+  /**
+   * Where the reasons of failures go, which the person does not read. A notice says in their language what could not be
+   * done and what to do next. Default: the console of the page.
+   */
+  log?: EditorLog;
+  /** What to do next, by the codes of the errors that the functions of the host throw. */
+  failureAdvice?: FailureAdvice;
 }
 const VIEW_GUIDES = "view-guides";
 
@@ -184,6 +196,8 @@ export class StandardEditor {
   private _openLayoutChange?: () => void;
   private _openMasters?: () => void;
   private _notices!: Notices;
+  /** The editor whose dialog holds this one, which shows the notices of both. */
+  private _parent: StandardEditor | undefined;
   /** The changes of agents, once the host connected them, and the comparison that shows one of them. */
   private _changes: AiChanges | undefined;
   private _compare: CompareView | undefined;
@@ -538,7 +552,10 @@ export class StandardEditor {
       ...this._sdk.canvasOptions(),
       ...options,
       editor: this._createDocumentEditor(options.deck),
-      onMessage: (message) => this.notify(message),
+      onMessage: ({ kind, text, failure, action }) => {
+        if (failure) this.showFailure(failure.what, failure.error, { ...(action && { actions: [action] }) });
+        else this.notify({ kind, text });
+      },
       images: createImageStore(options.images),
       contextMenu:
         options.contextMenu === false
@@ -579,7 +596,11 @@ export class StandardEditor {
       deck: () => this.canvas.editor.deck,
       save: () => this.save(),
       open: (bytes, title) => this.open(bytes, title),
-      notify: (notice) => this.notify(notice),
+      failed: this._failed,
+      renameFailed: (error) => {
+        this._log("文書の名前を変えられませんでした", error);
+        return failureText("この名前にできませんでした", error, ...this._advice);
+      },
     });
     const toolbar = shell.toolbar;
     for (const extension of this._sdk.ui) {
@@ -617,6 +638,7 @@ export class StandardEditor {
       transfers: options.files,
       fonts: () => this._fonts,
       notify: (notice) => this.notify(notice),
+      failed: this._failed,
       showDocument: () => this._compare?.close(),
     });
     if (!options.designMode) {
@@ -709,6 +731,7 @@ export class StandardEditor {
       renderBubble: () => this._renderBubble(),
       openLayoutChange: () => this._openLayoutChange?.(),
       openMasters: () => this._openMasters?.(),
+      failed: this._failed,
       ui: this._ui,
       uiExtensions: this._sdk.ui,
     });
@@ -720,8 +743,7 @@ export class StandardEditor {
       this._button(shell.actions, "発表", "", () => {
         if (this.canvas.state.busy) return;
         this.canvas.exitMode("text");
-        this._closePresentation?.();
-        this._closePresentation = present(this.canvas.editor.drawingDeck(), this.canvas.state.slideIndex, this.canvas.view.renderOptions());
+        this._present();
       });
       this._button(
         shell.menu(shell.actions, "発表の始め方", "chevronDown", { iconOnly: true }),
@@ -730,15 +752,7 @@ export class StandardEditor {
         () => {
           if (this.canvas.state.busy) return;
           this.canvas.exitMode("text");
-          this._closePresentation?.();
-          this._closePresentation = present(
-            this.canvas.editor.drawingDeck(),
-            this.canvas.state.slideIndex,
-            this.canvas.view.renderOptions(),
-            {
-              presenter: true,
-            },
-          );
+          this._present(true);
         },
       );
     }
@@ -798,7 +812,12 @@ export class StandardEditor {
     shell.design.append(this._format.element);
     shell.slidePanel.append(this._list.element);
     shell.workspace.prepend(this._canvasArea);
-    this._notices = new Notices(this._doc, () => (this._compare?.showing ? this._compare.focus() : this.canvas.focus()));
+    this._notices = new Notices(this._doc, () => {
+      const cover = this._cover();
+      if (cover) (cover.querySelector<HTMLElement>("button:not(:disabled)") ?? cover).focus();
+      else if (this._compare?.showing) this._compare.focus();
+      else this.canvas.focus();
+    });
     shell.workspace.append(this._bubble, this._notices.element);
     const overflowLabel = this._el("span", "pg-overflow-label");
     overflowLabel.textContent = "はみ出し";
@@ -822,8 +841,7 @@ export class StandardEditor {
             text: "ファイルの内容にしました。元に戻すと、編集していた内容に戻ります。",
             actions: [{ label: "元に戻す", run: () => this.canvas.undo() }],
           }),
-        failed: (what, error) =>
-          this.notify({ kind: "error", text: `${what}できませんでした。${error instanceof Error ? error.message : String(error)}` }),
+        failed: this._failed,
         leave: () => (this._compare?.showing ? this._compare.focus() : this.canvas.focus()),
       });
     root.replaceChildren(
@@ -860,7 +878,8 @@ export class StandardEditor {
       sdk: this._sdk,
       slideSize: () => this.canvas.editor.deck.slideSize,
       load: loadDocumentSource,
-      insert: (source, ids) => this.canvas.insertSlides(source, ids),
+      insert: (source, ids) => this._takesEdits("スライドを追加できませんでした") && this.canvas.insertSlides(source, ids),
+      failed: this._failed,
     });
     if (!options.designMode) {
       const designOptions = {
@@ -873,21 +892,24 @@ export class StandardEditor {
           slideIds: [...this.canvas.state.slides.ids],
           version: this.canvas.editor.version,
         }),
+        failed: this._failed,
         apply: (operations: Operation[], images: Record<string, Uint8Array> = {}) => {
+          if (!this._takesEdits(editFailed("マスター・レイアウトの変更"))) return false;
           Object.assign(this.canvas.images.store, images);
           if (this.canvas.execute(operations, "マスター・レイアウトの変更")) return true;
           for (const id of Object.keys(images)) delete this.canvas.images.store[id];
           return false;
         },
         insert: (layoutId: string, index: number) => {
+          if (!this._takesEdits("スライドを追加できませんでした")) return false;
           const before = this.canvas.editor.deck;
           this.canvas.editStructure(() => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, index, layoutId), {
             label: "レイアウトから追加",
           });
           return before !== this.canvas.editor.deck;
         },
-        edit: (host: HTMLElement, data: DocumentData, title: string) =>
-          new StandardEditor(host, {
+        edit: (host: HTMLElement, data: DocumentData, title: string) => {
+          const editor = new StandardEditor(host, {
             ...data,
             sdk: this._sdk,
             ...(options.toolbarInsertions ? { toolbarInsertions: options.toolbarInsertions } : {}),
@@ -895,7 +917,10 @@ export class StandardEditor {
             designMode: true,
             title,
             fitToViewport: true,
-          }),
+          });
+          editor._parent = this;
+          return editor;
+        },
       };
       this._openSlideLayout = (index) => {
         if (this.canvas.state.busy || this._compare?.showing) return;
@@ -958,7 +983,7 @@ export class StandardEditor {
           try {
             this.canvas.text.format(style, paragraph, anchor);
           } catch (error) {
-            this._fail(error);
+            this.showFailure(editFailed("文字の書式"), error);
           }
         },
       });
@@ -1063,6 +1088,8 @@ export class StandardEditor {
         if (this._history) this._history.undo.title = tooltip(this._doc, title ? `元に戻す：AI「${title}」` : "元に戻す", "undo");
       },
       notices: this._notices,
+      failed: this._failed,
+      log: (what, error) => this._log(what, error),
       compare,
       slides: () => this.canvas.editor.deck.slides,
       shownSlides: () => (compare.showing ? compare.visibleSlides : [this.canvas.state.slideId ?? ""]),
@@ -1094,11 +1121,78 @@ export class StandardEditor {
    * person closes it, and then what came meanwhile. A host uses this instead of a notification of its own application.
    */
   notify(notice: EditorNotice): void {
+    if (this._parent) {
+      this._parent.notify(notice);
+      return;
+    }
+    this._placeNotices();
     this._notices.show(notice);
   }
 
-  private _fail(error: unknown): void {
-    if (!this._disposed) this.notify({ kind: "error", text: error instanceof Error ? error.message : String(error) });
+  /**
+   * Tells the person that `what` could not be done, such as 「文書を開けませんでした」, and what to do next, which the code of the
+   * error decides. The error goes to the log.
+   */
+  showFailure(what: string, error: unknown, { actions = [], advice }: FailureOptions = {}): void {
+    if (this._disposed) return;
+    if (this._parent) {
+      this._parent.showFailure(what, error, { actions, ...(advice && { advice }) });
+      return;
+    }
+    this._log(what, error);
+    const tables = [...(advice ? [advice] : []), ...this._advice];
+    const open = this._options.log?.open?.bind(this._options.log);
+    const log = open && !failureAdvice(error, ...tables) ? [{ label: "詳しい記録", run: open }] : [];
+    this.notify({ kind: "error", text: failureText(what, error, ...tables), actions: [...actions, ...log] });
+  }
+  private readonly _failed: ShowFailure = (...failure) => this.showFailure(...failure);
+
+  private get _advice(): FailureAdvice[] {
+    const { failureAdvice } = this._options;
+    return [...(failureAdvice ? [failureAdvice] : []), EDITOR_ADVICE];
+  }
+
+  private _log(what: string, error: unknown): void {
+    const { log } = this._options;
+    if (log) log.write(what, error);
+    else console.error(what, error);
+  }
+
+  /** Whether the document takes edits now. Tells the person when it does not, as while an agent's change is compared. */
+  private _takesEdits(what: string): boolean {
+    if (this.canvas.canExecute("edit")) return true;
+    this.showFailure(what, new OperationError("not-editable", "The canvas cannot edit now: the host locked it or text is being composed."));
+    return false;
+  }
+
+  /** What lies over the whole editor, so that the person reaches nothing outside of it. */
+  private _cover(): HTMLElement | undefined {
+    return this._doc.querySelector<HTMLElement>(".pg-presentation") ?? [...this._root.querySelectorAll<HTMLElement>("dialog[open]")].at(-1);
+  }
+
+  /** Puts the notices into what covers the editor, and back once it is gone. */
+  private readonly _placeNotices = (): void => {
+    if (this._disposed) return;
+    const { element } = this._notices;
+    const cover = this._cover();
+    const place = cover ?? this._shell.workspace;
+    if (element.parentElement === place) return;
+    place.append(element);
+    // The close handlers of the dialog itself, which take it out of the page, ran before this one.
+    cover?.addEventListener("close", this._placeNotices, { once: true });
+  };
+
+  private _present(presenter = false): void {
+    this._closePresentation?.();
+    this._closePresentation = present(this.canvas.editor.drawingDeck(), this.canvas.state.slideIndex, this.canvas.view.renderOptions(), {
+      presenter,
+      windowBlocked: () =>
+        this.showFailure(
+          "聴衆用のウィンドウを開けませんでした",
+          new OperationError("popup-blocked", "The page may not open another window."),
+        ),
+      closed: this._placeNotices,
+    });
   }
 
   /** The notice on screen, or undefined when there is none. */

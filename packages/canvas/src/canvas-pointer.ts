@@ -16,11 +16,12 @@ import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleMode } from "./canvas-overlay.ts";
 import type { ConnectionSiteMark, SnapGuide } from "./canvas-preview.ts";
+import { Refusal, transactionError } from "./failure.ts";
 import { DRAG_LABELS, handleLabels } from "./labels.ts";
-import { failureText } from "./refusal.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
+const DRAG_FAILED = "ドラッグした変更を反映できませんでした";
 const SAFE_LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
 
 /** A move of elements. */
@@ -69,7 +70,7 @@ type PointerHost = Pick<
   | "hit"
   | "editable"
   | "render"
-  | "showMessage"
+  | "showFailure"
   | "gestureChanged"
   | "select"
   | "selectCells"
@@ -146,7 +147,10 @@ export class CanvasPointer {
     // The document comes from an LLM or an outside file, so do not open schemes such as javascript:.
     const scheme = URL.canParse(url) ? new URL(url).protocol : "";
     if (!SAFE_LINK_SCHEMES.has(scheme)) {
-      this._h.showMessage(`このリンクは開けません（http・https・mailto 以外）: ${url}`, "error");
+      this._h.showFailure(
+        "リンクを開けませんでした",
+        new Refusal("unsupported-link", `The link has another scheme than http, https and mailto: ${url}`),
+      );
       return;
     }
     this._h.doc.defaultView?.open(url, "_blank", "noopener,noreferrer");
@@ -161,11 +165,11 @@ export class CanvasPointer {
     try {
       const result = session.commit(this._point(e), !e.altKey, e.shiftKey);
       if (!result?.ok) this._h.render();
-      if (result && !result.ok) this._h.showMessage(result.errors.map((error) => error.message).join(" / "), "error");
+      if (result && !result.ok) this._h.showFailure(DRAG_FAILED, transactionError(result.errors));
     } catch (error) {
       session.cancel();
       this._h.render();
-      this._h.showMessage(failureText(error), "error");
+      this._h.showFailure(DRAG_FAILED, error);
     }
   }
 
@@ -403,7 +407,7 @@ export class CanvasPointer {
       }
     } catch (error) {
       this.onPointerCancel();
-      this._h.showMessage(failureText(error), "error");
+      this._h.showFailure(DRAG_FAILED, error);
     }
   }
 

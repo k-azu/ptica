@@ -559,9 +559,10 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
         owner: "editor",
         save: () => {},
         rename: async () => {
-          throw new Error("同名のファイルがあります");
+          throw Object.assign(new Error("A file with this name exists."), { code: "name-taken" });
         },
       },
+      failureAdvice: { "name-taken": "同名のファイルがあります。別の名前にしてください。" },
     });
     ui.setFileState({ dirty: true });
     (window as unknown as { renameUi: typeof ui }).renameUi = ui;
@@ -570,7 +571,10 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
   await host.getByRole("button", { name: "文書名を変更" }).click();
   await host.getByRole("textbox", { name: "文書名（拡張子を除く）" }).fill("重複");
   await host.getByRole("textbox", { name: "文書名（拡張子を除く）" }).press("Enter");
-  assert.equal(await host.locator(".pg-title-error").textContent(), "同名のファイルがあります");
+  assert.equal(
+    await host.locator(".pg-title-error").textContent(),
+    "この名前にできませんでした。同名のファイルがあります。別の名前にしてください。",
+  );
   assert.equal(await host.getByRole("textbox", { name: "文書名（拡張子を除く）" }).inputValue(), "重複");
   assert.equal(await host.locator(".pg-save-state").textContent(), "未保存");
 });

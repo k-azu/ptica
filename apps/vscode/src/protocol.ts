@@ -61,6 +61,25 @@ const DocumentPatch = Type.Object({
 });
 export type DocumentPatch = Static<typeof DocumentPatch>;
 const Conflict = Type.Object({ id: Type.Number() });
+/** What the extension host could not do. The view and VS Code's messages have a sentence for each. */
+const FailedOperation = Type.Union([
+  Type.Literal("save"),
+  Type.Literal("save-as"),
+  Type.Literal("save-before-rename"),
+  Type.Literal("revert"),
+  Type.Literal("read-file"),
+  Type.Literal("restore-edits"),
+  Type.Literal("export-pptx"),
+  Type.Literal("export"),
+  Type.Literal("open"),
+  Type.Literal("create"),
+  Type.Literal("create-project"),
+  Type.Literal("import-pptx"),
+  Type.Literal("set-up-ai"),
+  Type.Literal("connect-ai"),
+  Type.Literal("message"),
+]);
+export type FailedOperation = Static<typeof FailedOperation>;
 /** The requests that the view sends and the extension host handles. */
 export const hostMethods = {
   state: method(None, Snapshot),
@@ -72,6 +91,11 @@ export const hostMethods = {
   ),
   undo: method(None, Done),
   redo: method(None, Done),
+  /** Saves the document. False when nothing was saved, which the host tells of itself. */
+  save: method(None, Type.Boolean()),
+  /** Writes what a person does not read about a failure to the log of the extension. */
+  log: method(Type.Object({ what: Type.String(), message: Type.String(), code: Type.Optional(Type.String()) }), Done),
+  showLog: method(None, Done),
   /** Saves a file that the view made. False when the person canceled. */
   download: method(Type.Object({ data: Bytes, name: Type.String() }), Type.Boolean()),
   loadDocumentSource: method(None, Type.Union([Type.Object({ deck: Opaque<StoredDeck>(), images: Images }), Type.Null()])),
@@ -133,6 +157,8 @@ const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("file_state"), ...FileState }),
   /** A save wrote nothing, since the file has content that the edits do not know of. */
   Type.Object({ kind: Type.Literal("save_refused") }),
+  /** An operation failed that the view did not ask for, or whose answer does not tell of it. */
+  Type.Object({ kind: Type.Literal("failure"), operation: FailedOperation, message: Type.String(), code: Type.Optional(Type.String()) }),
   /** A command of VS Code wrote a file. */
   Type.Object({ kind: Type.Literal("exported"), made: ExportedFile }),
   /** The command that shows the keys, whose own key the person can change. */
@@ -236,9 +262,12 @@ export function viewError(code: string, message: string): Error & { code: string
   return Object.assign(new Error(message), { code });
 }
 
+/** VS Code gives an error of a file that it has no code for as Unknown, with the code of the system in the message. */
+const SYSTEM_CODE = /\b(?:EACCES|EBUSY|ENOSPC|EROFS)\b/;
 /** The error part of a reply: the message without the error type, such as "Error:", and the code if the error has one. */
 export function replyError(error: unknown): Pick<Reply, "error" | "code"> {
   if (!(error instanceof Error)) return { error: String(error) };
   const { code } = error instanceof ToolError ? error.body : (error as Error & { code?: unknown });
-  return { error: error.message, ...(typeof code === "string" ? { code } : {}) };
+  const known = code === "Unknown" ? (SYSTEM_CODE.exec(error.message)?.[0] ?? code) : code;
+  return { error: error.message, ...(typeof known === "string" ? { code: known } : {}) };
 }

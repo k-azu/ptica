@@ -28,7 +28,7 @@ import {
 } from "./icon-controls.ts";
 import { decoratePropertyControls } from "./property-controls.ts";
 import type { ApplyEdit } from "./property-edit.ts";
-import { PropertyFields } from "./property-fields.ts";
+import { fieldProblem, PropertyFields, showFieldProblem } from "./property-fields.ts";
 import { fillEdit, lineEdit, lineFields } from "./shape-properties.ts";
 import { OPAQUE } from "./units.ts";
 
@@ -246,8 +246,9 @@ export function renderSelectionBubble(bubble: HTMLElement, context: SelectionBub
     size.title = "文字の大きさ(pt)";
     size.setAttribute("aria-label", "文字の大きさ(pt)");
     size.addEventListener("change", () => {
-      const value = Number(size.value);
-      if (size.value.trim() && Number.isFinite(value) && size.checkValidity()) context.formatText({ size: Math.round(value * 100) });
+      const problem = fieldProblem(size);
+      showFieldProblem(size, problem);
+      if (problem === undefined) context.formatText({ size: Math.round(Number(size.value) * 100) });
     });
     size.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.isComposing) size.blur();

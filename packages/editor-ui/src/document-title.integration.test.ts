@@ -3,12 +3,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { DocumentTitle } from "./document-title.ts";
 
 const titles: DocumentTitle[] = [];
+const failed = (error: unknown) => `この名前にできませんでした。${(error as Error).message}`;
 afterEach(() => {
   for (const title of titles.splice(0)) title.dispose();
   document.body.replaceChildren();
 });
 function mount(rename = vi.fn(async (name: string) => name)) {
-  const title = new DocumentTitle(document, "資料", rename);
+  const title = new DocumentTitle(document, "資料", rename, failed);
   titles.push(title);
   const next = document.createElement("button");
   next.textContent = "次の操作";
@@ -18,7 +19,7 @@ function mount(rename = vi.fn(async (name: string) => name)) {
 }
 
 it("ホストが名前変更を提供しない場合は表示だけにする", () => {
-  const title = new DocumentTitle(document, "資料");
+  const title = new DocumentTitle(document, "資料", undefined, failed);
   titles.push(title);
   expect(title.button.disabled).toBe(true);
   expect(title.input.hidden).toBe(true);
@@ -30,7 +31,7 @@ it("同名の状態通知で入力を消さず、遅れた改名応答で外部�
   const pending = new Promise<string>((done) => {
     resolve = done;
   });
-  const title = new DocumentTitle(document, "資料", () => pending);
+  const title = new DocumentTitle(document, "資料", () => pending, failed);
   titles.push(title);
   document.body.append(title.element);
   title.button.click();
@@ -89,7 +90,7 @@ it("クリック先の操作より先に改名を開始しない", async () => {
   expect(rename).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(rename).toHaveBeenCalledOnce());
 });
-it("失敗した入力を残し、修正して再試行できる", async () => {
+it("keeps a name that the host could not use, and says so below it until the person corrects it", async () => {
   const rename = vi.fn(async (name: string) => {
     if (name === "重複") throw new Error("同名です");
     return name;
@@ -98,6 +99,7 @@ it("失敗した入力を残し、修正して再試行できる", async () => {
   title.input.value = "重複";
   next.focus();
   await vi.waitFor(() => expect(title.error.hidden).toBe(false));
+  expect(title.error.textContent).toContain("この名前にできませんでした");
   expect(title.input.value).toBe("重複");
   expect(title.input.hidden).toBe(false);
   expect(title.input.getAttribute("aria-invalid")).toBe("true");

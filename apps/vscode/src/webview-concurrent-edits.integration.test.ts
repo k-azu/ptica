@@ -139,7 +139,7 @@ it("says once that an edit lost its shape, and keeps the edits of others", async
   await settle();
   expect(host.text("a")).toBeUndefined();
   expect(shape("a")).toBeNull();
-  expect(errors()).toBe("ほかの変更と重なったため、反映できなかった編集があります。");
+  expect(errors()).toBe("一部の編集を反映できませんでした。ほかの変更と重なりました。文書を確かめて、足りない編集をやり直してください。");
   const version = host.session.editor.version;
   edit("b");
   type("!");
@@ -237,7 +237,12 @@ it("shows a change that waited for a composition which made the text that it cha
 
 it("drops an edit that the host does not take, and keeps the one after it", async () => {
   const propose = host.session.editor.propose.bind(host.session.editor);
-  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({ ...propose(input), preview: null, operations: null }));
+  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({
+    ...propose(input),
+    preview: null,
+    operations: null,
+    errors: [{ severity: "error", code: "invalid-operation", message: "Invalid operation.", path: [] }],
+  }));
   edit("a");
   type("1");
   document.dispatchEvent(new Event("selectionchange"));
@@ -250,20 +255,25 @@ it("drops an edit that the host does not take, and keeps the one after it", asyn
 
 it("keeps the reason why an edit was refused in view when the person drags as it arrives", async () => {
   const propose = host.session.editor.propose.bind(host.session.editor);
-  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({ ...propose(input), preview: null, operations: null }));
+  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({
+    ...propose(input),
+    preview: null,
+    operations: null,
+    errors: [{ severity: "error", code: "invalid-operation", message: "Invalid operation.", path: [] }],
+  }));
   edit("a");
   type("1");
   editable()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   pointer("pointerdown", shape("b"), 10);
   pointer("pointermove", shape("b"), 60);
   await settle();
-  expect(errors()).toBe("Invalid operation.");
+  expect(errors()).toBe("編集を反映できませんでした。もう一度試してください。");
   // The document that came with the refusal shows only now.
   pointer("pointerup", shape("b"), 60);
   await settle();
   expect(shown("a")).toBe("Hello");
   expect(host.frameX("b")).toBeGreaterThan(0);
-  expect(errors()).toBe("Invalid operation.");
+  expect(errors()).toBe("編集を反映できませんでした。もう一度試してください。");
 });
 
 it("lands an agent's write while the person types elsewhere, and one undo removes it alone", async () => {
@@ -305,7 +315,12 @@ it("holds an agent's write until a composition ends, and then refuses it where t
 
 it("shows the document of the host after a refusal that arrives while the person composes text on top of the refused edit", async () => {
   const propose = host.session.editor.propose.bind(host.session.editor);
-  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({ ...propose(input), preview: null, operations: null }));
+  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({
+    ...propose(input),
+    preview: null,
+    operations: null,
+    errors: [{ severity: "error", code: "invalid-operation", message: "Invalid operation.", path: [] }],
+  }));
   edit("a");
   type("1");
   editable()!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
@@ -315,7 +330,7 @@ it("shows the document of the host after a refusal that arrives while the person
   // The person goes on with the text that the view shows, so the words of the refused edit go to the host again.
   expect(host.text("a")).toBe("Hello1変換");
   expect(shown("a")).toBe("Hello1変換");
-  expect(errors()).toBe("Invalid operation.");
+  expect(errors()).toBe("編集を反映できませんでした。もう一度試してください。");
   await host.commit([setText("b", "By the agent")]);
   await settle();
   expect([shown("a"), shown("b")]).toEqual(["Hello1変換", "By the agent"]);

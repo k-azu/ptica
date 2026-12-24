@@ -236,7 +236,15 @@ export interface CanvasOutputApi {
 /** What the canvas tells the person, such as why an edit was refused. */
 export interface CanvasMessage {
   kind: "info" | "error";
+  /** Of a failure: what could not be done, and what to do next. */
   text: string;
+  /**
+   * What the text of a failure is made of, for a host with a text of its own and for a log: what could not be done, and
+   * the error, with its code and its English message.
+   */
+  failure?: { what: string; error: unknown };
+  /** What the person can do about a failure at once, such as choosing another file. */
+  action?: { label: string; run: () => void };
 }
 
 /** What a drawing tool gets while it has the input (see SlideCanvas.startDrawing). */
