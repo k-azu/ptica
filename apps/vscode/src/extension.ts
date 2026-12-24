@@ -668,6 +668,25 @@ const hostHandlers: {
     await vscode.commands.executeCommand("undo");
     return true;
   },
+  fileContent: async ({ document: { conflict } }, { id }) => {
+    const file = conflict?.id === id ? conflict.file : undefined;
+    return file ? { deck: stored(file.deck), images: file.images } : null;
+  },
+  takeFile: async (model, { id }) => {
+    const taken = await model.document.takeFile(id);
+    postFileState(model);
+    // VS Code counts the edit as unsaved until a save, which finds the content in the file already and writes nothing.
+    if (taken) await saveThroughVsCode(model.document);
+    return taken;
+  },
+  overwriteFile: async ({ document }, { id }) => {
+    document.allowOverwrite(id);
+    try {
+      return await saveThroughVsCode(document);
+    } finally {
+      document.allowOverwrite(undefined);
+    }
+  },
 };
 /** Where to write a file of another format: beside the document, unless the person or the command names another place. */
 async function exportTarget(model: OpenDocument, extension: string, output?: vscode.Uri): Promise<vscode.Uri | undefined> {

@@ -4,6 +4,7 @@ import type { DocumentData } from "./document-data.ts";
 import { DocumentTitle } from "./document-title.ts";
 import { decorateButton, type EditorShell } from "./editor-shell.ts";
 import type { ExportedFile, PptxExport } from "./export-report.ts";
+import type { FileConflictActions } from "./file-conflict.ts";
 import type { EditorNotice } from "./notices.ts";
 
 /** What an application around the editor does with files. Each part that it leaves out stays with the editor and the browser. */
@@ -24,6 +25,8 @@ export interface FileTransfers {
  */
 export interface ApplicationFiles extends FileTransfers {
   readonly owner: "application";
+  /** Lets the person choose what to do about a change to the file from elsewhere, which setFileState tells of. */
+  readonly conflict?: FileConflictActions;
 }
 
 /** The header shows the name, the save state, the undo history and the file commands, and the application carries them out. */

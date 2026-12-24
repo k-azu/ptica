@@ -40,6 +40,14 @@ export async function findFrame(browser: Browser, accepts: (frame: Frame) => Pro
   return found!;
 }
 
+/** The messages that VS Code itself shows, beside the views of the extension. */
+export const vscodeMessages = async (browser: Browser): Promise<string[]> => {
+  const pages = browser.contexts().flatMap((context) => context.pages());
+  return (
+    await Promise.all(pages.map((page) => page.locator(".notifications-toasts .notification-list-item-message").allTextContents()))
+  ).flat();
+};
+
 export const hasElement = (selector: string) => async (frame: Frame) => (await frame.locator(selector).count()) > 0;
 
 /** Wait until the visible slide editor of the document with the title takes input, and return its frame. */

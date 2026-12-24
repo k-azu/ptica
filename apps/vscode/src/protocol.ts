@@ -28,12 +28,22 @@ const method = <A extends TSchema, R extends TSchema>(args: A, result: R) => ({ 
 
 /** A version of the document, in the stored form, with the images that the receiver does not have yet. */
 const DocumentState = { deck: Opaque<StoredDeck>(), version: Type.Number(), images: Images };
-const Snapshot = Type.Object({
-  ...DocumentState,
-  extensions: Capabilities,
+/** What the tab and the view show of the file. */
+const FileState = {
   title: Type.String(),
   dirty: Type.Boolean(),
-});
+  /** The file has content that the unsaved edits do not know of. Null when it has none. */
+  conflict: Type.Union([
+    Type.Object({
+      id: Type.Number(),
+      readable: Type.Boolean(),
+      changes: Type.Optional(Type.Object({ slides: Type.Array(Type.Number()), removed: Type.Number(), rest: Type.Boolean() })),
+    }),
+    Type.Null(),
+  ]),
+};
+export type FileState = Static<ReturnType<typeof Type.Object<typeof FileState>>>;
+const Snapshot = Type.Object({ ...DocumentState, ...FileState, extensions: Capabilities });
 export type Snapshot = Static<typeof Snapshot>;
 /** The document that went into a PPTX, without its images, and what the file does not reproduce, by position in it. */
 const PptxExport = Type.Object({ deck: Opaque<StoredDeck>(), diagnostics: Type.Array(Opaque<Diagnostic>()) });
@@ -50,6 +60,7 @@ const DocumentPatch = Type.Object({
   restores: Type.Optional(Type.Boolean()),
 });
 export type DocumentPatch = Static<typeof DocumentPatch>;
+const Conflict = Type.Object({ id: Type.Number() });
 /** The requests that the view sends and the extension host handles. */
 export const hostMethods = {
   state: method(None, Snapshot),
@@ -75,6 +86,12 @@ export const hostMethods = {
   /** Historical snapshots of one change. Null when there is none. */
   compareChange: method(Type.Object({ id: Type.String() }), Type.Union([Opaque<ChangeComparison>(), Type.Null()])),
   undoLatest: method(Type.Object({ version: Type.Integer() }), Type.Boolean()),
+  /** The document in the file, for the conflict with an ID. Null when the file has other content by now. */
+  fileContent: method(Conflict, Type.Union([Type.Object({ deck: Opaque<StoredDeck>(), images: Images }), Type.Null()])),
+  /** Takes the content of the file as an edit. False when the file has other content by now. */
+  takeFile: method(Conflict, Type.Boolean()),
+  /** Saves over the content of the file. False when nothing was saved. */
+  overwriteFile: method(Conflict, Type.Boolean()),
 };
 
 const ImageInfo = { mimeType: Type.Unsafe<ImageAsset["mimeType"]>(Type.String()), pixelWidth: Type.Number(), pixelHeight: Type.Number() };
@@ -112,7 +129,9 @@ export const viewMethods = {
 const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("state"), state: Snapshot }),
   Type.Object({ kind: Type.Literal("patch"), patch: DocumentPatch }),
-  Type.Object({ kind: Type.Literal("file_state"), title: Type.String(), dirty: Type.Boolean() }),
+  Type.Object({ kind: Type.Literal("file_state"), ...FileState }),
+  /** A save wrote nothing, since the file has content that the edits do not know of. */
+  Type.Object({ kind: Type.Literal("save_refused") }),
   /** A command of VS Code wrote a file. */
   Type.Object({ kind: Type.Literal("exported"), made: ExportedFile }),
   /** The command that shows the keys, whose own key the person can change. */

@@ -62,6 +62,7 @@ it("runs a timer only while a document from the host waits for a composition to 
     extensions,
     title: "deck.ptica",
     dirty: false,
+    conflict: null,
   });
   await reply("state", (request) => {
     extensions = request.extensions;

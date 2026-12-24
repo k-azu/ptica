@@ -1,13 +1,14 @@
 import { DEFAULT_MAX_DOCUMENT_BYTES } from "@ptica/document";
 import * as vscode from "vscode";
 import { FileChangeReader, watchPattern } from "./file-change-reader.ts";
-import { documents, type OpenDocument } from "./open-documents.ts";
+import { askAboutConflict, documents, type OpenDocument } from "./open-documents.ts";
 import type { ViewResult } from "./protocol.ts";
 import { showError } from "./show-error.ts";
 import {
   checkFileSize,
   type DocumentData,
   decodeArchive,
+  FileConflictError,
   MAX_DOCUMENT_FILE_BYTES,
   parseBackupId,
   SlideDocument,
@@ -67,10 +68,28 @@ const storage: Storage = {
 
 /**
  * Save a document through VS Code, which then moves its save point. VS Code reports a failure when another editor of the
- * file saves nothing, so the document is saved when it has no unsaved edits.
+ * file saves nothing, so the document is saved when it has no unsaved edits. A save that the view asks about saves nothing.
  */
 export async function saveThroughVsCode(document: SlideDocument): Promise<boolean> {
-  return Boolean(await vscode.workspace.save(document.uri)) || !document.isDirty;
+  const saved = await vscode.workspace.save(document.uri).then(undefined, (error: unknown) => {
+    if (document.conflict) return undefined;
+    throw error;
+  });
+  return Boolean(saved) || !document.isDirty;
+}
+
+/** Tells of a refused save where no view of the document can ask, since another tab covers it. Once for each content of the file. */
+const told = new WeakMap<SlideDocument, number>();
+async function tellHidden({ document, panels }: OpenDocument): Promise<void> {
+  const id = document.conflict?.id;
+  if (id === undefined || told.get(document) === id || [...panels].some((panel) => panel.visible)) return;
+  told.set(document, id);
+  const show = "Show Document";
+  void vscode.window
+    .showWarningMessage(`${fileName(document.uri)} is not saved, because its file changed in another place.`, show)
+    .then((action) => {
+      if (action === show) [...panels][0]?.reveal();
+    });
 }
 
 /** Register the editor of .ptica documents. */
@@ -189,8 +208,16 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
     },
     saveCustomDocument: async (document, token) => {
       const model = documents.get(document.uri.toString())!;
-      await flush(model);
-      await document.save(token);
+      try {
+        await flush(model);
+        await document.save(token);
+      } catch (error) {
+        if (!(error instanceof FileConflictError)) throw error;
+        askAboutConflict(model);
+        await tellHidden(model);
+        // VS Code keeps the document unsaved, as after any failure, and shows no message of its own for this error.
+        throw new vscode.CancellationError();
+      }
       host.postFileState(model);
     },
     saveCustomDocumentAs: async (document, target, token) => {
@@ -247,9 +274,11 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
                 if (document.isDirty) await document.save();
                 host.postFileState(model);
               } catch (error) {
-                showError(
-                  new Error(`Cannot save ${fileName(document.uri)} before the rename, so its edits stay unsaved: ${reason(error)}`),
-                );
+                // The document at the new path has the conflict too, and its view tells of it.
+                if (!(error instanceof FileConflictError))
+                  showError(
+                    new Error(`Cannot save ${fileName(document.uri)} before the rename, so its edits stay unsaved: ${reason(error)}`),
+                  );
               }
               // Edits that could not be saved open with the document at its new path.
               for (const [target, entry] of carried) if (entry.source === document) carried.delete(target);
@@ -264,8 +293,8 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
 }
 
 /**
- * Read the file of a document again when it changes on disk. VS Code does not watch the file of a custom document.
- * Changes on disk, such as from Git, appear while the document has no unsaved edits.
+ * Look at the file of a document when it changes on disk. VS Code does not watch the file of a custom document. Changes
+ * on disk, such as from Git, appear while the document has no unsaved edits, and else the view tells of them.
  */
 function watchFile(model: OpenDocument, host: SlideEditorHost): { changed(): void; dispose(): void } {
   const document = model.document;
@@ -302,6 +331,8 @@ function watchFile(model: OpenDocument, host: SlideEditorHost): { changed(): voi
   };
   watcher.onDidChange(onFile);
   watcher.onDidCreate(onFile);
+  // A deleted file has nothing that a save could write over.
+  watcher.onDidDelete(onFile);
   return {
     changed,
     dispose: () => {

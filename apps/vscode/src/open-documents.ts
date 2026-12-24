@@ -6,7 +6,7 @@ import type * as vscode from "vscode";
 import type { DocumentAutoSave } from "./auto-save.ts";
 import { documentSdk } from "./extensions.ts";
 import type { ImageTransfer } from "./image-transfer.ts";
-import type { Snapshot, ToView } from "./protocol.ts";
+import type { FileState, Snapshot, ToView } from "./protocol.ts";
 import type { DocumentData, SlideDocument } from "./slide-document.ts";
 
 /** A slide document open in the slide editor, with its session and views. */
@@ -105,17 +105,26 @@ export function showVersion(model: OpenDocument, data: DocumentData): void {
   for (const panel of model.panels) void post(panel, { kind: "state", state: snapshot(model, panel) });
 }
 
-function fileState(model: OpenDocument): { title: string; dirty: boolean } {
+function fileState(model: OpenDocument): FileState {
+  const { conflict } = model.document;
   return {
     title: model.document.uri.path
       .split("/")
       .pop()!
       .replace(/\.ptica$/i, ""),
     dirty: model.document.isDirty,
+    conflict: conflict
+      ? { id: conflict.id, readable: conflict.file !== undefined, ...(conflict.changes ? { changes: conflict.changes } : {}) }
+      : null,
   };
 }
 export function postFileState(model: OpenDocument): void {
   for (const panel of model.panels) void post(panel, { kind: "file_state", ...fileState(model) });
+}
+/** Asks in the views what to do about a save that would have written over a change to the file. */
+export function askAboutConflict(model: OpenDocument): void {
+  postFileState(model);
+  for (const panel of model.panels) void post(panel, { kind: "save_refused" });
 }
 export function snapshot(model: OpenDocument, panel: vscode.WebviewPanel, resetImages = false): Snapshot {
   return {

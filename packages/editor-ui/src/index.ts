@@ -22,6 +22,8 @@ export type {
   EditorUiMenuItem,
   EditorUiToolbarMenu,
 } from "./extensions.ts";
+// What a host tells the editor of a change to the file that the unsaved edits do not know of.
+export type { FileConflict, FileConflictActions, FileConflictChanges } from "./file-conflict.ts";
 // The parts with which a UI extension builds sections, fields, details and icons like those of the format panel.
 export { iconButton, type PropertyIconName, propertyIcon } from "./icon-controls.ts";
 // 書式パネルの見た目の部品。問題の検出（describeSlideIssues）は @ptica/core、フォント候補（getFontChoices）は @ptica/canvas にある。

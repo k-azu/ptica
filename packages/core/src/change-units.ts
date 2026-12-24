@@ -3,6 +3,7 @@
 // share a unit: one operation that changes two of them, and a change that another one needs to apply, such as a new slide
 // and the layout it uses.
 
+import type { ChangePart } from "./ai-change.ts";
 import { applyOperation } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, SlideElement } from "./drawing-view.ts";
@@ -108,6 +109,28 @@ export function changeUnits(before: Deck, operations: readonly Operation[]): Cha
 export function joinUnits(before: Deck, after: Deck, units: readonly (readonly UnitMember[])[]): Pick<ChangeUnit, "key" | "members">[] {
   const merge = new Merge();
   for (const members of units) for (const member of members) merge.union(members[0]!, member);
+  return listUnits(merge, before, after);
+}
+
+/**
+ * The units in which two documents differ, for documents that no list of operations connects, such as a document and
+ * another version of its file. The keys and the order are those of changeUnits.
+ */
+export function unitsBetween(before: Deck, after: Deck): ChangePart[] {
+  if (before === after) return [];
+  const [from, to] = [index(before), index(after)];
+  const targets = [...changed(from, to)];
+  const merge = new Merge();
+  const assets = assetUnits(new Set(targets.filter((target) => target.startsWith("asset:"))), to, merge);
+  for (const target of targets) {
+    const asset = assets.get(target);
+    const members = asset ? [asset] : baseUnits(target, to, from);
+    for (const member of members) merge.union(members[0]!, member);
+  }
+  return listUnits(merge, before, after);
+}
+
+function listUnits(merge: Merge, before: Deck, after: Deck): Pick<ChangeUnit, "key" | "members">[] {
   const joined = new Map<UnitMember, UnitMember[]>();
   for (const member of merge.members()) joined.set(merge.find(member), [...(joined.get(merge.find(member)) ?? []), member]);
   const positions = slidePositions(before, after);

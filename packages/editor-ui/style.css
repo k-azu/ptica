@@ -12,10 +12,9 @@ body {
   --pg-left: 196px;
   --pg-right: 280px;
   display: grid;
-  grid-template: "header header header" auto "slides workspace inspector" minmax(0, 1fr) "slides footer inspector" 28px / var(--pg-left) minmax(
-      0,
-      1fr
-    ) var(--pg-right);
+  grid-template:
+    "header header header" auto "problem problem problem" auto "slides workspace inspector" minmax(0, 1fr)
+    "slides footer inspector" 28px / var(--pg-left) minmax(0, 1fr) var(--pg-right);
   height: 100dvh;
   width: 100%;
   overflow: hidden;
@@ -2823,6 +2822,33 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .ptica-editor .pg-notice button {
   flex: none;
+}
+
+/* The file has other content than the unsaved edits know of. */
+.pg-problem {
+  grid-area: problem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pg-space-4) var(--pg-space-8);
+  min-height: 40px;
+  padding: var(--pg-space-4) var(--pg-space-16);
+  border-block: 1px solid transparent;
+  background: var(--pg-warning-soft);
+}
+.pg-problem-mark {
+  flex: none;
+  color: var(--pg-warning);
+}
+.pg-problem > [role="alert"] {
+  flex: 1 1 240px;
+}
+:where(body.vscode-high-contrast) .pg-problem {
+  border-color: var(--pg-warning);
+}
+.pg-compare-none {
+  margin: 0;
+  color: var(--pg-muted);
 }
 
 /* What a PPTX could not reproduce, over the corner of the canvas below the export button. */

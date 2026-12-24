@@ -14,7 +14,6 @@ interface Rect extends Size {
 }
 /** The two historical sides of the comparison. */
 export type CompareSide = "before" | "now";
-export const SIDE_LABELS: Readonly<Record<CompareSide, string>> = { before: "変更前", now: "変更後" };
 /** Space in CSS pixels around a slide that fits the view, as on the editor canvas. */
 export const FIT_MARGIN = 24;
 /** Space in CSS pixels around the changed elements when the view zooms to them. */
@@ -107,6 +106,7 @@ interface CompareSlideOptions {
   rows(entry: string): HTMLElement | undefined;
   /** A button that opens the key list, for the end of the footer. */
   keyListButton(): HTMLElement;
+  sides: Readonly<Record<CompareSide, string>>;
 }
 
 interface Layer {
@@ -163,7 +163,9 @@ export class CompareSlide {
     sides.setAttribute("role", "group");
     sides.setAttribute("aria-label", "表示する版");
     for (const side of ["before", "now"] as const) {
-      const button = this.#button(SIDE_LABELS[side], tip("変更前と変更後を切り替え", "side"), () => this.setSide(side));
+      const button = this.#button(options.sides[side], tip(`${options.sides.before}と${options.sides.now}を切り替え`, "side"), () =>
+        this.setSide(side),
+      );
       this.#sideButtons.set(side, button);
       sides.append(button);
     }
@@ -346,7 +348,7 @@ export class CompareSlide {
     this.#next.disabled = index >= this.#options.slides.length - 1;
     for (const [side, button] of this.#sideButtons) button.setAttribute("aria-pressed", String(side === this.#side));
     for (const [side, layer] of this.#layers) layer.element.toggleAttribute("data-active", side === this.#side);
-    this.#viewport.setAttribute("aria-label", `${slide.caption}の${SIDE_LABELS[this.#side]}`);
+    this.#viewport.setAttribute("aria-label", `${slide.caption}の${this.#options.sides[this.#side]}`);
   }
 
   #layout(): void {

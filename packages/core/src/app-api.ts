@@ -15,7 +15,7 @@ export {
   OperationError,
 } from "./apply.ts";
 export { elementAssetIds } from "./asset-references.ts";
-export type { UnitMember } from "./change-units.ts";
+export { type UnitMember, unitsBetween } from "./change-units.ts";
 export { resolveColor } from "./color.ts";
 export * from "./commands.ts";
 export { connectorPathPoints } from "./connector-path.ts";

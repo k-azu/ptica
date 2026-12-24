@@ -15,7 +15,7 @@ import {
   setPageNumbering,
 } from "@ptica/core/engine";
 import { expect, it } from "vitest";
-import { changeUnits } from "./change-units.ts";
+import { changeUnits, unitsBetween } from "./change-units.ts";
 
 const shape = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
 
@@ -105,4 +105,28 @@ it("keeps footer slots with the setting that shows them", () => {
   const operations = setHeaderFooter(deck, { footer: { enabled: true, text: "Footer" }, date: { enabled: false, mode: "auto", text: "" } });
   expect(operations.length).toBe(4);
   expect(keys(deck, operations)).toEqual(["slide:s1+slide:s2+slide:s3+deck"]);
+});
+
+it("lists the units in which two documents differ without operations between them", () => {
+  const before = setup();
+  before.slides.push(createSlide("s3"));
+  const between = (after: Deck) => unitsBetween(before, after).map((unit) => unit.key);
+  expect(between(before)).toEqual([]);
+  expect(between(structuredClone(before))).toEqual([]);
+  expect(between(apply(before, [notes("s2", "two"), { type: "setElementProps", elementId: "a", props: { name: "A" } }]))).toEqual([
+    "slide:s1",
+    "slide:s2",
+  ]);
+  expect(between(apply(before, [{ type: "deleteSlide", slideId: "s1" }]))).toContain("slide:s1");
+  expect(between(apply(before, [{ type: "moveSlide", slideId: "s3", index: 0 }]))).toContain("order");
+  const theme: Operation = { type: "setDeckProps", props: { theme: { ...before.theme, name: "Other" } } };
+  expect(between(apply(before, [theme]))).toEqual(["deck"]);
+  // An image belongs to the slide that shows it.
+  const asset: ImageAsset = { id: "photo", kind: "image", uri: "asset:photo", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 };
+  const image = createImage("img", "photo", createFrame(0, 0, 100, 100));
+  const added = apply(before, [
+    { type: "insertAsset", index: 0, asset },
+    { type: "insertElement", slideId: "s2", parentId: null, index: 1, element: image },
+  ]);
+  expect(between(added)).toEqual(["slide:s2"]);
 });

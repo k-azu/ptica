@@ -33,6 +33,7 @@ import { checkConnectors } from "./connectors.ts";
 import { checkDense } from "./dense.ts";
 import { checkDocuments } from "./documents.ts";
 import { checkExtensions } from "./extensions.ts";
+import { checkFileChanges } from "./file-changes.ts";
 import { checkImages } from "./images.ts";
 import { checkMoves } from "./moves.ts";
 import { checkRelease } from "./release.ts";
@@ -542,8 +543,12 @@ export async function run(): Promise<void> {
     for (const context of browser.contexts()) for (const page of context.pages()) await page.setViewportSize({ width: 1600, height: 1000 });
     if (process.env.PTICA_TEST_ONLY === "rename") {
       await checkRename(root, browser);
-      await checkMoves(root);
+      await checkMoves(root, browser);
       await checkSavePoint(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "file-changes") {
+      await checkFileChanges(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "release") {
@@ -1761,8 +1766,9 @@ export async function run(): Promise<void> {
     await checkTypingUndo(root, browser);
     await checkConcurrentEdits(root, browser);
     await checkRename(root, browser);
-    await checkMoves(root);
+    await checkMoves(root, browser);
     await checkSavePoint(root, browser);
+    await checkFileChanges(root, browser);
     await checkRelease(root, browser);
     await checkCommands(root, browser);
   } finally {

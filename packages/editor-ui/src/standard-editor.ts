@@ -45,6 +45,7 @@ import { decorateButton, EditorShell, icon } from "./editor-shell.ts";
 import { ExportMenu } from "./export-menu.ts";
 import type { ExportedFile } from "./export-report.ts";
 import type { EditorUiContext } from "./extensions.ts";
+import { type FileConflict, FileConflictBar } from "./file-conflict.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
 import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENTATION_KEYS } from "./key-list.ts";
@@ -186,6 +187,7 @@ export class StandardEditor {
   /** The changes of agents, once the host connected them, and the comparison that shows one of them. */
   private _changes: AiChanges | undefined;
   private _compare: CompareView | undefined;
+  private _conflict: FileConflictBar | undefined;
   private _export!: ExportMenu;
   private _zoom!: ZoomControl;
   private _keyList!: KeyList;
@@ -230,6 +232,7 @@ export class StandardEditor {
         () => this._notices?.dispose(),
         () => this._changes?.dispose(),
         () => this._compare?.dispose(),
+        () => this._conflict?.dispose(),
         () => this._export?.dispose(),
       ]) {
         try {
@@ -501,9 +504,17 @@ export class StandardEditor {
 
   readonly aside: HTMLElement;
   private _formatBrushButton!: HTMLButtonElement;
-  /** What the application reports of its file: the name, whether it lacks changes, and whether it is being saved. */
-  setFileState(state: { title?: string; dirty?: boolean; saving?: boolean }): void {
+  /**
+   * What the application reports of its file: the name, whether it lacks changes, whether it is being saved, and what it
+   * holds that the unsaved edits do not know of, or null when there is nothing such.
+   */
+  setFileState(state: { title?: string; dirty?: boolean; saving?: boolean; conflict?: FileConflict | null }): void {
     this._file.report(state);
+    if (state.conflict !== undefined) this._conflict?.report(state.conflict ?? undefined);
+  }
+  /** Says that a save wrote nothing because of the conflict that setFileState told of, and asks what to do. */
+  saveRefused(): void {
+    this._conflict?.refuse();
   }
   get documentTitle(): string {
     return this._file.title;
@@ -800,7 +811,30 @@ export class StandardEditor {
     const footer = this._el("footer", "pg-footer");
     footer.append(shell.position, this._overflow, this.canvas.view.layout.status, footerEnd);
     this.canvas.view.layout.status.setAttribute("role", "status");
-    root.replaceChildren(shell.header, shell.slidePanel, shell.slideMarkers, shell.workspace, shell.inspector, footer);
+    const actions = options.files?.owner === "application" ? options.files.conflict : undefined;
+    if (actions)
+      this._conflict = new FileConflictBar(this._doc, {
+        actions,
+        compare: () => this._comparison(),
+        deck: () => this.canvas.editor.deck,
+        taken: () =>
+          this.notify({
+            text: "ファイルの内容にしました。元に戻すと、編集していた内容に戻ります。",
+            actions: [{ label: "元に戻す", run: () => this.canvas.undo() }],
+          }),
+        failed: (what, error) =>
+          this.notify({ kind: "error", text: `${what}できませんでした。${error instanceof Error ? error.message : String(error)}` }),
+        leave: () => (this._compare?.showing ? this._compare.focus() : this.canvas.focus()),
+      });
+    root.replaceChildren(
+      shell.header,
+      ...(this._conflict ? [this._conflict.element] : []),
+      shell.slidePanel,
+      shell.slideMarkers,
+      shell.workspace,
+      shell.inspector,
+      footer,
+    );
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
     for (const type of ["compositionstart", "compositionend"]) root.addEventListener(type, this._onComposition);
     root.addEventListener("focusout", this._onCompositionFocusOut);
@@ -1020,20 +1054,9 @@ export class StandardEditor {
     if (this._disposed) return;
     this._changes?.dispose();
     this._changes?.element.remove();
-    this._compare?.dispose();
+    const compare = this._comparison();
+    if (compare.id !== undefined) compare.close();
     this._list.update(this.canvas.shownDeck(), false);
-    const compare = new CompareView({
-      root: this._root,
-      workspace: this._shell.workspace,
-      aside: this.aside,
-      drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
-      renderOptions: () => this.canvas.view.renderOptions(),
-      changed: () => this._comparisonChanged(),
-      leave: () => this.canvas.focus(),
-      moved: () => this._slideShown(),
-      keyListButton: () => this._keyListButton(),
-    });
-    this._compare = compare;
     this._changes = new AiChanges(this._doc, {
       source,
       undoTitle: (title) => {
@@ -1054,6 +1077,21 @@ export class StandardEditor {
       },
     });
     this.aside.append(this._changes.element);
+  }
+
+  private _comparison(): CompareView {
+    this._compare ??= new CompareView({
+      root: this._root,
+      workspace: this._shell.workspace,
+      aside: this.aside,
+      drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
+      renderOptions: () => this.canvas.view.renderOptions(),
+      changed: () => this._comparisonChanged(),
+      leave: () => this.canvas.focus(),
+      moved: () => this._slideShown(),
+      keyListButton: () => this._keyListButton(),
+    });
+    return this._compare;
   }
 
   /**
@@ -1085,10 +1123,12 @@ export class StandardEditor {
     // Nothing the person does may change the document that the comparison hides, whichever menu or list they reach for.
     // The canvas refuses the edits itself, so every way to edit through it stops at once.
     this.canvas.lockEditing(comparing);
-    this._shell.lockTab(comparing ? "ai" : null, "AI の変更を確認している間は使えません", { open: this._compare?.narrow !== true });
+    const reason = this._compare?.id === undefined ? "ファイルとの違いを見ている間は使えません" : "AI の変更を確認している間は使えません";
+    this._shell.lockTab(comparing ? "ai" : null, reason, { open: this._compare?.narrow !== true });
     // The AI tab shows only the details of the comparison while it holds them. A narrow comparison carries them itself,
     // and the tab keeps showing what the host put there.
     this.aside.toggleAttribute("data-comparing", comparing && this._compare?.narrow !== true);
+    this._conflict?.comparisonChanged();
     this._positionBubble();
     this._slideShown();
     this._updateCommands();
@@ -1151,6 +1191,7 @@ export class StandardEditor {
         const deck = this.canvas.shownDeck();
         this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
         this._changes?.seen();
+        this._conflict?.documentChanged();
         this._list?.update(deck, !change.orderOnly);
         if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
         this._check?.update();

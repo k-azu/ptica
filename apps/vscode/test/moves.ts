@@ -1,19 +1,20 @@
 import assert from "node:assert/strict";
 import { chmod } from "node:fs/promises";
 import { createEmptyDeck, createFrame, createImage, createSlide } from "@ptica/extension-office/model";
+import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
-import { until, untilEqual } from "./wait.ts";
+import { editorFrame, until, untilEqual } from "./wait.ts";
 
 /**
  * VS Code opens a renamed document again from its file, without its undo stack and its unsaved edits. So a rename of a
  * document, or of a folder that holds it, saves the document first. Edits that cannot be saved, here because the file
- * changed on disk, stay unsaved in the document at the new path. When the rename fails too, they stay with the document
+ * changed on disk, stay unsaved in the document at the new path, whose view tells of the change. When the rename fails too, they stay with the document
  * at its path, and do not show in a file that appears at the new path later.
  */
-export async function checkMoves(root: vscode.Uri): Promise<void> {
+export async function checkMoves(root: vscode.Uri, browser: Browser): Promise<void> {
   const api = await testApi();
   const png = sampleImages.gradient!;
   const open = async (uri: vscode.Uri) => {
@@ -89,16 +90,17 @@ export async function checkMoves(root: vscode.Uri): Promise<void> {
   await vscode.workspace.fs.writeFile(alone, officeSdk.saveDocument(external, { photo: png }));
   await moved.reloaded(reloads);
   assert.equal(notes(moved), "Unsaved over a change on disk");
-  const errors = api.errors().length;
   const conflict = vscode.Uri.joinPath(alone, "..", "conflict.ptica");
   await rename(alone, conflict);
   const carried = await open(conflict);
-  assert.match(api.errors().slice(errors).join("\n"), /before the rename/, "the failed save before the rename is reported");
   assert.equal(notes(carried), "Unsaved over a change on disk", "edits that could not be saved move with the document");
   assert.ok(carried.isDirty);
   await until(() => tabDirty(conflict), "VS Code shows the edits of the renamed document as unsaved");
   assert.equal((await onDisk(conflict)).deck.slides[0]!.notes, "Changed on disk");
-  await assert.rejects(() => carried.save(), /changed externally/, "a save does not write over the change on disk");
+  const frame = await editorFrame(browser, "conflict");
+  await frame.getByText("このファイルが、ほかの場所で変わりました。").waitFor();
+  await vscode.commands.executeCommand("workbench.action.files.save");
+  await frame.getByText("保存していません。").waitFor();
   assert.ok(carried.isDirty);
   assert.equal((await onDisk(conflict)).deck.slides[0]!.notes, "Changed on disk");
   await vscode.commands.executeCommand("vscode.openWith", conflict, "ptica.archive");

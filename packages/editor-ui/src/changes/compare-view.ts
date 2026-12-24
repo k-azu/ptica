@@ -1,4 +1,5 @@
-// Historical comparison of an uninterrupted run of AI edits. The live editor remains locked while the comparison is open.
+// Comparison of two versions of the document: an uninterrupted run of AI edits, or what a host compares, such as the file
+// with the document. The live editor remains locked while the comparison is open.
 import { KeyTable } from "@ptica/canvas";
 import type { ChangePart, Deck } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
@@ -6,7 +7,7 @@ import { sameJson } from "@ptica/core/engine";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
 import { isSmall } from "../breakpoints.ts";
 import { tooltip } from "../icon-controls.ts";
-import type { EditorChangeComparison } from "./change-source.ts";
+import type { Comparison, ComparisonWords } from "./change-source.ts";
 import { CompareDetails } from "./compare-details.ts";
 import {
   type CompareRow,
@@ -18,18 +19,21 @@ import {
   restyledSlide,
   slideCaption,
 } from "./compare-rows.ts";
-import {
-  CHANGED_CLASS,
-  type CompareSide,
-  CompareSlide,
-  type CompareSlideState,
-  type CompareSlideView,
-  SIDE_LABELS,
-} from "./compare-slide.ts";
+import { CHANGED_CLASS, type CompareSide, CompareSlide, type CompareSlideState, type CompareSlideView } from "./compare-slide.ts";
 import { reconcile, setText } from "./parts.ts";
 
 /** The width each slide is drawn at before CSS scales it, as the canvas draws it. */
 const SLIDE_WIDTH = 960;
+
+const CHANGE_WORDS: ComparisonWords = {
+  name: "AI の変更を確認",
+  pill: "AI の変更",
+  before: "変更前",
+  now: "変更後",
+  missingBefore: "（新しいスライド）",
+  missingNow: "（削除したスライド）",
+  none: "",
+};
 
 export const compareKeys = new KeyTable({
   outlines: [{ key: "h", shift: "any" }],
@@ -104,7 +108,7 @@ export class CompareView {
   #frames: Frame[] = [];
   #parts: PartView[] = [];
   #entries: Entry[] = [];
-  #comparison: EditorChangeComparison | undefined;
+  #comparison: Comparison | undefined;
   /** The parts whose change rows the person opened on their card. They start folded under the card's count. */
   #openRows = new Set<string>();
   #one: CompareSlide | undefined;
@@ -124,12 +128,11 @@ export class CompareView {
     this.#doc = options.root.ownerDocument;
     this.#pane = this.#el("section", "pg-compare-pane");
     this.#pane.hidden = true;
-    this.#pane.setAttribute("aria-label", "AI の変更を確認");
     // A press on an area without a control gives the pane the focus, so that the keys of the comparison keep working.
     this.#pane.tabIndex = -1;
     // The bar stays while the comparison draws its cards again, so that the switch keeps the focus it starts with.
     this.#bar = this.#el("div", "pg-compare-bar");
-    this.#barPill = this.#text("span", "pg-pill pg-pill-accent", "AI の変更");
+    this.#barPill = this.#el("span", "pg-pill pg-pill-accent");
     this.#barTitle = this.#el("span", "pg-compare-bar-title");
     this.#switch = this.#outlineSwitch();
     this.#list = this.#el("div", "pg-compare-list");
@@ -150,13 +153,18 @@ export class CompareView {
       : undefined;
   }
 
-  /** The change that is shown, or undefined while the editor shows the canvas. */
+  /** The version of the change that is shown, or undefined while there is none. */
   get version(): number | undefined {
     return this.#comparison?.version;
   }
 
+  /** The change of an agent that is shown. */
   get id(): string | undefined {
     return this.#comparison?.id;
+  }
+
+  get #words(): ComparisonWords {
+    return this.#comparison?.words ?? CHANGE_WORDS;
   }
 
   get showing(): boolean {
@@ -199,7 +207,7 @@ export class CompareView {
     this.#options.moved();
   }
 
-  open(comparison: EditorChangeComparison): void {
+  open(comparison: Comparison): void {
     // Another change starts with its cards, so the one-slide view of the previous one goes before its slides do.
     this.#dropOne();
     this.#comparison = comparison;
@@ -207,7 +215,9 @@ export class CompareView {
 
     this.#details.reset();
     this.#pane.hidden = false;
-    this.#options.root.dataset.comparing = comparison.id;
+    this.#pane.setAttribute("aria-label", this.#words.name);
+    setText(this.#barPill, this.#words.pill);
+    this.#options.root.dataset.comparing = comparison.id ?? "";
     this.#resize?.observe(this.#options.root);
     this.#current = this.#asked = undefined;
     this.#build();
@@ -218,9 +228,11 @@ export class CompareView {
   }
 
   /** Shows the same change as the document has it now. The scroll position, the open rows and the one-slide view stay. */
-  update(comparison: EditorChangeComparison): void {
+  update(comparison: Comparison): void {
     const shown = this.#comparison;
-    if (!shown || (shown.deck === comparison.deck && sameJson({ ...shown, deck: null }, { ...comparison, deck: null }))) return;
+    const texts = ({ title, request, summary, parts, version }: Comparison) => ({ title, request, summary, parts, version });
+    if (!shown || (shown.deck === comparison.deck && shown.before === comparison.before && sameJson(texts(shown), texts(comparison))))
+      return;
     const scroll = this.#list.scrollTop;
     this.#comparison = comparison;
     this.#build();
@@ -316,7 +328,8 @@ export class CompareView {
     this.#renderBar();
     this.#renderDetails();
     // While the details are compact, what the change is for sits above the cards.
-    reconcile(this.#list, [this.#details.head, ...this.#parts.map((view) => this.#card(view))]);
+    const none = this.#parts.length || !this.#words.none ? [] : [this.#text("p", "pg-compare-none", this.#words.none)];
+    reconcile(this.#list, [this.#details.head, ...this.#parts.map((view) => this.#card(view)), ...none]);
     this.#layout();
     // A further write can join parts, which gives the slide on screen another card.
     const entry = one && (this.#entry(one.entry) ?? this.#entries.find(({ slideId }) => slideId === oneSlide));
@@ -389,7 +402,7 @@ export class CompareView {
     return card;
   }
 
-  /** 変更前 and 変更後, side by side. */
+  /** The two versions of a slide, side by side. */
   #columns(view: PartView, slideId: string): HTMLElement {
     const row = this.#el("div", "pg-compare-columns");
     row.append(this.#figure(view, slideId, "before"), this.#figure(view, slideId, "now"));
@@ -398,7 +411,7 @@ export class CompareView {
 
   #figure(view: PartView, slideId: string, side: CompareSide): HTMLElement {
     const figure = this.#el("figure", "pg-compare-figure");
-    figure.append(this.#text("figcaption", "", SIDE_LABELS[side]));
+    figure.append(this.#text("figcaption", "", this.#words[side]));
     const button = this.#el("button", "pg-compare-open");
     button.type = "button";
     const entry = `${view.part.key}/${slideId}`;
@@ -413,7 +426,7 @@ export class CompareView {
       const frame = this.#el("div", "pg-compare-slide");
       frame.append(content);
       button.append(frame);
-      button.setAttribute("aria-label", `${slideCaption(view.before, this.#comparison!.deck, slideId)}の${SIDE_LABELS[side]}を1枚で表示`);
+      button.setAttribute("aria-label", `${slideCaption(view.before, this.#comparison!.deck, slideId)}の${this.#words[side]}を1枚で表示`);
       button.title = "押すと1枚で表示";
       button.onclick = () => {
         this.#listScroll = this.#list.scrollTop;
@@ -431,11 +444,16 @@ export class CompareView {
     const now = this.#comparison!.deck;
     const deck = side === "now" ? now : before;
     const size = { width: SLIDE_WIDTH, height: (SLIDE_WIDTH * deck.slideSize.cy) / deck.slideSize.cx };
-    if (!findSlide(deck, slideId)) return { content: side === "now" ? "（削除したスライド）" : "（新しいスライド）", size };
+    if (!findSlide(deck, slideId)) return { content: side === "now" ? this.#words.missingNow : this.#words.missingBefore, size };
     const drawing = this.#drawings.get(deck) ?? this.#options.drawn(deck);
     this.#drawings.set(deck, drawing);
     const slide = drawing.slides.find(({ id }) => id === slideId)!;
-    const view = renderSlide(drawing, slide, { ...this.#options.renderOptions(), width: SLIDE_WIDTH });
+    const { imageUrl } = this.#comparison!;
+    const view = renderSlide(drawing, slide, {
+      ...this.#options.renderOptions(),
+      width: SLIDE_WIDTH,
+      ...(side === "now" && imageUrl ? { resolveAssetUrl: imageUrl } : {}),
+    });
     this.#views.set(view.element, view);
     if (side === "now")
       for (const id of changedElements(before, now, slideId))
@@ -504,6 +522,7 @@ export class CompareView {
         },
         close: () => this.#backToCards(),
         keyListButton: this.#options.keyListButton,
+        sides: this.#words,
         shown: (id) => {
           const { view, slideId } = this.#entry(id)!;
           this.#oneSlide = slideId;

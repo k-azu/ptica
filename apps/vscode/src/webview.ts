@@ -300,6 +300,11 @@ function open(state: Snapshot): void {
     },
     files: {
       owner: "application",
+      conflict: {
+        read: async (id) => (await call("fileContent", { id })) ?? undefined,
+        take: (id) => afterEdits(() => call("takeFile", { id })),
+        overwrite: (id) => afterEdits(() => call("overwriteFile", { id })),
+      },
       loadDocumentSource: async () => (await call("loadDocumentSource")) ?? undefined,
       download: (data, name) => afterEdits(() => call("download", { data, name })),
       exportPptx: async () => (await afterEdits(() => call("exportPptx"))) ?? undefined,
@@ -322,7 +327,7 @@ function open(state: Snapshot): void {
 function installRest(state: Snapshot): void {
   // The header does not name the document, since the tab does. The page does, for a screen reader.
   document.title = state.title;
-  ui?.setFileState({ title: state.title, dirty: state.dirty });
+  ui?.setFileState(state);
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
   let receiving = false;
@@ -521,6 +526,8 @@ window.addEventListener("message", (event) => {
     for (const listener of [...changes.listeners]) listener(message);
   } else if (message.kind === "file_state") {
     ui?.setFileState(message);
+  } else if (message.kind === "save_refused") {
+    ui?.saveRefused();
   } else if (message.kind === "exported") {
     ui?.showExport(message.made);
   } else if (message.kind === "toggle_key_list") {

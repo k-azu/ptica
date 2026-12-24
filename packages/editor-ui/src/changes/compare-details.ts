@@ -4,11 +4,11 @@
 // The comparison draws the details again on every change of the document, so they keep their controls and only change
 // what they say and where they sit. A control that the person is using keeps the focus.
 
-import type { EditorChange } from "./change-source.ts";
+import type { Comparison } from "./change-source.ts";
 import { reconcile, saidText, setText } from "./parts.ts";
 
 interface CompareDetailsState {
-  change: EditorChange;
+  change: Pick<Comparison, "title" | "request" | "summary">;
   /** Only the buttons fit at the foot of a narrow comparison. The rest goes to `head`, which sits above the cards. */
   compact: boolean;
 }
