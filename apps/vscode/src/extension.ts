@@ -218,12 +218,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         bridgeFailure = message;
         tellFailure("connect-ai", error, await file.open().catch(() => undefined));
       });
-    const focusActiveCanvas = () => {
-      if (views.has(view) && panel.active && panel.visible) void post(view, { kind: "focus_canvas" });
-    };
-    panel.onDidChangeViewState(() => {
-      if (panel.active && panel.visible) void ready.promise.then(focusActiveCanvas);
-    });
     panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "dist")] };
     const js = panel.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, "dist/webview.js"));
     // A style of the same document, whose CSSOM can be read, so that a PNG export takes only the declarations that apply.
@@ -254,7 +248,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         if (request.method === "ready") {
           ready.done = true;
           ready.resolve();
-          focusActiveCanvas();
         }
       } catch (error) {
         // The message only, without "Error:", which the view would show twice when it wraps the message again.
@@ -673,7 +666,7 @@ const fileHandlers: { [M in FileMethod]: (file: SlideFile, args: HostArgs<M>) =>
 const documentHandlers: {
   [M in Exclude<HostMethod, FileMethod>]: (model: OpenDocument, args: HostArgs<M>, view: DocumentView) => Promise<HostResult<M>>;
 } = {
-  ready: async () => true,
+  ready: async (_model, _args, view) => view.panel.active,
   save: async ({ document }) => saveThroughVsCode(document),
   state: async (model, _, view) => snapshot(model, view, true),
   transact: async (model, args, view) => {

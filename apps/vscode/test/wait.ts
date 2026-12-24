@@ -68,6 +68,16 @@ export const editorFrame = (browser: Browser, title: string): Promise<Frame> =>
     `The slide editor of ${title} opens`,
   );
 
+/** The control of a slide editor that has the keyboard: its name, or its class without one. */
+export const keyboardOn = (frame: Frame): Promise<string> =>
+  frame.evaluate(() => {
+    const active = document.activeElement!;
+    return document.hasFocus() ? (active.getAttribute("aria-label") ?? active.className) : "nothing in this editor";
+  });
+
+/** The name of the slide, which has the keyboard while no text is edited. */
+export const SLIDE = "スライド編集領域";
+
 /**
  * Type a path into VS Code's simple file dialog and accept it. When the dialog first lists its starting folder, it
  * writes that folder into the input, and text typed before then can be replaced or end up after the folder. So type

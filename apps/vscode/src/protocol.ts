@@ -90,7 +90,8 @@ export const hostMethods = {
   hasGitVersion: method(None, Type.Boolean()),
   /** Opens the document of the last commit in place of one that does not open. The answer comes as for `reopen`. */
   openGitVersion: method(None, Done),
-  ready: method(None, Done),
+  /** The view shows the document. Answers whether its tab is the chosen one. */
+  ready: method(None, Type.Boolean()),
   transact: method(
     Type.Object({ baseVersion: Type.Number(), operations: Operations, images: Images, mergeKey: Type.Optional(Type.String()) }),
     /** The operations that the host committed, when its rules made something else of the edit. */
@@ -176,7 +177,6 @@ const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("exported"), made: ExportedFile }),
   /** The command that shows the keys, whose own key the person can change. */
   Type.Object({ kind: Type.Literal("toggle_key_list") }),
-  Type.Object({ kind: Type.Literal("focus_canvas") }),
   Type.Object({ kind: Type.Literal("release_image"), id: Type.String() }),
   /**
    * An agent wrote to `slides` for the change `arrived`, or the document changed in a way that can move what is left of

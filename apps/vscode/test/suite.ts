@@ -35,6 +35,7 @@ import { checkDocuments } from "./documents.ts";
 import { checkExtensions } from "./extensions.ts";
 import { checkFileChanges } from "./file-changes.ts";
 import { checkImages } from "./images.ts";
+import { checkKeyboard } from "./keyboard.ts";
 import { checkMoves } from "./moves.ts";
 import { checkOpening, checkPlace } from "./opening.ts";
 import { checkRelease } from "./release.ts";
@@ -42,7 +43,7 @@ import { checkSavePoint } from "./save-point.ts";
 import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkSideBySide } from "./side-by-side.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
-import { editorFrame, enterFileDialogPath, sleep, until, untilEqual } from "./wait.ts";
+import { editorFrame, enterFileDialogPath, keyboardOn, SLIDE, sleep, until, untilEqual } from "./wait.ts";
 
 async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promise<void> {
   const original = doc.getText();
@@ -529,6 +530,10 @@ export async function run(): Promise<void> {
       await checkRename(root, browser);
       await checkMoves(root, browser);
       await checkSavePoint(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "keyboard") {
+      await checkKeyboard(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "file-changes") {
@@ -1127,12 +1132,14 @@ export async function run(): Promise<void> {
 
     await pinSlides(frame);
     const waitForSlide = (id: string) =>
-      frame.waitForFunction(
-        (id) =>
-          document.querySelector(".pg-canvas .cx-slide")?.getAttribute("data-slide-id") === id &&
-          document.querySelector('.pg-thumb[aria-current="true"]')?.getAttribute("data-slide-id") === id,
-        id,
-        { timeout: 5000 },
+      untilEqual(
+        async () => ({
+          canvas: await frame.evaluate(() => document.querySelector(".pg-canvas .cx-slide")?.getAttribute("data-slide-id")),
+          list: await frame.evaluate(() => document.querySelector('.pg-thumb[aria-current="true"]')?.getAttribute("data-slide-id")),
+          keyboard: await keyboardOn(frame),
+        }),
+        { canvas: id, list: id, keyboard: SLIDE },
+        `The slide ${id} shows`,
       );
     const canvas = frame.getByLabel("スライド編集領域", { exact: true });
     await frame.getByRole("button", { name: "スライド 1", exact: true }).click();
@@ -1152,7 +1159,7 @@ export async function run(): Promise<void> {
     await frame.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await vscode.window.showTextDocument(other, { preview: false });
     await slideTab.click();
-    await frame.waitForFunction(() => document.hasFocus() && document.activeElement?.matches(".pg-canvas"), undefined, { timeout: 5000 });
+    await untilEqual(() => keyboardOn(frame), SLIDE, "The canvas has the keyboard once the tab is chosen");
     await frame.page().keyboard.press("ArrowUp");
     await waitForSlide("slide-1");
     await frame.page().keyboard.press("ArrowDown");
@@ -1163,13 +1170,9 @@ export async function run(): Promise<void> {
     await syncShape.click();
     const top = await syncShape.evaluate((node) => (node as HTMLElement).style.top);
     await frame.page().keyboard.press("ArrowUp");
-    await frame.waitForFunction(
-      (top) => {
-        const shape = document.querySelector<HTMLElement>('.pg-canvas .cx-element[data-element-id="sync-shape"]');
-        return shape && Number.parseFloat(shape.style.top) < Number.parseFloat(top);
-      },
-      top,
-      { timeout: 5000 },
+    await until(
+      async () => Number.parseFloat(await syncShape.evaluate((node) => (node as HTMLElement).style.top)) < Number.parseFloat(top),
+      "The arrow key moves the selected shape up",
     );
     await waitForSlide("sync-slide");
     await tool("read_deck");
@@ -1765,6 +1768,7 @@ export async function run(): Promise<void> {
     await checkFileChanges(root, browser);
     await checkSideBySide(root, browser);
     await checkPlace(root, browser);
+    await checkKeyboard(root, browser);
     await checkOpening(root, browser);
     await checkRelease(root, browser);
     await checkCommands(root, browser);
