@@ -252,6 +252,16 @@ it("closes the list when the editor becomes narrow, and leaves it closed when it
   expect(root.dataset.slidesCollapsed).toBe("true");
 });
 
+it("leaves a closed list on show under the pointer when the editor becomes narrow", () => {
+  const { shell, root, slides } = mount(1280);
+  slides.click();
+  shell.updateSlideMarkers([{ id: "s1" }], 0, () => {});
+  Observer.resize(root, 800);
+  pointer("pointerover", shell.slideMarkers.querySelector("button")!);
+  vi.advanceTimersByTime(1000);
+  expect(root.dataset.slidesPeek).toBe("true");
+});
+
 it("keeps the list open when the editor is narrow for a moment, as when VS Code shows a hidden tab", () => {
   const { root } = mount(1280);
   // VS Code lays out a webview it shows again at the default iframe size, 300 by 150, for a frame.

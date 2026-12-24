@@ -306,7 +306,11 @@ export class EditorShell {
       }
     } else if (this.#narrow !== wasNarrow) {
       view?.clearTimeout(this.#narrowTimer);
-      this.#narrowTimer = this.#narrow ? view?.setTimeout(() => this.#setSlidesCollapsed(true), 250) : undefined;
+      // A closed list that the pointer or the keyboard shows for the moment stays.
+      const close = () => {
+        if (this.#root.dataset.slidesCollapsed !== "true") this.#setSlidesCollapsed(true);
+      };
+      this.#narrowTimer = this.#narrow ? view?.setTimeout(close, 250) : undefined;
     }
   }
   #toggle(name: IconName, run: () => void): HTMLButtonElement {
