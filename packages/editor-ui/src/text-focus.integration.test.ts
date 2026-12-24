@@ -11,7 +11,7 @@ import {
   createTextRun,
 } from "@ptica/extension-office/model";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { nextFrame as frame, press as key } from "../../../tests/fixtures/panel.ts";
+import { nextFrame as frame, press as key, openPopover } from "../../../tests/fixtures/panel.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 let ui: StandardEditor;
@@ -166,4 +166,12 @@ it("keeps the control that is pressed while the value of the field before it app
   await frame();
   await frame();
   expect(centered.isConnected).toBe(false);
+});
+
+it("keeps the focus in a popover on a press beside its controls", () => {
+  const colors = openPopover(panel("文字の色"));
+  const focused = document.activeElement;
+  expect(colors.contains(focused)).toBe(true);
+  press(colors.querySelector("h3")!);
+  expect(document.activeElement).toBe(focused);
 });

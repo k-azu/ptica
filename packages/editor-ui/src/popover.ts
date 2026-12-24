@@ -71,6 +71,10 @@ export class Popover {
     this.element.setAttribute("role", options.role);
     this.element.setAttribute("aria-label", options.label);
     this.element.addEventListener("keydown", this.#key);
+    // A press beside the controls leaves the focus here, so that Escape still closes the popover.
+    this.element.addEventListener("mousedown", (event) => {
+      if (!(event.target as Element).closest("button, input, select, textarea, label, summary, a, [tabindex]")) event.preventDefault();
+    });
     this.#root.append(this.element);
     this.element.showPopover?.();
     stacks.set(this.#root, [...openPopovers(this.#root), this]);

@@ -406,6 +406,18 @@ function ways(page: Page): Way[] {
         await expect(colors).toBeHidden();
       },
     ],
+    [
+      "a color after a press beside the colors",
+      TEXT,
+      async (changes) => {
+        await color.click();
+        await colors.locator("h3").first().click();
+        await swatch(changes).click();
+        await colors.locator("h3").first().click();
+        await keys("Escape");
+        await expect(colors).toBeHidden();
+      },
+    ],
     ["a toggle of the bubble by keys", "太字", (changes) => inBubble("ArrowRight", "Enter", !changes && "Enter")],
     [
       "a size of the bubble by keys",
