@@ -480,7 +480,7 @@ export class StandardEditor {
     this._doc = root.ownerDocument;
     // The canvas owns only its own area: its keys, clipboard and menus. The editor decides what its other parts do.
     root.dataset.slideEditor = "true";
-    root.classList.add("ptica-editor");
+    root.classList.add("ptica-editor", "pg-theme");
     if (options.designMode) root.dataset.designMode = "true";
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
@@ -515,8 +515,8 @@ export class StandardEditor {
     this._file = options.files
       ? { kind: "host", files: options.files, saving: false }
       : { kind: "local", saving: false, savedDeck: this.canvas.editor.deck, downloaded: false };
-    // The editor lays out the canvas parts itself.
-    this._canvasArea.classList.remove("pg-canvas-host");
+    // The editor lays out the canvas parts itself, and its root has the theme.
+    this._canvasArea.classList.remove("pg-canvas-host", "pg-theme");
     const shell = new EditorShell(root, options.title ?? "プレゼンテーション", options.designMode, () => this._applyViewportInsets());
     this._shell = shell;
     this._applyViewportInsets();

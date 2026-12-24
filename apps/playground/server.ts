@@ -56,7 +56,8 @@ const esbuild = await ctx.serve({ servedir: www, port: 0, host: "127.0.0.1" });
 
 const server = createServer(async (req, res) => {
   if (req.url === "/editor.css") {
-    res.writeHead(200, { "content-type": "text/css" }).end(readFileSync(resolve(here, "../../packages/editor-ui/style.css")));
+    const sheets = ["canvas/canvas.css", "editor-ui/style.css"].map((sheet) => readFileSync(resolve(root, "packages", sheet), "utf8"));
+    res.writeHead(200, { "content-type": "text/css" }).end(sheets.join("\n"));
     return;
   }
   if (req.method === "POST" && req.url === "/api/assistant") {

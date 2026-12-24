@@ -35,14 +35,14 @@ function starDeck() {
   return deck;
 }
 
-it("gives the root the class that the style sheet lays out, keeping the classes that the host added", () => {
+it("gives the root the classes that the style sheets lay out and color, keeping the classes that the host added", () => {
   const { root } = mount({ deck: createEmptyDeck() });
-  expect([...root.classList]).toEqual(["ptica-editor"]);
+  expect([...root.classList]).toEqual(["ptica-editor", "pg-theme"]);
   const styled = document.createElement("div");
   styled.className = "host-frame ptica-editor";
   document.body.append(styled);
   editors.push(new StandardEditor(styled, { deck: createEmptyDeck() }));
-  expect([...styled.classList]).toEqual(["host-frame", "ptica-editor"]);
+  expect([...styled.classList]).toEqual(["host-frame", "ptica-editor", "pg-theme"]);
 });
 
 it.each(["発表を開始", "発表者ビュー"])("%s で編集画面と同じ星形を描く", (label) => {

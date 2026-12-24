@@ -40,7 +40,10 @@ await bundle({
 });
 copyFileSync("LICENSE", "apps/vscode/LICENSE");
 copyFileSync("skills/ptica/SKILL.md", "apps/vscode/dist/SKILL.md");
-copyFileSync("packages/editor-ui/style.css", "apps/vscode/dist/editor.css");
+writeFileSync(
+  "apps/vscode/dist/editor.css",
+  ["packages/canvas/canvas.css", "packages/editor-ui/style.css"].map((sheet) => readFileSync(sheet, "utf8")).join("\n"),
+);
 const packages = new Map<string, string>();
 for (const input of inputs) {
   if (!input.includes("node_modules/")) continue;

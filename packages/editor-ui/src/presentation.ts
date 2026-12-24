@@ -47,13 +47,13 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     presenter = !!presentation.presenter,
     now = presentation.now ?? (() => Date.now());
   const host = doc.createElement("section");
-  host.className = "pg-presentation";
+  host.className = "pg-presentation pg-theme";
   if (presenter) host.classList.add("pg-presenter");
   host.setAttribute("role", "dialog");
   host.setAttribute("aria-modal", "true");
   host.setAttribute("aria-label", presenter ? "発表者ビュー" : "スライド発表");
   host.tabIndex = 0;
-  Object.assign(host.style, { position: "fixed", inset: "0", zIndex: "10000", background: "#111" });
+  Object.assign(host.style, { position: "fixed", inset: "0", zIndex: "10000" });
   if (!presenter) Object.assign(host.style, { display: "flex", alignItems: "center", justifyContent: "center" });
   const canvas = doc.createElement("div"),
     controls = doc.createElement("div");

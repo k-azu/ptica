@@ -429,7 +429,7 @@ export class SlideCanvas {
     this._knownImages = new Map(Object.entries(this._images));
     this._width = options.width ?? 960;
 
-    root.classList.add("pg-canvas-host");
+    root.classList.add("pg-canvas-host", "pg-theme");
     this._fit = options.fitToViewport ?? false;
     this._stage = createSlideView({
       ...this._renderOptions(),

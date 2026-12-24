@@ -398,7 +398,7 @@ export function drawSlide(deck: Deck, slideId: string): SlideView {
 }
 ```
 
-A page with the standard editor or a canvas uses `createEditorSdk`. Load the style sheet `@ptica/canvas/canvas.css`. For the standard editor, also load `@ptica/editor-ui/style.css`.
+A page with the standard editor or a canvas uses `createEditorSdk`. Load the style sheet `@ptica/canvas/canvas.css`. For the standard editor, load `@ptica/editor-ui/style.css` after it. Both follow the theme of VS Code. Another host shows a dark or a high contrast theme with the class that VS Code puts on the body: `vscode-dark`, `vscode-high-contrast`, or `vscode-high-contrast vscode-high-contrast-light`.
 
 ```ts
 // host.ts
