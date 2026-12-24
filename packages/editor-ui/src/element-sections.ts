@@ -66,6 +66,7 @@ interface Selection extends SectionsContext {
   readonly kind: ElementKind;
   /** With the theme of the slide. */
   readonly deck: Deck;
+  readonly text: { readonly fields: TextFields; readonly format: NonNullable<ReturnType<TextFields["format"]>> } | undefined;
 }
 type Section = Omit<PanelSection, "id">;
 type SectionName = keyof typeof BUILDERS;
@@ -137,13 +138,15 @@ export function elementKind(canvas: SlideCanvas, elements: readonly SlideElement
 export function elementSections(context: SectionsContext, elements: readonly SlideElement[], hidden: ReadonlySet<string>): PanelSection[] {
   const { canvas } = context;
   const kind = elementKind(canvas, elements);
+  const deck = themedDeck(canvas.editor.drawingDeck(), canvas.state.slideId);
   const selection: Selection = {
     ...context,
     ids: elements.map(({ id }) => id),
     elements,
     element: elements.length === 1 ? elements[0] : undefined,
     kind,
-    deck: themedDeck(canvas.editor.drawingDeck(), canvas.state.slideId),
+    deck,
+    text: selectedText(context, deck),
   };
   const { order, open } = SECTIONS[kind];
   return order.flatMap((id) => {
@@ -152,16 +155,16 @@ export function elementSections(context: SectionsContext, elements: readonly Sli
   });
 }
 
-/** The edits of the fields of the text, for what the format is and how to change it. */
-function textFields(selection: Selection): TextFields | undefined {
-  const { canvas, deck, splitFonts } = selection;
+/** The format of the text that is selected, and the edits of its fields. */
+function selectedText({ canvas, splitFonts, setSplitFonts, fonts }: SectionsContext, deck: Deck): Selection["text"] {
   const targets = canvas.text.targets();
-  if (!targets.length) return undefined;
-  return {
+  const format = targets.length ? canvas.text.currentFormat() : null;
+  if (!format) return undefined;
+  const fields: TextFields = {
     format: () => canvas.text.currentFormat(),
     mixed: mixedTextKeys(canvas.editor.drawingDeck(), targets),
     theme: deck.theme,
-    fonts: selection.fonts(),
+    fonts: fonts(),
     apply: (style, paragraph, anchor) => {
       try {
         canvas.text.format(style, paragraph, anchor);
@@ -171,8 +174,9 @@ function textFields(selection: Selection): TextFields | undefined {
     },
     applyColor: (map) => canvas.text.formatColor(map),
     splitFonts,
-    onSplitFonts: selection.setSplitFonts,
+    onSplitFonts: setSplitFonts,
   };
+  return { fields, format };
 }
 
 const BUILDERS = {
@@ -223,33 +227,29 @@ const BUILDERS = {
     if (!adjustments.length) return undefined;
     return { title: "形", summary: adjustmentSummary(adjustments), render: (host) => shapeFields(host, element, adjustments, edit) };
   },
-  text(selection) {
-    const text = textFields(selection);
-    const format = text?.format();
-    if (!text || !format) return undefined;
-    const { element, canvas, designMode, redraw } = selection;
+  text({ element, text, canvas, designMode, redraw }) {
+    if (!text) return undefined;
+    const { fields, format } = text;
     const levels = designMode && element?.type === "shape" && element.placeholder && canvas.state.mode.kind !== "text";
     return {
       title: "文字",
-      summary: characterSummary(format, text.mixed, text.theme),
+      summary: characterSummary(format, fields.mixed, fields.theme),
       // A shape without text has the format of what the person will type.
       ...(element?.type === "shape" && !isTextBox(element) && !textLength(format.body) && { open: false }),
       render: (host) => {
         if (levels && format.body.paragraphs.length > 1) levelField(host, canvas, element.id, format.body.paragraphs, redraw);
-        characterFields(host, text);
+        characterFields(host, fields);
       },
     };
   },
-  paragraph(selection) {
-    const text = textFields(selection);
-    const format = text?.format();
-    if (!text || !format) return undefined;
-    const { canvas, deck, edit, failed } = selection;
+  paragraph({ text, canvas, deck, edit, failed }) {
+    if (!text) return undefined;
+    const { fields, format } = text;
     return {
       title: "段落",
-      summary: paragraphSummary(format, text.mixed),
+      summary: paragraphSummary(format, fields.mixed),
       render: (host) =>
-        paragraphFields(host, text, {
+        paragraphFields(host, fields, {
           images: deck.assets,
           importImage: () => chooseBulletImage(host.ownerDocument, canvas, failed),
           changeLevel: (direction) => {
@@ -259,8 +259,7 @@ const BUILDERS = {
         }),
     };
   },
-  "text-box"(selection) {
-    const { element, canvas, edit } = selection;
+  "text-box"({ element, canvas, edit }) {
     if (element?.type !== "shape" || !element.text) return undefined;
     const { text } = element;
     return {
@@ -276,17 +275,16 @@ const BUILDERS = {
     element?.type === "image" ? { title: "画像", render: (host) => imageFields(host, canvas, element, edit) } : undefined,
   table: ({ element, canvas }) =>
     element?.type === "table" ? { title: "表の見た目", render: (host) => tablePresetField(host, canvas, element) } : undefined,
-  cell({ element, canvas, deck, edit }) {
+  cell({ element, text, canvas, deck, edit }) {
     if (element?.type !== "table") return undefined;
     const [fill, ...others] = cellFills(canvas, element);
-    const vertical = canvas.text.currentFormat()?.body.vertical ?? "horz";
     return {
       title: "セル",
       summary: fillSummary(fill!, others.length > 0, deck),
       render: (host) => {
         cellFillField(host, canvas, element);
-        verticalField(host, vertical, mixedTextKeys(deck, canvas.text.targets()).has("vertical"), (next) =>
-          setVertical(canvas, edit, next),
+        verticalField(host, text?.format.body.vertical ?? "horz", text?.fields.mixed.has("vertical") === true, (vertical) =>
+          setVertical(canvas, edit, vertical),
         );
       },
     };
