@@ -1,8 +1,8 @@
 import { createEmptyDeck, createSlide } from "@ptica/extension-office/model";
 import { expect, it } from "vitest";
-import type { Uri } from "vscode";
+import type { Uri, WebviewPanel } from "vscode";
 import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
-import { createModel, showVersion } from "./open-documents.ts";
+import { createModel, createView, showVersion, viewInUse } from "./open-documents.ts";
 import { SlideDocument, type SlideEdit } from "./slide-document.ts";
 
 const path = { path: "/document.ptica", toString: () => "/document.ptica" } as Uri;
@@ -63,11 +63,11 @@ it("returns the committed version from applyViewEdit even if ingest advances the
     remove: async () => {},
   });
   const model = createModel(document, 10);
-  const reply = await applyViewEdit(model, {
-    baseVersion: 10,
-    operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "from view" } }],
-    images: {},
-  });
+  const reply = await applyViewEdit(
+    model,
+    { baseVersion: 10, operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "from view" } }], images: {} },
+    { origin: "view" },
+  );
   expect(reply.version).toBe(11);
 
   const transfer = new ImageTransfer();
@@ -112,3 +112,66 @@ it.each([false, true])(
     expect(session.changes.list().map(({ undone }) => undone)).toEqual(save ? [true, false] : [true]);
   },
 );
+
+it("shows an edit of one view in the others, and goes to what an undo changed only in the view in use", async () => {
+  const { applyViewEdit } = await import("./view-edit.ts");
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s"));
+  const file = officeSdk.saveDocument(deck, {});
+  const document = await SlideDocument.open(path, {
+    read: async () => file,
+    exists: async () => true,
+    write: async () => {},
+    remove: async () => {},
+  });
+  const model = createModel(document, 10);
+  const steps: SlideEdit[] = [];
+  document.onEdit = (edit, merged) => {
+    if (!merged) steps.push(edit);
+  };
+  document.onRestore = (data) => showVersion(model, data);
+  const open = (state: { visible: boolean; active: boolean }) => {
+    const posted: { kind: string; patch?: { version: number; restores?: true } }[] = [];
+    const panel = { ...state, webview: { postMessage: async (message: (typeof posted)[number]) => posted.push(message) } };
+    const view = createView(panel as unknown as WebviewPanel);
+    model.views.add(view);
+    return { view, panel, patches: () => posted.flatMap(({ patch }) => (patch ? [[patch.version, patch.restores ?? false]] : [])) };
+  };
+  const left = open({ visible: true, active: false });
+  const right = open({ visible: true, active: true });
+  expect(viewInUse(model)).toBe(right.view);
+  const type = ({ view }: typeof left, notes: string) =>
+    applyViewEdit(
+      model,
+      {
+        baseVersion: model.session.editor.version,
+        operations: [{ type: "setSlideProps", slideId: "s", props: { notes } }],
+        images: {},
+        mergeKey: "notes",
+      },
+      view,
+    );
+  await type(left, "a");
+  await type(left, "ab");
+  await type(right, "abc");
+  expect(right.patches()).toEqual([
+    [11, false],
+    [12, false],
+  ]);
+  expect(left.patches()).toEqual([[13, false]]);
+  // The typing of one view does not join the step of the other.
+  expect(steps).toHaveLength(2);
+  steps[1]!.undo();
+  expect(model.session.editor.deck.slides[0]!.notes).toBe("ab");
+  expect([left.patches().at(-1), right.patches().at(-1)]).toEqual([
+    [14, false],
+    [14, true],
+  ]);
+
+  // The person went on to another editor, so what they see counts. A view that closes leaves the other one in use.
+  right.panel.active = false;
+  right.panel.visible = false;
+  expect(viewInUse(model)).toBe(left.view);
+  model.views.delete(left.view);
+  expect(viewInUse(model)).toBe(right.view);
+});

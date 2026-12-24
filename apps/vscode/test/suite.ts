@@ -39,6 +39,7 @@ import { checkMoves } from "./moves.ts";
 import { checkRelease } from "./release.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { checkSideBySide } from "./side-by-side.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
 import { editorFrame, sleep, until, untilEqual } from "./wait.ts";
 
@@ -549,6 +550,10 @@ export async function run(): Promise<void> {
     }
     if (process.env.PTICA_TEST_ONLY === "file-changes") {
       await checkFileChanges(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "side-by-side") {
+      await checkSideBySide(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "release") {
@@ -1770,6 +1775,7 @@ export async function run(): Promise<void> {
     await checkMoves(root, browser);
     await checkSavePoint(root, browser);
     await checkFileChanges(root, browser);
+    await checkSideBySide(root, browser);
     await checkRelease(root, browser);
     await checkCommands(root, browser);
   } finally {

@@ -74,7 +74,7 @@ beforeEach(async () => {
   if (editable()) editable()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await settle();
   await host.open(deck());
-  host.post({ kind: "state", state: snapshot(host.model, host.panel, true) });
+  host.post({ kind: "state", state: snapshot(host.model, host.view, true) });
   await settle();
   // An undo can have left the view on the other slide.
   document.querySelector<HTMLElement>(".pg-thumb")!.click();

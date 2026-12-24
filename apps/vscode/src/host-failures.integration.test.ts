@@ -2,9 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { failureAdvice } from "@ptica/canvas";
 import { OperationError } from "@ptica/extension-office/model";
 import { beforeEach, expect, it, vi } from "vitest";
+import type { WebviewPanel } from "vscode";
 import { ADVICE, tellFailure } from "./failures.ts";
 import { HOST_ADVICE } from "./host-failures.ts";
-import { documents, type OpenDocument } from "./open-documents.ts";
+import { createView, documents, type OpenDocument } from "./open-documents.ts";
 
 const { shown, logged } = vi.hoisted(() => ({ shown: [] as string[][], logged: [] as string[] }));
 vi.mock("vscode", () => ({
@@ -21,8 +22,15 @@ beforeEach(() => {
 
 function open(name: string, panels: { visible: boolean; active: boolean }[]) {
   const posted: unknown[][] = panels.map(() => []);
-  const views = panels.map((panel, i) => ({ ...panel, webview: { postMessage: async (message: unknown) => posted[i]!.push(message) } }));
-  const model = { document: { uri: { path: `/${name}` } }, panels: new Set(views), ready: new Map() } as unknown as OpenDocument;
+  const views = panels.map((panel, i) => {
+    const view = createView({
+      ...panel,
+      webview: { postMessage: async (message: unknown) => posted[i]!.push(message) },
+    } as unknown as WebviewPanel);
+    view.ready.resolve();
+    return view;
+  });
+  const model = { document: { uri: { path: `/${name}` } }, views: new Set(views) } as unknown as OpenDocument;
   documents.set(name, model);
   return { model, posted };
 }

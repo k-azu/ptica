@@ -44,7 +44,7 @@ beforeEach(async () => {
   // A failure stays until the person closes it.
   while (closeNotice()) closeNotice()!.click();
   await host.open(deck());
-  host.post({ kind: "state", state: snapshot(host.model, host.panel, true) });
+  host.post({ kind: "state", state: snapshot(host.model, host.view, true) });
   host.post({ kind: "changes" });
   await settle();
   expect(document.querySelector(".pg-change-card")).toBeNull();

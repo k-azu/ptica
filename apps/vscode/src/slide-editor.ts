@@ -89,15 +89,15 @@ export async function saveThroughVsCode(document: SlideDocument): Promise<boolea
 
 /** Tells of a refused save where no view of the document can ask, since another tab covers it. Once for each content of the file. */
 const told = new WeakMap<SlideDocument, number>();
-async function tellHidden({ document, panels }: OpenDocument): Promise<void> {
+async function tellHidden({ document, views }: OpenDocument): Promise<void> {
   const id = document.conflict?.id;
-  if (id === undefined || told.get(document) === id || [...panels].some((panel) => panel.visible)) return;
+  if (id === undefined || told.get(document) === id || [...views].some(({ panel }) => panel.visible)) return;
   told.set(document, id);
   const show = "Show Document";
   void vscode.window
     .showWarningMessage(`${fileName(document.uri)} is not saved, because its file changed in another place.`, show)
     .then((action) => {
-      if (action === show) [...panels][0]?.reveal();
+      if (action === show) [...views][0]?.panel.reveal();
     });
 }
 
@@ -297,7 +297,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
     changes,
     vscode.window.registerCustomEditorProvider(SLIDE_EDITOR, provider, {
       webviewOptions: { retainContextWhenHidden: true },
-      supportsMultipleEditorsPerDocument: false,
+      supportsMultipleEditorsPerDocument: true,
     }),
     vscode.window.tabGroups.onDidChangeTabs(({ opened, changed }) => {
       for (const { input } of [...opened, ...changed]) {

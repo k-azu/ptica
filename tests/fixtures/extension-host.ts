@@ -4,14 +4,22 @@ import type { Operation } from "@ptica/extension-office/model";
 import type { DocumentSession } from "@ptica/host-tools";
 import type { Uri, WebviewPanel } from "vscode";
 import { documentSdk } from "../../apps/vscode/src/extensions.ts";
-import { ImageTransfer } from "../../apps/vscode/src/image-transfer.ts";
-import { createModel, type OpenDocument, showVersion, snapshot, tellFileRead } from "../../apps/vscode/src/open-documents.ts";
+import {
+  createModel,
+  createView,
+  type DocumentView,
+  type OpenDocument,
+  showVersion,
+  snapshot,
+  tellFileRead,
+} from "../../apps/vscode/src/open-documents.ts";
 import { type HostArgs, type Reply, type Request, replyError } from "../../apps/vscode/src/protocol.ts";
 import { encodeArchive, SlideDocument, type SlideEdit } from "../../apps/vscode/src/slide-document.ts";
 import { applyViewEdit } from "../../apps/vscode/src/view-edit.ts";
 
 export class ExtensionHost {
   model!: OpenDocument;
+  view!: DocumentView;
   readonly panel = { webview: { postMessage: (message: unknown) => this.post(message) } } as unknown as WebviewPanel;
   /** The edits that VS Code was told of, and how many of them are done. */
   edits: SlideEdit[] = [];
@@ -39,8 +47,8 @@ export class ExtensionHost {
     document.onRestore = (data) => showVersion(this.model, data);
     this.edits = [];
     this.done = 0;
-    this.model.transfers.set(this.panel, new ImageTransfer());
-    this.model.panels.add(this.panel);
+    this.view = createView(this.panel);
+    this.model.views.add(this.view);
   }
   /** Another program writes the file while the document has no unsaved edits. */
   async changeFile(deck: Parameters<ReturnType<typeof documentSdk>["storeDocument"]>[0]): Promise<void> {
@@ -56,11 +64,11 @@ export class ExtensionHost {
   }
   /** A change that is not the person's, such as one of the file. The view hears of it later, by itself or with the document. */
   async commit(operations: Operation[], { as = "patch" }: { as?: "patch" | "state" } = {}): Promise<void> {
-    if (as === "state") this.model.panels.clear();
+    if (as === "state") this.model.views.clear();
     await this.session.apply(operations, this.session.editor.version);
     if (as === "patch") return;
-    this.model.panels.add(this.panel);
-    this.post({ kind: "state", state: snapshot(this.model, this.panel) });
+    this.model.views.add(this.view);
+    this.post({ kind: "state", state: snapshot(this.model, this.view) });
   }
   /** An agent's write, which waits for the person as the extension lets it. */
   async write(edits: unknown[], baseVersion = this.session.editor.version): Promise<string> {
@@ -93,9 +101,9 @@ export class ExtensionHost {
     }
   }
   async #handle({ method, args }: Request): Promise<unknown> {
-    if (method === "state") return snapshot(this.model, this.panel, true);
+    if (method === "state") return snapshot(this.model, this.view, true);
     if (method === "ready") return true;
-    if (method === "transact") return applyViewEdit(this.model, args as HostArgs<"transact">);
+    if (method === "transact") return applyViewEdit(this.model, args as HostArgs<"transact">, this.view);
     if (method === "undoLatest" && (args as HostArgs<"undoLatest">).version !== this.session.editor.version) return false;
     if (method === "undo" || method === "undoLatest") {
       if (this.done) this.edits[--this.done]!.undo();

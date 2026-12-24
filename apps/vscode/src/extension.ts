@@ -19,17 +19,18 @@ import { startBridge } from "./bridge.ts";
 import { documentExtensions, documentSdk } from "./extensions.ts";
 import { collectFailures, log, tellFailure } from "./failures.ts";
 import { readWorkspaceImage } from "./image-source.ts";
-import { ImageTransfer } from "./image-transfer.ts";
 import {
   createModel,
+  createView,
+  type DocumentView,
   documents,
   imagesFor,
   type OpenDocument,
-  type PanelReady,
   post,
   postFileState,
   showVersion,
   snapshot,
+  viewInUse,
 } from "./open-documents.ts";
 import {
   type ExportedFile,
@@ -122,7 +123,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             return {
               document: uri.toString(),
               path: vscode.workspace.asRelativePath(uri),
-              open: Boolean(model?.panels.size),
+              open: Boolean(model?.views.size),
               ...(model ? { version: model.session.editor.version, dirty: model.document.isDirty } : {}),
             };
           }),
@@ -200,18 +201,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   };
   let bridgeFailure: string | undefined;
   const resolveEditor = async (model: OpenDocument, panel: vscode.WebviewPanel) => {
-    let disposed = false;
-    let ready: PanelReady | undefined;
+    const view = createView(panel);
+    const { ready, requests } = view;
     // Register disposal before any await so closing the tab early cannot leak panels.
     panel.onDidDispose(() => {
-      disposed = true;
-      model.panels.delete(panel);
-      ready?.resolve();
-      model.ready.delete(panel);
-      for (const p of model.requests.values()) p.reject(toolError("editor-closed", "The editor view closed."));
-      model.requests.clear();
+      model.views.delete(view);
+      ready.resolve();
+      for (const p of requests.values()) p.reject(toolError("editor-closed", "The editor view closed."));
+      requests.clear();
     });
-    model.panels.add(panel);
+    model.views.add(view);
     // The slide editor works without AI integration. Each editor that opens tries again, and tells of a reason once.
     if (vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length)
       void ensureBridge().catch((error: unknown) => {
@@ -220,24 +219,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         bridgeFailure = message;
         tellFailure("connect-ai", error, model);
       });
-    let resolveReady!: () => void;
-    const promise = new Promise<void>((resolve) => {
-      resolveReady = resolve;
-    });
-    ready = { promise, resolve: resolveReady, done: false };
-    model.ready.set(panel, ready);
-    model.transfers.set(panel, new ImageTransfer());
     const focusActiveCanvas = () => {
-      if (model.panels.has(panel) && panel.active && panel.visible) void post(panel, { kind: "focus_canvas" });
+      if (model.views.has(view) && panel.active && panel.visible) void post(view, { kind: "focus_canvas" });
     };
     panel.onDidChangeViewState(() => {
-      if (panel.active && panel.visible) void ready!.promise.then(focusActiveCanvas);
+      if (panel.active && panel.visible) void ready.promise.then(focusActiveCanvas);
     });
     panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "dist")] };
     const js = panel.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, "dist/webview.js"));
     // A style of the same document, whose CSSOM can be read, so that a PNG export takes only the declarations that apply.
     const css = await readFile(vscode.Uri.joinPath(context.extensionUri, "dist/editor.css").fsPath, "utf8");
-    if (disposed) return;
+    if (!model.views.has(view)) return;
     // VS Code drops the listener with the panel. A subscription of the extension would keep the document until VS Code ends.
     panel.webview.onDidReceiveMessage(async (received: unknown) => {
       let message: ReturnType<typeof hostReceives>;
@@ -248,8 +240,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
         return;
       }
       if (message.kind === "reply") {
-        const p = model.requests.get(message.id);
-        model.requests.delete(message.id);
+        const p = requests.get(message.id);
+        requests.delete(message.id);
         if (message.error !== undefined) p?.reject(message.code ? toolError(message.code, message.error) : new Error(message.error));
         else p?.resolve(message.value);
         return;
@@ -257,16 +249,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       try {
         const request = hostCall(message);
         if (request.method !== "state") model.session.editor.extensions.assertCapabilities(message.extensions);
-        const value = await dispatch(model, request, panel);
-        if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, value });
+        const value = await dispatch(model, request, view);
+        if (model.views.has(view)) await post(view, { kind: "reply", id: message.id, value });
         if (request.method === "ready") {
-          ready!.done = true;
-          ready!.resolve();
+          ready.done = true;
+          ready.resolve();
           focusActiveCanvas();
         }
       } catch (error) {
         // The message only, without "Error:", which the view would show twice when it wraps the message again.
-        if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, ...replyError(error) });
+        if (model.views.has(view)) await post(view, { kind: "reply", id: message.id, ...replyError(error) });
       }
     });
     const nonce = randomBytes(16).toString("hex");
@@ -329,7 +321,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       const model = activeModel();
       try {
         const made = await run(model, ...args);
-        if (made) for (const panel of model.panels) if (panel.visible) void post(panel, { kind: "exported", made });
+        const view = viewInUse(model);
+        if (made && view?.panel.visible) void post(view, { kind: "exported", made });
         return made;
       } catch (error) {
         tellFailure(operation, error, model);
@@ -343,8 +336,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   );
   registerExport("exportDocument", "export", (model, target) => exportDocument(model, uriOf(target)));
   register("showKeys", "message", () => {
-    for (const { panels } of documents.values())
-      for (const panel of panels) if (panel.active) void post(panel, { kind: "toggle_key_list" });
+    for (const { views } of documents.values())
+      for (const view of views) if (view.panel.active) void post(view, { kind: "toggle_key_list" });
   });
   register("importPptx", "import-pptx", async (value?: unknown, output?: unknown) => {
     const source =
@@ -438,7 +431,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     async viewRequest(uri, method, args) {
       const model = documents.get(uri.toString());
       if (!model) throw new Error(`The document is not open: ${uri.toString()}`);
-      return dispatch(model, hostCall({ method, args }), viewPanel(model));
+      return dispatch(model, hostCall({ method, args }), viewOf(model));
     },
     replaceDocument(uri, deck) {
       const model = documents.get(uri.toString());
@@ -464,14 +457,14 @@ function documentHost(model: OpenDocument): HostDocument {
     },
     measure: (write) => requestView(model, "measure", write),
     async inspect(deck, slideId, version) {
-      const panel = viewPanel(model);
-      const state = { deck: stored(deck), version, images: model.transfers.get(panel)!.take({}) };
-      return requestView(model, "inspect_slide", { state, slideId, width: 1280 }, panel);
+      const view = viewOf(model);
+      const state = { deck: stored(deck), version, images: view.transfer.take({}) };
+      return requestView(model, "inspect_slide", { state, slideId, width: 1280 }, view);
     },
     async render(deck, slideId, version, width) {
-      const panel = viewPanel(model);
-      const state = { deck: stored(deck), version, images: model.transfers.get(panel)!.take(imagesFor(model, deck)) };
-      return requestView(model, "render_slide", { state, slideId, width }, panel);
+      const view = viewOf(model);
+      const state = { deck: stored(deck), version, images: view.transfer.take(imagesFor(model, deck)) };
+      return requestView(model, "render_slide", { state, slideId, width }, view);
     },
     listFonts: (families) => requestView(model, "list_fonts", families ? { families } : {}),
     async layout(deck, command) {
@@ -494,7 +487,7 @@ function documentHost(model: OpenDocument): HostDocument {
 }
 function activeModel(): OpenDocument {
   const models = [...documents.values()];
-  const model = models.find((m) => [...m.panels].some((p) => p.active)) ?? (models.length === 1 ? models[0] : undefined);
+  const model = models.find(({ views }) => [...views].some(({ panel }) => panel.active)) ?? (models.length === 1 ? models[0] : undefined);
   if (!model) throw new OperationError("no-active-document", "Open the slide document to edit.");
   return model;
 }
@@ -515,14 +508,14 @@ async function drawInView(
   images: Readonly<Record<string, Uint8Array>>,
   ids: ReadonlySet<string>,
 ): Promise<PreparedCustomDocument> {
-  if (!model.panels.size) throw new Error("Open the slide editor to export this document. The editor draws its charts as images.");
-  const panel = viewPanel(model);
+  if (!model.views.size) throw new Error("Open the slide editor to export this document. The editor draws its charts as images.");
+  const view = viewOf(model);
   // A chart can take seconds to draw, so the time limit grows with the number of charts.
   const response = await requestView(
     model,
     "prepare_custom",
-    { deck, version: model.session.editor.version, images: model.transfers.get(panel)!.take(images), ids: [...ids] },
-    panel,
+    { deck, version: model.session.editor.version, images: view.transfer.take(images), ids: [...ids] },
+    view,
     VIEW_TIMEOUT_MS * ids.size,
   );
   const prepared: Record<string, Uint8Array> = Object.assign(Object.create(null), images);
@@ -540,13 +533,13 @@ async function stageWorkspaceImage(model: OpenDocument, path: string): Promise<I
   if (folder?.uri.scheme !== "file") throw toolError("invalid-image", "Specify an image inside the workspace.");
   const bytes = await readWorkspaceImage(folder.uri.fsPath, path);
   const assetId = `image-${randomUUID()}`;
-  const panel = viewPanel(model);
+  const view = viewOf(model);
   type Metadata = Pick<ImageAsset, "mimeType" | "pixelWidth" | "pixelHeight">;
   const { vector, png, ...metadata } = await requestView(
     model,
     "decode_image",
-    { assetId, images: model.transfers.get(panel)!.take({ [assetId]: bytes }) },
-    panel,
+    { assetId, images: view.transfer.take({ [assetId]: bytes }) },
+    view,
   ).catch((error) => {
     releaseStagedImage(model, assetId);
     // An image the view cannot read, by its format or its SVG content, is an image error. A timeout or another failure of
@@ -564,23 +557,23 @@ async function stageWorkspaceImage(model: OpenDocument, path: string): Promise<I
 function releaseStagedImage(model: OpenDocument, id: string): void {
   delete model.stagedImages[id];
   if (model.images[id]) return;
-  for (const panel of model.panels) {
-    model.transfers.get(panel)!.forget(id);
-    void post(panel, { kind: "release_image", id });
+  for (const view of model.views) {
+    view.transfer.forget(id);
+    void post(view, { kind: "release_image", id });
   }
 }
 
-function viewPanel(model: OpenDocument): vscode.WebviewPanel {
-  const panel = [...model.panels].find((panel) => panel.visible) ?? [...model.panels][0];
-  if (!panel) throw toolError("editor-not-open", "Open the slide editor for measurement using open_document.");
-  return panel;
+function viewOf(model: OpenDocument): DocumentView {
+  const view = viewInUse(model);
+  if (!view) throw toolError("editor-not-open", "Open the slide editor for measurement using open_document.");
+  return view;
 }
 const VIEW_TIMEOUT_MS = 10000;
 function requestView<M extends ViewMethod>(
   model: OpenDocument,
   method: M,
   args: ViewArgs<M>,
-  panel = viewPanel(model),
+  view = viewOf(model),
   timeoutMs = VIEW_TIMEOUT_MS,
 ): Promise<ViewResult<M>> {
   const id = ++requestId;
@@ -588,10 +581,10 @@ function requestView<M extends ViewMethod>(
   const call = { method, args } as ViewCall;
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
-      model.requests.delete(id);
+      view.requests.delete(id);
       reject(toolError("editor-timeout", `The editor did not respond to ${method}. Wait briefly and retry.`));
     }, timeoutMs);
-    model.requests.set(id, {
+    view.requests.set(id, {
       resolve: (value) => {
         clearTimeout(timeout);
         try {
@@ -606,11 +599,11 @@ function requestView<M extends ViewMethod>(
       },
     });
     const failed = (error: Error) => {
-      model.requests.get(id)?.reject(error);
-      model.requests.delete(id);
+      view.requests.get(id)?.reject(error);
+      view.requests.delete(id);
     };
-    void (model.ready.get(panel)?.promise ?? Promise.resolve())
-      .then(() => (model.requests.has(id) ? post(panel, { kind: "request", id, ...call }) : false))
+    void view.ready.promise
+      .then(() => (view.requests.has(id) ? post(view, { kind: "request", id, ...call }) : false))
       .then(
         (sent) => {
           if (!sent) failed(new Error(`Cannot send the request to the editor (${method}).`));
@@ -622,22 +615,22 @@ function requestView<M extends ViewMethod>(
 /** Asks every view of a document that has opened it. One that has not has no edits, and may never answer. */
 const askViews = <M extends "flush" | "settle" | "idle">(model: OpenDocument, method: M): Promise<ViewResult<M>[]> =>
   Promise.all(
-    [...model.panels].flatMap((panel) =>
+    [...model.views].flatMap((view) =>
       // The three methods take no arguments, which TypeScript does not find out for one of them.
-      model.ready.get(panel)?.done ? [requestView(model, method, undefined as ViewArgs<M>, panel)] : [],
+      view.ready.done ? [requestView(model, method, undefined as ViewArgs<M>, view)] : [],
     ),
   );
 const settle = async (model: OpenDocument) => void (await askViews(model, "settle"));
 const idle = async (model: OpenDocument) => (await askViews(model, "idle")).every(Boolean);
 const attribute = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-async function dispatch(model: OpenDocument, request: HostCall, panel?: vscode.WebviewPanel): Promise<unknown> {
+async function dispatch(model: OpenDocument, request: HostCall, view: DocumentView): Promise<unknown> {
   // TypeScript does not relate the arguments in the union of requests to the handler of their method.
-  const handle = hostHandlers[request.method] as (model: OpenDocument, args: unknown, panel?: vscode.WebviewPanel) => Promise<unknown>;
-  return handle(model, request.args, panel);
+  const handle = hostHandlers[request.method] as (model: OpenDocument, args: unknown, view: DocumentView) => Promise<unknown>;
+  return handle(model, request.args, view);
 }
 /** The handler of each request of the view, by its method. */
 const hostHandlers: {
-  [M in HostMethod]: (model: OpenDocument, args: HostArgs<M>, panel?: vscode.WebviewPanel) => Promise<HostResult<M>>;
+  [M in HostMethod]: (model: OpenDocument, args: HostArgs<M>, view: DocumentView) => Promise<HostResult<M>>;
 } = {
   ready: async () => true,
   save: async ({ document }) => saveThroughVsCode(document),
@@ -649,10 +642,10 @@ const hostHandlers: {
     log.show(true);
     return true;
   },
-  state: async (model, _, panel) => snapshot(model, panel ?? viewPanel(model), true),
-  transact: async (model, args, panel) => {
-    const result = await applyViewEdit(model, args);
-    if (panel && Object.keys(args.images).length) model.transfers.get(panel)?.remember(args.images);
+  state: async (model, _, view) => snapshot(model, view, true),
+  transact: async (model, args, view) => {
+    const result = await applyViewEdit(model, args, view);
+    view.transfer.remember(args.images);
     return result;
   },
   undo: async () => {
@@ -692,8 +685,8 @@ const hostHandlers: {
   },
   changes: async ({ session }) => session.changes.list(),
   compareChange: async ({ session }, { id }) => session.changes.compare(id) ?? null,
-  undoLatest: async (model, { version }, panel) => {
-    if (!panel?.active || model.session.editor.version !== version) return false;
+  undoLatest: async (model, { version }, { panel }) => {
+    if (!panel.active || model.session.editor.version !== version) return false;
     await vscode.commands.executeCommand("undo");
     return true;
   },

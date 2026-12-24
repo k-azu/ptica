@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { documents, type OpenDocument, post } from "./open-documents.ts";
+import { documents, type OpenDocument, post, viewInUse } from "./open-documents.ts";
 import { type FailedOperation, replyError } from "./protocol.ts";
 
 // What a person learns of an operation of the extension that failed. The editor that they look at tells of it in a notice,
@@ -61,15 +61,10 @@ export function tellFailure(operation: FailedOperation, error: unknown, model?: 
   const what = FAILED[operation](model ? nameOf(model) : "");
   told?.push(`${what} ${failure.error}`);
   // The editor in front takes what has no document, such as an import that starts while a document is open.
-  const panel = model
-    ? [...model.panels].filter(({ visible }) => visible).sort((a, b) => Number(b.active) - Number(a.active))[0]
-    : [...documents.values()].flatMap(({ panels }) => [...panels]).find(({ active, visible }) => active && visible);
-  if (panel) {
+  const view = model ? viewInUse(model) : [...documents.values()].flatMap(({ views }) => [...views]).find(({ panel }) => panel.active);
+  if (view?.panel.visible) {
     const { error: message = "", code } = failure;
-    const owner = model ?? [...documents.values()].find(({ panels }) => panels.has(panel));
-    void (owner?.ready.get(panel)?.promise ?? Promise.resolve()).then(() =>
-      post(panel, { kind: "failure", operation, message, ...(code !== undefined && { code }) }),
-    );
+    void view.ready.promise.then(() => post(view, { kind: "failure", operation, message, ...(code !== undefined && { code }) }));
     return;
   }
   log.error(`${what} ${failure.error}${failure.code ? ` [${failure.code}]` : ""}`);
@@ -79,7 +74,7 @@ export function tellFailure(operation: FailedOperation, error: unknown, model?: 
   void vscode.window
     .showErrorMessage([what, advice].filter(Boolean).join(" "), ...(model ? [show] : []), ...(advice ? [] : [open]))
     .then((choice) => {
-      if (choice === show) [...(model?.panels ?? [])][0]?.reveal();
+      if (choice === show) view?.panel.reveal();
       else if (choice === open) log.show(true);
     });
 }
