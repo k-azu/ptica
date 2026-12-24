@@ -118,13 +118,12 @@ export function addConnector(
     !start ||
     !end ||
     start.slideIndex !== end.slideIndex ||
-    start.parentId !== null ||
-    end.parentId !== null ||
+    start.parentId !== end.parentId ||
     startId === endId ||
     !isConnectionTarget(start.element) ||
     !isConnectionTarget(end.element)
   )
-    throw new OperationError("invalid-target", "Select two shapes on the same slide.");
+    throw new OperationError("invalid-target", "Select two shapes on the same slide and in the same group.");
   const facing =
     routing === "auto" ? facingBounds(visualBounds(start.element), visualBounds(end.element)) : facingSides(start.element, end.element);
   const sideOf = (el: SlideElement, side: ConnectorOptions["startSide"], world: Connection["side"], fallback: Connection["side"]) => {
@@ -155,7 +154,15 @@ export function addConnector(
       ...options.line,
     },
   });
-  return [{ type: "insertElement", slideId: deck.slides[start.slideIndex]!.id, parentId: null, index: Number.MAX_SAFE_INTEGER, element }];
+  return [
+    {
+      type: "insertElement",
+      slideId: deck.slides[start.slideIndex]!.id,
+      parentId: start.parentId,
+      index: Number.MAX_SAFE_INTEGER,
+      element,
+    },
+  ];
 }
 /** 同じ階層にある図形・画像・独自要素の4方向の標準接続点。回転・反転・形状調整を反映する。 */
 export function lineConnectionSites(deck: Deck, id: string): (Connection & LinePoint)[] {

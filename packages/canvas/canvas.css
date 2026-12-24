@@ -333,6 +333,20 @@ body.vscode-reduce-motion .pg-theme {
   overflow: hidden;
   pointer-events: none;
 }
+/* The position, size or angle that a drag gives, near the pointer. */
+.pg-drag-value {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: var(--pg-space-4) var(--pg-space-8);
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius-control);
+  background: var(--pg-raised);
+  color: var(--pg-text);
+  font: var(--pg-font-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .pg-canvas-space {
   flex-shrink: 0;
 }

@@ -11,4 +11,6 @@ export const MARKS = {
   /** The handles that change a geometry instead of a size. */
   adjust: "#ffd43b",
   adjustEdge: "#8f6b00",
+  /** The numbers between two guides, on the halo. */
+  ink: "#202020",
 } as const;

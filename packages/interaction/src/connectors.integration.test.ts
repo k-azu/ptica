@@ -17,6 +17,7 @@ const labels: HandleLabels = {
 
 const dragLabels: DragLabels = {
   move: "Move",
+  copy: "Copy",
   transform: "Transform",
   adjust: "Adjust the shape",
   detour: "Add a detour",
@@ -62,7 +63,7 @@ it.each([5, 20])("倍率に応じた8pxの吸着・クリック位置のずれ�
   expect(session().commit(point)?.ok).toBe(true);
   editor.undo();
   expect(editor.deck).toEqual(deck);
-  const free = session().preview({ x: 1000 / scale + 2, y: 500 / scale + 2 }, false)!.deck.slides[0]!.elements[1] as typeof line;
+  const free = session().preview({ x: 1000 / scale + 2, y: 500 / scale + 2 }, { snap: false })!.deck.slides[0]!.elements[1] as typeof line;
   expect(lineEndpoints(free).start).toEqual({ x: 1000, y: 500 });
   expect(free.connections).toBeUndefined();
 });

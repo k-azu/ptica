@@ -126,6 +126,7 @@ const escapeKey = (held: KeyboardEventInit = {}) =>
   new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...held });
 const overlayHandles = (canvas: SlideCanvas) =>
   [...surfaceOf(canvas).querySelectorAll<HTMLElement>(".pg-overlay [data-handle]")].map((node) => node.dataset.handle).sort();
+const overlayHandle = (canvas: SlideCanvas, id: string) => surfaceOf(canvas).querySelector(`.pg-overlay [data-handle="${id}"]`)!;
 const elementNode = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`.cx-element[data-element-id="${id}"]`)!;
 
 /** Starts a gesture of this kind with the pointer and leaves it in progress. */
@@ -830,5 +831,86 @@ describe("keys on what is selected", () => {
     // An element without such a handle leaves the key alone.
     canvas.select(["img"]);
     expect(down(slide, "F2", { shiftKey: true })).toBe(false);
+  });
+});
+
+describe("the keys and numbers of a drag", () => {
+  const held = (type: string, name: string, init: KeyboardEventInit = {}) =>
+    new KeyboardEvent(type, { key: name, bubbles: true, cancelable: true, ...init });
+  const press = (type: string, target: Element, x: number, y: number, init: PointerEventInit = {}) =>
+    target.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y, ...init }),
+    );
+  const value = (root: Element) => root.querySelector(".pg-drag-value")?.textContent ?? null;
+  const frameOf = (editor: Editor, id: string) => locateElement(editor.deck, id)!.element.frame;
+
+  it("tells the position, the size and the angle near the pointer, and nothing after the drag", () => {
+    const { canvas, root, slide, editor } = mount();
+    press("pointerdown", elementNode(root, "s"), 10, 200, { altKey: true });
+    press("pointermove", slide, 10 + 360 / 12.7, 200, { altKey: true });
+    expect(value(root)).toBe("X 1.0 cm\u3000Y 5.6 cm");
+    canvas.handleStateKey(held("keydown", "Escape"));
+    expect(value(root)).toBeNull();
+    canvas.select(["s"]);
+    press("pointerdown", overlayHandle(canvas, "shape:e"), 80, 200);
+    press("pointermove", slide, 80 + 360 / 12.7, 200, { altKey: true });
+    expect(value(root)).toBe("W 3.8 cm\u3000H 2.8 cm");
+    press("pointerup", slide, 80 + 360 / 12.7, 200, { altKey: true });
+    expect(value(root)).toBeNull();
+    canvas.undo();
+    press("pointerdown", overlayHandle(canvas, "rotate"), 39.37, 140);
+    press("pointermove", slide, 60, 196.85);
+    press("pointermove", slide, 60, 180, { shiftKey: true });
+    expect(value(root)).toMatch(/^(45|60|75|90)°$/);
+    press("pointerup", slide, 60, 180, { shiftKey: true });
+    expect(frameOf(editor, "s").rot % (15 * 60000)).toBe(0);
+  });
+
+  it("switches between moving and copying with Ctrl during the drag, and selects the copies at the end", () => {
+    const { canvas, root, slide, editor } = mount();
+    const count = () => slide.querySelectorAll(".cx-slide > .cx-element").length;
+    const before = [count(), editor.deck.slides[0]!.elements.length];
+    press("pointerdown", elementNode(root, "s"), 10, 200);
+    press("pointermove", slide, 60, 200, { altKey: true });
+    canvas.handleStateKey(held("keydown", "Control", { ctrlKey: true, altKey: true }));
+    expect(count()).toBe(before[0]! + 1);
+    slide.dispatchEvent(held("keyup", "Control", { altKey: true }));
+    expect(count()).toBe(before[0]);
+    press("pointerup", slide, 60, 200, { altKey: true, metaKey: true });
+    const elements = editor.deck.slides[0]!.elements;
+    expect(elements).toHaveLength(before[1]! + 1);
+    expect(canvas.state.selection).toEqual([elements.at(-1)!.id]);
+    expect([frameOf(editor, "s").x, elements.at(-1)!.frame.x]).toEqual([0, Math.round(50 * 12700)]);
+    canvas.undo();
+    expect(editor.deck.slides[0]!.elements).toHaveLength(before[1]!);
+  });
+
+  it("changes nothing with Ctrl and a click, also with several elements selected", () => {
+    const { canvas, root, editor } = mount();
+    canvas.select(["img", "s"]);
+    press("pointerdown", elementNode(root, "s"), 10, 200, { ctrlKey: true });
+    press("pointerup", elementNode(root, "s"), 11, 200, { ctrlKey: true });
+    expect(canvas.state.selection).toEqual(["img", "s"]);
+    expect(editor.version).toBe(0);
+  });
+
+  it("draws the equal distances between neighbors with their numbers", () => {
+    const { canvas, root, slide, editor } = mount();
+    // The rectangle comes into the row of the image and the text box, halfway between them.
+    editor.transact({
+      operations: [
+        { type: "setElementProps", elementId: "t", props: { frame: createFrame(4000000, 0, 3000000, 1000000) } },
+        { type: "deleteElement", elementId: "c" },
+      ],
+    });
+    const px = 12700;
+    press("pointerdown", elementNode(root, "s"), 10, 200);
+    press("pointermove", slide, 10 + 2000000 / px + 2, 200 - 1700000 / px);
+    expect(canvas.state.gesture).toBe("move");
+    const gaps = [...root.querySelectorAll('[data-gap="x"]')].map((node) => node.textContent);
+    expect(gaps).toEqual(["2.8 cm", "2.8 cm"]);
+    press("pointerup", slide, 10 + 2000000 / px + 2, 200 - 1700000 / px);
+    expect(root.querySelector("[data-gap]")).toBeNull();
+    expect(frameOf(editor, "s").x).toBe(2000000);
   });
 });

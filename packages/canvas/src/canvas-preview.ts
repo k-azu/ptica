@@ -1,16 +1,25 @@
 // What a pointer gesture shows while it lasts, outside the state: slide elements moved by translate only, the slide
-// drawn from a preview document, the handles of the element being changed, snap guides, connection sites and the
-// marquee. Clearing it removes all of that, so a cancelled or failed gesture leaves nothing behind.
+// drawn from a preview document, the handles of the element being changed, snap guides, connection sites, the number near
+// the pointer and the marquee. Clearing it removes all of that, so a cancelled or failed gesture leaves nothing behind.
 import type { Deck, Slide } from "@ptica/core/app-api";
 import { HANDLE_UNIT, MARKS } from "@ptica/interaction";
 import type { SlideView } from "@ptica/renderer/adapter";
+import { centimeters } from "./drag-value.ts";
 
-export interface SnapGuide {
+interface SnapGuide {
   axis: "x" | "y";
   /** EMU from the slide edge. */
   position: number;
   /** The center line of a move held to one direction with Shift, drawn dashed. */
   track?: boolean;
+}
+
+/** One of the equal distances between elements along an axis, in EMU. `at` is where it is drawn on the other axis. */
+interface GapMark {
+  axis: "x" | "y";
+  from: number;
+  to: number;
+  at: number;
 }
 
 export interface ConnectionSiteMark {
@@ -25,6 +34,8 @@ export interface ConnectionSiteMark {
 
 /** A length on the screen, whatever the zoom. */
 const units = (n: number) => `calc(${n} * var(${HANDLE_UNIT}))`;
+/** How far the number of a drag stays from the pointer, in CSS px. */
+const VALUE_DISTANCE = 16;
 
 export class CanvasPreview {
   readonly #doc: Document;
@@ -36,6 +47,7 @@ export class CanvasPreview {
   /** Whether the slide or the overlay show preview content that only drawing the state again removes. */
   #drawn = false;
   #marquee: HTMLElement | undefined;
+  #value: HTMLElement | undefined;
 
   constructor(doc: Document, stage: SlideView, overlay: HTMLElement, marqueeLayer: HTMLElement) {
     this.#doc = doc;
@@ -45,17 +57,17 @@ export class CanvasPreview {
   }
 
   /**
-   * Moves the drawn nodes of the elements with ids by an offset without laying out the slide again: only compositing
-   * changes. Overlay nodes of the same elements move with them.
+   * Moves drawn nodes by an offset without laying out the slide again: only compositing changes. The frames of what is
+   * selected move with them. Both offsets are values of the CSS property translate.
    */
-  translate(nodes: Iterable<HTMLElement>, ids: readonly string[], offset: string): void {
-    const move = (node: HTMLElement) => {
+  translate(nodes: Iterable<HTMLElement>, offset: string, selection = offset): void {
+    const move = (node: HTMLElement, by: string) => {
       node.style.willChange = "translate";
-      node.style.translate = offset;
+      node.style.translate = by;
       this.#translated.add(node);
     };
-    for (const node of nodes) move(node);
-    for (const node of this.#overlay.children as unknown as HTMLElement[]) if (ids.includes(node.dataset.elementId ?? "")) move(node);
+    for (const node of nodes) move(node, offset);
+    for (const node of this.#overlay.children) if (node.matches(".pg-selection, .cx-handles")) move(node as HTMLElement, selection);
   }
 
   /** Draws the slide from a preview document, as when a move also changes connected lines. */
@@ -71,9 +83,13 @@ export class CanvasPreview {
     this.#drawn = true;
   }
 
-  /** Shows snap guides in place of the ones shown before. scale is EMU per CSS px. */
-  guides(guides: readonly SnapGuide[], scale: number): void {
+  /**
+   * Shows snap guides and the equal distances between elements in place of the ones shown before. scale is EMU per CSS
+   * px.
+   */
+  guides(guides: readonly SnapGuide[], gaps: readonly GapMark[], scale: number): void {
     for (const node of this.#overlay.querySelectorAll(".pg-guide")) node.remove();
+    const halo = `0 0 0 ${units(1)} ${MARKS.halo}`;
     for (const guide of guides) {
       const node = this.#el("pg-guide");
       if (guide.track) node.dataset.track = "true";
@@ -81,13 +97,78 @@ export class CanvasPreview {
       Object.assign(node.style, {
         position: "absolute",
         pointerEvents: "none",
-        boxShadow: `0 0 0 ${units(1)} ${MARKS.halo}`,
+        boxShadow: halo,
         ...(guide.axis === "x"
           ? { left: `${guide.position / scale}px`, top: "0", width: "0", height: "100%", borderLeft: line }
           : { top: `${guide.position / scale}px`, left: "0", height: "0", width: "100%", borderTop: line }),
       });
       this.#overlay.append(node);
     }
+    for (const { axis, from, to, at } of gaps) {
+      const along = axis === "x" ? (["left", "width"] as const) : (["top", "height"] as const),
+        across = axis === "x" ? (["top", "height"] as const) : (["left", "width"] as const);
+      const node = this.#el("pg-guide");
+      node.dataset.gap = axis;
+      const end = `${units(1)} solid ${MARKS.guide}`;
+      Object.assign(node.style, {
+        position: "absolute",
+        pointerEvents: "none",
+        display: "grid",
+        placeItems: "center",
+        boxSizing: "border-box",
+        [along[0]]: `${from / scale}px`,
+        [along[1]]: `${(to - from) / scale}px`,
+        [across[0]]: `calc(${at / scale}px - ${units(4)})`,
+        [across[1]]: units(8),
+        ...(axis === "x" ? { borderLeft: end, borderRight: end } : { borderTop: end, borderBottom: end }),
+      });
+      const line = this.#el("pg-gap-line");
+      Object.assign(line.style, {
+        gridArea: "1 / 1",
+        [along[1]]: "100%",
+        [across[1]]: units(1),
+        background: MARKS.guide,
+        boxShadow: halo,
+      });
+      const number = this.#el("pg-gap-size");
+      number.textContent = centimeters(to - from);
+      Object.assign(number.style, {
+        gridArea: "1 / 1",
+        zIndex: "1",
+        padding: `0 ${units(4)}`,
+        borderRadius: units(4),
+        background: MARKS.halo,
+        color: MARKS.ink,
+        font: `600 ${units(11)} / ${units(16)} var(--pg-font-ui)`,
+        whiteSpace: "nowrap",
+      });
+      node.append(line, number);
+      this.#overlay.append(node);
+    }
+  }
+
+  /**
+   * Shows what a drag changes near the pointer, at a point in CSS px of the marquee layer, on the side of the pointer
+   * that has room in a layer of this size.
+   */
+  value(text: string | undefined, at: { x: number; y: number }, room: { width: number; height: number }): void {
+    if (!text) {
+      this.#removeValue();
+      return;
+    }
+    if (!this.#value) {
+      this.#value = this.#el("pg-drag-value");
+      this.#marqueeLayer.append(this.#value);
+    }
+    if (this.#value.textContent !== text) this.#value.textContent = text;
+    const place = (from: number, size: number, need: number) =>
+      from + need > size ? `calc(${from - VALUE_DISTANCE}px - 100%)` : `${from + VALUE_DISTANCE}px`;
+    this.#value.style.transform = `translate(${place(at.x, room.width, 200)}, ${place(at.y, room.height, 60)})`;
+  }
+
+  #removeValue(): void {
+    this.#value?.remove();
+    this.#value = undefined;
   }
 
   /** Shows the connection sites that a line end can snap to. scale is EMU per CSS px. */
@@ -144,14 +225,16 @@ export class CanvasPreview {
     this.#restore();
     for (const node of this.#overlay.querySelectorAll(".pg-guide, .pg-connection-site")) node.remove();
     this.removeMarquee();
+    this.#removeValue();
     const drawn = this.#drawn;
     this.#drawn = false;
     return drawn;
   }
 
-  /** Called when the canvas draws the state, which replaces any preview: only moved nodes need to be put back. */
+  /** Called when the canvas draws the state, which replaces what the overlay and the slide show of a preview. */
   reset(): void {
     this.#restore();
+    this.#removeValue();
     this.#drawn = false;
   }
 

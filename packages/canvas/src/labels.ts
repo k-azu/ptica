@@ -82,6 +82,7 @@ export function renderLabels(translate: (text: string) => string): RenderLabels 
 
 export const DRAG_LABELS: DragLabels = {
   move: "移動",
+  copy: "複製",
   transform: "寸法・切り抜きの変更",
   adjust: "図形の形状変更",
   detour: "コネクタの迂回を追加",

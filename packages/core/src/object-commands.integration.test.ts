@@ -152,8 +152,9 @@ it("複数選択を一体として近い辺へ寄せ、閾値の外と別スラ�
       { axis: "x", position: 500 },
       { axis: "y", position: 500 },
     ],
+    gaps: [],
   });
-  expect(snapMove(deck, ["a"], 17, 17, 2)).toEqual({ dx: 17, dy: 17, guides: [] });
+  expect(snapMove(deck, ["a"], 17, 17, 2)).toEqual({ dx: 17, dy: 17, guides: [], gaps: [] });
   deck.slides.push(createSlide("other", [createShape("d", "rect", createFrame(0, 0, 100, 100))]));
   expect(() => snapMove(deck, ["a", "d"], 0, 0, 5)).toThrow(expect.objectContaining({ code: "invalid-target" }));
 });
