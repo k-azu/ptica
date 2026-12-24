@@ -35,9 +35,6 @@ body {
 .ptica-editor[hidden] {
   display: none;
 }
-.ptica-editor summary {
-  cursor: pointer;
-}
 .pg-slide-actions[inert],
 .ptica-editor .pg-menu-group[inert] > :not(.pg-menu-heading) {
   color: var(--pg-disabled);
@@ -97,18 +94,9 @@ body {
   justify-content: flex-start;
   text-align: left;
 }
-/* A button with a frame, for an action that is not the main one of the screen. */
+/* These have the frame of a pg-outline button without its class. */
 .ptica-editor
-  :is(
-    .pg-apply,
-    .pg-properties > button,
-    .pg-issue-action,
-    .pg-color-none,
-    .pg-select-button,
-    .pg-line-trigger,
-    .pg-outline,
-    .pg-notice-action
-  ) {
+  :is(.pg-apply, .pg-properties > button, .pg-issue-action, .pg-color-none, .pg-select-button, .pg-line-trigger, .pg-notice-action) {
   border-color: var(--pg-border-control);
   background-color: var(--pg-field);
 }
@@ -327,6 +315,33 @@ body {
 }
 .pg-menu > summary::-webkit-details-marker {
   display: none;
+}
+/* A fold. The summary of a menu is a button instead. */
+.ptica-editor details:not(.pg-menu) > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--pg-space-4);
+  width: fit-content;
+  padding: var(--pg-space-4) var(--pg-space-4) var(--pg-space-4) 0;
+  border-radius: var(--pg-radius-control);
+  color: var(--pg-accent-text);
+  list-style: none;
+  cursor: pointer;
+}
+.ptica-editor details:not(.pg-menu) > summary::-webkit-details-marker {
+  display: none;
+}
+.ptica-editor details:not(.pg-menu) > summary::before {
+  content: "›";
+  width: 10px;
+  line-height: 1;
+}
+.ptica-editor details:not(.pg-menu)[open] > summary::before {
+  transform: rotate(90deg);
+}
+.ptica-editor details:not(.pg-menu) > summary:hover {
+  background: none;
+  text-decoration: underline;
 }
 .pg-menu-panel {
   position: absolute;
@@ -918,13 +933,6 @@ input[data-color-alpha]::-moz-color-swatch {
 .ptica-editor .pg-notes > textarea:focus-visible {
   outline-offset: -2px;
 }
-.pg-properties details {
-  padding: var(--pg-space-8) 0;
-  border-bottom: 1px solid var(--pg-border);
-}
-.pg-properties summary {
-  font: var(--pg-font-title);
-}
 .pg-menu-panel .pg-fields {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--pg-space-8);
@@ -1006,11 +1014,6 @@ input[data-color-alpha]::-moz-color-swatch {
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-all;
-}
-.pg-manual summary {
-  font: var(--pg-font-label);
-  color: var(--pg-muted);
-  margin-top: var(--pg-space-16);
 }
 .pg-footer {
   grid-area: footer;
@@ -1412,9 +1415,6 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-master-tools .pg-menu {
   position: relative;
 }
-.pg-master-manage > summary {
-  padding: var(--pg-space-8);
-}
 .pg-master-slots {
   border-right: 1px solid var(--pg-border);
   padding-right: var(--pg-space-8);
@@ -1754,9 +1754,6 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 
 /* 節の中の詳細設定（折りたたみ） */
-.pg-section-slot {
-  display: contents;
-}
 /* グラデーションの帯。透明な部分が分かるよう、市松模様の上に重ねる。 */
 .pg-gradient-editor {
   grid-column: 1 / -1;
@@ -1858,33 +1855,6 @@ input[data-color-alpha]::-moz-color-swatch {
   padding: 0;
   border: 0;
 }
-.pg-fields .pg-details > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--pg-space-4);
-  width: fit-content;
-  padding: var(--pg-space-4) var(--pg-space-4) var(--pg-space-4) 0;
-  border-radius: var(--pg-radius-control);
-  color: var(--pg-accent-text);
-  font: var(--pg-font-body);
-  list-style: none;
-}
-.pg-fields .pg-details > summary::-webkit-details-marker {
-  display: none;
-}
-.pg-fields .pg-details > summary::before {
-  content: "›";
-  display: inline-block;
-  width: 10px;
-  line-height: 1;
-}
-.pg-fields .pg-details[open] > summary::before {
-  transform: rotate(90deg);
-}
-.pg-fields .pg-details > summary:hover {
-  background: none;
-  text-decoration: underline;
-}
 .pg-details-body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1902,12 +1872,6 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-details-body > .pg-fields {
   padding: var(--pg-space-4) 0 0;
   border: 0;
-}
-.pg-fields.pg-fields-compact {
-  padding: var(--pg-space-8) 0;
-}
-.pg-section-slot > :is(section, details, p, span, button) {
-  grid-column: 1 / -1;
 }
 
 /* 書式パネル: 範囲の階層・問題の通知・要素のタブ */

@@ -173,6 +173,11 @@ body.vscode-reduce-motion .pg-theme {
   background-color: var(--pg-selected);
   color: var(--pg-accent-text);
 }
+/* A button with a frame, for the action that completes a dialog, a popover or a notice. */
+.pg-theme .pg-outline {
+  border-color: var(--pg-border-control);
+  background-color: var(--pg-field);
+}
 .pg-theme button:not(:where(.cx-slide *, .pg-overlay *)):disabled {
   color: var(--pg-disabled);
   cursor: default;

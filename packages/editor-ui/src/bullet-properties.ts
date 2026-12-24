@@ -63,7 +63,7 @@ export function bulletProperties(
   const kindLabel = fields.fields.get("bullet")!.closest("label")!;
   row.append(
     iconSegments(fields.fields.get("bullet") as HTMLSelectElement, {
-      none: { icon: () => glyph(doc, "なし", { fontSize: "11px" }), label: "箇条書きなし" },
+      none: { icon: () => glyph(doc, "なし", { fontSize: "12px" }), label: "箇条書きなし" },
       char: { icon: () => glyph(doc, "•", { fontSize: "20px" }), label: "記号の箇条書き" },
       number: { icon: () => glyph(doc, "1.", { fontSize: "12px", fontWeight: "600" }), label: "番号の箇条書き" },
       image: { icon: "image", label: "画像の箇条書き" },

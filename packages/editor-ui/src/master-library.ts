@@ -586,6 +586,8 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
     }),
     button("変更を破棄して終了", () => dialog.close()),
   );
+  // Editing the masters covers the screen, so the screen's one main button is here.
+  finish.firstElementChild!.className = "pg-primary";
   bar.append(heading, tools, finish);
   dialog.addEventListener("keydown", (event) => {
     if (

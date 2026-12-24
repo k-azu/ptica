@@ -226,6 +226,7 @@ export class SlideImport {
         status.textContent = error instanceof Error ? error.message : String(error);
       }
     });
+    accept.className = "pg-outline";
     const controls = el("div");
     controls.className = "pg-template-actions";
     controls.append(

@@ -24,7 +24,7 @@ const paths = {
 } as const;
 export type IconName = keyof typeof paths;
 export function icon(doc: Document, name: IconName): SVGSVGElement {
-  return strokeIcon(doc, paths[name], 18);
+  return strokeIcon(doc, paths[name], 16);
 }
 export function decorateButton(button: HTMLButtonElement, name: IconName, label?: string): void {
   const full = button.textContent ?? "";

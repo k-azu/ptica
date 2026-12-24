@@ -23,6 +23,7 @@ export function editSectionName(root: HTMLElement, title: string, value: string,
   const save = doc.createElement("button"),
     cancel = doc.createElement("button");
   save.type = "submit";
+  save.className = "pg-outline";
   save.textContent = "確定";
   cancel.type = "button";
   cancel.textContent = "キャンセル";
