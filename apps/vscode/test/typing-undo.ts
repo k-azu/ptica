@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { getTextBody } from "@ptica/extension-office/app-api";
 import {
   createEmptyDeck,
@@ -11,7 +13,7 @@ import {
 } from "@ptica/extension-office/model";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
-import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
+import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { ScenarioDocument, testApi } from "./scenario-document.ts";
 import { findFrame, hasElement, sleep, until, untilEqual } from "./wait.ts";
 
@@ -44,6 +46,21 @@ export async function checkTypingUndo(root: vscode.Uri, browser: Browser): Promi
     getTextBody(doc.deck, ELEMENT)
       .paragraphs.flatMap((paragraph) => paragraph.inlines.map((inline) => (inline.type === "text" ? inline.text : "")))
       .join("");
+  /** The text of the slides in the backups that VS Code keeps. */
+  const backedUp = async () => {
+    const folder = process.env.PTICA_USER_DATA!;
+    const files = await readdir(folder, { recursive: true, withFileTypes: true });
+    const texts = files
+      .filter((file) => file.isFile() && file.parentPath.includes("ptica.ptica-vscode"))
+      .map(async (file) => {
+        try {
+          return JSON.stringify(loadDocument(await readFile(join(file.parentPath, file.name))).deck.slides);
+        } catch {
+          return "";
+        }
+      });
+    return (await Promise.all(texts)).join("\n");
+  };
   const waitForText = (expected: string, message: string) => untilEqual(text, expected, message);
   const edit = async () => {
     if (await frame.locator('[contenteditable="true"]').count()) await keyboard.press("Escape");
@@ -92,6 +109,18 @@ export async function checkTypingUndo(root: vscode.Uri, browser: Browser): Promi
   await keyboard.press("Escape");
   await until(() => tab()?.isDirty === false, "VS Code shows the version after redo to the save as saved");
   assert.equal(doc.isDirty, false);
+
+  // VS Code backs up unsaved edits for its next start a moment after it hears of one, and takes the backup for current
+  // until it hears of the next. It does not hear of typing that joins its last undo step, which was then missing.
+  await edit();
+  await typeInCalls("x");
+  await until(async () => (await backedUp()).includes("Startabcdex"), "VS Code backs up the first typing");
+  await typeInCalls("yz");
+  await until(async () => (await backedUp()).includes("Startabcdexyz"), "VS Code backs up the typing that joined it");
+  await keyboard.press("Control+z");
+  await waitForText("Startabcde", "one undo still removes all of the typing");
+  await untilEqual(() => [doc.isDirty, tab()?.isDirty], [false, false], "VS Code shows the saved version as saved after a backup");
+  await keyboard.press("Escape");
 
   // VS Code ran its own command for the select-all key a moment later, which selected the first typed characters too, so
   // that the next one replaced them. The rounds vary what the timing gives.

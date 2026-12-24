@@ -115,11 +115,16 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
   // tab. It does not compare after an edit, where a VS Code that is slow to take the edit in would still show the tab as
   // saved, and an edit drops a comparison that is due for the same reason. Taking an edit in leaves VS Code showing the
   // document as unsaved, or changes its tab, which the extension compares after.
+  //
+  // A change of content also keeps VS Code's undo from showing the saved version as saved. So the extension compares
+  // after undo and redo too, and a save that writes nothing then takes VS Code to the saved version.
   const checks = new Map<SlideDocument, ReturnType<typeof setTimeout>>();
   const cancelCheck = (document: SlideDocument) => {
     clearTimeout(checks.get(document));
     checks.delete(document);
   };
+  /** The documents without an edit since their last backup. */
+  const backedUp = new WeakSet<SlideDocument>();
   // VS Code shows a document as saved as soon as its revert starts.
   const reverting = new Set<SlideDocument>();
   // Another custom editor, such as a hex editor, can show the same file in a tab of its own.
@@ -129,7 +134,9 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
     vscode.window.tabGroups.all
       .flatMap((group) => group.tabs)
       .find(({ input }) => isSlideTab(input) && input.uri.toString() === document.uri.toString());
-  const checkUnsaved = (document: SlideDocument) => {
+  /** The documents whose next save only tells VS Code that they show the saved version. */
+  const agreeing = new Set<SlideDocument>();
+  const compareLater = (document: SlideDocument) => {
     clearTimeout(checks.get(document));
     checks.set(
       document,
@@ -137,8 +144,14 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
         checks.delete(document);
         const model = documents.get(document.uri.toString());
         // The tab is found by its URI, where another document may have opened since.
-        if (model?.document !== document || !document.isDirty || reverting.has(document) || tabOf(document)?.isDirty !== false) return;
-        changes.fire({ document });
+        const shown = tabOf(document)?.isDirty;
+        if (model?.document !== document || reverting.has(document) || shown === undefined || shown === document.isDirty) return;
+        if (document.isDirty) changes.fire({ document });
+        else {
+          agreeing.add(document);
+          const done = () => void agreeing.delete(document);
+          void vscode.workspace.save(document.uri).then(done, done);
+        }
       }, 300),
     );
   };
@@ -173,16 +186,19 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
       const model = host.createModel(document);
       document.onEdit = (edit, merged) => {
         // An edit that joined the last one is in VS Code's undo stack already, and its redo returns to the latest version.
+        // VS Code takes its last backup for current until it hears of another change, though.
         if (!merged) {
           cancelCheck(document);
           changes.fire({ document, ...edit });
-        }
+        } else if (backedUp.has(document)) changes.fire({ document });
+        backedUp.delete(document);
         host.postFileState(model);
       };
       document.onRestore = (data) => {
         host.showVersion(model, data);
         // After the content, so that the view shows the restored version first.
         host.postFileState(model);
+        if (!document.isDirty) compareLater(document);
       };
       const watch = watchFile(model, host);
       document.onChangedOnDisk = watch.changed;
@@ -205,9 +221,14 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
     resolveCustomEditor: async (document, panel) => {
       await host.resolveEditor(documents.get(document.uri.toString())!, panel);
       // VS Code does not know of the unsaved edits that a renamed document opens with.
-      checkUnsaved(document);
+      compareLater(document);
     },
     saveCustomDocument: async (document, token) => {
+      if (agreeing.delete(document)) {
+        // The edits made since then are not for this save.
+        if (document.isDirty) throw new vscode.CancellationError();
+        return;
+      }
       const model = documents.get(document.uri.toString())!;
       try {
         await host.settle(model);
@@ -240,7 +261,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
         throw error;
       } finally {
         reverting.delete(document);
-        checkUnsaved(document);
+        compareLater(document);
       }
       const model = documents.get(document.uri.toString());
       if (model) host.postFileState(model);
@@ -248,6 +269,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
     backupCustomDocument: async (document, backupContext, token) => {
       // A backup without the last input of a view that does not answer is better than none.
       await host.settle(documents.get(document.uri.toString())!).catch(() => {});
+      backedUp.add(document);
       return document.backup(backupContext.destination, token);
     },
   };
@@ -261,7 +283,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
     vscode.window.tabGroups.onDidChangeTabs(({ opened, changed }) => {
       for (const { input } of [...opened, ...changed]) {
         const model = isSlideTab(input) ? documents.get(input.uri.toString()) : undefined;
-        if (model) checkUnsaved(model.document);
+        if (model) compareLater(model.document);
       }
     }),
     // VS Code opens a renamed document again at its new path, from its file, and drops the undo stack and the unsaved
