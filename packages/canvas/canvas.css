@@ -357,6 +357,7 @@ body.vscode-reduce-motion .pg-theme {
   touch-action: none;
 }
 .pg-overlay,
+.pg-marks,
 .pg-pointed {
   position: absolute;
   inset: 0;

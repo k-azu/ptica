@@ -149,7 +149,7 @@ it.each([0, 5400000, 2700000])("moves a child on the slide as the pointer does, 
   // Only the node of the child moves, by a step in the coordinates of its parent.
   expect(node("c").style.translate).not.toBe("");
   expect(node("out").style.translate).toBe("");
-  expect(marks('.pg-selection[data-element-id="c"]')[0]!.style.translate).toBe("40px 24px");
+  expect(marks(".pg-marks")[0]!.style.translate).toBe("40px 24px");
   drop(40, 24);
   const after = placed(editor.deck, "c");
   expect([after.x - before.x, after.y - before.y]).toEqual([40, 24]);

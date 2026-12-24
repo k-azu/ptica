@@ -67,8 +67,8 @@ export class CanvasPreview {
       this.#translated.add(node);
     };
     for (const node of nodes) move(node, offset);
-    for (const node of this.#overlay.children)
-      if (node.matches(".pg-selection:not([data-open-group]), .cx-handles")) move(node as HTMLElement, selection);
+    const marks = this.#overlay.querySelector<HTMLElement>(".pg-marks");
+    if (marks) move(marks, selection);
   }
 
   /** Draws the slide from a preview document, as when a move also changes connected lines. */

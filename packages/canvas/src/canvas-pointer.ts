@@ -24,6 +24,8 @@ import { DRAG_LABELS } from "./labels.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
+/** How far the pointer can go from the number of a drag that a snap holds, in CSS px. */
+const VALUE_REACH = 12;
 const DRAG_FAILED = "ドラッグした変更を反映できませんでした";
 const SAFE_LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
 
@@ -59,6 +61,8 @@ interface Drag {
   composited: boolean;
   /** The guides and distances shown now. The same ones are not drawn again. */
   guides: string;
+  /** Where the number is shown, and how far the elements had moved then. */
+  value?: { x: number; y: number; offset: string };
   /** The last place. A key pressed or released during the drag draws it again there. */
   place?: Place;
   /** Shift を押して始めた。動かさずに離したら、押した要素の選択を追加（add）・解除（remove）するだけにする。 */
@@ -506,6 +510,7 @@ export class CanvasPointer {
         to = frame(preview.deck);
       const step = { x: to.x - from.x, y: to.y - from.y };
       const css = ({ x, y }: { x: number; y: number }) => `${x / this._h.emuPerPx()}px ${y / this._h.emuPerPx()}px`;
+      const offset = css(preview.offset ?? step);
       // When the elements only changed their place, move their nodes with translate and leave left and top as they are:
       // that takes compositing alone, and no layout or paint of the slide. Draw the slide when a line follows, or
       // anything else changes with them.
@@ -517,16 +522,20 @@ export class CanvasPointer {
       );
       if (drag.composited) {
         drag.nodes ??= preview.elementIds.flatMap((id) => drawnElement(this._h.stage.element, id) ?? []);
-        this._h.preview.translate(drag.nodes, css(step), css(preview.offset ?? step));
+        this._h.preview.translate(drag.nodes, css(step), offset);
       } else {
         this._draw(preview.deck);
-        this._h.preview.translate([], css(preview.offset ?? step));
+        this._h.preview.translate([], offset);
       }
       this._showOpenGroups(preview.deck);
       const { guides, gaps, track = null } = preview;
       const lines = JSON.stringify([guides, gaps, track]);
       if (lines !== drag.guides) this._showGuides(preview);
       drag.guides = lines;
+      // While a snap holds the elements, the number stays near the pointer too, so that nothing is drawn.
+      const { x, y } = place.layer;
+      if (offset === drag.value?.offset && Math.hypot(x - drag.value.x, y - drag.value.y) < VALUE_REACH) return;
+      drag.value = { x, y, offset };
       this._h.preview.value(preview.value && valueText(preview.value), place.layer, place.room);
     } catch (error) {
       this.onPointerCancel();

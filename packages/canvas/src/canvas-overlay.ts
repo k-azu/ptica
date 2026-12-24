@@ -46,33 +46,39 @@ type HandledElement = Parameters<typeof createHandles>[1];
 const hasHandles = (element: SlideElement): element is HandledElement =>
   element.type === "table" || element.type === "image" || element.type === "shape" || element.type === "group" || element.type === "custom";
 
-/** The nodes of the overlay for the state. */
+/** The nodes of the overlay for the state: the frames of the open groups, and one node with all marks of the selection. */
 export function overlayNodes(input: OverlayInput): HTMLElement[] {
-  const { doc, selection, groups, scale, zoom, mode, labels } = input;
-  if (!selection.length) return [];
-  const { deck } = slideSpace(input.deck, selection);
+  const { doc, groups, scale } = input;
+  if (!input.selection.length) return [];
+  // The marks move as one in a drag. Moving each of them by itself makes the browser composite each.
+  const marks = doc.createElement("div");
+  marks.className = "pg-marks";
+  marks.append(...selectionMarks(input));
+  return [...groupFrames(doc, input.deck, groups, scale), marks];
+}
+
+function selectionMarks({ doc, deck: document, selection, scale, zoom, mode, labels, ...input }: OverlayInput): HTMLElement[] {
+  const { deck } = slideSpace(document, selection);
   const elements = selection.map((id) => locateElement(deck, id)!.element);
-  const nodes = groupFrames(doc, input.deck, groups, scale);
   const [single] = elements;
   if (single && elements.length === 1) {
-    if (!(single.type === "shape" && isLineGeometry(single.geometry))) nodes.push(frameNode(doc, contentFrame(single), scale, single.id));
-    if (mode.kind === "draw" || (mode.kind === "custom" && mode.elementId === single.id) || !hasHandles(single)) return nodes;
+    const line = single.type === "shape" && isLineGeometry(single.geometry);
+    const frame = line ? [] : [frameNode(doc, contentFrame(single), scale, single.id)];
+    if (mode.kind === "draw" || (mode.kind === "custom" && mode.elementId === single.id) || !hasHandles(single)) return frame;
     // Crop handles while it is cropped, vertex handles while its vertices are edited.
     const handles = (mode.kind === "crop" || mode.kind === "vertices") && mode.elementId === single.id ? mode.kind : "normal";
-    nodes.push(createHandles(doc, single, { scale, zoom, mode: handles, adjustments: input.adjustments, labels }));
-    return nodes;
+    return [...frame, createHandles(doc, single, { scale, zoom, mode: handles, adjustments: input.adjustments, labels })];
   }
   // Several elements transform as one: a thin line around each, and one frame with the handles around all.
-  for (const element of elements) {
+  const parts = elements.map((element) => {
     const node = frameNode(doc, contentFrame(element), scale, element.id);
     node.dataset.part = "";
-    nodes.push(node);
-  }
+    return node;
+  });
   const frame = input.frame ?? selectionFrame(deck, selection);
-  nodes.push(frameNode(doc, frame, scale));
-  if (mode.kind !== "draw")
-    nodes.push(createSelectionHandles(doc, frame, { scale, zoom, turns: elements.every(supportsTransform), labels }));
-  return nodes;
+  const marks = [...parts, frameNode(doc, frame, scale)];
+  if (mode.kind === "draw") return marks;
+  return [...marks, createSelectionHandles(doc, frame, { scale, zoom, turns: elements.every(supportsTransform), labels })];
 }
 
 /** The dashed frames of the groups that the person is in. */

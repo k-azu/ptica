@@ -866,6 +866,19 @@ describe("the keys and numbers of a drag", () => {
     expect(frameOf(editor, "s").rot % (15 * 60000)).toBe(0);
   });
 
+  it("keeps the number in place while a snap holds the elements, until the pointer goes away from it", () => {
+    const { root, slide } = mount();
+    const place = () => root.querySelector<HTMLElement>(".pg-drag-value")!.style.transform;
+    press("pointerdown", elementNode(root, "s"), 10, 200);
+    // The left edge stays on the edge of the slide, and Shift holds the other direction.
+    press("pointermove", slide, 13, 200, { shiftKey: true });
+    const first = place();
+    press("pointermove", slide, 14, 206, { shiftKey: true });
+    expect(place()).toBe(first);
+    press("pointermove", slide, 14, 240, { shiftKey: true, altKey: true });
+    expect(place()).not.toBe(first);
+  });
+
   it("switches between moving and copying with Ctrl during the drag, and selects the copies at the end", () => {
     const { canvas, root, slide, editor } = mount();
     const count = () => slide.querySelectorAll(".cx-slide > .cx-element").length;

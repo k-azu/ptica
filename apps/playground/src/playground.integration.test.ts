@@ -133,7 +133,7 @@ describe("Playground", () => {
     pointer("pointermove", node("a"), 40, 30, { altKey: true });
     expect(node("a").style.left).toBe("0px");
     expect(node("a").style.translate).toBe("30px 20px");
-    expect(root.querySelector<HTMLElement>('.pg-selection[data-element-id="a"]')!.style.translate).toBe("30px 20px");
+    expect(root.querySelector<HTMLElement>(".pg-marks")!.style.translate).toBe("30px 20px");
     pointer("pointerup", node("a"), 40, 30, { altKey: true });
     expect(node("a").style.left).toBe("30px");
     expect(node("a").style.translate).toBe("");
