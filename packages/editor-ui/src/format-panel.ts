@@ -116,11 +116,8 @@ export class FormatPanel {
 
   private _propertyTimer: ReturnType<typeof setTimeout> | undefined;
   private _issuesTimer: ReturnType<typeof setTimeout> | undefined;
-  /**
-   * The change of a field whose redraw waits for the next frame, and the field that had the focus when the change began.
-   * Drawing the canvas again must not take the focus from that field.
-   */
-  #fieldChange: { frame: number; focus: HTMLElement | undefined } | undefined;
+  /** The frame that redraws the panel after a change of a field. */
+  #fieldChange: number | undefined;
   private _writingNotes = false;
   readonly notes: NotesPanel;
   /** The field whose value the person is typing and has not applied, and whether the panel owes a redraw since. */
@@ -153,9 +150,6 @@ export class FormatPanel {
     this._doc = host.canvas.view.layout.surface.ownerDocument;
     this.element = this._doc.createElement("div");
     this.element.className = "pg-properties";
-    this.canvas.subscribe((change) => {
-      if (change.kind === "view" && !change.orderOnly) this.#fieldChange?.focus?.focus({ preventScroll: true });
-    });
     this.element.setAttribute("role", "region");
     this.element.setAttribute("aria-label", "選択要素の書式");
     this.notes = new NotesPanel(host.shell.notes, (slideId, notes) => this._writeNotes(slideId, notes));
@@ -197,7 +191,7 @@ export class FormatPanel {
 
   /** Stops what is scheduled. Call it after the canvas is disposed, since that can schedule more. */
   stopTimers(): void {
-    if (this.#fieldChange) this._doc.defaultView!.cancelAnimationFrame(this.#fieldChange.frame);
+    if (this.#fieldChange !== undefined) this._doc.defaultView!.cancelAnimationFrame(this.#fieldChange);
     this.#fieldChange = undefined;
     clearTimeout(this._propertyTimer);
     clearTimeout(this._issuesTimer);
@@ -243,16 +237,11 @@ export class FormatPanel {
         // A field made with rebuildOnChange: false keeps the panel: a button applies its value, or its change handler
         // rebuilds the panel itself, so a rebuild here would lose the typed value or repeat that rebuild.
         if (keepsPanel(event.target)) return;
-        const focused = this._doc.activeElement;
-        if (this.#fieldChange) view.cancelAnimationFrame(this.#fieldChange.frame);
-        const frame = view.requestAnimationFrame(() => {
+        if (this.#fieldChange !== undefined) view.cancelAnimationFrame(this.#fieldChange);
+        this.#fieldChange = view.requestAnimationFrame(() => {
           this.#fieldChange = undefined;
           this.renderPanels();
         });
-        this.#fieldChange = {
-          frame,
-          focus: focused instanceof view.HTMLElement && container.contains(focused) ? focused : undefined,
-        };
       },
       true,
     );
@@ -368,7 +357,7 @@ export class FormatPanel {
     if (this._textMode() && !immediate) return "typing";
     if (this._host.propertyEditing()) return "drag";
     if (this._writingNotes) return "notes";
-    if (this.#fieldChange) return "field-change";
+    if (this.#fieldChange !== undefined) return "field-change";
     return undefined;
   }
 

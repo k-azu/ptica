@@ -36,21 +36,14 @@ export class FieldsPopover {
       const field = target as Field;
       if (field.hasAttribute("aria-invalid") && !fieldProblem(field)) showFieldProblem(field, undefined);
     });
-    // Text that is edited takes the focus each time it is drawn, so also after a change that the person made here.
-    let active: Element | null = null;
-    for (const type of ["click", "change"]) {
-      element.addEventListener(
-        type,
-        ({ target }) => {
-          active = element.ownerDocument.activeElement;
-          if (type !== "change") return;
-          this.#typing = false;
-          showFieldProblem(target as Field, fieldProblem(target as Field));
-        },
-        true,
-      );
-      element.addEventListener(type, () => this.#keepFocus(active));
-    }
+    element.addEventListener(
+      "change",
+      ({ target }) => {
+        this.#typing = false;
+        showFieldProblem(target as Field, fieldProblem(target as Field));
+      },
+      true,
+    );
     element.addEventListener("focusout", () => {
       this.#typing = false;
     });
@@ -63,16 +56,6 @@ export class FieldsPopover {
       field.blur();
       (field.isConnected ? field : element.querySelector<HTMLElement>(`[data-field-key="${fieldKey}"]`))?.focus({ preventScroll: true });
     });
-  }
-
-  #keepFocus(active: Element | null): void {
-    const { element } = this.popover;
-    if (element.contains(active) && !element.contains(element.ownerDocument.activeElement) && !this.#hasInner())
-      (active as HTMLElement).focus({ preventScroll: true });
-  }
-  /** Another popover was opened from this one, and has the focus. */
-  #hasInner(): boolean {
-    return openPopovers(editorRoot(this.popover.element)).at(-1) !== this.popover;
   }
 
   open(): void {

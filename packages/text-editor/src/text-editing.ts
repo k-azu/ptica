@@ -120,6 +120,7 @@ export class TextEditing {
     return applyStylePatch(base, this.#typingStyle);
   }
 
+  /** Formats the selected text, or at a caret what is typed there next. The focus stays where it is. */
   format(style: TextStylePatch): void {
     if (this.busy) return;
     const from = Math.min(this.selection.anchor, this.selection.focus),
@@ -144,8 +145,6 @@ export class TextEditing {
           label: this.#options.labels.textFormat,
           origin: "user",
         });
-        this.#root?.focus({ preventScroll: true });
-        if (this.#root) this.#restoreSelection();
         this.#options.onSelectionChange?.();
         return;
       }
@@ -156,8 +155,6 @@ export class TextEditing {
         ...(style.fonts ? { fonts: { ...this.#typingStyle.fonts, ...style.fonts } } : {}),
       };
       this.#typingAt = from;
-      this.#root?.focus({ preventScroll: true });
-      if (this.#root) this.#restoreSelection();
       this.#options.onSelectionChange?.();
       return;
     }
@@ -299,8 +296,21 @@ export class TextEditing {
     this.selection = { anchor: Math.min(this.selection.anchor, length), focus: Math.min(this.selection.focus, length) };
   }
 
-  /** Makes a text box the renderer drew editable and puts the selection back. Call it again each time the text is drawn. */
-  attach(root: HTMLElement): void {
+  /**
+   * What the text has of the keyboard: the focus, or only the selection that a browser goes on to show while a button has
+   * the focus. Drawing the text again takes both away, so read it before that and pass it to attach.
+   */
+  get held(): "focus" | "selection" | undefined {
+    if (!this.#root) return undefined;
+    if (this.#root.ownerDocument.activeElement === this.#root) return "focus";
+    return this.#readSelection() ? "selection" : undefined;
+  }
+
+  /**
+   * Makes a text box the renderer drew editable, and gives back to the text what it held. Call it again each time the text
+   * is drawn. The text takes nothing that it did not hold, so that a person who works beside it stays there.
+   */
+  attach(root: HTMLElement, held?: TextEditing["held"]): void {
     this.#clampSelection();
     if (this.#root !== root) {
       this.detach();
@@ -318,7 +328,20 @@ export class TextEditing {
     }
     prepareTextForEditing(root);
     refreshTextLayout(root);
-    root.focus({ preventScroll: true });
+    if (held === "focus") this.focus();
+    else if (held === "selection") {
+      // Chromium moves the focus into editable text along with the selection.
+      root.contentEditable = "false";
+      this.#restoreSelection();
+      root.contentEditable = "true";
+    }
+  }
+
+  /** Gives the text the focus and shows the selection in it. */
+  focus(): void {
+    if (!this.#root) return;
+    this.#clampSelection();
+    this.#root.focus({ preventScroll: true });
     this.#restoreSelection();
   }
 

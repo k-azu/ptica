@@ -50,8 +50,13 @@ test("format-check", async ({ context }) => {
     t.cells[0]!.text.paragraphs[0]!.inlines.map((i) => i.style.size),
     [2400, 3200, 2400],
   );
+  // Tab leaves the focus in the panel, and Escape gives it back to the text.
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Control+z");
-  assert.equal((await table()).cells[0]!.text.paragraphs[0]!.inlines[0]!.style.size, 2400);
+  assert.deepEqual(
+    (await table()).cells[0]!.text.paragraphs[0]!.inlines.map((i) => i.style.size),
+    [2400],
+  );
   await page.evaluate(() => window.playground.canvas.text.setSelection(3, 3));
   const beforeInvalid = await table();
   await setEditorProperty(page, "文字の大きさ(pt)", "0");

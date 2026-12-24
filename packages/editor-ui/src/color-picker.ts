@@ -114,7 +114,6 @@ class ColorWindow {
   #notify(edit: PaintEdit): void {
     const input = this.#input;
     const { CustomEvent } = input.ownerDocument.defaultView!;
-    const active = input.ownerDocument.activeElement;
     this.#owner.choosing = true;
     try {
       input.dispatchEvent(new CustomEvent("input", { bubbles: true, detail: edit }));
@@ -122,8 +121,6 @@ class ColorWindow {
     } finally {
       this.#owner.choosing = false;
     }
-    // Text that is edited takes the focus each time it is drawn.
-    if (this.popover.element.contains(active)) (active as HTMLElement).focus({ preventScroll: true });
   }
   #choose(color: Color, remember = true): void {
     if (remember) this.#owner.remember(color);

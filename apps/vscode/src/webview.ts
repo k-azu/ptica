@@ -640,8 +640,7 @@ window.addEventListener("message", (event) => {
 /** Gives the keyboard to the slide, or to the text that is being edited, when no control has it. */
 function focusSlide(): void {
   if (!ui || root.inert || document.activeElement !== document.body) return;
-  if (ui.canvas.state.mode.kind === "text") ui.canvas.text.focus();
-  else ui.canvas.focus();
+  ui.canvas.focus();
 }
 async function load({ first = false } = {}): Promise<void> {
   try {

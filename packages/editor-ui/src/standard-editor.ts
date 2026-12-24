@@ -1326,8 +1326,13 @@ export class StandardEditor {
     if (this._noSlides) this._noSlides.hidden = comparing || this.canvas.editor.deck.slides.length > 0;
     if (this._findButton) setDisabled(this._findButton, comparing);
     if (!this._history) return;
-    setDisabled(this._history.undo, comparing || !this.canvas.canExecute("undo"));
-    setDisabled(this._history.redo, comparing || !this.canvas.canExecute("redo"));
+    for (const name of ["undo", "redo"] as const) {
+      const button = this._history[name];
+      const focused = button === this._doc.activeElement;
+      setDisabled(button, comparing || !this.canvas.canExecute(name));
+      // A browser gives the keys to nothing once the button cannot be used.
+      if (focused && button.disabled && !comparing) this.canvas.focus();
+    }
   }
 
   private _addHistoryButtons(): void {

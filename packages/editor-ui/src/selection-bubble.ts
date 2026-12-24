@@ -140,7 +140,7 @@ export class SelectionBubble {
     for (const type of ["pointerup", "pointercancel"]) this.#doc.addEventListener(type, this.#release, true);
   }
 
-  /** Notes whether the person uses the bubble or its popover, and keeps the focus there through a change of the text. */
+  /** Notes whether the person uses the bubble or its popover. */
   #watch(node: HTMLElement): void {
     // Only a pointer that moves uses the bubble. One at rest is over it when the bubble comes up below it.
     node.addEventListener("pointermove", () => {
@@ -150,21 +150,6 @@ export class SelectionBubble {
       this.#hovered = false;
       this.#settle();
     });
-    // Text that is edited takes the focus each time it is drawn, so also after a change that the person made here.
-    const { surface } = this.#h.canvas.view.layout;
-    for (const type of ["click", "change"]) {
-      let active: Element | null = null;
-      node.addEventListener(
-        type,
-        () => {
-          active = this.#doc.activeElement;
-        },
-        true,
-      );
-      node.addEventListener(type, () => {
-        if (node.contains(active) && surface.contains(this.#doc.activeElement)) (active as HTMLElement).focus({ preventScroll: true });
-      });
-    }
   }
 
   dispose(): void {
@@ -215,7 +200,7 @@ export class SelectionBubble {
     this.#closePopover();
     this.element.hidden = true;
     this.#hovered = false;
-    if (focused) this.#leave();
+    if (focused) this.#h.canvas.focus();
   }
 
   #clear(): void {
@@ -233,13 +218,6 @@ export class SelectionBubble {
     return (
       this.element.contains(node) || (!!this.#open && openPopovers(editorRoot(this.element)).some(({ element }) => element.contains(node)))
     );
-  }
-
-  /** The keyboard goes back to the text being edited, or to the slide. */
-  #leave(): void {
-    const { canvas } = this.#h;
-    if (canvas.state.mode.kind === "text") canvas.text.focus();
-    else canvas.focus();
   }
 
   readonly #press = (): void => {
@@ -426,7 +404,7 @@ export class SelectionBubble {
     const moves: Record<string, number> = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: ids.length - 1 };
     const next = moves[event.key];
     if (next !== undefined) this.#focusControl(ids[(next + ids.length) % ids.length]);
-    else if (event.key === "Escape") this.#leave();
+    else if (event.key === "Escape") this.#h.canvas.focus();
     else if (event.key === "ArrowDown") {
       const { control, button } = this.#controls.get(id)!;
       if (control.popover || control.color || id === MORE) this.#activate(id, button, true);

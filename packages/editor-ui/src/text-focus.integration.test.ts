@@ -11,7 +11,7 @@ import {
   createTextRun,
 } from "@ptica/extension-office/model";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { press as key } from "../../../tests/fixtures/panel.ts";
+import { nextFrame as frame, press as key } from "../../../tests/fixtures/panel.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 let ui: StandardEditor;
@@ -77,6 +77,25 @@ it("leaves the words that the person selected beside the slide", () => {
   words.dispatchEvent(new PointerEvent("pointerup", init));
   words.click();
   expect(document.activeElement).not.toBe(edited());
+});
+
+it("leaves the focus on a button that a key runs, until the button cannot be used", async () => {
+  const run = (button: HTMLElement) => {
+    button.focus();
+    key(button, "Enter");
+    button.click();
+  };
+  run(panel("太字"));
+  await frame();
+  expect(document.activeElement).toBe(panel("太字"));
+  run(panel("中央揃え"));
+  await frame();
+  expect(document.activeElement).toBe(panel("中央揃え"));
+  run(header("元に戻す"));
+  expect(document.activeElement).toBe(header("元に戻す"));
+  run(header("元に戻す"));
+  expect(header("元に戻す").disabled).toBe(true);
+  expect(document.activeElement).toBe(edited());
 });
 
 it("goes back to the text with Escape, after a field took back what was typed there", () => {

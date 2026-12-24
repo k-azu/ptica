@@ -11,7 +11,8 @@ import {
   type ShapeElement,
   type TableElement,
 } from "@ptica/extension-office/model";
-import { openFields } from "../../playwright/editor-controls.ts";
+import { expect, type Page } from "playwright/test";
+import { openFields, settled } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -207,3 +208,286 @@ test("panel-focus-check", async ({ context }) => {
     "書式パネル: 文字の編集中のボタン・ラジオ・トグル・選択欄・色・タブ・詳細・バブルでカーソルを保ち、続けて操作・入力できる: 合格",
   );
 });
+
+/** What has the keyboard: the text that is edited, or a control, by its name. */
+const TEXT = "the text";
+const focused = (page: Page): Promise<string> =>
+  page.evaluate((text) => {
+    const { activeElement } = document;
+    if (activeElement?.closest('.pg-canvas [contenteditable="true"]')) return text;
+    return activeElement?.getAttribute("aria-label") ?? activeElement?.tagName ?? "nothing";
+  }, TEXT);
+
+/** Has the slide and the panel drawn again, as for a change of others, and waits until the panel shows it. */
+async function drawnAgain(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.querySelector(".pg-properties [data-section]")!.setAttribute("data-before", "");
+    window.playground.canvas.view.refresh();
+  });
+  await page.locator(".pg-properties [data-before]").waitFor({ state: "detached" });
+  await settled(page);
+}
+
+type Run = (changes: boolean) => Promise<void>;
+/** One way to set a value, and what has the keyboard after it. */
+type Way = readonly [name: string, focus: string, run: Run];
+
+/** The ways to set a value in the panel and in the bubble. With changes false, the text already has the value. */
+function ways(page: Page): Way[] {
+  const panel = page.locator(".pg-properties"),
+    bubble = page.locator(".pg-bubble"),
+    popover = page.locator(".pg-bubble-popover"),
+    list = page.locator(".pg-list-popover"),
+    colors = page.locator(".pg-color-picker"),
+    // The path to the text ends before that.
+    blank = page.locator(".pg-scope-bar");
+  const size = panel.getByLabel("文字の大きさ(pt)", { exact: true }),
+    font = panel.getByLabel("フォント", { exact: true }),
+    color = panel.getByLabel("文字の色", { exact: true }),
+    bold = panel.getByLabel("太字", { exact: true });
+  const align = (name: string) => panel.getByRole("radio", { name, exact: true });
+  const swatch = (changes: boolean) =>
+    colors.getByRole("radio", { name: changes ? "テーマの色 アクセント 2" : "テーマの色 濃色 1", exact: true });
+  const keys = async (...names: (string | false)[]) => {
+    for (const name of names) if (name) await page.keyboard.press(name);
+  };
+  const typeSize = async (changes: boolean) => {
+    await size.focus();
+    await page.keyboard.type(changes ? "33" : "18");
+  };
+  const inBubble = async (...names: (string | false)[]) => keys("Alt+F10", "Home", ...names);
+  return [
+    [
+      "a size and Tab",
+      "文字の色",
+      async (changes) => {
+        await typeSize(changes);
+        await keys("Tab");
+      },
+    ],
+    [
+      "a size and Shift+Tab",
+      "フォント",
+      async (changes) => {
+        await typeSize(changes);
+        await keys("Shift+Tab");
+      },
+    ],
+    [
+      "a size and Enter",
+      "文字の大きさ(pt)",
+      async (changes) => {
+        await typeSize(changes);
+        await keys("Enter");
+      },
+    ],
+    [
+      "a size by arrows",
+      "文字の大きさ(pt)",
+      async (changes) => {
+        await size.focus();
+        await keys("ArrowUp", !changes && "ArrowDown");
+      },
+    ],
+    [
+      "a size from the list by keys",
+      "文字の大きさ(pt)",
+      async (changes) => {
+        await size.focus();
+        await keys("Alt+ArrowDown", changes && "ArrowDown", "Enter");
+      },
+    ],
+    [
+      "a toggle by keys",
+      "太字",
+      async (changes) => {
+        await bold.focus();
+        await keys("Space", !changes && "Space");
+      },
+    ],
+    [
+      "a choice by keys",
+      "中央揃え",
+      async (changes) => {
+        await align("左揃え").focus();
+        await keys("ArrowRight");
+        if (!changes) await keys("Space");
+      },
+    ],
+    [
+      "a font by keys",
+      "フォント",
+      async (changes) => {
+        await font.focus();
+        await keys("Enter", changes && "ArrowDown", "Enter");
+      },
+    ],
+    [
+      "a color by keys",
+      "文字の色",
+      async (changes) => {
+        await color.focus();
+        await keys("Enter", changes && "ArrowRight", "Enter");
+        await expect(colors).toBeVisible();
+        await keys("Escape");
+      },
+    ],
+    [
+      "a size and a press on a toggle",
+      TEXT,
+      async (changes) => {
+        await size.click();
+        await page.keyboard.type(changes ? "33" : "18");
+        await bold.locator("xpath=..").click();
+      },
+    ],
+    [
+      "a size and a press beside the fields",
+      TEXT,
+      async (changes) => {
+        await size.click();
+        await page.keyboard.type(changes ? "33" : "18");
+        await blank.click({ position: { x: 250, y: 5 } });
+      },
+    ],
+    [
+      "a size from the list with the pointer",
+      TEXT,
+      async (changes) => {
+        await panel.getByRole("button", { name: "文字の大きさ(pt)の候補", exact: true }).click();
+        await list.getByRole("option", { name: changes ? "20 pt" : "18 pt", exact: true }).click();
+      },
+    ],
+    [
+      "a size by dragging its name",
+      TEXT,
+      async (changes) => {
+        const { x, y } = (await panel.locator(".pg-scrub").first().boundingBox())!;
+        await page.mouse.move(x + 4, y + 4);
+        await page.mouse.down();
+        await page.mouse.move(x + 14, y + 4);
+        if (!changes) await page.mouse.move(x + 4, y + 4);
+        await page.mouse.up();
+      },
+    ],
+    [
+      "a toggle with the pointer",
+      TEXT,
+      async (changes) => {
+        for (let presses = changes ? 1 : 2; presses > 0; presses--) await bold.locator("xpath=..").click();
+      },
+    ],
+    ["a choice with the pointer", TEXT, (changes) => align(changes ? "中央揃え" : "左揃え").click()],
+    [
+      "a font with the pointer",
+      TEXT,
+      async (changes) => {
+        await font.click();
+        await list.locator(`[role="option"][aria-selected="${!changes}"]`).first().click();
+      },
+    ],
+    [
+      "a color with the pointer and Escape",
+      TEXT,
+      async (changes) => {
+        await color.click();
+        await swatch(changes).click();
+        await expect(swatch(changes)).toBeFocused();
+        await keys("Escape");
+      },
+    ],
+    [
+      "a color with the pointer and a press outside",
+      TEXT,
+      async (changes) => {
+        await color.click();
+        await swatch(changes).click();
+        await blank.click({ position: { x: 250, y: 5 } });
+        await expect(colors).toBeHidden();
+      },
+    ],
+    ["a toggle of the bubble by keys", "太字", (changes) => inBubble("ArrowRight", "Enter", !changes && "Enter")],
+    [
+      "a size of the bubble by keys",
+      "大きさ",
+      async (changes) => {
+        await inBubble("Enter");
+        await page.keyboard.type(changes ? "33" : "18");
+        await keys("Enter");
+        expect(await focused(page)).toBe("文字の大きさ(pt)");
+        await keys("Escape");
+      },
+    ],
+    [
+      "a toggle of the bubble with the pointer",
+      TEXT,
+      async (changes) => {
+        for (let presses = changes ? 1 : 2; presses > 0; presses--) await bubble.getByRole("button", { name: "太字", exact: true }).click();
+      },
+    ],
+    [
+      "a size of the bubble with the pointer",
+      TEXT,
+      async (changes) => {
+        await bubble.getByRole("button", { name: "大きさ", exact: true }).click();
+        await popover.getByRole("option", { name: changes ? "20 pt" : "18 pt", exact: true }).click();
+        expect(await focused(page)).toBe("文字の大きさ(pt)");
+        await keys("Escape");
+      },
+    ],
+    [
+      "a color of the bubble with the pointer",
+      TEXT,
+      async (changes) => {
+        await bubble.getByRole("button", { name: "文字の色", exact: true }).click();
+        await swatch(changes).click();
+        await expect(swatch(changes)).toBeFocused();
+        await keys("Escape");
+      },
+    ],
+  ];
+}
+
+/** Shows a text box and a table with 甲乙丙 in the box and the first cell, and edits one of them, or selects the box. */
+async function open(page: Page, id: "box" | "table", selection?: { anchor: number; focus: number }): Promise<void> {
+  const text = () => createTextBody([createParagraph([createTextRun("甲乙丙")])]);
+  const table = createTable("table", createFrame(400000, 3000000, 6000000, 1200000), 2, 2);
+  table.cells[0]!.text = text();
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s", [createTextBox("box", createFrame(400000, 400000, 6000000, 1200000), text()), table]));
+  await page.evaluate(
+    ({ deck, id, selection }) => {
+      const { playground } = window;
+      playground.replaceDocument(deck, {});
+      playground.canvas.select([id]);
+      if (!selection) return;
+      playground.canvas.startEditing(id, id === "table" ? { cellId: "table.r0c0" } : {});
+      playground.canvas.text.setSelection(selection.anchor, selection.focus);
+    },
+    { deck, id, selection },
+  );
+  await drawnAgain(page);
+}
+
+for (const [name, id, selection] of [
+  ["at a caret in a cell", "table", { anchor: 3, focus: 3 }],
+  ["for a selection", "box", { anchor: 0, focus: 3 }],
+] as const)
+  test(`a value set ${name} leaves the keyboard where the person works`, async ({ page }) => {
+    await page.goto(serverURL("playground"));
+    await page.waitForFunction(() => window.playground);
+    for (const [way, focus, run] of ways(page))
+      for (const changes of [true, false]) {
+        await open(page, id, selection);
+        await run(changes);
+        await drawnAgain(page);
+        const { mode, shown } = await page.evaluate(() => ({
+          mode: window.playground.canvas.state.mode,
+          shown: getSelection()!.toString(),
+        }));
+        const now = { focus: await focused(page), selection: mode.kind === "text" ? mode.selection : null };
+        expect(now, `${way}, ${changes ? "another value" : "the same value"}`).toEqual({ focus, selection });
+        // A button that has the focus leaves the selection in sight.
+        if (selection.focus !== selection.anchor && [TEXT, "太字"].includes(focus)) expect(shown, way).toBe("甲乙丙");
+      }
+  });

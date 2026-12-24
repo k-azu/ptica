@@ -366,7 +366,6 @@ it("keeps the focus in a field whose change draws the edited text again", async 
   spacing.dispatchEvent(new Event("input", { bubbles: true }));
   spacing.dispatchEvent(new Event("change", { bubbles: true }));
   expect(shape("a").text!.paragraphs[0]!.lineSpacing).toEqual({ kind: "percent", value: 150000 });
-  // Drawing the edited text again focuses it. The field that made the change keeps the focus.
   expect(ui!.canvas.state.mode.kind).toBe("text");
   expect(document.activeElement).toBe(spacing);
   await frame();

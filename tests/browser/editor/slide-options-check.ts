@@ -493,10 +493,11 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   const deck = await deckOf(page);
   assert.equal(Math.abs((moved.x - deck.slideSize.cx / 2) % 180000), 0, "移動はグリッドへ寄せる");
   assert.notEqual(moved.x, 500000);
-  // 字下げの印: 本文の編集中だけ出し、ドラッグで段落を変える。
+  // The marks of the indent show while text is edited. A drag changes the paragraph and gives the focus back to the text.
   await page.evaluate(() => window.playground.canvas.startEditing("b"));
   const marker = page.locator('[data-marker="first"]');
   await marker.waitFor();
+  await (await panelField(page, "文字の大きさ(pt)")).focus();
   const box = (await marker.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();

@@ -107,7 +107,8 @@ export interface CanvasState {
 export interface CanvasTextApi {
   /**
    * Formats the text: the selected range while text is edited, or else the whole text of the selected elements.
-   * anchor sets the vertical position of the text in its box.
+   * anchor sets the vertical position of the text in its box. The focus stays where it is. A control outside the canvas
+   * that is done with it calls focus, so that the person goes on typing.
    */
   format(style: TextStylePatch, paragraph?: Partial<Omit<Paragraph, "inlines" | "endStyle">>, anchor?: TextBody["anchor"]): void;
   /** Changes every color of the text, as for a theme color picked again. */
@@ -116,7 +117,7 @@ export interface CanvasTextApi {
   currentFormat(): TextFormat | null;
   /** The text that format and formatColor change. */
   targets(): TextTarget[];
-  /** Sets the selection in the text being edited. */
+  /** Sets the selection in the text being edited, and gives it the focus. */
   setSelection(anchor: number, focus: number): void;
   /** Gives the focus and the selection back to the text being edited, as after a field of a panel was used. */
   focus(): void;

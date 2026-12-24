@@ -44,13 +44,14 @@ let editor: Editor;
 let session: TextEditing;
 let renders = 0;
 
-/** 利用側の役割: 文書が変わったら描き直して attach する。busy の間は描き直さない。 */
+/** What a host does: it draws the changed document and attaches the text again, but not while busy. */
 function render() {
   if (session.busy) return;
   renders++;
+  const { held } = session;
   const slide = renderSlide(editor.deck, editor.deck.slides[0]!, { document }).element;
   document.body.replaceChildren(slide);
-  session.attach(slide.querySelector<HTMLElement>(".cx-text")!);
+  session.attach(slide.querySelector<HTMLElement>(".cx-text")!, held);
 }
 
 const root = () => document.querySelector<HTMLElement>(".cx-text")!;
@@ -85,6 +86,7 @@ beforeEach(() => {
   });
   renders = 0;
   render();
+  session.focus();
 });
 
 describe("TextEditing", () => {
