@@ -46,7 +46,7 @@ export function issueText({ issue }: DescribedIssue): string {
       return "文字の行が重なっています";
     case "text-overflow":
       if (issue.cellId) return "セルの文字が入りきりません";
-      return issue.withinInsets ? "文字が内側の余白にかかっています" : "文字が枠からはみ出しています";
+      return issue.withinInsets ? "文字が内側の余白にかかっています" : "文字がはみ出しています";
   }
 }
 

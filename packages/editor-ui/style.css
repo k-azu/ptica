@@ -1515,6 +1515,9 @@ body {
   forced-color-adjust: none;
 }
 .pg-issue::before {
+  position: absolute;
+  top: 12px;
+  left: var(--pg-space-16);
   background: var(--pg-warning);
 }
 .ptica-editor :is(.pg-link, .pg-compare-link) {
@@ -2316,12 +2319,14 @@ body {
 .pg-scope-separator {
   color: var(--pg-muted);
 }
+/* The buttons have a line of their own when they do not fit beside the message. */
 .pg-issue {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--pg-space-8);
-  min-height: 40px;
-  padding: var(--pg-space-4) var(--pg-space-8) var(--pg-space-4) var(--pg-space-16);
+  gap: var(--pg-space-4) var(--pg-space-8);
+  padding: 6px var(--pg-space-8) 6px calc(var(--pg-space-16) + var(--pg-size-icon) + var(--pg-space-8));
   border-block: 1px solid transparent;
   background: var(--pg-warning-soft);
 }
@@ -2329,11 +2334,15 @@ body {
   border-color: var(--pg-warning);
 }
 .pg-issue-message {
-  flex: 1;
-  min-width: 0;
+  display: flex;
+  flex: 1 1 140px;
+  align-items: center;
+  min-height: var(--pg-size-control);
 }
-.ptica-editor .pg-issue-action {
-  flex: none;
+.pg-issue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pg-space-4) var(--pg-space-8);
 }
 .ptica-editor .pg-issues-others {
   margin: var(--pg-space-4) var(--pg-space-8);
@@ -2406,7 +2415,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  column-gap: var(--pg-space-8);
+  gap: var(--pg-space-4) var(--pg-space-8);
   min-width: 0;
   min-height: var(--pg-size-control);
 }
@@ -2420,10 +2429,13 @@ body {
 .pg-field > :is(input:not([type="checkbox"], [type="radio"]), textarea, .pg-control) {
   flex: 1 1 0;
 }
+/* A choice that is too long to stand beside the name has a line of its own. */
+.pg-field > .pg-control:is(.pg-select, .pg-select-button) {
+  flex: 1 1 max-content;
+}
 /* The name stands above a field that needs the whole width. */
 .pg-field-wide > .pg-field-name {
   width: 100%;
-  margin-bottom: var(--pg-space-4);
 }
 .ptica-editor .pg-field > textarea {
   flex: 1 0 100%;
@@ -2445,7 +2457,7 @@ body {
 }
 .pg-field-problem {
   flex: 1 0 calc(100% - 72px);
-  margin: var(--pg-space-4) 0 0;
+  margin: 0;
   color: var(--pg-danger);
   font: var(--pg-font-label);
   overflow-wrap: anywhere;
@@ -2594,6 +2606,10 @@ body {
   --pg-picture: 34px;
 }
 .ptica-editor .pg-control.pg-select > select {
+  flex: 1 1 auto;
+  field-sizing: content;
+  width: auto;
+  min-width: 0;
   appearance: none;
   max-width: none;
   margin: 0 -26px 0 calc(-8px - var(--pg-picture));

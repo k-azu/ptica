@@ -118,7 +118,10 @@ export class InspectorIssues {
       const text = doc.createElement("span");
       text.className = "pg-issue-message";
       text.textContent = issue.message;
-      row.append(text, ...issue.actions.map(({ label, run }) => button(label, run)));
+      const actions = doc.createElement("span");
+      actions.className = "pg-issue-actions";
+      actions.append(...issue.actions.map(({ label, run }) => button(label, run)));
+      row.append(text, actions);
       return row;
     });
     if (issues.length > 1) {
