@@ -68,7 +68,7 @@ it("disposes the view of the audience window after the person closes the window"
   const shown = () => [...live.values()].sort();
   const editing = shown();
 
-  button("発表者ビュー").click();
+  button("発表者の画面").click();
   expect(shown()).toEqual([...editing, "a", "b"].sort());
   button("聴衆用ウィンドウ").click();
   expect(shown()).toEqual([...editing, "a", "a", "b"].sort());

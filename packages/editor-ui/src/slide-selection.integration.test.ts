@@ -266,18 +266,21 @@ it("浮かぶマーカーで表示スライドを切り替え、追加とUndoに
   expect(ui.canvas.editor.deck).toEqual(before);
 });
 
-it("opening another document pins the list again, and a host update keeps the list as the user left it", () => {
+it("keeps the list as the person left it when the host updates the document and when another document opens", () => {
   const deck = setup();
   const root = document.querySelector<HTMLElement>(".pg-slide-panel")!.parentElement!;
-  const pin = root.querySelector<HTMLButtonElement>(".pg-slide-pin")!;
+  const pin = root.querySelector<HTMLButtonElement>(".pg-slides-toggle")!;
   expect(root.dataset.slidesCollapsed).toBe("false");
   pin.click();
   expect(root.dataset.slidesCollapsed).toBe("true");
   ui.replaceDocument(deck, {}, { preserveView: true });
   expect(root.dataset.slidesCollapsed).toBe("true");
   ui.replaceDocument(deck, {});
-  expect(root.dataset.slidesCollapsed).toBe("false");
+  expect(root.dataset.slidesCollapsed).toBe("true");
   expect(root.dataset.slidesPeek).toBeUndefined();
+  pin.click();
+  ui.replaceDocument(deck, {});
+  expect(root.dataset.slidesCollapsed).toBe("false");
 });
 
 it("reads the canvas state a fixed number of times to show another slide, however many slides there are", () => {

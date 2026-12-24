@@ -16,6 +16,7 @@ import {
 } from "@ptica/extension-office/model";
 import { exportPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
+import { openSlideImport } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -62,9 +63,7 @@ test("slide-import-check", async ({ context }) => {
   const history = (action: "undo" | "redo") => page.evaluate((action) => window.playground.canvas[action](), action);
   const before = await read();
   const open = async () => {
-    await page.locator('summary[aria-label="メインメニュー"]').click();
-    assert.equal(await page.getByRole("button", { name: "テンプレート", exact: true }).count(), 0);
-    await page.getByRole("button", { name: "別の文書からスライドを追加", exact: true }).click();
+    await openSlideImport(page);
     return page.getByRole("dialog", { name: "別の文書からスライドを追加", exact: true });
   };
   let dialog = await open();

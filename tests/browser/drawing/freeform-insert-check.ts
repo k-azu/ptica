@@ -38,7 +38,7 @@ test("freeform-insert-check", async ({ page }) => {
   assert.deepEqual(validateDeck(made), []);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), before);
-  await page.getByRole("button", { name: "やり直し", exact: true }).click();
+  await page.getByRole("button", { name: "やり直す", exact: true }).click();
   assert.deepEqual(await state(), made);
   const hit = await page
     .locator(".pg-canvas .cx-element svg path")

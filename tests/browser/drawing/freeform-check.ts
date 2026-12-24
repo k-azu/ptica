@@ -86,8 +86,8 @@ test("freeform-check", async ({ page }) => {
   assert.deepEqual(await state(), dragged);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), before);
-  await page.getByRole("button", { name: "やり直し", exact: true }).click();
-  await page.getByRole("button", { name: "やり直し", exact: true }).click();
+  await page.getByRole("button", { name: "やり直す", exact: true }).click();
+  await page.getByRole("button", { name: "やり直す", exact: true }).click();
   assert.deepEqual(await state(), keyed);
   await page.evaluate(async () => {
     const ui = window.playground;

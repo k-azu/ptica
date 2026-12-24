@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/extension-office/model";
 import { PNG } from "pngjs";
-import { clickEditorButton, panelField } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, openSlideImport, panelField, pressOnSlide } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 import { preparePage } from "../../visual/browser.ts";
 
@@ -19,7 +19,7 @@ test("editing-check", async ({ context }) => {
   await clickEditorButton(page, "スライドを追加");
   await page.locator('summary[aria-label="図形"]').click();
   await clickEditorButton(page, "四角形を挿入");
-  await clickEditorButton(page, "複製");
+  await pressOnSlide(page, "Control+d");
   const snapshot = () =>
     page.evaluate(() => {
       const pg = window.playground;
@@ -132,7 +132,7 @@ test("editing-check", async ({ context }) => {
       return Array.from(pg.save());
     })
     .then(async (bytes) => {
-      await clickEditorButton(page, "別の文書からスライドを追加");
+      await openSlideImport(page);
       const dialog = page.getByRole("dialog", { name: "別の文書からスライドを追加", exact: true });
       await dialog
         .locator('input[type="file"]')

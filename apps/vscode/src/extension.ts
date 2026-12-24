@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Deck as StoredDeck } from "@ptica/core";
 import { Editor } from "@ptica/extension-office/app-api";
-import { createEmptyDeck, type Deck, type ImageAsset, OperationError } from "@ptica/extension-office/model";
+import { createEmptyDeck, type Deck, type Diagnostic, type ImageAsset, OperationError } from "@ptica/extension-office/model";
 import {
   callHostTool,
   type HostDocument,
@@ -61,7 +61,13 @@ export interface PticaTestApi {
   viewRequest(uri: vscode.Uri, method: string, args?: unknown): Promise<unknown>;
 }
 
+/** Where the choices of a person for the view stand, under one key. A webview has a storage of its own for each document. */
+const VIEW_CHOICES = "viewChoices";
+let globalState: vscode.Memento;
+const viewChoices = () => globalState.get<Record<string, string>>(VIEW_CHOICES, {});
+
 export async function activate(context: vscode.ExtensionContext): Promise<PticaTestApi | undefined> {
+  globalState = context.globalState;
   const autoSaveOutput = vscode.window.createOutputChannel("Ptica autosave");
   context.subscriptions.push(
     autoSaveOutput,
@@ -274,7 +280,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       }
     });
     const nonce = randomBytes(16).toString("hex");
-    panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body><div id="app"></div><div id="error" class="pg-theme" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
+    panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-view-choices="${attribute(JSON.stringify(viewChoices()))}"><div id="app"></div><div id="error" class="pg-theme" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
   };
   context.subscriptions.push(...registerSlideEditor({ createModel, resolveEditor, requestView, showVersion, postFileState }));
   const register = (name: string, run: (...args: unknown[]) => unknown) =>
@@ -608,6 +614,7 @@ function requestView<M extends ViewMethod>(
       );
   });
 }
+const attribute = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 async function dispatch(model: OpenDocument, request: HostCall, panel?: vscode.WebviewPanel): Promise<unknown> {
   // TypeScript does not relate the arguments in the union of requests to the handler of their method.
   const handle = hostHandlers[request.method] as (model: OpenDocument, args: unknown, panel?: vscode.WebviewPanel) => Promise<unknown>;
@@ -639,33 +646,6 @@ const hostHandlers: {
     if (target) await vscode.workspace.fs.writeFile(target, data);
     return Boolean(target);
   },
-  rename: async (model, { name }) => {
-    if (
-      !name.trim() ||
-      name !== name.trim() ||
-      /[\\/:*?"<>|]/.test(name) ||
-      /[. ]$/.test(name) ||
-      [...name].some((char) => char.charCodeAt(0) < 32)
-    )
-      throw new Error("Enter a valid filename.");
-    const source = model.document.uri;
-    const suffix = source.path.match(/\.ptica$/i)?.[0];
-    if (!suffix || source.scheme === "untitled") throw new Error("Save the document before renaming it.");
-    const target = vscode.Uri.joinPath(source, "..", `${name}${suffix}`);
-    if (target.toString() === source.toString()) return name;
-    try {
-      await vscode.workspace.fs.stat(target);
-      throw new Error("A file with this name already exists.");
-    } catch (error) {
-      if (!(error instanceof vscode.FileSystemError && error.code === "FileNotFound")) throw error;
-    }
-    const edit = new vscode.WorkspaceEdit();
-    edit.renameFile(source, target, { overwrite: false, ignoreIfExists: false });
-    if (!(await vscode.workspace.applyEdit(edit))) throw new Error("Could not rename the file. Check the filename and permissions.");
-    return name;
-  },
-  // By its URI, since another editor may be active by the time the view's edits have arrived.
-  save: (model) => saveThroughVsCode(model.document),
   loadDocumentSource: async (model) => {
     const [uri] =
       (await vscode.window.showOpenDialog({
@@ -680,20 +660,9 @@ const hostHandlers: {
     const { deck, images } = model.session.sdk.loadDocument(await vscode.workspace.fs.readFile(uri), { validate: false });
     return { deck, images };
   },
-  newDocument: async () => {
-    await vscode.commands.executeCommand("ptica.newDocument");
-    return true;
-  },
-  importPptx: async () => {
-    await vscode.commands.executeCommand("ptica.importPptx");
-    return true;
-  },
-  open: async () => {
-    await vscode.commands.executeCommand("ptica.open");
-    return true;
-  },
-  exportPptx: async (model) => {
-    await exportFile(model, "pptx");
+  exportPptx: async (model) => (await exportFile(model, "pptx")) ?? null,
+  keepChoice: async (_, { key, value }) => {
+    await globalState.update(VIEW_CHOICES, { ...viewChoices(), [key]: value });
     return true;
   },
   changes: async ({ session }) => session.changes.list(),
@@ -704,7 +673,11 @@ const hostHandlers: {
     return true;
   },
 };
-async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: vscode.Uri): Promise<void> {
+async function exportFile(
+  model: OpenDocument,
+  kind: "pptx" | "ptica",
+  output?: vscode.Uri,
+): Promise<{ diagnostics: Diagnostic[] } | undefined> {
   if (model.panels.size) await requestView(model, "flush", undefined);
   const target =
     output ??
@@ -719,12 +692,12 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
       ),
       filters: { [kind]: [kind] },
     }));
-  if (!target) return;
+  if (!target) return undefined;
   if (kind === "ptica" && target.toString() === model.document.uri.toString()) {
     if (!(await saveThroughVsCode(model.document))) throw new Error("Could not save the document.");
-    return;
+    return { diagnostics: [] };
   }
-  let result: { data: Uint8Array; diagnostics: readonly unknown[] };
+  let result: { data: Uint8Array; diagnostics: readonly Diagnostic[] };
   if (kind === "pptx") {
     // Export the current version. Edits made while the view draws the charts belong to the next export.
     const images: Record<string, Uint8Array> = Object.assign(Object.create(null), model.images);
@@ -736,4 +709,5 @@ async function exportFile(model: OpenDocument, kind: "pptx" | "ptica", output?: 
   }
   await vscode.workspace.fs.writeFile(target, result.data);
   void vscode.window.showInformationMessage(`Exported ${kind} with ${result.diagnostics.length} diagnostics.`);
+  return { diagnostics: [...result.diagnostics] };
 }

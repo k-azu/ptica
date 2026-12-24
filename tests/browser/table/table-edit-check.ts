@@ -73,7 +73,7 @@ test("table-edit-check", async ({ context }) => {
     assert.equal(resized.frame.y, initial.frame.y);
     await page.getByRole("button", { name: "元に戻す", exact: true }).click();
     assert.deepEqual(await state(), initial);
-    await page.getByRole("button", { name: "やり直し", exact: true }).click();
+    await page.getByRole("button", { name: "やり直す", exact: true }).click();
     assert.deepEqual(await state(), resized);
     await page.getByRole("button", { name: "元に戻す", exact: true }).click();
     await drag(line, vertical ? 20 : 0, vertical ? 0 : 20, { x: 0.25, y: 0.25 }, true);
@@ -199,7 +199,7 @@ test("table-edit-check", async ({ context }) => {
     assert.deepEqual(resized.cells, initial.cells);
     await page.getByRole("button", { name: "元に戻す", exact: true }).click();
     assert.deepEqual(await state(), initial);
-    await page.getByRole("button", { name: "やり直し", exact: true }).click();
+    await page.getByRole("button", { name: "やり直す", exact: true }).click();
     assert.deepEqual(await state(), resized);
     await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   }
@@ -274,7 +274,7 @@ test("table-edit-check", async ({ context }) => {
   const grown = JSON.stringify(table);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.equal(JSON.stringify(await state()), before, "文字と行高を同時に戻す");
-  await page.getByRole("button", { name: "やり直し", exact: true }).click();
+  await page.getByRole("button", { name: "やり直す", exact: true }).click();
   assert.equal(JSON.stringify(await state()), grown);
   await cell(table.cells[0]!.id).click();
   await page.keyboard.press("Delete");

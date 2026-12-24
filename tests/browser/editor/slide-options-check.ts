@@ -52,7 +52,7 @@ test("slide-options-check", async ({ context }) => {
   await page.locator(`.pg-canvas [data-element-id="${vector.id}"] img`).waitFor();
   await clickEditorButton(page, "元に戻す");
   assert.equal((await deckOf(page)).assets.length, assets, "SVGのアセットも一緒に戻す");
-  await clickEditorButton(page, "やり直し");
+  await clickEditorButton(page, "やり直す");
   await page.evaluate((id) => window.playground.canvas.select([id]), vector.id);
 
   // 画像の切り抜き
@@ -141,7 +141,7 @@ test("slide-options-check", async ({ context }) => {
   await page.waitForFunction((i) => window.playground.canvas.editor.deck.slides[i]!.hidden === true, middle);
   await page.locator(`.pg-thumb[data-slide-id="${slides[middle]!.id}"][data-hidden]`).waitFor({ state: "attached" });
   await page.evaluate((i) => window.playground.canvas.selectSlide(i), middle - 1);
-  await clickEditorButton(page, "発表を開始");
+  await clickEditorButton(page, "発表");
   const shown = () => page.locator(".pg-presentation .cx-slide").getAttribute("data-slide-id");
   assert.equal(await shown(), slides[middle - 1]!.id);
   await page.keyboard.press("ArrowRight");
@@ -193,7 +193,7 @@ test("slide-options-check", async ({ context }) => {
 
   // PPTXと文書の保存・再読込
   const download = page.waitForEvent("download");
-  await clickEditorButton(page, "PPTX をダウンロード");
+  await clickEditorButton(page, "PowerPoint（.pptx）");
   const parts = unzipSync(readFileSync((await (await download).path())!));
   assert.ok(
     Object.keys(parts).some((name) => name.endsWith(".svg")),
@@ -207,7 +207,7 @@ test("slide-options-check", async ({ context }) => {
   assert.ok(slideXml.every((xml) => xml.includes('type="ftr"')));
   const before = JSON.stringify(await deckOf(page));
   const saving = page.waitForEvent("download");
-  await clickEditorButton(page, "文書を保存");
+  await clickEditorButton(page, "保存");
   const archive = readFileSync((await (await saving).path())!);
   await page.reload();
   await choose(page, () => clickEditorButton(page, "文書を開く"), {
@@ -300,7 +300,7 @@ const seed = (page: Page) =>
     pg.canvas.selectSlide(0);
   });
 
-test("slide-options-check: 検索・書式のコピー・ルーラー・発表者ビュー・PDF", async ({ context }) => {
+test("slide-options-check: 検索・書式のコピー・ルーラー・発表者の画面・PDF", async ({ context }) => {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors: string[] = [];
@@ -494,9 +494,9 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   await clickEditorButton(page, "グリッドに吸着");
   assert.equal(await page.locator(".pg-ruler-top").isVisible(), false);
 
-  // 発表者ビュー: ノート・次のスライド・タイマーと、聴衆用ウィンドウの同期。
+  // The presenter's view: the notes, the next slide, the timer, and the window of the audience in step with it.
   await page.evaluate(() => window.playground.canvas.selectSlide(0));
-  await clickEditorButton(page, "発表者ビュー");
+  await clickEditorButton(page, "発表者の画面");
   const notes = page.locator(".pg-presenter-notes");
   assert.equal(await notes.textContent(), "最初のノート");
   const next = () => page.locator(".pg-presenter-next .cx-slide").getAttribute("data-slide-id");

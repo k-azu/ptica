@@ -263,6 +263,10 @@ function install(state: Snapshot): void {
   open(state);
   installRest(state);
 }
+/** Runs a request once the host has the edits made so far. */
+const afterEdits = <T>(run: () => Promise<T>): Promise<T> => sync.chain.then(run);
+/** What the person chose for the view, as the extension host kept it when this view opened. */
+const choices = new Map<string, string>(Object.entries(JSON.parse(document.body.dataset.viewChoices ?? "{}") as Record<string, string>));
 /** Creates the editor of the view with the first document. */
 function open(state: Snapshot): void {
   const options: StandardEditorOptions = {
@@ -273,34 +277,18 @@ function open(state: Snapshot): void {
     title: state.title,
     fitToViewport: true,
     createEditor,
+    viewStorage: {
+      getItem: (key) => choices.get(key) ?? null,
+      setItem: (key, value) => {
+        choices.set(key, value);
+        void call("keepChoice", { key, value }).catch(showError);
+      },
+    },
     files: {
+      owner: "application",
       loadDocumentSource: async () => (await call("loadDocumentSource")) ?? undefined,
-      newDocument: () => {
-        void sync.chain.then(() => call("newDocument")).catch(showError);
-      },
-      importPptx: () => {
-        void call("importPptx").catch(showError);
-      },
-      download: (data, name) => {
-        void sync.chain.then(() => call("download", { data, name })).catch(showError);
-      },
-      rename: async (name) => {
-        if (ui?.canvas.state.busy) throw new Error("IME変換を確定してから名前を変更してください");
-        root.inert = true;
-        try {
-          await sync.chain;
-          return await call("rename", { name });
-        } finally {
-          root.inert = false;
-        }
-      },
-      save: () => sync.chain.then(() => call("save")),
-      open: () => {
-        void call("open").catch(showError);
-      },
-      exportPptx: () => {
-        void sync.chain.then(() => call("exportPptx")).catch(showError);
-      },
+      download: (data, name) => afterEdits(() => call("download", { data, name })),
+      exportPptx: async () => (await afterEdits(() => call("exportPptx"))) ?? undefined,
     },
   };
   ui = new StandardEditor(root, options);
@@ -310,6 +298,8 @@ function open(state: Snapshot): void {
 }
 /** Shows what a snapshot holds besides the document, once the view shows the document. */
 function installRest(state: Snapshot): void {
+  // The header does not name the document, since the tab does. The page does, for a screen reader.
+  document.title = state.title;
   ui?.setFileState({ title: state.title, dirty: state.dirty });
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {

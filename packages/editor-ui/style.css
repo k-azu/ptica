@@ -10,10 +10,9 @@ body {
 }
 .ptica-editor {
   --pg-left: 196px;
-  --pg-slide-nav-inset: 0px;
   --pg-right: 280px;
   display: grid;
-  grid-template: "header header header" 54px "slides workspace inspector" minmax(0, 1fr) "slides footer inspector" 28px / var(--pg-left) minmax(
+  grid-template: "header header header" auto "slides workspace inspector" minmax(0, 1fr) "slides footer inspector" 28px / var(--pg-left) minmax(
       0,
       1fr
     ) var(--pg-right);
@@ -25,18 +24,18 @@ body {
   background: var(--pg-bg);
   font: var(--pg-font-body);
 }
-.ptica-editor[data-slides-collapsed="true"] {
-  --pg-left: 0;
+/* The marks of the slides take the place of a closed list. In a narrow editor they stay there, and the list lies over the slide. */
+.ptica-editor:is([data-slides-collapsed="true"], [data-narrow]) {
+  --pg-left: 22px;
 }
-.ptica-editor[data-inspector-collapsed="true"] {
+.ptica-editor:is([data-inspector-collapsed="true"], [data-small]) {
   --pg-right: 0;
 }
 .ptica-editor [hidden],
 .ptica-editor[hidden] {
   display: none;
 }
-.pg-slide-actions[inert],
-.ptica-editor .pg-menu-group[inert] > :not(.pg-menu-heading) {
+.pg-slide-actions[inert] {
   color: var(--pg-disabled);
 }
 /* A field inside a frame of its own passes the focus ring on to the frame. */
@@ -88,7 +87,7 @@ body {
   box-shadow: var(--pg-shadow-float);
   transition: opacity var(--pg-motion);
 }
-:is(.pg-menu-group, .pg-menu-panel) > button {
+.pg-menu-panel > button {
   width: 100%;
   justify-content: flex-start;
   text-align: left;
@@ -149,7 +148,7 @@ body {
   flex-shrink: 0;
 }
 /* The buttons of the header are taller, but not those of its menus. */
-.pg-header :is(.pg-icon-button, .pg-primary),
+.pg-header :is(.pg-icon-button, .pg-primary, .pg-header-file > button),
 .pg-header .pg-menu > :first-child {
   min-width: var(--pg-size-control-header);
   min-height: var(--pg-size-control-header);
@@ -157,15 +156,25 @@ body {
 .pg-icon-button .pg-button-label {
   display: none;
 }
+/* 44px high. Where the file's part does not fit beside the rest, the rest takes a second line. */
 .pg-header {
   grid-area: header;
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--pg-space-8);
-  padding: 0 var(--pg-space-12);
+  gap: var(--pg-space-4);
+  padding: 6px var(--pg-space-8) 5px;
   border-bottom: 1px solid var(--pg-border);
   background: var(--pg-bg);
   z-index: 30;
+}
+.pg-header-file {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: center;
+  gap: var(--pg-space-4);
+  min-width: 0;
 }
 .pg-document-title {
   --pg-title-max: 240px;
@@ -175,7 +184,6 @@ body {
   width: max-content;
   min-width: min(var(--pg-title-floor, 120px), var(--pg-title-max));
   max-width: var(--pg-title-max);
-  margin-right: var(--pg-space-4);
   font: var(--pg-font-title);
 }
 .pg-title-size {
@@ -254,38 +262,45 @@ body {
   width: min(320px, 80vw);
   padding: var(--pg-space-12);
 }
-.pg-file-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--pg-space-4);
-}
 .pg-save-state {
   font: var(--pg-font-label);
   color: var(--pg-muted);
   white-space: nowrap;
 }
-.pg-menu-group + .pg-menu-group {
-  border-top: 1px solid var(--pg-border);
-  margin-top: var(--pg-space-4);
-  padding-top: var(--pg-space-4);
-}
-.pg-menu-heading {
-  display: block;
-  font: var(--pg-font-label);
-  color: var(--pg-muted);
-  padding: var(--pg-space-4) var(--pg-space-8);
-}
 .pg-history {
   display: flex;
   gap: 2px;
-  padding-left: var(--pg-space-8);
-  border-left: 1px solid var(--pg-border);
 }
 .pg-header-actions {
   display: flex;
-  gap: var(--pg-space-8);
+  gap: var(--pg-space-4);
   align-items: center;
   margin-left: auto;
+}
+.pg-header-file > .pg-history::before {
+  content: "";
+}
+.pg-header-file > .pg-history::before,
+.pg-header-separator {
+  align-self: center;
+  width: 1px;
+  height: 20px;
+  margin-inline: var(--pg-space-4);
+  background: var(--pg-border);
+}
+/* An agent changed the document, and the person has not looked at it since. */
+.pg-panel-toggle {
+  position: relative;
+}
+.pg-panel-toggle[data-unseen]::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pg-accent-text);
 }
 .pg-header .pg-button-label {
   white-space: nowrap;
@@ -454,26 +469,25 @@ body {
 .pg-canvas-area {
   display: contents;
 }
-/* Avoid only the ruler shown on this editor's own canvas, not the one of a nested master editor. */
-.ptica-editor:has(> .pg-workspace > .pg-canvas-area > .pg-marquee-layer > .pg-ruler-left:not([hidden])) {
-  --pg-slide-nav-inset: 20px;
-}
 .pg-slide-markers {
-  position: absolute;
-  left: calc(12px + var(--pg-slide-nav-inset));
-  top: calc(50% - 38px + var(--pg-slide-nav-inset) / 2);
-  transform: translateY(-50%);
-  width: 32px;
-  max-height: calc(100% - 116px - var(--pg-slide-nav-inset));
+  grid-area: slides;
+  position: relative;
+  display: none;
+  flex-direction: column;
+  min-height: 0;
   overflow: auto;
   scrollbar-width: none;
   padding: var(--pg-space-8) 0;
-  display: none;
-  flex-direction: column;
-  align-items: center;
-  z-index: 26;
+  border-right: 1px solid var(--pg-border);
+  background: var(--pg-surface);
 }
-.ptica-editor[data-slides-collapsed="true"] .pg-slide-markers {
+/* In the middle while they fit, and from the first one while they do not. */
+.pg-slide-markers::before,
+.pg-slide-markers::after {
+  content: "";
+  margin: auto;
+}
+.ptica-editor[data-slides-collapsed="true"] > .pg-slide-markers {
   display: flex;
 }
 /* Markers that do not fit fade out at the ends past which more slides follow. */
@@ -488,10 +502,10 @@ body {
 }
 .ptica-editor .pg-slide-marker {
   position: relative;
-  flex: 0 0 12px;
-  width: 32px;
-  height: 12px;
-  min-height: 12px;
+  flex: 0 0 24px;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
   padding: 0;
   border: 0;
   border-radius: var(--pg-radius-sample);
@@ -499,18 +513,17 @@ body {
 .ptica-editor .pg-slide-marker:hover:not(:disabled) {
   background: none;
 }
-.pg-slide-marker::before,
-.pg-slide-markers:empty::before {
+.pg-slide-marker::before {
   content: "";
-  width: 14px;
-  height: 3px;
+  width: 8px;
+  height: 2px;
   flex-shrink: 0;
   border-radius: var(--pg-radius-sample);
   background: var(--pg-muted);
 }
 .pg-slide-marker[aria-current="true"]::before {
-  width: 22px;
-  height: 4px;
+  width: 14px;
+  height: 3px;
   background: var(--pg-accent-text);
 }
 .pg-slide-marker[data-hidden]::before {
@@ -531,7 +544,8 @@ body {
   background: var(--pg-accent-text);
 }
 .pg-slide-marker[data-unseen]::after {
-  left: 1px;
+  right: 1px;
+  top: 4px;
   width: 5px;
   height: 5px;
 }
@@ -1033,81 +1047,6 @@ input[data-color-alpha]::-moz-color-swatch {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-@media (max-width: 1100px) {
-  .pg-document-title {
-    --pg-title-max: 110px;
-    margin-right: var(--pg-space-4);
-  }
-  .pg-header {
-    padding-inline: var(--pg-space-8);
-    gap: var(--pg-space-4);
-  }
-  .pg-toolbar :is(button, summary) {
-    padding-inline: var(--pg-space-8);
-    min-width: 38px;
-  }
-  .pg-dock {
-    gap: var(--pg-space-8);
-    padding-inline: var(--pg-space-8);
-  }
-}
-@media (max-width: 900px) {
-  .ptica-editor {
-    --pg-left: 0;
-  }
-  .pg-slide-panel {
-    position: absolute;
-    /* Placed in its own grid area, which reaches from the header down past the footer. */
-    top: 0;
-    bottom: 28px;
-    left: 0;
-    width: 196px;
-    box-shadow: var(--pg-shadow-float);
-    z-index: 40;
-  }
-  .pg-header > .pg-menu > summary > span {
-    display: none;
-  }
-  .pg-document-title {
-    --pg-title-max: 90px;
-  }
-}
-@media (max-width: 640px) {
-  .ptica-editor {
-    --pg-right: 0;
-  }
-  .pg-inspector {
-    position: absolute;
-    top: 0;
-    bottom: 28px;
-    right: 0;
-    width: min(280px, 85vw);
-    z-index: 40;
-    box-shadow: var(--pg-shadow-float);
-  }
-  .pg-save-state {
-    display: none;
-  }
-  .pg-header .pg-document-title {
-    margin-right: 0;
-  }
-  .pg-header {
-    gap: 1px;
-  }
-  .pg-history {
-    padding-left: 2px;
-    margin-left: 0;
-  }
-  .pg-header-actions {
-    gap: 2px;
-  }
-  .pg-header-actions .pg-menu > summary > span {
-    display: none;
-  }
-  .pg-header .pg-primary {
-    padding-inline: var(--pg-space-8);
-  }
-}
 .pg-thumb[data-dragging],
 .pg-section-header[data-dragging] {
   opacity: 0.45;
@@ -1214,26 +1153,39 @@ input[data-color-alpha]::-moz-color-swatch {
 .ptica-editor[data-design-mode] {
   --pg-left: 0px;
 }
-.ptica-editor[data-design-mode] > .pg-slide-panel,
-.ptica-editor[data-design-mode] > .pg-header details[hidden],
-.ptica-editor[data-design-mode] > .pg-header .pg-header-actions details[hidden],
-.ptica-editor[data-design-mode] > .pg-header button[aria-label="文書を保存"],
-.ptica-editor[data-design-mode] .pg-slide-markers {
+.ptica-editor[data-design-mode] > :is(.pg-slide-panel, .pg-slide-markers) {
   display: none;
+}
+/* A panel that does not fit beside the slide lies over it. */
+.ptica-editor[data-narrow] > .pg-slide-panel {
+  position: absolute;
+  /* Placed in its own grid area, which reaches from the header down past the footer. */
+  top: 0;
+  bottom: 28px;
+  left: 0;
+  width: 196px;
+  box-shadow: var(--pg-shadow-float);
+  z-index: 40;
+}
+.ptica-editor[data-small] > .pg-inspector {
+  position: absolute;
+  top: 0;
+  bottom: 28px;
+  right: 0;
+  width: min(280px, 85vw);
+  z-index: 40;
+  box-shadow: var(--pg-shadow-float);
 }
 .ptica-editor[data-slides-collapsed="true"]:not([data-slides-peek="true"]) .pg-slide-panel,
 .ptica-editor[data-inspector-collapsed="true"] .pg-inspector {
   display: none;
 }
 .ptica-editor[data-slides-collapsed="true"][data-slides-peek="true"] > .pg-slide-panel {
-  grid-area: auto;
   position: absolute;
-  top: calc(62px + var(--pg-slide-nav-inset));
-  bottom: 36px;
-  left: calc(8px + var(--pg-slide-nav-inset));
-  width: min(196px, calc(100% - 16px - var(--pg-slide-nav-inset)));
-  border: 1px solid var(--pg-border-control);
-  border-radius: var(--pg-radius-float);
+  top: 0;
+  bottom: 28px;
+  left: 100%;
+  width: 196px;
   box-shadow: var(--pg-shadow-float);
   z-index: 40;
 }
@@ -1379,11 +1331,6 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-master-editor > [role="status"]:not(:empty) {
   padding: var(--pg-space-8) var(--pg-space-12);
-}
-@media (max-width: 1000px) {
-  .pg-master-body {
-    grid-template-columns: 172px minmax(0, 1fr);
-  }
 }
 
 /* マスターは親のヘッダー・左の原本一覧を使い、埋め込み側はキャンバスと書式に専念する。 */
@@ -2331,16 +2278,15 @@ input[data-color-alpha]::-moz-color-swatch {
 
 /*
  * The comparison of a change with the document lies over the canvas and the footer, and its details sit in the AI tab.
- * Only below 640px wide do they move into the comparison.
+ * Only in a small editor do they move into the comparison.
  */
-.ptica-editor[data-comparing] :is(.pg-canvas-area, .pg-dock, .pg-slide-markers, .pg-footer) {
+.ptica-editor[data-comparing] :is(.pg-canvas-area, .pg-dock, .pg-footer) {
   visibility: hidden;
 }
 .ptica-editor[data-comparing] > .pg-workspace {
   grid-row: workspace / footer;
 }
 .pg-compare-pane {
-  container: comparison / inline-size;
   grid-area: 1 / 1;
   z-index: 30;
   display: flex;
@@ -2682,38 +2628,19 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-compare-bottom {
   display: none;
 }
-.pg-compare-pane[data-narrow] .pg-compare-bottom {
+.ptica-editor[data-small] .pg-compare-bottom {
   display: block;
   flex: none;
   padding: 0 var(--pg-space-16);
   border-top: 1px solid var(--pg-border);
   background: var(--pg-bg);
 }
-.pg-compare-pane[data-narrow] .pg-compare-details {
+.ptica-editor[data-small] .pg-compare-details {
   padding: var(--pg-space-8) 0;
 }
-.pg-compare-pane[data-narrow] .pg-compare-list {
+.ptica-editor[data-small] .pg-compare-list {
   padding: var(--pg-space-12);
 }
-/* The bar of the one-slide view does not fit in one line here. */
-@container comparison (max-width: 600px) {
-  .pg-compare-pane[data-mode="one"] .pg-compare-bar {
-    flex-wrap: wrap;
-  }
-  .pg-compare-pane[data-mode="one"] .pg-compare-bar .pg-pill {
-    display: none;
-  }
-  .ptica-editor .pg-compare-bar .pg-compare-back {
-    max-width: 8.5em;
-  }
-  .pg-compare-footer .pg-slide-position {
-    flex-shrink: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
 /* These say something with a background or a shadow alone, which the colors that the person chose for the system replace. */
 @media (forced-colors: active) {
   .pg-slide-marker::before,
@@ -2789,7 +2716,71 @@ input[data-color-alpha]::-moz-color-swatch {
   flex: none;
 }
 
-/* The error of a page that shows no editor yet or the canvas alone. The page puts pg-theme on it. */
+/* A narrow and a small editor. breakpoints.ts holds the widths. */
+.ptica-editor[data-narrow] .pg-toolbar > button,
+.ptica-editor[data-narrow] .pg-toolbar > .pg-menu > summary {
+  min-width: 38px;
+}
+.ptica-editor[data-narrow] .pg-dock {
+  padding-inline: var(--pg-space-8);
+}
+.ptica-editor[data-small] > .pg-header {
+  gap: 2px;
+}
+.ptica-editor[data-small] > .pg-header .pg-header-separator {
+  display: none;
+}
+/* The words name the file's menu and its save button. In a small editor their icons take the place of the words. */
+.ptica-editor[data-small] > .pg-header .pg-button-label,
+.ptica-editor:not([data-small]) > .pg-header .pg-header-file > button > svg,
+.ptica-editor:not([data-small]) > .pg-header .pg-header-file > .pg-menu > summary > svg:first-child {
+  display: none;
+}
+.ptica-editor[data-small] > .pg-header :is(.pg-primary, .pg-header-file > button, summary) {
+  padding-inline: var(--pg-space-4);
+}
+/* The name takes the room of the pencil, and gives way to the controls after it was edited in a wide editor too. */
+.ptica-editor[data-small] .pg-document-title {
+  min-width: 44px;
+}
+.ptica-editor[data-small] .pg-document-title > :is(.pg-title-size, button) {
+  padding-right: var(--pg-space-8);
+}
+.ptica-editor[data-small] .pg-title-indicator:not([data-pending]) {
+  display: none;
+}
+/* The menus open from the edge of the header, since from their buttons they would not fit. */
+.ptica-editor[data-small] > .pg-header .pg-menu {
+  position: static;
+}
+.ptica-editor[data-small] > .pg-header .pg-menu-panel {
+  left: var(--pg-space-8);
+}
+.ptica-editor[data-small] > .pg-header .pg-header-actions .pg-menu-panel {
+  left: auto;
+  right: var(--pg-space-8);
+}
+.ptica-editor[data-narrow] .pg-master-body {
+  grid-template-columns: 172px minmax(0, 1fr);
+}
+/* The bar of the one-slide view does not fit in one line here. */
+.ptica-editor[data-small] .pg-compare-pane[data-mode="one"] .pg-compare-bar {
+  flex-wrap: wrap;
+}
+.ptica-editor[data-small] .pg-compare-pane[data-mode="one"] .pg-compare-bar .pg-pill {
+  display: none;
+}
+.ptica-editor[data-small] .pg-compare-bar .pg-compare-back {
+  max-width: 8.5em;
+}
+.ptica-editor[data-small] .pg-compare-footer .pg-slide-position {
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The error of a page that shows no editor yet. The page puts pg-theme on it. */
 #error:not(:empty) {
   position: fixed;
   bottom: 12px;

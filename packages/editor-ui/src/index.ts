@@ -7,6 +7,8 @@ export type {
   EditorChangeEvent,
   EditorChangeSource,
 } from "./changes/change-source.ts";
+// Who owns the file of the document, and what the host does for the editor.
+export type { ApplicationFiles, EditorFiles, FileTransfers, StandardEditorFiles } from "./document-file.ts";
 export { createEditorSdk, type EditorExtension, type EditorSdk } from "./editor-sdk.ts";
 export type {
   EditorUiContext,
@@ -33,3 +35,4 @@ export {
 export type { EditorNotice, EditorNoticeAction } from "./notices.ts";
 export { detailsBlock, type FieldOptions, PropertyFields } from "./property-fields.ts";
 export { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
+export type { ViewStorage } from "./view-storage.ts";

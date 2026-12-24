@@ -49,6 +49,8 @@ interface SlideListPanelHost {
   showSlideSettings(section?: "page-numbering"): void;
   openSlideLayout(index: number): void;
   openLayoutChange(): void;
+  /** Copies slides from another document, after the current one. */
+  openSlideImport(): void;
 }
 
 /** 標準UIのスライド一覧。判断はCoreの関数に任せ、ここはサムネイルと操作の組み立てだけを行う。公開しない。 */
@@ -206,8 +208,8 @@ export class SlideListPanel {
     const index = thumbnail
       ? this.canvas.editor.deck.slides.findIndex((s) => s.id === thumbnail.dataset.slideId)
       : this.canvas.state.slideIndex;
-    if (index < 0) return;
-    this.canvas.selectSlide(index, { preserve: true });
+    // A document without slides has the menu too, to add the first one.
+    if (this.canvas.editor.deck.slides[index]) this.canvas.selectSlide(index, { preserve: true });
     this._menu.open(this._slideItems(index), event.clientX, event.clientY, thumbnail ?? this.element, "スライドの操作");
   };
 
@@ -290,6 +292,7 @@ export class SlideListPanel {
         label: "レイアウトから追加",
         run: () => this._host.openSlideLayout(afterTarget()),
       },
+      ...(!this._options.designMode ? [{ label: "別の文書からスライドを追加", run: () => this._host.openSlideImport() }] : []),
       { label: "レイアウトを変更", disabled: !ids.length, run: () => this._host.openLayoutChange() },
       action(
         "レイアウトをリセット",
@@ -334,13 +337,13 @@ export class SlideListPanel {
         !ids.length,
       ),
       null,
-      { label: "スライドの設定", run: () => this._host.showSlideSettings() },
+      { label: "スライドの設定", disabled: !ids.length, run: () => this._host.showSlideSettings() },
       { label: "ページ番号", run: () => this._host.showSlideSettings("page-numbering") },
       ...(!this._options.designMode
         ? [
             {
               label: "このスライドからセクションを追加",
-              disabled: this.canvas.editor.deck.sections?.some((s) => s.slideIds[0] === targetSlideId) ?? false,
+              disabled: !targetSlideId || this.canvas.editor.deck.sections?.some((s) => s.slideIds[0] === targetSlideId) === true,
               run: () => this._nameSection(undefined, targetSlideId),
             },
           ]

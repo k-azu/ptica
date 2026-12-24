@@ -320,6 +320,7 @@
     "export declare function xmlText(options?: Omit<TStringOptions, \"pattern\">): Type.TString"
   ],
   "@ptica/editor-ui": [
+    "export interface ApplicationFiles extends FileTransfers { readonly owner: \"application\" }",
     "export declare function createEditorSdk<View extends DrawingDeck = Deck>(...extensions: EditorExtension<View>[]): EditorSdk<View>",
     "export declare function detailsBlock(parent: HTMLElement, summary: string, key?: string): HTMLElement",
     "export interface EditorChange { id: string; version: number; latest: boolean; undone: boolean; title: string; request?: string; summary?: string; parts: readonly ChangePart[] }",
@@ -327,6 +328,7 @@
     "export interface EditorChangeEvent { arrived?: { id: string; slides: readonly string[] } }",
     "export interface EditorChangeSource { list(): readonly EditorChange[]| Promise<readonly EditorChange[]>; compare(id: string): EditorChangeComparison | undefined | Promise<EditorChangeComparison | undefined>; undoLatest?(version: number): boolean | Promise<boolean>; subscribe(listener: (event: EditorChangeEvent)=> void): ()=> void }",
     "export interface EditorExtension<View extends DrawingDeck = DrawingDeck> extends RenderExtension<View> { ui?: readonly EditorUiExtension[]; canvas?: { plugins?: readonly CanvasPlugin[] } }",
+    "export interface EditorFiles extends FileTransfers { readonly owner: \"editor\"; save(): void | Promise<unknown>; rename?(name: string): Promise<string | void>; newDocument?(): void; open?(): void; importPptx?(): void }",
     "export interface EditorNotice { kind?: \"info\" | \"error\"; text: string; actions?: readonly EditorNoticeAction[]; duration?: number }",
     "export interface EditorNoticeAction { label: string; run(): void }",
     "export interface EditorSdk<View extends DrawingDeck = DrawingDeck> extends RenderSdk<View> { readonly ui: readonly EditorUiExtension[]; canvasOptions(): Required<Pick<SlideCanvasOptions, \"configureRendering\" | \"customRenderers\" | \"documentCodec\" | \"adjustments\">> & Pick<SlideCanvasOptions, \"plugins\"> }",
@@ -338,6 +340,7 @@
     "export interface EditorUiMenuItem { label: string; title?: string; available?(ui: EditorUiContext): boolean; run(ui: EditorUiContext): void }",
     "export interface EditorUiToolbarMenu { label: string; icon: IconName; available?(ui: EditorUiContext): boolean; render(host: HTMLElement, ui: EditorUiContext): void }",
     "export interface FieldOptions { wide?: boolean; rebuildOnChange?: boolean; caption?: string }",
+    "export interface FileTransfers { download?(data: Uint8Array, name: string): Promise<boolean>; exportPptx?(): Promise< { diagnostics: readonly Diagnostic[] }| undefined>; loadDocumentSource?(): Promise<DocumentData | undefined> }",
     "export declare function iconButton(doc: Document, name: string, icons: PropertyIconName | readonly Node[], run?: ()=> void, keys?: ControlKeys): HTMLButtonElement",
     "export interface InspectorIssue { key: string; severity: \"error\" | \"warning\"; message: string; elementId?: string; actions: { label: string; run(): void }[] }",
     "export declare class InspectorIssues",
@@ -350,7 +353,9 @@
     "export declare function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGElement",
     "export type PropertyIconName = keyof typeof paths",
     "export declare class StandardEditor",
-    "export interface StandardEditorOptions extends Omit<SlideCanvasOptions, \"editor\" | \"images\" | \"customRenderers\" | \"configureRendering\" | \"documentCodec\" | \"plugins\"> { deck: Deck; images?: Record<string, Uint8Array>; sdk?: EditorSdk; toolbarInsertions?: readonly string[]; createEditor?: NonNullable<DocumentEditorOptions<StoredDeck>[\"createEditor\"]>; files?: StandardEditorFileActions; selectionBubble?: boolean; inspector?: { scopeBar?: HTMLElement | false; issues?: HTMLElement | false }; fonts?: FontCheckOptions }"
+    "export type StandardEditorFiles = ApplicationFiles | EditorFiles",
+    "export interface StandardEditorOptions extends Omit<SlideCanvasOptions, \"editor\" | \"images\" | \"customRenderers\" | \"configureRendering\" | \"documentCodec\" | \"plugins\"> { deck: Deck; images?: Record<string, Uint8Array>; sdk?: EditorSdk; toolbarInsertions?: readonly string[]; createEditor?: NonNullable<DocumentEditorOptions<StoredDeck>[\"createEditor\"]>; files?: StandardEditorFiles; viewStorage?: ViewStorage; selectionBubble?: boolean; inspector?: { scopeBar?: HTMLElement | false; issues?: HTMLElement | false }; fonts?: FontCheckOptions }",
+    "export type ViewStorage = Pick<Storage, \"getItem\" | \"setItem\">"
   ],
   "@ptica/example-kpi": [
     "export declare function createKpi(id: string, frame: Frame, data: KpiData): CustomElement",

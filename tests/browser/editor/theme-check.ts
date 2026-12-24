@@ -13,7 +13,7 @@ import {
 import type { Page } from "playwright";
 import { expect } from "playwright/test";
 import { PNG } from "pngjs";
-import { clickEditorButton } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, openMasterEditor, panelToggle } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1280, height: 800 }, launchOptions: measurementFonts });
@@ -81,7 +81,7 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
     await look();
   },
   menus: async (page, look) => {
-    for (const menu of ["メインメニュー", "表示", "図形", "発表オプション"]) {
+    for (const menu of ["ファイル", "書き出す", "表示", "図形", "発表の始め方"]) {
       await openMenu(page, menu);
       await look();
       await closeWithEscape(page);
@@ -138,7 +138,7 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
     await clickEditorButton(page, "レイアウトから追加");
     await look();
     await page.locator("dialog[open]").getByRole("button", { name: "閉じる", exact: true }).click();
-    await clickEditorButton(page, "マスター編集");
+    await openMasterEditor(page);
     await look();
     await page.locator("dialog[open]").getByRole("button", { name: "変更を破棄して終了", exact: true }).click();
   },
@@ -320,13 +320,13 @@ const moving = (page: Page) =>
 for (const setting of ["the system", "VS Code"])
   test(`nothing moves when ${setting} asks for less motion`, async ({ page }) => {
     await open(page, "light");
-    await clickEditorButton(page, "プロパティの表示切替");
+    await panelToggle(page).click();
     expect(await moving(page), "the ground of a button fades when it goes off").not.toEqual([]);
     if (setting === "the system") await page.emulateMedia({ reducedMotion: "reduce" });
     else await page.evaluate(() => document.body.classList.add("vscode-reduce-motion"));
     await page.waitForTimeout(300);
     const still = async (action: string) => expect(await moving(page), action).toEqual([]);
-    await clickEditorButton(page, "プロパティの表示切替");
+    await panelToggle(page).click();
     await still("opening the panel");
     await openMenu(page, "表示");
     await still("opening a menu");

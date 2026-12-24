@@ -30,8 +30,12 @@ function setup(load?: () => Promise<DocumentData | undefined>) {
   document.body.append(root);
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("before"), createSlide("after"));
-  ui = new StandardEditor(root, { deck, ...(load ? { files: { save() {}, open() {}, exportPptx() {}, loadDocumentSource: load } } : {}) });
+  ui = new StandardEditor(root, { deck, ...(load ? { files: { owner: "application", loadDocumentSource: load } } : {}) });
   return root;
+}
+function openImport(root: ParentNode) {
+  root.querySelector(".pg-slides")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  button(root, "別の文書からスライドを追加").click();
 }
 const source = () => {
   const deck = createEmptyDeck();
@@ -47,7 +51,7 @@ it("テンプレートの導線を除去し、選んだ複数ページを現在�
   const root = setup(async () => data);
   expect(root.textContent).not.toContain("テンプレート");
   const before = ui.canvas.editor.deck;
-  button(root, "別の文書からスライドを追加").click();
+  openImport(root);
   const dialog = root.querySelector("dialog[open]")!;
   button(dialog, "文書を選ぶ").click();
   await vi.waitFor(() => expect(dialog.querySelectorAll('input[type="checkbox"]')).toHaveLength(3));
@@ -71,7 +75,7 @@ it("異なる寸法を拒否し、読み込み中に閉じたダイアログへ�
   const load = vi.fn<() => Promise<DocumentData | undefined>>().mockResolvedValue(data);
   const root = setup(load);
   const before = ui.canvas.editor.deck;
-  button(root, "別の文書からスライドを追加").click();
+  openImport(root);
   const dialog = root.querySelector<HTMLDialogElement>("dialog[open]")!;
   button(dialog, "文書を選ぶ").click();
   await vi.waitFor(() => expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("寸法"));
@@ -159,7 +163,7 @@ it("画像欠落や存在しないスライドを拒否し、途中まで文書�
 
 it("stays open while others change the document, and closes when another document opens", async () => {
   const root = setup(async () => source());
-  button(root, "別の文書からスライドを追加").click();
+  openImport(root);
   const dialog = root.querySelector<HTMLDialogElement>("dialog[open]")!;
   button(dialog, "文書を選ぶ").click();
   await vi.waitFor(() => expect(dialog.querySelectorAll('input[type="checkbox"]')).toHaveLength(3));
@@ -172,7 +176,7 @@ it("stays open while others change the document, and closes when another documen
   expect(dialog.open).toBe(false);
   expect(ui.canvas.editor.deck.slides.map((slide) => slide.notes || slide.id)).toEqual(["before", "ノート1", "after", "by-the-agent"]);
 
-  button(root, "別の文書からスライドを追加").click();
+  openImport(root);
   expect(dialog.open).toBe(true);
   ui.replaceDocument(createEmptyDeck(), {});
   expect(dialog.open).toBe(false);

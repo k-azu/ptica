@@ -317,9 +317,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
         : "共通の背景・図形・配色・フォントを編集します。変更はこのマスターに属するレイアウトとスライドに反映されます。";
     child = options.edit(host, { deck: sourceDeck(draft.deck, source), images }, kind);
     const header = host.querySelector<HTMLElement>(":scope > .pg-header")!;
-    const history = header.querySelector<HTMLElement>(".pg-history")!;
-    history.querySelector('[aria-label="文書を保存"]')?.remove();
-    tools.replaceChildren(history, ...header.querySelectorAll<HTMLElement>('[data-command-menu="編集"], [data-command-menu="配置"]'));
+    tools.replaceChildren(header.querySelector(".pg-history")!);
     header.hidden = true;
     const toolbar = host.querySelector<HTMLElement>('[aria-label="挿入ツール"]')!;
     toolbar.prepend(slots);

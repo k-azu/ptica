@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
-import { clickEditorButton } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, openMasterEditor, panelToggle } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1800, height: 1200 } });
@@ -306,7 +306,7 @@ test("llm-check", async ({ context }) => {
     new Uint8Array(await page.evaluate(async () => Array.from(await window.playground.canvas.output.renderSlidePng("composed")))),
   );
   const download = page.waitForEvent("download");
-  await clickEditorButton(page, "PPTX をダウンロード");
+  await clickEditorButton(page, "PowerPoint（.pptx）");
   const bytes = readFileSync((await (await download).path())!);
   writeFileSync("out/llm.pptx", bytes);
   const parts = unzipSync(bytes),
@@ -369,7 +369,7 @@ test("an edit of the agent lands while the person edits masters in a dialog, and
   await page.goto(serverURL("playground"));
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await clickEditorButton(page, "マスター編集");
+  await openMasterEditor(page);
   const editor = page.getByRole("dialog", { name: "マスター編集", exact: true });
   await editor.waitFor();
   await editor.locator(".pg-master-manage > summary").click();
@@ -534,7 +534,7 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   await inside(".pg-footer .pg-zoom");
   // The right panel lies over the slide, from the header down to the footer.
   await page.setViewportSize({ width: 420, height: 737 });
-  await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
+  await panelToggle(page).click();
   const [header, panel, bottom] = [await inside(".pg-header"), await inside(".pg-inspector"), await inside(".pg-footer")];
   assert.deepEqual([panel.y, panel.y + panel.height].map(Math.round), [header.y + header.height, bottom.y].map(Math.round));
 });

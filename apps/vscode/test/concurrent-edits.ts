@@ -81,8 +81,7 @@ export async function checkConcurrentEdits(root: vscode.Uri, browser: Browser): 
   await keyboard.press("Escape");
 
   const notes = "Typed into the notes";
-  if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
-    await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
+  if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible())) await frame.locator(".pg-panel-toggle").click();
   await frame.getByRole("tab", { name: "ノート", exact: true }).click();
   await frame.getByLabel("発表者ノート本文").click();
   await during(() => keyboard.type(notes, { delay: 12 }));

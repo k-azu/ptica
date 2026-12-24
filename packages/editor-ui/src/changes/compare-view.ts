@@ -3,6 +3,7 @@ import type { ChangePart, Deck } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { sameJson } from "@ptica/core/engine";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
+import { isSmall } from "../breakpoints.ts";
 import type { EditorChangeComparison } from "./change-source.ts";
 import { CompareDetails } from "./compare-details.ts";
 import {
@@ -27,8 +28,6 @@ import { reconcile, setText } from "./parts.ts";
 
 /** The width each slide is drawn at before CSS scales it, as the canvas draws it. */
 const SLIDE_WIDTH = 960;
-/** Below this width the right panel overlays the editor, so the details move into the comparison. */
-const NARROW = 640;
 
 interface CompareViewOptions {
   /** The editor element, which carries the state of the comparison for the style sheet. */
@@ -544,13 +543,13 @@ export class CompareView {
 
   /** Moves the details between the AI tab and the comparison itself. */
   #place(): void {
-    // A width of zero means the editor is not laid out yet; keep the details in the tab until it is.
+    // In a small editor the right panel lies over the slide, so the details move into the comparison. A width of zero
+    // means that the editor is not laid out yet; keep the details in the tab until it is.
     const { width } = this.#options.root.getBoundingClientRect();
-    const narrow = width > 0 && width < NARROW;
+    const narrow = width > 0 && isSmall(width);
     const first = !this.#details.element.isConnected;
     if (!first && narrow === this.#narrow) return;
     this.#narrow = narrow;
-    this.#pane.toggleAttribute("data-narrow", narrow);
     (narrow ? this.#bottom : this.#options.aside).append(this.#details.element);
     this.#renderDetails();
     this.#details.measure();

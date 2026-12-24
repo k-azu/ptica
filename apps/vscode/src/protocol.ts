@@ -53,14 +53,13 @@ export const hostMethods = {
   ),
   undo: method(None, Done),
   redo: method(None, Done),
+  /** Saves a file that the view made. False when the person canceled. */
   download: method(Type.Object({ data: Bytes, name: Type.String() }), Type.Boolean()),
-  rename: method(Type.Object({ name: Type.String() }), Type.String()),
-  save: method(None, Type.Boolean()),
   loadDocumentSource: method(None, Type.Union([Type.Object({ deck: Opaque<StoredDeck>(), images: Images }), Type.Null()])),
-  newDocument: method(None, Done),
-  importPptx: method(None, Done),
-  open: method(None, Done),
-  exportPptx: method(None, Done),
+  /** What the PPTX could not reproduce. Null when the person canceled. */
+  exportPptx: method(None, Type.Union([Type.Object({ diagnostics: Type.Array(Opaque<Diagnostic>()) }), Type.Null()])),
+  /** Keeps what the person chose for the view, such as the panels that are open, for the views that open later. */
+  keepChoice: method(Type.Object({ key: Type.String(), value: Type.String() }), Done),
   /** What agents changed, the change written last first, with what the document says about each part. */
   changes: method(None, Type.Array(Opaque<ChangeEntry>())),
   /** Historical snapshots of one change. Null when there is none. */

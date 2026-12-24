@@ -33,7 +33,7 @@ test("shapes-check", async ({ context }) => {
   assert.equal(await page.locator("details.pg-menu[open]").count(), 0);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await current(), deck);
-  await page.getByRole("button", { name: "やり直し", exact: true }).click();
+  await page.getByRole("button", { name: "やり直す", exact: true }).click();
   assert.equal((await current()).slides[0]!.elements.length, 1);
   await menu.click();
   await (await panelField(page, "図形を検索")).fill("cloud");

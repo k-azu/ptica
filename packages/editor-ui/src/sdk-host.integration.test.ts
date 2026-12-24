@@ -45,7 +45,7 @@ it("gives the root the classes that the style sheets lay out and color, keeping 
   expect([...styled.classList]).toEqual(["host-frame", "ptica-editor", "pg-theme"]);
 });
 
-it.each(["発表を開始", "発表者ビュー"])("%s で編集画面と同じ星形を描く", (label) => {
+it.each(["発表", "発表者の画面"])("%s で編集画面と同じ星形を描く", (label) => {
   const sdk = createEditorSdk(officeRenderExtension);
   const { ui, root } = mount({ deck: starDeck(), sdk });
   const button = [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === label)!;
@@ -100,7 +100,7 @@ it("applies the line spacing of a host's diagram extension to the canvas, the th
   expect(lineHeight(".pg-canvas")).toBeCloseTo(1.7);
   // Thumbnails are drawn in idle time after the deck opens.
   await vi.waitFor(() => expect(lineHeight(".pg-thumb")).toBeCloseTo(1.7));
-  root.querySelector<HTMLButtonElement>('[aria-label="発表を開始"]')!.click();
+  root.querySelector<HTMLButtonElement>('[aria-label="発表"]')!.click();
   expect(lineHeight(".pg-presentation")).toBeCloseTo(1.7);
 });
 

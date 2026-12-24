@@ -24,51 +24,34 @@ import {
   addSlide,
   Editor as BasicEditor,
   type Deck,
-  duplicateElements,
-  duplicateSlides,
   EMU_PER_CM,
   type FontCheckOptions,
   getTextBody,
   locateElement,
-  moveSlides,
   type Operation,
   OperationError,
   themedDeck,
 } from "@ptica/core/app-api";
-import { mixedTextKeys, resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
+import { mixedTextKeys, resolvePosition, styleAt } from "@ptica/core/engine";
 import { createImageStore, saveDocument } from "@ptica/document";
 import { AiChanges } from "./changes/ai-changes.ts";
 import type { EditorChangeSource } from "./changes/change-source.ts";
 import { CompareView } from "./changes/compare-view.ts";
 import { ColorPicker } from "./color-picker.ts";
 import type { DocumentData } from "./document-data.ts";
-import { DocumentTitle } from "./document-title.ts";
+import { DocumentFile, type StandardEditorFiles } from "./document-file.ts";
 import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
-import { decorateButton, EditorShell } from "./editor-shell.ts";
+import { decorateButton, EditorShell, icon } from "./editor-shell.ts";
 import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
-import { tooltip } from "./icon-controls.ts";
+import { iconButton, tooltip } from "./icon-controls.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { present } from "./presentation.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
 import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
+import { ViewChoices, type ViewStorage } from "./view-storage.ts";
 import { ZoomControl, zoomForKey } from "./zoom-control.ts";
-
-export type StandardEditorFileActions = {
-  newDocument?(): void;
-  /** PowerPointの資料を取り込んで新しい文書にする。ホストが指定したときだけメニューに出す。 */
-  importPptx?(): void;
-  /** 拡張子を除く名前を渡す。失敗は例外で返し、正規化した名前を返せる。 */
-  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
-  rename?(name: string): Promise<string | void>;
-  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
-  save(): void | Promise<unknown>;
-  open(): void;
-  exportPptx(): void;
-  download?(data: Uint8Array, name: string): void;
-  loadDocumentSource?(): Promise<DocumentData | undefined>;
-};
 
 export interface StandardEditorOptions
   extends Omit<SlideCanvasOptions, "editor" | "images" | "customRenderers" | "configureRendering" | "documentCodec" | "plugins"> {
@@ -87,8 +70,16 @@ export interface StandardEditorOptions
    * options は sdk の拡張と描画の対応を含むので、そのまま Editor（または部分クラス）へ渡す。
    */
   createEditor?: NonNullable<DocumentEditorOptions<StoredDeck>["createEditor"]>;
-  /** 保存・読み込みをホストに委ねる場合の接続先。 */
-  files?: StandardEditorFileActions;
+  /**
+   * What the application around the editor does with the file, and which of the two shows its name, its save state, its
+   * undo history and its commands. Without it the editor shows them, and the browser opens and downloads the files.
+   */
+  files?: StandardEditorFiles;
+  /**
+   * Keeps what the person chose for the view, such as the panels that are open, for the next document. Default: the
+   * localStorage of the page.
+   */
+  viewStorage?: ViewStorage;
   /** 選択した要素の上に、塗り・線・文字の主要な書式を変えるバブルを出す。既定は true。 */
   selectionBubble?: boolean;
   /**
@@ -105,15 +96,7 @@ export interface StandardEditorOptions
 }
 const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
-const VIEW_GUIDES_KEY = "ptica.view-guides";
-
-/**
- * Who saves the file, and what the save state shows. The host reports whether its file has changed. A local file has
- * changed when the document is not the one last saved or opened.
- */
-type FileState =
-  | { readonly kind: "host"; readonly files: StandardEditorFileActions; readonly saving: boolean; readonly dirty?: boolean }
-  | { readonly kind: "local"; readonly saving: boolean; readonly savedDeck: Deck; readonly downloaded: boolean };
+const VIEW_GUIDES = "view-guides";
 
 export class StandardEditor {
   private _disposed = false;
@@ -170,7 +153,8 @@ export class StandardEditor {
   private _fonts: FontCheckOptions | undefined;
   private readonly _sdk: EditorSdk;
   private readonly _doc: Document;
-  private _file: FileState;
+  private readonly _file: DocumentFile;
+  private readonly _choices: ViewChoices;
   private _closePresentation: (() => void) | undefined;
   private _colorPicker!: ColorPicker;
   private _shell!: EditorShell;
@@ -182,16 +166,16 @@ export class StandardEditor {
   private _slideImport!: SlideImport;
   private _openSlideLayout?: (index: number) => void;
   private _openLayoutChange?: () => void;
+  private _openMasters?: () => void;
   private _notices!: Notices;
   /** The changes of agents, once the host connected them, and the comparison that shows one of them. */
   private _changes: AiChanges | undefined;
   private _compare: CompareView | undefined;
   private _zoom!: ZoomControl;
-  private _buttons!: Record<"undo" | "redo" | "delete", HTMLButtonElement>;
-  /** The edit group of the main menu, which a comparison takes out of use with the slide actions. */
-  private _editMenu!: HTMLElement;
-  /** The document menu's commands that change the document, which wait while a comparison shows. */
-  private readonly _documentEdits: HTMLButtonElement[] = [];
+  /** Undo and redo, where the editor shows the history of the document. */
+  private _history: Record<"undo" | "redo", HTMLButtonElement> | undefined;
+  /** Finds and replaces text, which a comparison takes out of use. */
+  private _findButton: HTMLButtonElement | undefined;
 
   dispose(): void {
     if (this._disposed) return;
@@ -206,7 +190,7 @@ export class StandardEditor {
     this._doc.removeEventListener("paste", this._onSlidePaste);
     this._root.removeEventListener("dragover", this._onFileDragOver);
     this._root.removeEventListener("drop", this._onFileDrop);
-    this._title?.dispose();
+    this._file?.dispose();
     if (this._bubbleFrame !== undefined) this._doc.defaultView?.cancelAnimationFrame(this._bubbleFrame);
     this._bubbleFrame = undefined;
     try {
@@ -277,7 +261,7 @@ export class StandardEditor {
     if (previous.drawingCapabilities.geometries !== next.drawingCapabilities.geometries || previous.extensions !== next.extensions)
       this._resetShapeMenu();
     this._showToolbarItems();
-    if (!options.preserveView) this._title?.reset();
+    if (!options.preserveView) this._file.reset();
     // Another document has changes of its own, which also closes a comparison of the one before.
     void this._changes?.refresh();
   }
@@ -438,41 +422,13 @@ export class StandardEditor {
   }
 
   readonly aside: HTMLElement;
-  private _title!: DocumentTitle;
-  private _saveState!: HTMLElement;
   private _formatBrushButton!: HTMLButtonElement;
-  /** ホストが管理するファイル名・保存状態を、文書やUndo履歴を置き換えずに反映する。 */
+  /** What the application reports of its file: the name, whether it lacks changes, and whether it is being saved. */
   setFileState(state: { title?: string; dirty?: boolean; saving?: boolean }): void {
-    if (state.title !== undefined) this._title.setTitle(state.title);
-    if (state.dirty !== undefined && this._file.kind === "host") this._file = { ...this._file, dirty: state.dirty };
-    if (state.saving !== undefined) this._file = { ...this._file, saving: state.saving };
-    this._renderFileState();
+    this._file.report(state);
   }
   get documentTitle(): string {
-    return this._title.title;
-  }
-  private _renderFileState(): void {
-    if (this._saveState) setText(this._saveState, fileStateLabel(this._file, this.canvas.editor.deck));
-  }
-  private async _saveFile(): Promise<void> {
-    if (this._file.saving || this._disposed) return;
-    this._file = { ...this._file, saving: true };
-    this._renderFileState();
-    try {
-      if (this._file.kind === "host") await this._file.files.save();
-      else {
-        const source = this.canvas.editor.deck;
-        const data = this.save();
-        if (this._disposed) return;
-        this._download(data, `${this.documentTitle}.ptica`, "application/zip");
-        this._file = { ...this._file, savedDeck: source, downloaded: true };
-      }
-    } catch (error) {
-      if (!this._disposed) this.canvas.setStatus(error instanceof Error ? error.message : String(error), true);
-    } finally {
-      this._file = { ...this._file, saving: false };
-      if (!this._disposed) this._renderFileState();
-    }
+    return this._file.title;
   }
   constructor(root: HTMLElement, options: StandardEditorOptions) {
     this._sdk = options.sdk ?? createEditorSdk();
@@ -515,28 +471,26 @@ export class StandardEditor {
     this._doc.addEventListener("paste", this._onSlidePaste);
     this._root.addEventListener("dragover", this._onFileDragOver);
     this._root.addEventListener("drop", this._onFileDrop);
-    this._file = options.files
-      ? { kind: "host", files: options.files, saving: false }
-      : { kind: "local", saving: false, savedDeck: this.canvas.editor.deck, downloaded: false };
     // The editor lays out the canvas parts itself, and its root has the theme.
     this._canvasArea.classList.remove("pg-canvas-host", "pg-theme");
-    const shell = new EditorShell(root, options.title ?? "プレゼンテーション", options.designMode, () => this._applyViewportInsets());
+    this._choices = new ViewChoices(this._doc, options.viewStorage);
+    const shell = new EditorShell(root, {
+      designOnly: options.designMode === true,
+      choices: this._choices,
+      onDockResize: () => this._applyViewportInsets(),
+    });
     this._shell = shell;
     this._applyViewportInsets();
-    this._title = new DocumentTitle(
-      this._doc,
-      options.title ?? "プレゼンテーション",
-      options.designMode
-        ? undefined
-        : options.files
-          ? options.files.rename
-            ? (name) => options.files!.rename!(name)
-            : undefined
-          : async () => {},
-    );
-    shell.name.replaceWith(this._title.element);
-    this._saveState = this._el("span", "pg-save-state");
-    this._saveState.setAttribute("role", "status");
+    this._file = new DocumentFile({
+      shell,
+      // The dialog around the master editor has the commands and the history of its own.
+      files: options.designMode ? { owner: "application" } : options.files,
+      title: options.title ?? "プレゼンテーション",
+      deck: () => this.canvas.editor.deck,
+      save: () => this.save(),
+      open: (bytes, title) => this.open(bytes, title),
+      notify: (notice) => this.notify(notice),
+    });
     const toolbar = shell.toolbar;
     for (const extension of this._sdk.ui) {
       const insert = extension.insert;
@@ -546,22 +500,6 @@ export class StandardEditor {
           ...(insert.available && { available: insert.available }),
         });
     }
-    const mainMenu = shell.menu(shell.header, "メインメニュー", "menu", true);
-    shell.header.prepend(mainMenu.parentElement!);
-    const group = (label: string) => {
-      const section = this._el("div", "pg-menu-group");
-      section.setAttribute("role", "group");
-      section.setAttribute("aria-label", label);
-      const heading = this._el("span", "pg-menu-heading");
-      heading.textContent = label;
-      section.append(heading);
-      mainMenu.append(section);
-      return section;
-    };
-    const fileMenu = group("文書");
-    const editMenu = group("編集");
-    this._editMenu = editMenu;
-    const slideMenu = shell.menu(shell.slideActions, "スライド操作", "more", true);
     const shapeMenu = shell.menu(toolbar, "図形", "shape");
     this._shapeMenu = shapeMenu;
     this._resetShapeMenu();
@@ -574,43 +512,14 @@ export class StandardEditor {
     );
     this._toolbarItems.push(...toolbarMenus);
     this._showToolbarItems();
-    const exportMenu = shell.menu(shell.actions, "書き出す", "download");
-    if (options.designMode) {
-      fileMenu.hidden = true;
-      exportMenu.closest("details")!.hidden = true;
+    if (options.designMode || options.files?.owner !== "application") this._addHistoryButtons();
+    if (options.designMode) shell.header.prepend(shell.history);
+    if (options.findPanel !== false) {
+      this._findButton = iconButton(this._doc, "検索と置換", [icon(this._doc, "search")], () => this.canvas.find.open(true), "find");
+      this._findButton.classList.add("pg-icon-button");
+      shell.actions.append(this._findButton);
     }
-    this._buttons = {
-      undo: this._button(shell.history, "元に戻す", "", () => this.canvas.undo()),
-      redo: this._button(shell.history, "やり直し", "", () => this.canvas.redo()),
-      delete: this._button(editMenu, "削除", { shortcut: "delete" }, () => this.canvas.deleteSelection()),
-    };
-    decorateButton(this._buttons.undo, "undo", undefined, "undo");
-    decorateButton(this._buttons.redo, "redo", undefined, "redo");
-    this._button(shell.file, "文書を保存", "", () => {
-      void this._saveFile();
-    });
-    shell.file.append(this._saveState);
-    if (options.files?.newDocument) this._button(fileMenu, "新しい文書", "", () => options.files!.newDocument!());
-    this._button(fileMenu, "文書を開く", "", () => {
-      if (this._file.kind === "host") return this._file.files.open();
-      const input = this._doc.createElement("input");
-      input.type = "file";
-      input.accept = ".ptica";
-      input.addEventListener("change", () => {
-        const file = input.files?.[0];
-        if (file)
-          void file
-            .arrayBuffer()
-            .then((data) => {
-              if (!this._disposed) return this.open(new Uint8Array(data), file.name.replace(/\.ptica$/i, ""));
-            })
-            .catch((error) => {
-              if (!this._disposed) this.canvas.setStatus(error instanceof Error ? error.message : String(error), true);
-            });
-      });
-      input.click();
-    });
-    if (options.files?.importPptx) this._button(fileMenu, "PPTXを取り込む", "新しい文書として開く", () => options.files!.importPptx!());
+    const exportMenu = shell.menu(shell.actions, "書き出す", "download", { chevron: true });
     if (!options.designMode) {
       this._button(shell.slideActions, "スライドを追加", "", () =>
         this.canvas.editStructure(
@@ -620,30 +529,6 @@ export class StandardEditor {
       );
       this._button(shell.slideActions, "レイアウトから追加", "", () => this._openSlideLayout?.(this.canvas.state.slideIndex + 1));
     }
-    shell.slideActions.append(slideMenu.parentElement!);
-    this._button(slideMenu, "スライドを複製", "", () => {
-      const ids = [...this.canvas.state.slides.ids];
-      this.canvas.editStructure(() => duplicateSlides(this.canvas.editor.deck, ids), { label: "スライドの複製", keepSlides: ids });
-    });
-    this._button(slideMenu, "スライドを削除", "", () => {
-      const ids = [...this.canvas.state.slides.ids];
-      this.canvas.editStructure(() => ids.map((slideId) => ({ type: "deleteSlide", slideId })), {
-        label: "スライドの削除",
-        keepSlides: ids,
-      });
-    });
-    for (const [label, delta] of [
-      ["スライドを前へ", -1],
-      ["スライドを後へ", 1],
-    ] as const)
-      this._button(slideMenu, label, "", () => {
-        const ids = [...this.canvas.state.slides.ids],
-          slots = slideMoveTargets(this.canvas.editor.deck, ids);
-        this.canvas.editStructure(() => moveSlides(this.canvas.editor.deck, ids, delta < 0 ? slots.previous : slots.next), {
-          label: "スライドの移動",
-          keepSlides: ids,
-        });
-      });
     this._button(toolbar, "テキストを挿入", "", () => this.canvas.insertBasic("text"));
     // 1回押すと次の1回、2回押すとEscまで続けて貼り付ける（PowerPointの書式のコピーと同じ）。
     const brush = this._button(this._doc.createElement("div"), "書式のコピー", "", () => {
@@ -661,12 +546,9 @@ export class StandardEditor {
     shapeDetails.addEventListener("toggle", () => {
       if (shapeDetails.open) this._initializeShapeGallery();
     });
-    this._button(editMenu, "検索と置換", { shortcut: "find" }, () => this.canvas.find.open(true));
-    this._button(editMenu, "書式をコピー", { shortcut: "copyFormat" }, () => this.canvas.copyFormat());
-    this._button(editMenu, "書式を貼り付け", { shortcut: "pasteFormat" }, () => this.canvas.pasteFormat());
     // The right end of the footer holds how the slide shows: the view menu, then the zoom.
     const footerEnd = this._el("div", "pg-footer-end");
-    const viewMenu = shell.menu(footerEnd, "表示", "chevronDown", false, true);
+    const viewMenu = shell.menu(footerEnd, "表示", "chevronDown", { keepOpen: true });
     this._zoom = new ZoomControl(this._doc, (zoom) => {
       if (!this.canvas.state.busy) this.canvas.view.setZoom(zoom);
     });
@@ -705,15 +587,6 @@ export class StandardEditor {
     };
     spacingLabel.append(spacing);
     viewMenu.append(spacingLabel);
-    this._button(editMenu, "複製", { shortcut: "duplicate" }, () =>
-      this.canvas.editStructure(() => duplicateElements(this.canvas.editor.deck, [...this.canvas.state.selection]), {
-        label: "要素の複製",
-      }),
-    );
-    this._button(editMenu, "コピー", { shortcut: "copy" }, () => this.canvas.clipboard.copySelection());
-    this._button(editMenu, "貼り付け", { shortcut: "paste" }, () => {
-      if (this.canvas.clipboard.elementClipboard) this.canvas.clipboard.pasteElements(this.canvas.clipboard.elementClipboard);
-    });
     this._button(toolbar, "画像を挿入", "", () => this.canvas.images.choose());
     this._button(toolbar, "表を挿入", "3行3列の表", () => this.canvas.tables.insert());
     this._format = new FormatPanel({
@@ -726,23 +599,24 @@ export class StandardEditor {
       propertyEditing: () => propertyEditing(root),
       renderBubble: () => this._renderBubble(),
       openLayoutChange: () => this._openLayoutChange?.(),
+      openMasters: () => this._openMasters?.(),
       ui: this._ui,
       uiExtensions: this._sdk.ui,
     });
     // 範囲の階層が対象の名前を示すので、パネルの見出しは出さない。
     shell.context.hidden = true;
 
-    if (!options.designMode)
-      this._button(shell.actions, "発表を開始", "", () => {
+    if (!options.designMode) {
+      shell.actions.append(this._el("span", "pg-header-separator"));
+      this._button(shell.actions, "発表", "", () => {
         if (this.canvas.state.busy) return;
         this.canvas.exitMode("text");
         this._closePresentation?.();
         this._closePresentation = present(this.canvas.editor.drawingDeck(), this.canvas.state.slideIndex, this.canvas.view.renderOptions());
       });
-    if (!options.designMode)
       this._button(
-        shell.menu(shell.actions, "発表オプション", "chevronDown", true),
-        "発表者ビュー",
+        shell.menu(shell.actions, "発表の始め方", "chevronDown", { iconOnly: true }),
+        "発表者の画面",
         "ノート・次のスライド・タイマー",
         () => {
           if (this.canvas.state.busy) return;
@@ -758,37 +632,32 @@ export class StandardEditor {
           );
         },
       );
-    this._button(slideMenu, "スライドを検査", "文字のはみ出し・スライド外の要素を選択して示す", () => this.canvas.output.showInspection());
-    this._button(exportMenu, "PNG をダウンロード", "現在のスライド", () => {
-      void this.canvas.output
-        .renderSlidePng()
-        .then((data) => {
-          if (!this._disposed) this._download(data, "slide.png", "image/png");
-        })
-        .catch((error) => {
-          if (!this._disposed) this.canvas.setStatus(error instanceof Error ? error.message : String(error), true);
-        });
-    });
-    this._button(exportMenu, "PDF をダウンロード", "すべてのスライドを画像にして1つのPDFに出力", () => {
+    }
+    this._button(exportMenu, "PowerPoint（.pptx）", "", () => this.downloadPptx());
+    this._button(exportMenu, "PDF　全スライド", "", () => {
       void this.canvas.output
         .exportPdf()
         .then((data) => {
-          if (!this._disposed) this._download(data, "slides.pdf", "application/pdf");
+          if (!this._disposed) return this._file.download(data, "slides.pdf", "application/pdf");
         })
-        .catch((error) => {
-          if (!this._disposed) this.canvas.setStatus(error instanceof Error ? error.message : String(error), true);
-        });
+        .catch((error) => this._fail(error));
     });
-    this._button(exportMenu, "PPTX をダウンロード", "", () => this.downloadPptx());
+    this._button(exportMenu, "PNG　このスライド", "", () => {
+      void this.canvas.output
+        .renderSlidePng()
+        .then((data) => {
+          if (!this._disposed) return this._file.download(data, "slide.png", "image/png");
+        })
+        .catch((error) => this._fail(error));
+    });
 
     for (const [label, iconName, short] of [
-      ["文書を保存", "save", undefined],
       ["スライドを追加", "plus", undefined],
       ["レイアウトから追加", "chevronDown", undefined],
       ["テキストを挿入", "text", "テキスト"],
       ["画像を挿入", "image", "画像"],
       ["表を挿入", "table", "表"],
-      ["発表を開始", "play", "発表"],
+      ["発表", "play", "発表"],
     ] as const) {
       const button = [
         ...shell.header.querySelectorAll("button"),
@@ -801,9 +670,8 @@ export class StandardEditor {
     if (textTool) toolbar.prepend(textTool);
     // UI拡張のメニューはツールバーの末尾に置く。
     for (const menu of toolbarMenus) toolbar.append(menu.node);
-    const presentButton = [...shell.actions.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "発表を開始");
+    const presentButton = [...shell.actions.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "発表");
     presentButton?.classList.add("pg-primary");
-    shell.header.append(shell.history, shell.actions);
     this._list = new SlideListPanel({
       canvas: this.canvas,
       options,
@@ -817,6 +685,7 @@ export class StandardEditor {
       showSlideSettings: (section) => this.showSlideSettings(section),
       openSlideLayout: (index) => this._openSlideLayout?.(index),
       openLayoutChange: () => this._openLayoutChange?.(),
+      openSlideImport: () => this._slideImport.open(),
     });
     this.canvas.view.layout.status.hidden = false;
     this.aside = shell.assistant;
@@ -842,7 +711,7 @@ export class StandardEditor {
     const footer = this._el("footer", "pg-footer");
     footer.append(shell.position, this.canvas.view.layout.status, footerEnd);
     this.canvas.view.layout.status.setAttribute("role", "status");
-    root.replaceChildren(shell.header, shell.slidePanel, shell.workspace, shell.inspector, footer);
+    root.replaceChildren(shell.header, shell.slidePanel, shell.slideMarkers, shell.workspace, shell.inspector, footer);
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
     for (const type of ["compositionstart", "compositionend"]) root.addEventListener(type, this._onComposition);
     root.addEventListener("focusout", this._onCompositionFocusOut);
@@ -870,14 +739,6 @@ export class StandardEditor {
       load: loadDocumentSource,
       insert: (source, ids) => this.canvas.insertSlides(source, ids),
     });
-    if (!options.designMode)
-      this._documentEdits.push(
-        this._button(fileMenu, "別の文書からスライドを追加", "元の見た目を保ってスライドをコピー", () => {
-          if (this._compare?.showing) return;
-          this._slideImport.open();
-        }),
-      );
-
     if (!options.designMode) {
       const designOptions = {
         sdk: this._sdk,
@@ -923,16 +784,12 @@ export class StandardEditor {
         this.canvas.exitMode("text");
         openLayoutPicker(root, designOptions);
       };
-      this._documentEdits.push(
-        this._button(fileMenu, "マスター編集", "マスター、レイアウト、追加時の既定を編集", () => {
-          if (this.canvas.state.busy || this._compare?.showing) return;
-          this.canvas.exitMode("text");
-          openMasterLibrary(root, designOptions);
-        }),
-      );
+      this._openMasters = () => {
+        if (this.canvas.state.busy || this._compare?.showing) return;
+        this.canvas.exitMode("text");
+        openMasterLibrary(root, designOptions);
+      };
     }
-    this._button(slideMenu, "スライドの設定", "レイアウト・背景・配色・ページ番号", () => this.showSlideSettings());
-    this._button(slideMenu, "ページ番号", "表示・1枚目の番号・このスライドの表示", () => this.showSlideSettings("page-numbering"));
 
     this.canvas.view.refresh();
     this._showZoom();
@@ -1041,26 +898,18 @@ export class StandardEditor {
   }
 
   private _saveViewGuides(): void {
-    try {
-      this._doc.defaultView?.localStorage.setItem(VIEW_GUIDES_KEY, JSON.stringify(this.canvas.state.view.guides));
-    } catch {
-      // VSCodeのWebviewなど、保存できないホストでは開いている間だけ保つ。
-    }
+    this._choices.write(VIEW_GUIDES, this.canvas.state.view.guides);
   }
 
   private _restoreViewGuides(): void {
-    try {
-      const saved = JSON.parse(this._doc.defaultView?.localStorage.getItem(VIEW_GUIDES_KEY) ?? "null") as Partial<ViewGuides> | null;
-      if (saved)
-        this.canvas.view.setGuides({
-          rulers: saved.rulers === true,
-          grid: saved.grid === true,
-          snapToGrid: saved.snapToGrid === true,
-          ...(typeof saved.gridSpacing === "number" && saved.gridSpacing > 0 ? { gridSpacing: saved.gridSpacing } : {}),
-        });
-    } catch {
-      // 壊れた設定は既定へ戻す。
-    }
+    const kept = this._choices.read<ViewGuides>(VIEW_GUIDES);
+    if (!kept) return;
+    this.canvas.view.setGuides({
+      rulers: kept.rulers === true,
+      grid: kept.grid === true,
+      snapToGrid: kept.snapToGrid === true,
+      ...(typeof kept.gridSpacing === "number" && kept.gridSpacing > 0 ? { gridSpacing: kept.gridSpacing } : {}),
+    });
   }
 
   /** 要素の選択を外し、スライドの設定を出す。ページ番号は文書の範囲の設定へ移る。 */
@@ -1098,13 +947,16 @@ export class StandardEditor {
     this._changes = new AiChanges(this._doc, {
       source,
       undoTitle: (title) => {
-        this._buttons.undo.title = tooltip(this._doc, title ? `元に戻す：AI「${title}」` : "元に戻す", "undo");
+        if (this._history) this._history.undo.title = tooltip(this._doc, title ? `元に戻す：AI「${title}」` : "元に戻す", "undo");
       },
       notices: this._notices,
       compare,
       slides: () => this.canvas.editor.deck.slides,
       shownSlides: () => (compare.showing ? compare.visibleSlides : [this.canvas.state.slideId ?? ""]),
-      marked: () => this._list.update(this.canvas.shownDeck(), false),
+      marked: () => {
+        this._list.update(this.canvas.shownDeck(), false);
+        this._shell.showUnseen(!!this._changes?.unseen.size);
+      },
       leave: () => {
         if (this._doc.activeElement !== this._doc.body) return;
         if (compare.showing) compare.focus();
@@ -1120,6 +972,10 @@ export class StandardEditor {
    */
   notify(notice: EditorNotice): void {
     this._notices.show(notice);
+  }
+
+  private _fail(error: unknown): void {
+    if (!this._disposed) this.notify({ kind: "error", text: error instanceof Error ? error.message : String(error) });
   }
 
   /** Take the notice on screen away, such as when the next action succeeds. */
@@ -1184,27 +1040,13 @@ export class StandardEditor {
         "Cannot open the document: the editor was disposed, the document changed while the file was read, or text is being composed.",
       );
     this.replaceDocument(data.deck, data.images);
-    if (this._file.kind === "local") this._file = { ...this._file, savedDeck: this.canvas.editor.deck, downloaded: false };
-    if (title !== undefined) this.setFileState({ title });
-    this._renderFileState();
-  }
-
-  private _download(data: Uint8Array, name: string, mimeType: string): void {
-    if (this._file.kind === "host" && this._file.files.download) {
-      this._file.files.download(data, name);
-      return;
-    }
-    const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: mimeType }));
-    const link = this._doc.createElement("a");
-    link.href = url;
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this._file.opened(title);
   }
 
   async downloadPptx(): Promise<void> {
-    if (this._file.kind === "host") {
-      this._file.files.exportPptx();
+    const { files } = this._options;
+    if (files?.exportPptx) {
+      await files.exportPptx();
       return;
     }
     try {
@@ -1215,12 +1057,7 @@ export class StandardEditor {
         { ...(this._fonts ? { fonts: this._fonts } : {}), drawStaticImages: this.canvas.output.drawStaticImages },
       );
       if (this._disposed) return;
-      const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: PPTX_MIME }));
-      const link = this._doc.createElement("a");
-      link.href = url;
-      link.download = `${this.documentTitle}.pptx`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await this._file.download(data, `${this.documentTitle}.pptx`, PPTX_MIME);
       for (const d of diagnostics) console.warn(`${d.severity}: ${d.code} ${d.message}`, d.path);
       this.canvas.setStatus(`PPTX を出力しました（診断 ${diagnostics.length} 件。内容は開発者ツールのコンソールに出力）`);
     } catch (error) {
@@ -1270,8 +1107,8 @@ export class StandardEditor {
   }
 
   private _updateFrame(deck: Deck, slide: Slide | undefined): void {
-    if (!this._shell || !this._buttons) return;
-    this._renderFileState();
+    if (!this._shell || !this._file) return;
+    this._file.update();
     // Assigning the same text still replaces the text node and makes the next layout start at the document root.
     setText(
       this._shell.count,
@@ -1282,22 +1119,23 @@ export class StandardEditor {
   }
 
   private _updateCommands(): void {
-    if (!this._buttons) return;
+    if (!this._shell) return;
     const comparing = this._compare?.showing === true;
     this._shell.slideActions.inert = comparing;
-    this._editMenu.inert = comparing;
-    for (const button of this._documentEdits) setDisabled(button, comparing);
-    setDisabled(this._buttons.undo, comparing || !this.canvas.canExecute("undo"));
-    setDisabled(this._buttons.redo, comparing || !this.canvas.canExecute("redo"));
-    setDisabled(this._buttons.delete, comparing || !this.canvas.canExecute("delete"));
+    if (this._findButton) setDisabled(this._findButton, comparing);
+    if (!this._history) return;
+    setDisabled(this._history.undo, comparing || !this.canvas.canExecute("undo"));
+    setDisabled(this._history.redo, comparing || !this.canvas.canExecute("redo"));
   }
-}
 
-function fileStateLabel(file: FileState, deck: Deck): string {
-  if (file.saving) return "保存中…";
-  if (file.kind === "host") return file.dirty === undefined ? "" : file.dirty ? "未保存" : "保存済み";
-  if (deck !== file.savedDeck) return "未保存";
-  return file.downloaded ? "書き出し済み" : "";
+  private _addHistoryButtons(): void {
+    const { history } = this._shell;
+    const undo = this._button(history, "元に戻す", "", () => this.canvas.undo());
+    const redo = this._button(history, "やり直す", "", () => this.canvas.redo());
+    decorateButton(undo, "undo", undefined, "undo");
+    decorateButton(redo, "redo", undefined, "redo");
+    this._history = { undo, redo };
+  }
 }
 
 function setText(node: HTMLElement, text: string): void {

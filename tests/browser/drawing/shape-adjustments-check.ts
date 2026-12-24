@@ -53,7 +53,7 @@ test("shape-adjustments-check", async ({ context }) => {
   assert.deepEqual(changed.slides[0]!.elements[0]!.frame, before.slides[0]!.elements[0]!.frame);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), before);
-  await page.getByRole("button", { name: "やり直し", exact: true }).click();
+  await page.getByRole("button", { name: "やり直す", exact: true }).click();
   assert.deepEqual(await state(), changed);
   await page.locator('[data-handle="adjust:0"]').focus();
   await page.keyboard.press("ArrowRight");

@@ -112,6 +112,8 @@ interface FormatPanelHost {
   propertyEditing(): boolean;
   renderBubble(): void;
   openLayoutChange(): void;
+  /** Edits the masters and layouts of the document. */
+  openMasters(): void;
   readonly ui: EditorUiContext;
   /** The parts of the standard UI that the SDK registers. */
   readonly uiExtensions: readonly EditorUiExtension[];
@@ -491,7 +493,7 @@ export class FormatPanel {
   get inspectorScope(): InspectorScope {
     if (this._textMode()) return "text";
     if (this.canvas.state.selection.length) return "element";
-    return this._documentScope ? "document" : "slide";
+    return this._documentScope || !this.canvas.editor.deck.slides.length ? "document" : "slide";
   }
   /** 指定した範囲の設定を書式パネルに出す。要素・文字の範囲は、選択と編集の状態に従う。 */
   showScope(scope: InspectorScope): void {
@@ -517,10 +519,9 @@ export class FormatPanel {
 
   private _scopeItems(): InspectorScopeItem[] {
     const design = !!this._options.designMode;
-    const items: InspectorScopeItem[] = [
-      { scope: "document", label: design ? "テーマ" : "文書" },
-      { scope: "slide", label: design ? (this._options.title ?? "レイアウト") : `スライド${this.canvas.state.slideIndex + 1}` },
-    ];
+    const items: InspectorScopeItem[] = [{ scope: "document", label: design ? "テーマ" : "文書" }];
+    if (this.canvas.editor.deck.slides.length)
+      items.push({ scope: "slide", label: design ? (this._options.title ?? "レイアウト") : `スライド${this.canvas.state.slideIndex + 1}` });
     const selected =
       this.canvas.state.selection.length === 1
         ? locateElement(this.canvas.editor.drawingDeck(), this.canvas.state.selection[0]!)?.element
@@ -802,6 +803,7 @@ export class FormatPanel {
       owner ? `配色・フォント（${deck.masters!.find((m) => m.id === owner)!.name}）` : "配色・フォント",
       this._host.fonts(),
     );
+    new PropertyFields(parent, "マスターとレイアウト").button("マスター編集", () => this._host.openMasters());
     documentPageNumberingFields(parent, deck, this._edit);
     documentHeaderFooterFields(parent, deck, this._edit);
   }
@@ -1199,6 +1201,7 @@ export class FormatPanel {
         name.textContent = "白紙（レイアウトなし）";
         fields.parent.append(name);
       }
+      fields.button("マスター編集", () => this._host.openMasters());
       if (layout) {
         fields.button("入力枠をレイアウトの位置・書式に戻す", () =>
           this._edit((deck) => resetMasterLayout(deck, slide.id), "レイアウトをリセット"),

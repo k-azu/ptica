@@ -47,9 +47,7 @@ export const editorFrame = (browser: Browser, title: string): Promise<Frame> =>
   findFrame(
     browser,
     async (frame) =>
-      (await frame
-        .locator(".pg-document-title > button")
-        .evaluateAll((nodes, title) => nodes.some((node) => node.textContent === title), title)) &&
+      (await frame.title()) === title &&
       (await frame.evaluate(() => {
         const app = document.getElementById("app");
         return app !== null && !app.inert;

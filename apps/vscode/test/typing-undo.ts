@@ -96,8 +96,7 @@ export async function checkTypingUndo(root: vscode.Uri, browser: Browser): Promi
   // VS Code ran its own command for the select-all key a moment later, which selected the first typed characters too, so
   // that the next one replaced them. The rounds vary what the timing gives.
   const notes = frame.getByLabel("発表者ノート本文");
-  if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
-    await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
+  if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible())) await frame.locator(".pg-panel-toggle").click();
   await frame.getByRole("tab", { name: "ノート", exact: true }).click();
   for (let round = 0; round < 5; round++) {
     await edit();

@@ -95,6 +95,7 @@ export class ExtensionHost {
       if (this.done) this.edits[--this.done]!.undo();
       return true;
     }
+    if (method === "keepChoice") return true;
     if (method === "changes") return this.session.changes.list();
     if (method === "compareChange") return this.session.changes.compare((args as HostArgs<"compareChange">).id) ?? null;
     throw new Error(`The test host does not handle ${method}.`);

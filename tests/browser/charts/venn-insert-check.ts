@@ -25,7 +25,7 @@ test("venn-insert-check", async ({ page }) => {
   assert.deepEqual(validateDeck(made), []);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), empty, "空の文書への挿入はスライドと一緒に戻せる");
-  await page.getByRole("button", { name: "やり直し", exact: true }).click();
+  await page.getByRole("button", { name: "やり直す", exact: true }).click();
   assert.deepEqual(await state(), made);
   await page.evaluate((id) => window.playground.canvas.select([id]), group.id);
   await setEditorProperty(page, "SmartArtの項目1", "企画\n営業");

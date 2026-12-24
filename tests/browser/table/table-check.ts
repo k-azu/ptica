@@ -199,7 +199,7 @@ test("table-check", async ({ context }) => {
   );
   assert.equal(JSON.stringify(await state()), before);
   const download = page.waitForEvent("download");
-  await clickEditorButton(page, "PPTX をダウンロード");
+  await clickEditorButton(page, "PowerPoint（.pptx）");
   const parts = unzipSync(readFileSync((await (await download).path())!));
   const xml = Object.entries(parts)
     .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
