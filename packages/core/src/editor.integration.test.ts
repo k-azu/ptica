@@ -33,7 +33,6 @@ import {
   type GroupElement,
   getTextBody,
   groupElements,
-  groupFrame,
   insertLineBreak,
   insertText,
   locateElement,
@@ -515,7 +514,7 @@ function deckOf(...elements: SlideElement[]): Deck {
 
 /** グループの回転を適用した後の、子の中心のスライド上の位置。 */
 function childCenter(deck: Deck, groupId: string, childId: string) {
-  const gf = groupFrame(locateElement(deck, groupId)!.element as GroupElement);
+  const gf = (locateElement(deck, groupId)!.element as GroupElement).frame;
   const c = (locateElement(deck, childId)!.element as ShapeElement).frame;
   const p = { x: gf.x + gf.cx / 2, y: gf.y + gf.cy / 2 };
   const rad = (gf.rot / 60000) * (Math.PI / 180);

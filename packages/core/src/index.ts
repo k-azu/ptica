@@ -31,10 +31,10 @@ export * from "./font-catalog.ts";
 export { fontFamilyNames } from "./font-names.ts";
 export * from "./format-copy.ts";
 export {
+  childrenBounds,
   contentFrame,
   framePointToParent,
   frameVectorToParent,
-  groupFrame,
   localBounds,
   normalizeAngle,
   parentPointToFrame,

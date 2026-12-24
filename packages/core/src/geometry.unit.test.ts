@@ -6,7 +6,6 @@ import {
   type Frame,
   framePointToParent,
   frameVectorToParent,
-  groupFrame,
   normalizeAngle,
   parentPointToFrame,
   parentVectorToFrame,
@@ -28,7 +27,7 @@ describe("geometry", () => {
 
   it("computes a group's frame from the visual bounds of its children", () => {
     const group = createGroup("g", [rect("a", 0, 0, 100, 50), rect("b", 200, 0, 100, 50, degrees(90))], { rot: degrees(30) });
-    expect(groupFrame(group)).toEqual({ x: 0, y: -25, cx: 275, cy: 100, rot: 1800000, flipH: false, flipV: false });
+    expect(group.frame).toEqual({ x: 0, y: -25, cx: 275, cy: 100, rot: 1800000, flipH: false, flipV: false });
   });
 
   it("normalizes degrees into [0, 360)", () => {
@@ -41,7 +40,7 @@ describe("geometry", () => {
     expect(visualBounds(group)).toEqual({ x: 0, y: 0, cx: 100, cy: 50 });
     group.children[0]!.frame.x = 600;
     expect(visualBounds(group)).toEqual({ x: 600, y: 0, cx: 100, cy: 50 });
-    expect(groupFrame(group)).toEqual(createFrame(0, 0, 500, 100));
+    expect(group.frame).toEqual(createFrame(0, 0, 500, 100));
   });
 
   it("applies group flips before rotation around the fixed center", () => {

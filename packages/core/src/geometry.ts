@@ -110,11 +110,6 @@ export function contentFrame(el: SlideElement): Frame {
   return localRectFrame(el.frame, { ...box, x: box.x - el.frame.x, y: box.y - el.frame.y });
 }
 
-/** グループの frame。 */
-export function groupFrame(el: Extract<SlideElement, { type: "group" }>): Frame {
-  return el.frame;
-}
-
 function visualPoints(el: SlideElement): Point[] {
   const f = el.frame;
   // Transform the corners themselves. A bounding box at each level would grow by its empty space at every nested rotation.
