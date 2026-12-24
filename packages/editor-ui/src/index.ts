@@ -42,6 +42,8 @@ export {
 export type { KeyListGroup, KeyListRow } from "./key-list.ts";
 // What a host tells the person at the foot of the editing area, in place of a notification of its own application.
 export type { EditorNotice, EditorNoticeAction } from "./notices.ts";
+// What stands where a person expects content that is not there, such as a document that does not open.
+export { type PageMessage, pageMessage } from "./page-message.ts";
 export { detailsBlock, type FieldOptions, PropertyFields, showFieldProblem } from "./property-fields.ts";
 export { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 export type { ViewStorage } from "./view-storage.ts";

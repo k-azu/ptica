@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmod } from "node:fs/promises";
 import type { Browser, Page } from "playwright";
 import * as vscode from "vscode";
-import { createDocument } from "./scenario-document.ts";
+import { createDocument, openDocument } from "./scenario-document.ts";
 import { editorFrame, untilEqual, vscodeMessages } from "./wait.ts";
 
 /** The commands of Ptica that the command palette offers. */
@@ -39,7 +39,7 @@ export async function checkCommands(root: vscode.Uri, browser: Browser): Promise
   const forDocument = ["Choose Export Format", "Export PPTX", "Export Slide Document", "Show Keyboard Shortcuts of the Slide Editor"];
   await untilEqual(() => palette(page), always, "Without an open document the palette offers none of the commands that need one");
   await createDocument(uri);
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+  await openDocument(uri);
   const frame = await editorFrame(browser, "keys");
   await untilEqual(() => palette(page), [...always, ...forDocument].toSorted(), "An open document has its commands in the palette");
 

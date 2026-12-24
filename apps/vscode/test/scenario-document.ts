@@ -62,5 +62,12 @@ export async function createDocument(uri: vscode.Uri): Promise<void> {
   editor.transact({ operations: addSlide(editor.deck, "slide-1") });
   await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(uri, ".."));
   await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(editor.deck, {}));
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+  await openDocument(uri);
+}
+
+/** Open a .ptica document in the slide editor, and wait until the extension has read it. */
+export async function openDocument(uri: vscode.Uri, column?: vscode.ViewColumn): Promise<void> {
+  const api = await testApi();
+  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive", column);
+  await until(() => api.document(uri), `The extension opens the document: ${uri.toString()}`);
 }

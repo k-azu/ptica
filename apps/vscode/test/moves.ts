@@ -5,7 +5,7 @@ import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
-import { ScenarioDocument, testApi } from "./scenario-document.ts";
+import { openDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { editorFrame, until, untilEqual } from "./wait.ts";
 
 /**
@@ -45,7 +45,7 @@ export async function checkMoves(root: vscode.Uri, browser: Browser): Promise<vo
   deck.slides.push(createSlide("slide-1", [createImage("picture", "photo", createFrame(0, 0, 1000000, 1000000))]));
   await vscode.workspace.fs.createDirectory(folder);
   await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, { photo: png }));
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+  await openDocument(uri);
   const doc = await open(uri);
   edit(doc, "Unsaved before the folder is renamed");
   assert.ok(doc.isDirty);
@@ -61,7 +61,7 @@ export async function checkMoves(root: vscode.Uri, browser: Browser): Promise<vo
   const savedInFolder = await onDisk(renamedUri);
   assert.equal(savedInFolder.deck.slides[0]!.notes, "Unsaved before the folder is renamed", "renaming a folder saves the documents in it");
   assert.deepEqual(savedInFolder.images.photo, png);
-  await vscode.commands.executeCommand("vscode.openWith", renamedUri, "ptica.archive");
+  await openDocument(renamedUri);
   const inFolder = await open(renamedUri);
   assert.equal(notes(inFolder), "Unsaved before the folder is renamed");
   await untilEqual(
@@ -103,7 +103,7 @@ export async function checkMoves(root: vscode.Uri, browser: Browser): Promise<vo
   await frame.getByText("保存していません。").waitFor();
   assert.ok(carried.isDirty);
   assert.equal((await onDisk(conflict)).deck.slides[0]!.notes, "Changed on disk");
-  await vscode.commands.executeCommand("vscode.openWith", conflict, "ptica.archive");
+  await openDocument(conflict);
   await vscode.commands.executeCommand("workbench.action.files.revert");
   await untilEqual(() => notes(carried), "Changed on disk", "The revert reads the change on disk");
   await untilEqual(() => [carried.isDirty, tabDirty(conflict)], [false, false], "VS Code shows the reverted document as saved");
@@ -132,11 +132,11 @@ export async function checkMoves(root: vscode.Uri, browser: Browser): Promise<vo
     const own = structuredClone(again);
     own.slides[0]!.notes = "Its own content";
     await vscode.workspace.fs.writeFile(later, officeSdk.saveDocument(own, { photo: png }));
-    await vscode.commands.executeCommand("vscode.openWith", later, "ptica.archive");
+    await openDocument(later);
     const opened = await open(later);
     assert.equal(notes(opened), "Its own content", "a file that appears at the new path later opens with its own content");
     await untilEqual(() => [opened.isDirty, tabDirty(later)], [false, false], "VS Code shows the file at the new path as saved");
-    await vscode.commands.executeCommand("vscode.openWith", conflict, "ptica.archive");
+    await openDocument(conflict);
     await vscode.commands.executeCommand("workbench.action.files.revert");
     await untilEqual(() => notes(carried), "Changed on disk again", "The revert reads the second change on disk");
     await untilEqual(() => tabDirty(conflict), false, "VS Code shows the document reverted again as saved");

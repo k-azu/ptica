@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
-import { createDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { createDocument, openDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { editorFrame, sleep, until, untilEqual, vscodeMessages } from "./wait.ts";
 
 /**
@@ -118,7 +118,7 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
   // extension once took the state of that tab for the state of the slides, which then stayed unsaved after an undo.
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   await vscode.commands.executeCommand("vscode.openWith", uri, "vscode.markdown.preview.editor", vscode.ViewColumn.One);
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive", vscode.ViewColumn.Two);
+  await openDocument(uri, vscode.ViewColumn.Two);
   await until(() => api.document(uri), "The extension opens the document again");
   const preview = () =>
     vscode.window.tabGroups.all
@@ -135,14 +135,14 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
   );
   assert.ok(await vscode.window.tabGroups.close(preview()!));
   await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+  await openDocument(uri);
 
   // Closing a document without saving reverts it, and VS Code closes its editor without waiting. A file that is gone
   // then shows no error for the closed document.
   edit("H");
   await until(() => tab()?.isDirty === true, "VS Code shows the edit as unsaved before the file is deleted");
   await vscode.workspace.fs.delete(uri);
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+  await openDocument(uri);
   const shown = api.failures().length;
   await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
   // The check is that no error appears, which a wait on a state cannot show.

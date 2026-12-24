@@ -19,7 +19,7 @@ import {
   points,
 } from "@ptica/extension-office/model";
 import { ToolError } from "@ptica/host-tools";
-import { chromium, type Frame, type Page } from "playwright";
+import { chromium, type Frame } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { exportPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
@@ -36,12 +36,13 @@ import { checkExtensions } from "./extensions.ts";
 import { checkFileChanges } from "./file-changes.ts";
 import { checkImages } from "./images.ts";
 import { checkMoves } from "./moves.ts";
+import { checkOpening } from "./opening.ts";
 import { checkRelease } from "./release.ts";
 import { checkSavePoint } from "./save-point.ts";
-import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkSideBySide } from "./side-by-side.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
-import { editorFrame, sleep, until, untilEqual } from "./wait.ts";
+import { editorFrame, enterFileDialogPath, sleep, until, untilEqual } from "./wait.ts";
 
 async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promise<void> {
   const original = doc.getText();
@@ -351,20 +352,6 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   console.log(`VSCode実機: ${viaHost ? "ホストコマンド" : "キー入力"}経由の要素・文字のコピー・切り取り・貼り付けとUndoが合格`);
 }
 
-/**
- * Type a path into VS Code's simple file dialog and accept it. When the dialog first lists its starting folder, it
- * writes that folder into the input, and text typed before then can be replaced or end up after the folder. So type
- * only after the list appears.
- */
-async function enterFileDialogPath(page: Page, path: string): Promise<void> {
-  const dialog = page.locator(".quick-input-widget");
-  const input = dialog.locator("input").first();
-  await dialog.getByRole("option").first().waitFor();
-  await input.fill(path);
-  await input.press("Enter");
-  await dialog.waitFor({ state: "hidden" }).catch(async () => assert.fail(`The file dialog stays open with ${await input.inputValue()}`));
-}
-
 /** Opens the editor of the masters, from the settings of the document in the right panel. */
 async function openMasterEditor(frame: Frame): Promise<void> {
   if ((await frame.locator(".pg-panel-toggle").getAttribute("aria-expanded")) === "false") await frame.locator(".pg-panel-toggle").click();
@@ -387,7 +374,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   );
   await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(root, "slides"));
   await vscode.workspace.fs.writeFile(source, officeSdk.saveDocument(deck, {}));
-  await vscode.commands.executeCommand("vscode.openWith", source, "ptica.archive");
+  await openDocument(source);
   let frame = await find(oldName);
   const activeTab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
   const shownUnsaved = () => until(() => activeTab()?.isDirty, "VS Code shows the document as unsaved");
@@ -482,7 +469,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   const diffTab = vscode.window.tabGroups.all.flatMap((group) => group.tabs).find(({ input }) => input instanceof vscode.TabInputTextDiff);
   assert.ok(diffTab && (await vscode.window.tabGroups.close(diffTab)));
   await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
-  await vscode.commands.executeCommand("vscode.openWith", nextPath, "ptica.archive");
+  await openDocument(nextPath);
   const cleanName = `${nextName}-保存済み`;
   const cleanPath = vscode.Uri.joinPath(root, "slides", `${cleanName}.ptica`);
   await rename(nextPath, cleanPath);
@@ -550,6 +537,10 @@ export async function run(): Promise<void> {
     }
     if (process.env.PTICA_TEST_ONLY === "file-changes") {
       await checkFileChanges(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "opening") {
+      await checkOpening(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "side-by-side") {
@@ -778,7 +769,7 @@ export async function run(): Promise<void> {
     const hiddenStart = performance.now();
     await tool("render_slide", { slideId: "slide-1", width: 640 });
     console.log(`VSCode実機: 非表示タブのPNG取得 ${Math.round(performance.now() - hiddenStart)} ms`);
-    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+    await openDocument(uri);
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
@@ -1043,7 +1034,7 @@ export async function run(): Promise<void> {
     await sidebar.waitFor({ state: "visible" });
     await keyboard.press("Control+b");
     await sidebar.waitFor({ state: "hidden" });
-    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+    await openDocument(uri);
     console.log("VSCode実機: 書式・複製・Undo/Redoは一度だけ実行、保存とコード画面のCtrl+BはVSCodeで実行");
     await vscode.commands.executeCommand("undo");
     await vscode.commands.executeCommand("undo");
@@ -1505,7 +1496,7 @@ export async function run(): Promise<void> {
     assert.deepEqual(loadDocument(await readFile(tableArchive.fsPath)).deck, fitted, "行高の確定をRedo・保存できる");
     assert.equal(await doc.save(), true);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+    await openDocument(uri);
     await tool("read_deck");
     assert.deepEqual(parseDeck(doc.getText()), withImage);
     const valid = doc.getText();
@@ -1776,6 +1767,7 @@ export async function run(): Promise<void> {
     await checkSavePoint(root, browser);
     await checkFileChanges(root, browser);
     await checkSideBySide(root, browser);
+    await checkOpening(root, browser);
     await checkRelease(root, browser);
     await checkCommands(root, browser);
   } finally {

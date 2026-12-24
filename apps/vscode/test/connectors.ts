@@ -18,6 +18,7 @@ import { PNG } from "pngjs";
 import * as vscode from "vscode";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { bridgeRequest } from "../src/bridge.ts";
+import { openDocument } from "./scenario-document.ts";
 import { editorFrame, until, untilEqual } from "./wait.ts";
 
 /** 0.5pt幅の歯を持つ図形。200%なら1画素幅の縦線が8本見える。 */
@@ -64,7 +65,7 @@ export async function checkConnectors(root: vscode.Uri, browser: Browser): Promi
   );
   const uri = vscode.Uri.joinPath(root, "slides/コネクタ検証.ptica");
   await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, {}));
-  const open = () => vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+  const open = () => openDocument(uri);
   await open();
   const frame = await editorFrame(browser, "コネクタ検証"),
     page = frame.page();

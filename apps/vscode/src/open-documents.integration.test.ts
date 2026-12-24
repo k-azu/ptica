@@ -62,7 +62,7 @@ it("returns the committed version from applyViewEdit even if ingest advances the
     write: async () => {},
     remove: async () => {},
   });
-  const model = createModel(document, 10);
+  const model = createModel(document, { initialVersion: 10 });
   const reply = await applyViewEdit(
     model,
     { baseVersion: 10, operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "from view" } }], images: {} },
@@ -90,7 +90,7 @@ it.each([false, true])(
       },
       remove: async () => {},
     });
-    const model = createModel(document, 10);
+    const model = createModel(document, { initialVersion: 10 });
     const { session } = model;
     const steps: SlideEdit[] = [];
     document.onEdit = (edit, merged) => {
@@ -124,7 +124,7 @@ it("shows an edit of one view in the others, and goes to what an undo changed on
     write: async () => {},
     remove: async () => {},
   });
-  const model = createModel(document, 10);
+  const model = createModel(document, { initialVersion: 10 });
   const steps: SlideEdit[] = [];
   document.onEdit = (edit, merged) => {
     if (!merged) steps.push(edit);

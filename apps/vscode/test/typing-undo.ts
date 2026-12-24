@@ -14,7 +14,7 @@ import {
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
-import { ScenarioDocument, testApi } from "./scenario-document.ts";
+import { openDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { findFrame, hasElement, sleep, until, untilEqual } from "./wait.ts";
 
 const ELEMENT = "typing-undo-text";
@@ -33,7 +33,7 @@ export async function checkTypingUndo(root: vscode.Uri, browser: Browser): Promi
   deck.slides = [createSlide("slide-1", [shape])];
   await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(uri, ".."));
   await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, {}));
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+  await openDocument(uri);
   await until(() => api.document(uri), "the extension opens the document");
   const doc = new ScenarioDocument(api, uri);
   const frame = await findFrame(browser, hasElement(`.pg-canvas [data-element-id="${ELEMENT}"]`), "the view of the document opens");

@@ -81,7 +81,10 @@ const firstVersion = () => Math.floor(Math.random() * 1e9);
  * Opens a document in a session. Every write, of the person or of an agent, is one edit of VS Code's undo stack and
  * takes its images along, and the views hear of every change that they did not make.
  */
-export function createModel(document: SlideDocument, initialVersion = firstVersion()): OpenDocument {
+export function createModel(
+  document: SlideDocument,
+  { views = new Set(), initialVersion = firstVersion() }: { views?: Set<DocumentView>; initialVersion?: number } = {},
+): OpenDocument {
   let model: OpenDocument;
   const session = new DocumentSession(
     documentSdk(),
@@ -100,7 +103,7 @@ export function createModel(document: SlideDocument, initialVersion = firstVersi
     session,
     images: Object.assign(Object.create(null), document.data.images),
     stagedImages: Object.create(null),
-    views: new Set(),
+    views,
   };
   session.editor.subscribe(({ version, operations, origin, restores }) => {
     // Only the view that the person works in goes to what an undo changed. The others stay where they are.

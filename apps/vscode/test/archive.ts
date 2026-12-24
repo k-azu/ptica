@@ -4,7 +4,7 @@ import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { exportPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { bridgeRequest } from "../src/bridge.ts";
-import { testApi } from "./scenario-document.ts";
+import { openDocument, testApi } from "./scenario-document.ts";
 import { editorFrame, until, untilEqual } from "./wait.ts";
 
 export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<void> {
@@ -105,7 +105,7 @@ async function checkImportOverOpenDocument(root: vscode.Uri, browser: Browser): 
   open.slides.push(createSlide("open-slide"));
   const bytes = officeSdk.saveDocument(open, {});
   await vscode.workspace.fs.writeFile(target, bytes);
-  await vscode.commands.executeCommand("vscode.openWith", target, "ptica.archive");
+  await openDocument(target);
   const errors = api.failures().length;
   await vscode.commands.executeCommand("ptica.importPptx", pptx, target);
   assert.match(api.failures().slice(errors).join("\n"), /is open in the slide editor/, "an import over an open document is refused");

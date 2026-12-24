@@ -372,6 +372,8 @@
     "export interface KeyListRow { readonly keys: readonly KeyPress[]; readonly action: string; readonly when?: string }",
     "export interface KeyPress { readonly key: string; readonly mod?: true; readonly shift?: true | \"any\"; readonly alias?: true }",
     "export declare class KeyTable<Name extends string = string>",
+    "export declare function pageMessage(doc: Document, { title, text, actions }: PageMessage): HTMLElement",
+    "export interface PageMessage { title: string; text?: string; actions: readonly { label: string; icon?: \"plus\"; run: ()=> void }[] }",
     "export interface PptxExport { deck: Deck; diagnostics: readonly Diagnostic[] }",
     "export declare class PropertyFields",
     "export declare function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGElement",
@@ -1021,6 +1023,7 @@
     "export declare const CustomGeometry: TypeBox schema 2757d3686c26 export type CustomGeometry = Static<typeof CustomGeometry>",
     "export declare const PresetGeometry: TypeBox schema 5700d5c991ea export type PresetGeometry = Static<typeof PresetGeometry>"
   ],
+  "@ptica/editor-ui/frame": ["export declare function editorFrame({ slides, panel }?: { slides?: boolean; panel?: boolean }): string"],
   "@ptica/example-kpi/renderer": [
     "export declare const kpiRenderExtension: { id: string; model: import(\"@ptica/core/app-api\").ExtensionRegistry; exporters: import(\"@ptica/sdk\").DocumentExporter[]; renderers: CustomRendererRegistry }"
   ],

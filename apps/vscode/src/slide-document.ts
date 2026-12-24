@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { type Deck, OperationError, unitsBetween } from "@ptica/core/app-api";
-import type { CancellationToken, CustomDocument, CustomDocumentBackup, Uri } from "vscode";
+import type { CancellationToken, CustomDocumentBackup, Uri } from "vscode";
 import { documentSdk } from "./extensions.ts";
 
 export interface SlideEdit {
@@ -147,7 +147,7 @@ interface Run {
  * Saves, reverts and reads of a change on disk run one after another, so that one does not read a file that another is
  * writing.
  */
-export class SlideDocument implements CustomDocument {
+export class SlideDocument {
   readonly uri: Uri;
   readonly #storage: Storage;
   readonly #maxBytes: number;

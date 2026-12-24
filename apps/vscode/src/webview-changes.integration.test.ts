@@ -34,7 +34,7 @@ const figures = () => [...document.querySelectorAll(".pg-compare-figure")].map((
 // times that under the concurrent load of a full check.
 beforeAll(async () => {
   connectView(host);
-  document.body.innerHTML = '<div id="app"></div><div id="error"></div>';
+  document.body.innerHTML = '<div id="app"></div>';
   await host.open(deck());
   await import("./webview.ts");
   await vi.waitFor(() => expect(document.querySelector(".pg-changes")).not.toBeNull(), { timeout: 20_000 });

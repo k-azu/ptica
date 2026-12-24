@@ -57,7 +57,7 @@ async function measureInput(root: vscode.Uri, browser: Browser, name: string, co
             "frame",
             f.url(),
             await f
-              .locator("#error, .pg-notice")
+              .locator(".pg-page-message, .pg-notice")
               .textContent({ timeout: 100 })
               .catch(() => "none"),
           );

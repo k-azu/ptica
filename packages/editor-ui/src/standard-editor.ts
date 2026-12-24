@@ -55,6 +55,7 @@ import { FormatPanel } from "./format-panel.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
 import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENTATION_KEYS } from "./key-list.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
+import { pageMessage } from "./page-message.ts";
 import { present } from "./presentation.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
 import { SlideCheck } from "./slide-check.ts";
@@ -196,6 +197,8 @@ export class StandardEditor {
   private _openLayoutChange?: () => void;
   private _openMasters?: () => void;
   private _notices!: Notices;
+  /** Stands in place of the slide while the document has none. */
+  private _noSlides: HTMLElement | undefined;
   /** The editor whose dialog holds this one, which shows the notices of both. */
   private _parent: StandardEditor | undefined;
   /** The changes of agents, once the host connected them, and the comparison that shows one of them. */
@@ -642,12 +645,25 @@ export class StandardEditor {
       showDocument: () => this._compare?.close(),
     });
     if (!options.designMode) {
-      this._button(shell.slideActions, "スライドを追加", "", () =>
+      const add = () =>
         this.canvas.editStructure(
           () => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, this.canvas.state.slideIndex + 1),
           { label: "スライドの追加" },
-        ),
-      );
+        );
+      this._button(shell.slideActions, "スライドを追加", "", add);
+      this._noSlides = pageMessage(this._doc, {
+        title: "まだスライドがありません",
+        actions: [
+          {
+            label: "スライドを追加",
+            icon: "plus",
+            run: () => {
+              add();
+              this.canvas.focus();
+            },
+          },
+        ],
+      });
       this._button(shell.slideActions, "レイアウトから追加", "", () => this._openSlideLayout?.(this.canvas.state.slideIndex + 1));
     }
     this._button(toolbar, "テキストを挿入", "", () => this.canvas.insertBasic("text"));
@@ -818,7 +834,7 @@ export class StandardEditor {
       else if (this._compare?.showing) this._compare.focus();
       else this.canvas.focus();
     });
-    shell.workspace.append(this._bubble, this._notices.element);
+    shell.workspace.append(...(this._noSlides ? [this._noSlides] : []), this._bubble, this._notices.element);
     const overflowLabel = this._el("span", "pg-overflow-label");
     overflowLabel.textContent = "はみ出し";
     this._overflow = iconButton(this._doc, "はみ出し", [icon(this._doc, "warning"), overflowLabel, this._el("span", "")], () =>
@@ -1329,6 +1345,7 @@ export class StandardEditor {
     if (!this._shell) return;
     const comparing = this._compare?.showing === true;
     this._shell.slideActions.inert = comparing;
+    if (this._noSlides) this._noSlides.hidden = comparing || this.canvas.editor.deck.slides.length > 0;
     if (this._findButton) setDisabled(this._findButton, comparing);
     if (!this._history) return;
     setDisabled(this._history.undo, comparing || !this.canvas.canExecute("undo"));

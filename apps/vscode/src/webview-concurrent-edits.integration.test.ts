@@ -64,7 +64,7 @@ function compose(data: string): void {
 // times that under the concurrent load of a full check.
 beforeAll(async () => {
   connectView(host);
-  document.body.innerHTML = '<div id="app"></div><div id="error"></div>';
+  document.body.innerHTML = '<div id="app"></div>';
   await host.open(deck());
   await import("./webview.ts");
   await vi.waitFor(() => expect(shown("a")).toBe("Hello"), { timeout: 20_000 });

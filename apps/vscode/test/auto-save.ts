@@ -3,7 +3,7 @@ import { chmod } from "node:fs/promises";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { loadDocument } from "../../../tests/fixtures/office-sdk.ts";
-import { createDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { createDocument, openDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { editorFrame, sleep, until, untilEqual, vscodeMessages } from "./wait.ts";
 
 /** A project that still has the old setting of the extension is told once what to set instead. */
@@ -70,12 +70,12 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     assert.equal(await onDisk(), "after a delay", "time alone saves nothing in this mode");
     await vscode.window.showTextDocument(other);
     await saved("on a change of the focus", "going to another editor saves");
-    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+    await openDocument(uri);
 
     await autoSave("onWindowChange");
     await type("on a change of the window");
     await vscode.window.showTextDocument(other);
-    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+    await openDocument(uri);
     await sleep(800);
     assert.equal(await onDisk(), "on a change of the focus", "another editor of the same window saves nothing in this mode");
     const windows = page.context().pages();

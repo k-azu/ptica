@@ -369,6 +369,7 @@
     "KeyListRow",
     "KeyPress",
     "KeyTable",
+    "PageMessage",
     "PptxExport",
     "PropertyFields",
     "PropertyIconName",
@@ -379,6 +380,7 @@
     "createEditorSdk",
     "detailsBlock",
     "iconButton",
+    "pageMessage",
     "propertyIcon",
     "showFieldProblem"
   ],
@@ -1410,6 +1412,7 @@
   ],
   "@ptica/drawingml/paint": ["BasicGradientFill", "GradientFill", "RelativeRect", "basicGradient"],
   "@ptica/drawingml/geometry-schema": ["CustomGeometry", "PresetGeometry"],
+  "@ptica/editor-ui/frame": ["editorFrame"],
   "@ptica/example-kpi/renderer": ["kpiRenderExtension"],
   "@ptica/example-kpi/ui": ["kpiEditorExtension"],
   "@ptica/example-text-card/renderer": ["textCardRenderExtension"],

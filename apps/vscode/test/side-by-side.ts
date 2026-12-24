@@ -12,7 +12,7 @@ import {
 import type { Browser, Frame } from "playwright";
 import * as vscode from "vscode";
 import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
-import { ScenarioDocument, testApi } from "./scenario-document.ts";
+import { openDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { editorFrame, until, untilEqual } from "./wait.ts";
 
 /**
@@ -31,7 +31,7 @@ export async function checkSideBySide(root: vscode.Uri, browser: Browser): Promi
   await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(uri, ".."));
   await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, {}));
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+  await openDocument(uri);
   const doc = new ScenarioDocument(api, uri);
   const left = await editorFrame(browser, "split");
   await vscode.commands.executeCommand("workbench.action.splitEditorRight");
@@ -97,6 +97,19 @@ export async function checkSideBySide(root: vscode.Uri, browser: Browser): Promi
   await untilEqual(() => tabs().map((tab) => tab.isDirty), [true], "one tab stays, with the edits unsaved");
   await type(right, "second", " alone");
   await until(() => text("second").includes("alone"), "the view that stays goes on editing");
+
+  // A change that arrives while the person types in another part of VS Code, as an agent makes one, leaves them there.
+  await vscode.commands.executeCommand("workbench.action.quickOpen");
+  const elsewhere = keyboard.type("typed elsewhere", { delay: 40 });
+  const changed = doc.deck;
+  changed.slides[0]!.notes = "By an agent";
+  const element = changed.slides[1]!.elements[0]!;
+  element.frame.x += 100000;
+  doc.replace(changed);
+  await elsewhere;
+  assert.equal(await right.page().locator(".quick-input-widget input").first().inputValue(), "typed elsewhere");
+  await keyboard.press("Escape");
+  await drawn(right, "second").click({ force: true });
   await keyboard.press("Escape");
   await vscode.commands.executeCommand("workbench.action.files.save");
   await untilEqual(() => [doc.isDirty, tabs()[0]?.isDirty], [false, false], "the save takes all edits");

@@ -11,6 +11,8 @@ The **AI** tab lists recent changes, newest first. Choose **確認する** to co
 
 The editor keeps edits in memory and writes the file when you save. To save without asking, set VS Code's `files.autoSave`, which works for slide documents as for other files. Changes to the file on disk, such as from Git, appear in the editor while it has no unsaved edits. While it has some, a bar tells you of the change and lets you compare, take the file or go on, and a save asks before it writes over the file. Renaming a document, or a folder that holds it, saves it first.
 
+When a document does not open, the editor says why, opens it again once its file changes, and offers the version of the last commit. That version opens as unsaved edits, so the file stays as it is until you save.
+
 Split the editor to see two slides of a document side by side. Both tabs show the same document and share its undo history, and each keeps the slide and the panels that it shows.
 
 Run the extension and MCP helper in the same environment, with Node.js on PATH. Run the VS Code integration tests from the repository root with `pnpm vscode:check`.

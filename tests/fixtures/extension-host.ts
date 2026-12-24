@@ -25,6 +25,9 @@ export class ExtensionHost {
   edits: SlideEdit[] = [];
   done = 0;
   readonly requests: string[] = [];
+  /** Why the document does not open, until it does. */
+  unopened: Error | undefined;
+  hasGitVersion = false;
   readonly #replies = new Map<number, (reply: Reply) => void>();
   #request = 0;
   #file: Uint8Array = new Uint8Array();
@@ -40,7 +43,7 @@ export class ExtensionHost {
       remove: async () => {},
     });
     // The view compares versions, so a new document goes on from the version of the one before.
-    this.model = createModel(document, this.model ? this.session.editor.version + 1 : 0);
+    this.model = createModel(document, { initialVersion: this.model ? this.session.editor.version + 1 : 0 });
     document.onEdit = (edit, merged) => {
       if (!merged) this.edits.splice(this.done++, Infinity, edit);
     };
@@ -101,7 +104,17 @@ export class ExtensionHost {
     }
   }
   async #handle({ method, args }: Request): Promise<unknown> {
-    if (method === "state") return snapshot(this.model, this.view, true);
+    if (method === "state") {
+      if (this.unopened) throw this.unopened;
+      return snapshot(this.model, this.view, true);
+    }
+    if (method === "reopen" || method === "openGitVersion") {
+      if (method === "openGitVersion") this.unopened = undefined;
+      this.post({ kind: "reopened" });
+      return true;
+    }
+    if (method === "hasGitVersion") return this.hasGitVersion;
+    if (method === "log" || method === "showLog") return true;
     if (method === "ready") return true;
     if (method === "transact") return applyViewEdit(this.model, args as HostArgs<"transact">, this.view);
     if (method === "undoLatest" && (args as HostArgs<"undoLatest">).version !== this.session.editor.version) return false;

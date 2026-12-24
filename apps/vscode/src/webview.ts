@@ -1,10 +1,12 @@
-import { createDocumentEditor, failureText, getFontChoices, KeyTable, transactionError, whenPersonIdle } from "@ptica/canvas";
+import { createDocumentEditor, failureAdvice, getFontChoices, KeyTable, transactionError, whenPersonIdle } from "@ptica/canvas";
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
 import { OperationError } from "@ptica/core/app-api";
 import {
   type EditorChangeEvent,
   type EditorChangeSource,
   type FailureOptions,
+  FILE_ADVICE,
+  pageMessage,
   StandardEditor,
   type StandardEditorOptions,
 } from "@ptica/editor-ui";
@@ -200,24 +202,52 @@ function writeLog(what: string, error: unknown): void {
   const { error: message = "", code } = replyError(error);
   call("log", { what, message, ...(code !== undefined && { code }) }).catch((reason: unknown) => console.error(what, error, reason));
 }
-/** Tells that `what` could not be done, in a notice, or in the box of the page before there is an editor. */
+/** Tells that `what` could not be done. Before there is an editor, that keeps the document from opening. */
 function showFailure(what: string, error: unknown, options?: FailureOptions): void {
-  if (ui) {
-    ui.showFailure(what, error, options);
-    return;
-  }
-  writeLog(what, error);
-  const box = document.getElementById("error")!;
-  const text = document.createElement("span");
-  text.textContent = failureText(what, error, HOST_ADVICE);
-  const close = document.createElement("button");
-  close.type = "button";
-  close.textContent = "閉じる";
-  close.onclick = clearError;
-  box.replaceChildren(text, close);
+  if (ui) ui.showFailure(what, error, options);
+  else showUnopened(error);
 }
-function clearError(): void {
-  document.getElementById("error")!.replaceChildren();
+/** The grounds of the editor, which the page shows until the document opens. */
+const frame = [...root.childNodes];
+/** What the person chose on the page of a document that does not open, until they see what came of it. */
+let chosen: "again" | "git" | undefined;
+/** Tells in place of the editor why the document does not open, and offers what can help. */
+function showUnopened(error: unknown): void {
+  const what = "この文書を開けませんでした";
+  writeLog(what, error);
+  const choose = (choice: "again" | "git") => () => {
+    chosen = choice;
+    root.replaceChildren(...frame);
+    void call(choice === "again" ? "reopen" : "openGitVersion").catch(showUnopened);
+  };
+  const place = document.createElement("div");
+  place.className = "ptica-editor pg-theme";
+  place.setAttribute("role", "alert");
+  place.append(
+    pageMessage(document, {
+      title: what,
+      text:
+        failureAdvice(error, FILE_ADVICE, HOST_ADVICE) ?? "もう一度開いてください。それでも開けないときは、詳しい記録を確かめてください。",
+      actions: [
+        { label: "もう一度開く", run: choose("again") },
+        { label: "Git の前の版を開く", run: choose("git") },
+        { label: "詳しい記録", run: () => void call("showLog") },
+      ],
+    }),
+  );
+  const [reopen, git] = place.querySelectorAll("button");
+  // The Git extension can take a while to start, and the file can be new to Git.
+  git!.hidden = true;
+  call("hasGitVersion").then(
+    (has) => {
+      git!.hidden = !has;
+    },
+    (reason: unknown) => writeLog("Cannot look for a version in Git", reason),
+  );
+  root.replaceChildren(place);
+  // The keyboard goes back to where the person chose.
+  if (chosen) reopen!.focus();
+  chosen = undefined;
 }
 function receiveImages(images: Record<string, Uint8Array>): void {
   if (!Object.keys(images).length) return;
@@ -275,13 +305,11 @@ function tellLost(mirror: MirroredDocument): void {
 function readState(): void {
   void call("state")
     .then(install)
-    .catch((error: unknown) => showFailure(READ_FAILED, error));
+    .catch((error: unknown) => showFailure("文書を読み込めませんでした", error));
 }
-const READ_FAILED = "文書を読み込めませんでした";
 function install(state: Snapshot): void {
   extensions.assertCapabilities(state.extensions);
   receiveImages(state.images);
-  if (!ui) clearError();
   if (ui && sync.document) {
     // The host sends its documents in their order, but a snapshot that waits outlives the ones before it.
     if (state.version < Math.max(sync.snapshot?.version ?? -Infinity, sync.document.latest)) return;
@@ -568,6 +596,8 @@ window.addEventListener("message", (event) => {
     ui?.setFileState(message);
   } else if (message.kind === "save_refused") {
     ui?.saveRefused();
+  } else if (message.kind === "reopened") {
+    void load();
   } else if (message.kind === "file_read") {
     ui?.notify({ text: "ファイルの変更を読み込みました" });
   } else if (message.kind === "failure") {
@@ -599,9 +629,14 @@ window.addEventListener("message", (event) => {
       );
   }
 });
-void call("state")
-  .then(async (state) => {
-    install(state);
+async function load(): Promise<void> {
+  try {
+    install(await call("state"));
+    if (chosen === "git") ui?.notify({ text: "Git の前の版を開きました。保存すると、ファイルがこの内容に置き換わります。" });
+    chosen = undefined;
     await call("ready");
-  })
-  .catch((error: unknown) => showFailure(READ_FAILED, error));
+  } catch (error) {
+    showUnopened(error);
+  }
+}
+void load();

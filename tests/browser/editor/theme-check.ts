@@ -158,6 +158,11 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
     await look();
     await page.locator("dialog[open]").getByRole("button", { name: "変更を破棄して終了", exact: true }).click();
   },
+  "the page of a document without slides": async (page, look) => {
+    await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());
+    await page.getByText("まだスライドがありません").waitFor();
+    await look();
+  },
 };
 
 type Rgb = readonly number[];

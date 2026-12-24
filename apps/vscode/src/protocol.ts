@@ -82,7 +82,14 @@ const FailedOperation = Type.Union([
 export type FailedOperation = Static<typeof FailedOperation>;
 /** The requests that the view sends and the extension host handles. */
 export const hostMethods = {
+  /** The document. Fails with the reason while it does not open. */
   state: method(None, Snapshot),
+  /** Opens a document again that did not open. The answer comes as `reopened`, to all views of the file. */
+  reopen: method(None, Done),
+  /** Whether the last commit has a document that opens in the file. */
+  hasGitVersion: method(None, Type.Boolean()),
+  /** Opens the document of the last commit in place of one that does not open. The answer comes as for `reopen`. */
+  openGitVersion: method(None, Done),
   ready: method(None, Done),
   transact: method(
     Type.Object({ baseVersion: Type.Number(), operations: Operations, images: Images, mergeKey: Type.Optional(Type.String()) }),
@@ -157,6 +164,8 @@ const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("file_state"), ...FileState }),
   /** A save wrote nothing, since the file has content that the edits do not know of. */
   Type.Object({ kind: Type.Literal("save_refused") }),
+  /** The host tried to open the document again, so the view asks for it. */
+  Type.Object({ kind: Type.Literal("reopened") }),
   /** The document took the content that another program wrote to the file. */
   Type.Object({ kind: Type.Literal("file_read") }),
   /** An operation failed that the view did not ask for, or whose answer does not tell of it. */
