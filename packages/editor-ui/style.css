@@ -1515,6 +1515,7 @@ input[data-color-alpha]::-moz-color-swatch {
   background-image: linear-gradient(var(--pg-hover), var(--pg-hover));
 }
 .ptica-editor .pg-toggle:has(input:checked) {
+  --pg-hover: transparent;
   background-color: var(--pg-selected);
   color: var(--pg-accent-text);
 }

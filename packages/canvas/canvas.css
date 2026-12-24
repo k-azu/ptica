@@ -172,6 +172,8 @@ body.vscode-reduce-motion .pg-theme {
     [aria-expanded="true"]:where(:not([aria-pressed="false"]))
   ),
 .pg-theme .pg-menu[open] > summary {
+  /* Under the pointer too: the hover would take contrast from the text. */
+  --pg-hover: transparent;
   background-color: var(--pg-selected);
   color: var(--pg-accent-text);
 }
