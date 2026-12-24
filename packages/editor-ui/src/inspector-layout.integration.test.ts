@@ -81,7 +81,7 @@ it("has the sections of what is selected in one column, the most used first and 
   ui.canvas.execute([{ type: "setElementProps", elementId: "rect", props: { text: text("文字") } }]);
   expect(shown(["rect"])).toBe("*fill *line shape *text paragraph text-box arrange description");
   expect(shown(["line"])).toBe("*line *line-ends *arrange description");
-  expect(shown(["table"])).toBe("*table *cell *borders text paragraph arrange description");
+  expect(shown(["table"])).toBe("*table *cell *borders text paragraph rows-and-columns arrange description");
   expect(shown(["group"])).toBe("*children *arrange description");
   expect(shown(["a", "b"])).toBe("*fill *line *text paragraph text-box *arrange");
   expect(shown([])).toBe("*layout *background *visibility");

@@ -12,6 +12,7 @@ import {
   createTextBox,
   createTextRun,
   type ShapeElement,
+  type TableElement,
 } from "@ptica/extension-office/model";
 import { CustomRendererRegistry } from "@ptica/renderer";
 import { afterEach, expect, it, vi } from "vitest";
@@ -371,18 +372,72 @@ it("keeps the focus in a field whose change draws the edited text again", async 
   await frame();
 });
 
-it("has the rows and columns of a table in the bubble, and in the panel where the host shows no bubble", () => {
+const tableOf = () => locateElement(ui!.canvas.editor.deck, "table")!.element as TableElement;
+const selectCells = (from: number, to: number) =>
+  ui!.canvas.selectCells({ tableId: "table", anchor: tableOf().cells[from]!.id, focus: tableOf().cells[to]!.id });
+
+it("adds rows and columns from the bubble, and from the panel where the host shows no bubble", () => {
   const root = editor();
-  ui!.canvas.select(["table"]);
+  selectCells(0, 0);
   root.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="行と列"]')!.click();
-  expect(root.querySelector(".pg-bubble-popover")!.textContent).toContain("内容に合わせて行高を調整");
-  expect(root.querySelector('.pg-properties [aria-label="内容に合わせて行高を調整"]')).toBeNull();
+  expect(root.querySelector(".pg-bubble-popover")!.textContent).toContain("行を前に追加");
+  expect(root.querySelector('.pg-properties [aria-label="行を前に追加"]')).toBeNull();
   // The panel holds no long instructions.
   expect(root.querySelector(".pg-properties")!.textContent).not.toContain("セルをドラッグして");
   ui!.dispose();
   const plain = editor({ selectionBubble: false });
+  selectCells(0, 0);
+  expect(plain.querySelector('.pg-properties [aria-label="行を前に追加"]')).not.toBeNull();
+  expect(plain.querySelectorAll('.pg-properties [aria-label="行の高さを均等に"]')).toHaveLength(1);
+});
+
+it("gives a table one of the looks in one step, and marks the look that it has", async () => {
+  const root = editor();
   ui!.canvas.select(["table"]);
-  expect(plain.querySelector('.pg-properties [aria-label="内容に合わせて行高を調整"]')).not.toBeNull();
+  const look = (name: string) =>
+    [...root.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="表の見た目"] button')].find(
+      (node) => node.textContent === name,
+    )!;
+  const marked = () => ["白地", "見出し", "縞"].filter((name) => look(name).getAttribute("aria-pressed") === "true");
+  const before = tableOf();
+  expect(marked()).toEqual([]);
+  look("縞").click();
+  await frame();
+  // Without a third row, both look the same.
+  expect(marked()).toEqual(["見出し", "縞"]);
+  expect(tableOf().cells[0]).toMatchObject({
+    fill: { kind: "solid", color: { kind: "theme", value: "accent1" } },
+    borders: { top: { kind: "solid", color: { kind: "theme", value: "lt2" } } },
+  });
+  ui!.canvas.tables.setCellStyle("table", { fill: { kind: "none" } });
+  await frame();
+  expect(marked()).toEqual([]);
+  ui!.canvas.editor.undo();
+  ui!.canvas.editor.undo();
+  expect(tableOf()).toEqual(before);
+});
+
+it("sets the size of the selected columns, or of all of them, and makes them even", async () => {
+  const root = editor();
+  const field = () => root.querySelector<HTMLInputElement>('.pg-properties [aria-label="列の幅(cm)"]')!;
+  const widths = () => tableOf().columns.map(({ width }) => width);
+  ui!.canvas.select(["table"]);
+  ui!.showSection("rows-and-columns");
+  await frame();
+  selectCells(0, 0);
+  await setField(field(), "2");
+  expect(widths()[0]).toBe(720000);
+  expect(widths()[1]).not.toBe(720000);
+  ui!.canvas.select(["table"]);
+  await frame();
+  expect([field().value, field().placeholder]).toEqual(["", "混在"]);
+  const even = root.querySelector<HTMLButtonElement>('.pg-properties [aria-label="列の幅を均等に"]')!;
+  expect(even.textContent).toBe("均等に");
+  even.click();
+  await frame();
+  expect(widths()[0]).toBe(widths()[1]);
+  await setField(field(), "3");
+  expect(new Set(widths())).toEqual(new Set([1080000]));
 });
 
 it("changes a number by a drag of its name", async () => {

@@ -403,45 +403,21 @@ export function patchLine(line: Line, patch: LinePatch): SolidLine {
   };
 }
 
-interface TableCellFormat {
-  cell: TableCell;
-  columnWidth: number;
-  rowHeight: number;
-  /** 背景の色。単色でなければnull。 */
-  fillColor: Color | null;
-  /** 罫線の色。線がなければnull。左の罫線を代表にする。 */
-  borderColor: Color | null;
-  /** 罫線の太さ（EMU）。線がなければ0。 */
-  borderWidth: number;
-}
-
-/** セルの現在の書式。セルがなければnull。 */
-export function tableCellFormat(table: TableElement, cellId: string): TableCellFormat | null {
-  const cell = table.cells.find((c) => c.id === cellId);
-  if (!cell) return null;
-  const border = cell.borders.left;
-  return {
-    cell,
-    columnWidth: table.columns[cell.column]!.width,
-    rowHeight: table.rows[cell.row]!.height,
-    fillColor: cell.fill.kind === "solid" ? cell.fill.color : null,
-    borderColor: border.kind === "solid" ? border.color : null,
-    borderWidth: border.kind === "solid" ? border.width : 0,
-  };
-}
-
 /** 四辺に同じ罫線を引く。太さが0なら罫線なし。 */
 export function uniformCellBorders(color: Color, width: number): TableCell["borders"] {
   const line = width === 0 ? ({ kind: "none" } as const) : ({ kind: "solid", color, width, dash: "solid" } as const);
   return { left: line, right: line, top: line, bottom: line };
 }
 
-/** セルの列幅・行高を変える。表全体の枠も合わせる。指定しなかった方は保つ。 */
-export function setTableCellSize(table: TableElement, cellId: string, size: { width?: number; height?: number }): Operation[] {
-  const cell = table.cells.find((c) => c.id === cellId);
-  if (!cell) throw new OperationError("not-found", "Cell not found.");
-  const columns = table.columns.map((c, i) => (i === cell.column && size.width !== undefined ? { ...c, width: size.width } : c));
-  const rows = table.rows.map((r, i) => (i === cell.row && size.height !== undefined ? { ...r, height: size.height } : r));
+/** Gives each column and each row of a range the same size, and the table the frame that follows. A size left out stays. */
+export function setTableRangeSize(table: TableElement, range: TableRange, size: { width?: number; height?: number }): Operation[] {
+  const inside = (index: number, start: number, span: number) => index >= start && index < start + span;
+  const columns = table.columns.map((column, i) =>
+    size.width !== undefined && inside(i, range.column, range.columnSpan) ? { ...column, width: size.width } : column,
+  );
+  const rows = table.rows.map((row, i) =>
+    size.height !== undefined && inside(i, range.row, range.rowSpan) ? { ...row, height: size.height } : row,
+  );
   const frame = {
     ...table.frame,
     cx: columns.reduce((sum, column) => sum + column.width, 0),

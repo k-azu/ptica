@@ -108,7 +108,7 @@ export {
 } from "./table.ts";
 export { clearTableCells, pasteTableTsv, tableToTsv } from "./table-clipboard.ts";
 export { createTemplateSet, insertTemplateLayout, validateTemplateSet } from "./template-set.ts";
-export * from "./templates.ts";
+export { applyTablePreset, insertTemplateSlide, type TablePreset } from "./templates.ts";
 export { extractText, formatText, normalizeDeck, replaceText, TextRangeError, type TextStylePatch, textLength } from "./text.ts";
 export { autoFitTextBox, fitTextBox, type TextExtent, type TextMeasurer } from "./text-fit.ts";
 export { changeListLevel, setParagraphStyle, setTextStyle, type TextLocation, type TextTarget } from "./text-format.ts";

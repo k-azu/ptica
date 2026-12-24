@@ -252,12 +252,13 @@ export class CanvasMenu {
       const selected = this._h.selectedTable(),
         range = selected?.range,
         cell = single.cells.find((c) => c.id === this._h.model.cells?.focus);
-      const rows = range?.rowSpan ?? single.rows.length,
-        columns = range?.columnSpan ?? single.columns.length;
+      // One row or column has nothing to be even with, so the whole table is meant.
+      const evenOut = (axis: "row" | "column", start: number, span: number) =>
+        distributeTableAxis(this._h.editor.deck, single.id, axis, ...(span > 1 ? ([start, span] as const) : []));
       const children: (MenuItem | null)[] = [
         {
           id: "fit-rows",
-          ...action("内容に合わせて行高を調整", () =>
+          ...action("高さを中身に合わせる", () =>
             fitTableRows(
               this._h.editor.deck,
               single.id,
@@ -269,17 +270,17 @@ export class CanvasMenu {
         {
           id: "distribute-rows",
           ...action(
-            "行高を均等に",
-            () => distributeTableAxis(this._h.editor.deck, single.id, "row", range?.row ?? 0, rows),
-            rows < 2 && "2行以上のセルを選んでください",
+            "行の高さを均等に",
+            () => evenOut("row", range?.row ?? 0, range?.rowSpan ?? 1),
+            single.rows.length < 2 && "行が2つ以上ある表で使えます",
           ),
         },
         {
           id: "distribute-columns",
           ...action(
-            "列幅を均等に",
-            () => distributeTableAxis(this._h.editor.deck, single.id, "column", range?.column ?? 0, columns),
-            columns < 2 && "2列以上のセルを選んでください",
+            "列の幅を均等に",
+            () => evenOut("column", range?.column ?? 0, range?.columnSpan ?? 1),
+            single.columns.length < 2 && "列が2つ以上ある表で使えます",
           ),
         },
       ];

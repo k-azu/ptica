@@ -29,9 +29,8 @@ import {
   selectionFormat,
   setElementFrame,
   setSelectionFill,
-  setTableCellSize,
+  setTableRangeSize,
   type TableElement,
-  tableCellFormat,
   textFontName,
   textFormat,
   underlineFor,
@@ -215,27 +214,22 @@ it("文字の書式は段落と本文も返し、テーマのフォントを名�
   expect(textFontName(style, "eastAsian", deck.theme)).toBe("游ゴシック");
 });
 
-it("セルの現在の書式を読み、太さ0は罫線なしにする", () => {
-  const table = createTable("t", frame, 2, 2);
-  const cell = table.cells[3]!;
-  const format = tableCellFormat(table, cell.id)!;
-  expect(format.columnWidth).toBe(table.columns[1]!.width);
-  expect(format.rowHeight).toBe(table.rows[1]!.height);
-  expect(tableCellFormat(table, "missing")).toBeNull();
+it("draws no border of width 0", () => {
   const color = { kind: "rgb", value: "112233" } as const;
   expect(uniformCellBorders(color, 0).top).toEqual({ kind: "none" });
   expect(uniformCellBorders(color, 12700).left).toEqual({ kind: "solid", color, width: 12700, dash: "solid" });
 });
 
-it("セルの寸法の変更は表の枠も合わせる", () => {
-  const table = createTable("t", frame, 2, 2);
+it("sets the size of each column and row of a range, and the frame of the table with them", () => {
+  const table = createTable("t", frame, 3, 3);
   const deck = deckOf(table);
-  const cell = table.cells[0]!;
-  const next = element(applied(deck, setTableCellSize(table, cell.id, { width: 3000 })), "t") as TableElement;
-  expect(next.columns[0]!.width).toBe(3000);
-  expect(next.frame.cx).toBe(3000 + table.columns[1]!.width);
-  expect(next.frame.cy).toBe(table.frame.cy);
-  expect(() => setTableCellSize(table, "missing", {})).toThrow("Cell not found.");
+  const range = { row: 0, column: 1, rowSpan: 1, columnSpan: 2 };
+  const next = element(applied(deck, setTableRangeSize(table, range, { width: 3000 })), "t") as TableElement;
+  expect(next.columns.map(({ width }) => width)).toEqual([table.columns[0]!.width, 3000, 3000]);
+  expect(next.frame.cx).toBe(table.columns[0]!.width + 6000);
+  expect([next.rows, next.frame.cy]).toEqual([table.rows, table.frame.cy]);
+  const lower = element(applied(deck, setTableRangeSize(table, range, { height: 5000 })), "t") as TableElement;
+  expect(lower.rows.map(({ height }) => height)).toEqual([5000, table.rows[1]!.height, table.rows[2]!.height]);
 });
 
 it("patchCellBorders は辺ごとの線種と不透明度を保ち、色を省くと辺ごとの色も保つ", () => {

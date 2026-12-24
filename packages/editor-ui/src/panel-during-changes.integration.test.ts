@@ -357,7 +357,7 @@ it("changes only the side of a table cell that the person typed", async () => {
   const table = createTable("a", box, 2, 2);
   open([table]);
   ui.canvas.selectCells({ tableId: "a", anchor: table.cells[0]!.id, focus: table.cells[0]!.id });
-  await apply("列幅(cm)", "2", () =>
+  await apply("列の幅(cm)", "2", () =>
     agent.edit(setA({ rows: table.rows.map((row) => ({ ...row, height: 720000 })), frame: { ...box, cy: 1440000 } })),
   );
   expect(cell()!.columns[0]!.width).toBe(720000);

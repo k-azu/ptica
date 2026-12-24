@@ -54,7 +54,7 @@ export function handleLabels(translate: (text: string) => string): HandleLabels 
     tableBorder(axis, index) {
       const column = axis === "column";
       const name = `${index + 1}${column ? "列" : "行"}目の${column ? "右" : "下"}境界`;
-      return { name: translate(name), title: translate(`${name}をドラッグして${column ? "列幅" : "行高"}を変更`) };
+      return { name: translate(name), title: translate(`${name}をドラッグして${column ? "列の幅" : "行の高さ"}を変更`) };
     },
     get moveTable() {
       return translate("外枠をドラッグして表を移動");

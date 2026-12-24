@@ -79,12 +79,45 @@ it("tells why the cells cannot be merged, split, spread or deleted", () => {
   cell(0).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   expect(refused(canvas, "merge-cells")).toBe("2つ以上のセルを選んでください");
   expect(refused(canvas, "split-cell")).toBe("結合したセルを選んでください");
-  expect(refused(canvas, "distribute-rows")).toBe("2行以上のセルを選んでください");
+  expect(refused(canvas, "distribute-rows")).toBe(false);
+  expect(refused(canvas, "distribute-columns")).toBe("列が2つ以上ある表で使えます");
   expect(refused(canvas, "delete-row")).toBe(false);
   expect(refused(canvas, "delete-column")).toBe("最後の1列は削除できません");
   item(canvas, "delete-row").run!();
   expect(table().rows).toHaveLength(1);
   expect(refused(canvas, "delete-row")).toBe("最後の1行は削除できません");
+});
+
+it("makes the selected rows even, or all rows when one is selected", () => {
+  const { canvas } = mount([createTable("t", at(1), 4, 2)]);
+  const table = () => {
+    const element = canvas.editor.deck.slides[0]!.elements[0]!;
+    if (element.type !== "table") throw new Error("not a table");
+    return element;
+  };
+  const heights = () => table().rows.map(({ height }) => height);
+  const uneven = [100000, 200000, 400000, 100000];
+  const start = () => {
+    const rows = table().rows.map((row, i) => ({ ...row, height: uneven[i]! }));
+    canvas.editStructure(() => [{ type: "setElementProps", elementId: "t", props: { rows, frame: { ...table().frame, cy: 800000 } } }], {
+      label: "行の高さ",
+    });
+    expect(heights()).toEqual(uneven);
+  };
+  const select = (from: number, to: number) =>
+    canvas.selectCells({ tableId: "t", anchor: table().cells[from * 2]!.id, focus: table().cells[to * 2]!.id });
+  start();
+  canvas.select(["t"]);
+  item(canvas, "distribute-rows").run!();
+  expect(heights()).toEqual([200000, 200000, 200000, 200000]);
+  start();
+  select(2, 2);
+  item(canvas, "distribute-rows").run!();
+  expect(heights()).toEqual([200000, 200000, 200000, 200000]);
+  start();
+  select(1, 2);
+  item(canvas, "distribute-rows").run!();
+  expect(heights()).toEqual([100000, 300000, 300000, 100000]);
 });
 
 it("opens the menu of a right click where the host places it, with other items first", () => {

@@ -177,8 +177,8 @@ test("table-check", async ({ context }) => {
   assert.equal((await state()).rows.map((r) => r.height).length, 4);
   await clickTableAction(page, "列を削除");
   assert.equal((await state()).columns.map((c) => c.width).length, 2);
-  await setEditorProperty(page, "列幅(cm)", "5");
-  await setEditorProperty(page, "行高(cm)", "2");
+  await setEditorProperty(page, "列の幅(cm)", "5");
+  await setEditorProperty(page, "行の高さ(cm)", "2");
   assert.equal((await state()).columns.map((c) => c.width)[0], 1800000);
   assert.equal((await state()).rows.map((r) => r.height)[0], 720000);
   await setEditorProperty(page, "セルの塗りの色", "#abcdef");

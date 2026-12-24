@@ -31,9 +31,10 @@ import {
   cellFillField,
   cellFills,
   rowsAndColumnsFields,
+  TABLE_LOOK,
   type TableBorderPen,
   tableBorderFields,
-  tablePresetField,
+  tablePresetFields,
 } from "./table-properties.ts";
 import { autofitSummary, TEXT_BOX_TITLE, textBoxFields, VERTICAL_NAME, verticalField, verticalSummary } from "./text-box-properties.ts";
 import { characterFields, characterSummary, paragraphFields, paragraphSummary, type TextFields } from "./text-properties.ts";
@@ -285,7 +286,7 @@ const BUILDERS = {
   image: ({ element, canvas, edit }) =>
     element?.type === "image" ? { title: "画像", render: (host) => imageFields(host, canvas, element, edit) } : undefined,
   table: ({ element, canvas }) =>
-    element?.type === "table" ? { title: "表の見た目", render: (host) => tablePresetField(host, canvas, element) } : undefined,
+    element?.type === "table" ? { title: TABLE_LOOK, render: (host) => tablePresetFields(host, canvas, element) } : undefined,
   cell({ element, text, canvas, deck, edit }) {
     if (element?.type !== "table") return undefined;
     const [fill, ...others] = cellFills(canvas, element);
@@ -305,8 +306,12 @@ const BUILDERS = {
       ? { title: "罫線", render: (host) => tableBorderFields(new PropertyFields(host), canvas, element, pen) }
       : undefined,
   "rows-and-columns": ({ element, canvas, bubble }) =>
-    element?.type === "table" && (canvas.state.cells || !bubble)
-      ? { title: "行と列", render: (host) => rowsAndColumnsFields(host, canvas, element, bubble) }
+    element?.type === "table"
+      ? {
+          title: "行と列",
+          summary: `${element.rows.length}行 ${element.columns.length}列`,
+          render: (host) => rowsAndColumnsFields(host, canvas, element, bubble),
+        }
       : undefined,
   children({ element, canvas, nameOf }) {
     if (element?.type !== "group") return undefined;

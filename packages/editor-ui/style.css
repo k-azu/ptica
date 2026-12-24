@@ -94,6 +94,11 @@ body {
 .ptica-editor
   :is(.pg-button, .pg-issue-action, .pg-select-button, .pg-notice-action:first-child, .pg-page-actions > button:not(.pg-primary)) {
   border-color: var(--pg-border-control);
+}
+.ptica-editor
+  :is(.pg-button, .pg-issue-action, .pg-select-button, .pg-notice-action:first-child, .pg-page-actions > button:not(.pg-primary)):not(
+    [aria-pressed="true"]
+  ) {
   background-color: var(--pg-field);
 }
 .pg-template-library {

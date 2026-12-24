@@ -279,7 +279,7 @@ test("table-edit-check", async ({ context }) => {
   await cell(table.cells[0]!.id).click();
   await page.keyboard.press("Delete");
   assert.equal((await state()).rows.map((r) => r.height)[0], table.rows.map((r) => r.height)[0], "文字削除では縮めない");
-  await clickTableAction(page, "内容に合わせて行高を調整");
+  await clickTableAction(page, "高さを中身に合わせる");
   assert.ok((await state()).rows.map((r) => r.height)[0]! < table.rows.map((r) => r.height)[0]!, "明示した調整は縮小する");
   table = await state();
   const handle = page.locator('[data-table-border="column:0"]');

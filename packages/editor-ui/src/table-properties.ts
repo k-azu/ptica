@@ -7,27 +7,31 @@ import {
   applyTablePreset,
   EMU_PER_POINT,
   type Fill,
+  hasTablePreset,
   locateElement,
   type PaintEdit,
   sameJson,
-  setTableCellSize,
+  setTableRangeSize,
   TABLE_BORDER_DASHES,
   type TableBorder,
   type TableBorderTarget,
   type TableElement,
+  type TablePreset,
   type TableRange,
   tableBorderSides,
   tableCellAt,
-  tableCellFormat,
+  tablePresetFill,
   themedDeck,
   wholeTableRange,
 } from "@ptica/core/engine";
 import { attachPaint, colorEdit, type PaintSource } from "./color-field.ts";
 import { convertFill } from "./fill-kinds.ts";
 import { DEFAULT_SHAPE_FILL } from "./fill-properties.ts";
-import { iconButton, type PropertyIconName } from "./icon-controls.ts";
+import { iconButton, type PropertyIconName, propertyIcon } from "./icon-controls.ts";
 import { dashPicture, LINE_DASHES, WIDTH_ITEMS } from "./line-properties.ts";
 import { PropertyFields } from "./property-fields.ts";
+
+export const TABLE_LOOK = "表の見た目";
 
 /** The table as it is now. The one that a control was drawn from can be older. */
 function currentTable(canvas: SlideCanvas, id: string): TableElement | undefined {
@@ -35,25 +39,43 @@ function currentTable(canvas: SlideCanvas, id: string): TableElement | undefined
   return element?.type === "table" ? element : undefined;
 }
 
-/** Gives the whole table one of the looks that Ptica has. The table does not keep which one it was. */
-export function tablePresetField(parent: HTMLElement, canvas: SlideCanvas, table: TableElement): void {
-  const fields = new PropertyFields(parent);
-  fields.select(
-    "preset",
-    "表の書式",
-    [
-      ["plain", "白地"],
-      ["header", "見出し付き"],
-      ["banded", "見出しと縞模様"],
-    ],
-    "",
-    { caption: "書式", unlisted: "選んで付ける" },
-  );
-  fields.onChange(() =>
-    canvas.editStructure(() => applyTablePreset(canvas.editor.deck, table.id, fields.value("preset") as "plain" | "header" | "banded"), {
-      label: "表の書式",
+const PRESETS = [
+  ["plain", "白地"],
+  ["header", "見出し"],
+  ["banded", "縞"],
+] as const satisfies readonly (readonly [TablePreset, string])[];
+
+/** A small table with the rows that the preset fills. */
+function presetPicture(doc: Document, preset: TablePreset): SVGSVGElement {
+  const strength = { accent1: "1", lt2: "0.45", lt1: undefined };
+  const picture = propertyIcon(doc, "table");
+  picture.prepend(
+    ...[0, 1, 2].flatMap((row) => {
+      const opacity = strength[tablePresetFill(preset, row)];
+      if (!opacity) return [];
+      const fill = doc.createElementNS(picture.namespaceURI as "http://www.w3.org/2000/svg", "path");
+      fill.setAttribute("d", `M3 ${5 + row * 5}h18v${row === 2 ? 4 : 5}H3z`);
+      fill.setAttribute("fill", "currentColor");
+      fill.setAttribute("stroke", "none");
+      fill.setAttribute("fill-opacity", opacity);
+      return [fill];
     }),
   );
+  return picture;
+}
+/** Gives the whole table one of the looks that Ptica has, and marks the one that its fills and borders are. */
+export function tablePresetFields(parent: HTMLElement, canvas: SlideCanvas, table: TableElement): void {
+  const fields = new PropertyFields(parent);
+  const row = fields.row("", () => {
+    for (const [preset, label] of PRESETS) {
+      const button = fields.button(label, () =>
+        canvas.editStructure(() => applyTablePreset(canvas.editor.deck, table.id, preset), { label: TABLE_LOOK }),
+      );
+      button.prepend(presetPicture(parent.ownerDocument, preset));
+      button.setAttribute("aria-pressed", String(hasTablePreset(table, preset)));
+    }
+  });
+  row.setAttribute("aria-label", TABLE_LOOK);
 }
 
 /** The fill of the selected cells, or of every cell when none are selected. */
@@ -218,33 +240,51 @@ export function tableBorderFields(
   });
 }
 
-/** The size of the selected cell. Where the host shows no bubble, the operations on the rows and the columns are here too. */
+/**
+ * The size of the selected rows and columns, or of all of them when no cells are selected. Where the host shows no
+ * bubble, the operations on the rows, the columns and the cells are here too.
+ */
 export function rowsAndColumnsFields(parent: HTMLElement, canvas: SlideCanvas, table: TableElement, bubble: boolean): void {
   const fields = new PropertyFields(parent);
+  const doc = parent.ownerDocument;
+  const actions = tableActions(canvas);
+  const press = (node: HTMLButtonElement, { label, disabled, reason }: IconItem) => {
+    node.disabled = disabled === true;
+    node.setAttribute("aria-label", label);
+    node.title = reason ? `${label}（${reason}）` : label;
+  };
   if (!bubble) {
-    const doc = parent.ownerDocument;
     const row = fields.row("", () => {
-      for (const action of tableActions(canvas)) {
-        if (!action) continue;
+      for (const action of actions) {
+        if (!action || SIZE_ACTIONS.has(action.id!)) continue;
         const node = iconButton(doc, action.label, action.icon, action.run);
-        node.disabled = action.disabled === true;
-        if (action.reason) node.title += `（${action.reason}）`;
+        press(node, action);
         fields.append(node);
       }
     });
+    if (!row.querySelector("button")) row.remove();
     row.setAttribute("aria-label", "表の操作");
   }
-  const focus = canvas.state.cells?.focus;
-  const format = focus ? tableCellFormat(table, focus) : null;
-  if (!format) return;
-  fields.number("columnWidth", "列幅(cm)", format.columnWidth, { unit: "cm", min: 0.1, caption: "列の幅" });
-  fields.number("rowHeight", "行高(cm)", format.rowHeight, { unit: "cm", min: 0.1, caption: "行の高さ" });
+  const { row, rowSpan, column, columnSpan } = canvas.tables.formatRange(table);
+  const size = (key: string, label: string, caption: string, sizes: readonly number[], evenOut: string) => {
+    const action = actions.find((item) => item?.id === evenOut);
+    fields.row(caption, () => {
+      fields.number(key, label, sizes[0]!, { unit: "cm", min: 0.1, mixed: sizes.some((other) => other !== sizes[0]) });
+      if (action) press(fields.button("均等に", action.run!), action);
+    });
+  };
+  const widths = table.columns.slice(column, column + columnSpan).map(({ width }) => width);
+  const heights = table.rows.slice(row, row + rowSpan).map(({ height }) => height);
+  size("columnWidth", "列の幅(cm)", "列の幅", widths, "distribute-columns");
+  size("rowHeight", "行の高さ(cm)", "行の高さ", heights, "distribute-rows");
+  const fit = actions.find((item) => item?.id === "fit-rows");
+  if (fit) press(fields.link(fit.label, fit.run!), fit);
   fields.onChange(() =>
     canvas.editStructure(
       () => {
         const own = currentTable(canvas, table.id);
-        if (!own?.cells.some((cell) => cell.id === format.cell.id)) return [];
-        return setTableCellSize(own, format.cell.id, {
+        if (!own) return [];
+        return setTableRangeSize(own, canvas.tables.formatRange(own), {
           ...(fields.dirty.has("columnWidth") && { width: fields.stored("columnWidth") }),
           ...(fields.dirty.has("rowHeight") && { height: fields.stored("rowHeight") }),
         });
@@ -254,6 +294,8 @@ export function rowsAndColumnsFields(parent: HTMLElement, canvas: SlideCanvas, t
   );
 }
 
+/** The items of the menu of the canvas for the sizes of the rows and the columns, which have fields in the panel. */
+const SIZE_ACTIONS: ReadonlySet<string> = new Set(["fit-rows", "distribute-rows", "distribute-columns"]);
 /** The icons of the items of the menu of the canvas that change the rows, the columns and the cells of a table. */
 const TABLE_ACTION_ICONS: Readonly<Record<string, PropertyIconName>> = {
   "fit-rows": "fitRows",
