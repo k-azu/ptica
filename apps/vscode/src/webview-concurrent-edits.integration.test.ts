@@ -40,6 +40,7 @@ const shape = (id: string) => document.querySelector<HTMLElement>(`.pg-canvas .c
 const shown = (id: string) => shape(id)?.querySelector(".cx-text")?.textContent?.replaceAll("\u200b", "");
 const editable = () => document.querySelector<HTMLElement>('.pg-canvas [contenteditable="true"]');
 const errors = () => document.querySelector(".pg-notice-error .pg-notice-text")?.textContent ?? "";
+const closeNotice = () => document.querySelector<HTMLElement>(".pg-notice-close");
 const pointer = (type: string, target: Element, x: number) =>
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: 10 }));
 /** Starts editing the text of a shape, with the caret at its end. */
@@ -78,6 +79,7 @@ beforeEach(async () => {
   // An undo can have left the view on the other slide.
   document.querySelector<HTMLElement>(".pg-thumb")!.click();
   expect([shown("a"), shown("b")]).toEqual(["Hello", "Other"]);
+  for (let close = closeNotice(); close; close = closeNotice()) close.click();
   host.requests.length = 0;
 });
 

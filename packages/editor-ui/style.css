@@ -93,7 +93,15 @@ body {
 }
 /* These have the frame of a pg-outline button without its class. */
 .ptica-editor
-  :is(.pg-apply, .pg-properties > button, .pg-issue-action, .pg-color-none, .pg-select-button, .pg-line-trigger, .pg-notice-action) {
+  :is(
+    .pg-apply,
+    .pg-properties > button,
+    .pg-issue-action,
+    .pg-color-none,
+    .pg-select-button,
+    .pg-line-trigger,
+    .pg-notice-action:first-child
+  ) {
   border-color: var(--pg-border-control);
   background-color: var(--pg-field);
 }
@@ -2811,17 +2819,31 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-notice {
   display: flex;
-  align-items: center;
-  gap: var(--pg-space-8);
+  align-items: flex-start;
+  gap: 0 var(--pg-space-8);
   padding: var(--pg-space-8) var(--pg-space-8) var(--pg-space-8) var(--pg-space-12);
   pointer-events: auto;
 }
+.pg-notice-error::before {
+  margin-top: 6px;
+}
+.pg-notice-change::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 10px;
+  border-radius: 50%;
+  background: var(--pg-accent-text);
+}
 .pg-notice-text {
   flex: 1;
-  min-width: 0;
+  margin: var(--pg-space-4) 0;
 }
-.ptica-editor .pg-notice button {
-  flex: none;
+.pg-notice-buttons {
+  display: flex;
+  gap: var(--pg-space-8);
+  margin-left: auto;
 }
 
 /* The file has other content than the unsaved edits know of. */
@@ -2960,6 +2982,14 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .ptica-editor[data-small] .pg-overflow-label {
   display: none;
+}
+/* The buttons take a line of their own where the text does not fit in one beside them. */
+.ptica-editor[data-small] .pg-notice {
+  flex-wrap: wrap;
+}
+.ptica-editor[data-small] .pg-notice-text {
+  flex: 1 1 auto;
+  max-width: calc(100% - var(--pg-size-icon) - var(--pg-space-8));
 }
 .ptica-editor[data-small] .pg-footer-end {
   gap: 0;

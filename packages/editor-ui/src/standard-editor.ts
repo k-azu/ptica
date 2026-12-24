@@ -798,7 +798,7 @@ export class StandardEditor {
     shell.design.append(this._format.element);
     shell.slidePanel.append(this._list.element);
     shell.workspace.prepend(this._canvasArea);
-    this._notices = new Notices(this._doc);
+    this._notices = new Notices(this._doc, () => (this._compare?.showing ? this._compare.focus() : this.canvas.focus()));
     shell.workspace.append(this._bubble, this._notices.element);
     const overflowLabel = this._el("span", "pg-overflow-label");
     overflowLabel.textContent = "はみ出し";
@@ -1070,11 +1070,6 @@ export class StandardEditor {
         this._list.update(this.canvas.shownDeck(), false);
         this._shell.showUnseen(!!this._changes?.unseen.size);
       },
-      leave: () => {
-        if (this._doc.activeElement !== this._doc.body) return;
-        if (compare.showing) compare.focus();
-        else this.canvas.focus();
-      },
     });
     this.aside.append(this._changes.element);
   }
@@ -1095,8 +1090,8 @@ export class StandardEditor {
   }
 
   /**
-   * Tell the person what happened, at the foot of the editing area. One notice shows at a time, and a new one takes
-   * the place of the one before it. A host uses this instead of a notification of its own application.
+   * Tell the person what happened, at the foot of the editing area. One notice shows at a time: a failure until the
+   * person closes it, and then what came meanwhile. A host uses this instead of a notification of its own application.
    */
   notify(notice: EditorNotice): void {
     this._notices.show(notice);
@@ -1106,13 +1101,8 @@ export class StandardEditor {
     if (!this._disposed) this.notify({ kind: "error", text: error instanceof Error ? error.message : String(error) });
   }
 
-  /** Take the notice on screen away, such as when the next action succeeds. */
-  dismissNotice(): void {
-    this._notices.clear();
-  }
-
   /** The notice on screen, or undefined when there is none. */
-  get notice(): { kind: "info" | "error"; text: string } | undefined {
+  get notice(): { kind: "info" | "error" | "change"; text: string } | undefined {
     return this._notices.shown;
   }
 

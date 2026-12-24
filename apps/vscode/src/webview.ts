@@ -60,8 +60,6 @@ const sync: {
   receivePatch: ((operations: readonly Operation[]) => void) | undefined;
   /** Images arrived that the canvas does not have. */
   newImages: boolean;
-  /** The person was told that an edit was left out, and has made no other edit since. */
-  lost: boolean;
   /** The version that the last undo or redo of the host made, until the view shows it. */
   restored: number | undefined;
 } = {
@@ -70,7 +68,6 @@ const sync: {
   snapshot: undefined,
   receivePatch: undefined,
   newImages: false,
-  lost: false,
   restored: undefined,
 };
 /**
@@ -186,7 +183,7 @@ function call<M extends HostMethod>(method: M, ...[args]: HostArgs<M> extends un
   });
 }
 /**
- * Shows an error at the foot of the view: only its text, until the close button or the next action that succeeds.
+ * Shows an error at the foot of the view: only its text, until the person closes it.
  * The page's box shows an error that comes before the editor.
  */
 function showError(error: unknown): void {
@@ -205,10 +202,7 @@ function showError(error: unknown): void {
   box.replaceChildren(text, close);
 }
 function clearError(): void {
-  // Only an error goes. Another notice stays for its time, even when the document arrives again.
-  if (ui) {
-    if (ui.notice?.kind === "error") ui.dismissNotice();
-  } else document.getElementById("error")!.replaceChildren();
+  document.getElementById("error")!.replaceChildren();
 }
 function receiveImages(images: Record<string, Uint8Array>): void {
   if (!Object.keys(images).length) return;
@@ -258,14 +252,12 @@ function show(mirror: MirroredDocument, { deck, operations }: ViewUpdate): void 
 /** An edit that no longer fits the document after another change, such as one of a deleted shape, is left out. The person hears of it once. */
 function tellLost(mirror: MirroredDocument): void {
   if (!mirror.takeLost()) return;
-  sync.lost = true;
   showError("ほかの変更と重なったため、反映できなかった編集があります。");
 }
 function install(state: Snapshot): void {
   extensions.assertCapabilities(state.extensions);
   receiveImages(state.images);
-  // As the document arrives. The view can show it much later, and an error since then must stay.
-  if (!sync.lost) clearError();
+  if (!ui) clearError();
   if (ui && sync.document) {
     // The host sends its documents in their order, but a snapshot that waits outlives the ones before it.
     if (state.version < Math.max(sync.snapshot?.version ?? -Infinity, sync.document.latest)) return;
@@ -384,7 +376,6 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
           receivedImages[op.asset.id] = data;
         }
       }
-    sync.lost = false;
     // Changes with the same mergeKey, such as typing in one text, make one step of undo in the host. The host merges the
     // calls that it gets, and changes that wait for the same call go in it.
     if (sync.document.edited(event.operations, { mergeKey: event.mergeKey, images }))

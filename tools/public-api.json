@@ -2114,7 +2114,6 @@
   "@ptica/editor-ui#StandardEditor": [
     "aside",
     "canvas",
-    "dismissNotice",
     "dispose",
     "documentTitle",
     "downloadPptx",

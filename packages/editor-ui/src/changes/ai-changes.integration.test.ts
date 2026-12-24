@@ -136,15 +136,15 @@ it("shows the changes of the document that is open", async () => {
   expect(cards()).toMatchObject([{ title: "開いたあと" }]);
 });
 
-it("never covers an error that waits for the person with the notice of a change", async () => {
+it("keeps the notice of a change until the person has closed the error over it", async () => {
   app.ui.notify({ kind: "error", text: "編集が失われました。" });
   await app.write([notes("s2", "二")], { title: "ノートを書く" });
   expect(app.ui.notice).toEqual({ kind: "error", text: "編集が失われました。" });
   // The list and the dots tell of the change.
   expect([cards().length, dots(".pg-thumb")]).toEqual([1, ["s2"]]);
-  toastButton("閉じる").click();
   await app.write([notes("s3", "三")], { title: "次の変更" });
-  expect(app.ui.notice?.text).toBe("「次の変更」を反映しました");
+  root.querySelector<HTMLButtonElement>(".pg-notice-close")!.click();
+  expect(app.ui.notice).toEqual({ kind: "change", text: "「次の変更」を反映しました" });
 });
 
 it("keeps the keyboard in the notice when another change takes its place, on the button that takes nothing back", async () => {
