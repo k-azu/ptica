@@ -419,19 +419,24 @@ export class StandardEditor {
   }
 
   /**
-   * The keys of the zoom, as in the one-slide view of a comparison, where nothing else takes them: the canvas has seen
-   * the key before, and a character pressed on a selected shape starts its text.
+   * The keys of the zoom, as in the one-slide view of a comparison, where nothing else takes them. While something is
+   * selected or its text is edited, a key without Ctrl is text.
    */
   private _zoomByKey(event: KeyboardEvent): boolean {
-    const { mode, busy } = this.canvas.state;
-    if (event.defaultPrevented || busy || (mode.kind !== "select" && mode.kind !== "place")) return false;
+    const { mode, busy, selection } = this.canvas.state;
+    if (event.defaultPrevented || busy) return false;
     const target = event.target instanceof this._doc.defaultView!.Element ? event.target : null;
-    if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return false;
+    if (event.ctrlKey || event.metaKey) {
+      if (mode.kind !== "select" && mode.kind !== "place" && mode.kind !== "text") return false;
+    } else if (selection.length || (mode.kind !== "select" && mode.kind !== "place")) return false;
+    const field = target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+    if (field && !(mode.kind === "text" && this._canvasArea.contains(field) && field.matches("[contenteditable]"))) return false;
     const dialog = target?.closest("dialog");
     if (dialog && this._root.contains(dialog)) return false;
     const zoom = zoomForKey(event, this.canvas.state.view.zoom);
     if (zoom === undefined) return false;
-    if (typeof zoom === "string" || zoomKeys.find(event) === "actual" || zoom !== this.canvas.state.view.zoom)
+    if (zoom === "selection") this.canvas.view.zoomToSelection();
+    else if (typeof zoom === "string" || zoomKeys.find(event) === "actual" || zoom !== this.canvas.state.view.zoom)
       this.canvas.view.setZoom(zoom);
     event.preventDefault();
     event.stopPropagation();

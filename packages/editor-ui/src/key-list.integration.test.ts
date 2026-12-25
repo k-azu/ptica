@@ -93,7 +93,7 @@ const PLACES: Record<string, () => Element> = {
     ui!.canvas.copyFormat("sticky");
     return surface();
   },
-  "テキスト、表のセル": () => {
+  文字のあるもの: () => {
     ui!.canvas.select(["s2-text"]);
     return surface();
   },
@@ -114,7 +114,7 @@ const PLACES: Record<string, () => Element> = {
   "文字のあるもの、編集中": editText,
   編集中: editText,
   見え方: surface,
-  テキストを選んでいないとき: surface,
+  文字のあるものを選んでいないとき: surface,
   スライド一覧: () => root.querySelector('.pg-thumb[data-slide-id="s2"]')!,
   自由曲線を描くとき: () => {
     root.querySelector<HTMLButtonElement>('[aria-label="図形を挿入"]')!.click();
@@ -225,6 +225,10 @@ it("names the keys as a Mac does", () => {
   open();
   ui!.toggleKeyList();
   expect(lines()[0]!.rows[0]!.keys).toEqual(["⌘Z", "⇧⌘Z"]);
+  expect(lines().find(({ title }) => title === "見え方")!.rows[0]).toEqual({
+    keys: ["+", "−"],
+    text: "拡大、縮小。選んでいるときは ⌘ を足す（何も選んでいないとき）",
+  });
 });
 
 it("leaves the key to an application that opens the list itself, and shows the application's own keys", () => {

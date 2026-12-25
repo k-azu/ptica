@@ -11,7 +11,7 @@ import { formatHandle, parseHandle } from "@ptica/interaction";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
-import { handleCanvasShortcut, type ShortcutHost } from "./canvas-shortcuts.ts";
+import { handleCanvasShortcut, type ShortcutHost, typingPlace } from "./canvas-shortcuts.ts";
 import { elementBeside } from "./canvas-state.ts";
 import { type CanvasKeyName, canvasKeys, placingKeys } from "./key-table.ts";
 
@@ -304,11 +304,14 @@ export class CanvasKeys {
     return handled ? taken(e) : undefined;
   }
 
-  /** Space held on the slide lets a drag move the view. A focused button takes Space as a press. */
+  /**
+   * Space held on the slide lets a drag move the view. A focused button takes Space as a press, and a selected thing with
+   * text as a character, as any other key of one character.
+   */
   #pan(e: KeyboardEvent): true | undefined {
     const h = this.#h;
     if (canvasKeys.find(e) !== "pan" || e.isComposing || e.keyCode === 229) return undefined;
-    if (!h.surface.contains(e.target as Node) || target(e)?.closest?.("button, summary, a")) return undefined;
+    if (!h.surface.contains(e.target as Node) || target(e)?.closest?.("button, summary, a") || typingPlace(h, e)) return undefined;
     h.holdToPan();
     return taken(e);
   }

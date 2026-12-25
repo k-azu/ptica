@@ -10,6 +10,7 @@ import { zoomKeys } from "./zoom-control.ts";
 /** Keys that belong together, such as those of undo and redo, and what they do. */
 export interface KeyListRow {
   readonly keys: readonly KeyPress[];
+  /** On a Mac, a key that it names shows as the Mac names it. */
   readonly action: string;
   /** When the keys work, where the title of the group does not say it. */
   readonly when?: string;
@@ -58,7 +59,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       row(canvasKeys.presses("nudge"), "1px 動かす。Shift で 10px"),
       row(canvasKeys.presses("copyFormat", "pasteFormat"), "書式をコピー、貼り付け"),
       row(canvasKeys.presses("next", "previous"), "次、前のものを選ぶ"),
-      row(canvasKeys.presses("edit"), "文字を編集する", "テキスト、表のセル"),
+      row(canvasKeys.presses("edit"), "文字を編集する。打ち始めてもよい", "文字のあるもの"),
       row(canvasKeys.presses("edit"), "中のものを選ぶ", "グループ"),
       row(canvasKeys.presses("adjustShape"), "形を変えるハンドルへ移る。矢印で動かす", "形を変えられる図形"),
       row(canvasKeys.presses("nudge"), "隣のセルを選ぶ。Shift で範囲を選ぶ", "表のセル"),
@@ -81,9 +82,13 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
   {
     title: "見え方",
     rows: [
-      row(zoomKeys.presses("in", "out"), "拡大、縮小", "テキストを選んでいないとき"),
-      row(zoomKeys.presses("fit", "actual"), "画面に合わせる、100%", "テキストを選んでいないとき"),
-      row(canvasKeys.presses("pan"), "押しながらドラッグで、見える場所を動かす"),
+      row(zoomKeys.presses("in", "out"), "拡大、縮小。選んでいるときは Ctrl を足す", "何も選んでいないとき"),
+      row(
+        zoomKeys.presses("fit", "actual", "selection"),
+        "画面に合わせる、100%、選んだものに合わせる。選んでいるときは Ctrl を足す",
+        "何も選んでいないとき",
+      ),
+      row(canvasKeys.presses("pan"), "押しながらドラッグで、見える場所を動かす", "文字のあるものを選んでいないとき"),
       row(canvasKeys.presses("previousSlide", "nextSlide"), "前、次のスライド"),
     ],
   },
@@ -199,7 +204,7 @@ function section(doc: Document, title: string, rows: readonly KeyListRow[], plat
       term.append(node, " ");
     }
     const text = doc.createElement("dd");
-    text.textContent = action;
+    text.textContent = action.replaceAll("Ctrl", keyLabel({ key: "", mod: true }, platform).replace(/\+$/, ""));
     if (when) {
       const note = doc.createElement("span");
       note.className = "pg-key-when";

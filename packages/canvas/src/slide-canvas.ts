@@ -553,6 +553,7 @@ export class SlideCanvas {
       selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
       selectSlide: (index) => this.selectSlide(index),
       stepOut: () => this._update(canvasState.stepOut),
+      takesText: (id, cellId) => this._takesText(id, cellId),
       focus: () => this.focus(),
       selectText: (anchor, focus) => this._setEditingSelection(anchor, focus),
       reveal: (ids) => this._reveal(ids),
@@ -1164,21 +1165,25 @@ export class SlideCanvas {
   private _focusEditing(): void {
     if (this._editing && !this._editing.busy) this._editing.focus();
   }
+  /** Whether an element, a cell or a text slot has a text that the person writes. */
+  private _takesText(id: string, cellId?: string, textSlot?: string): boolean {
+    const element = locateElement(this.editor.deck, id)?.element;
+    if (element?.type === "shape" && (element.pageNumber || element.dateField)) return false;
+    if (element?.placeholder?.kind === "picture" && !this._options.designMode) return false;
+    try {
+      getTextBody(this.editor.deck, id, cellId, textSlot);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   /**
    * Starts editing the text of an element: of a cell with cellId, or of a text slot of a custom element with textSlot.
    * The caret goes to the end of the text, or to point, in client coordinates.
    */
   startEditing(id: string, options: { point?: { x: number; y: number }; cellId?: string; textSlot?: string } = {}): void {
     const { point, cellId, textSlot } = options;
-    if (!this._editable()) return;
-    const element = locateElement(this.editor.deck, id)?.element;
-    if (element?.type === "shape" && (element.pageNumber || element.dateField)) return;
-    if (element?.placeholder?.kind === "picture" && !this._options.designMode) return;
-    try {
-      getTextBody(this.editor.deck, id, cellId, textSlot);
-    } catch {
-      return;
-    }
+    if (!this._editable() || !this._takesText(id, cellId, textSlot)) return;
     this._batch(() => {
       this._update((model, deck) =>
         enterMode(model, deck, { kind: "text", elementId: id, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) }),

@@ -121,6 +121,8 @@ export interface CanvasHost {
   reveal(ids: readonly string[]): void;
   enterMode(target: ModeTarget): void;
   exitMode(kind?: ModeState["kind"]): void;
+  /** Whether an element, or a cell of it, has a text that the person writes. */
+  takesText(id: string, cellId?: string): boolean;
   /** Gives the focus to the text being edited, or else to the slide. */
   focus(): void;
   /** Selects positions in the text being edited, and gives it the focus. */
