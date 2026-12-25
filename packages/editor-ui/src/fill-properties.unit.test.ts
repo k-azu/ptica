@@ -69,8 +69,13 @@ it("changes the opacity and the tiles of a picture, and keeps its crop", async (
   const fill: Fill = { kind: "image", assetId: "image", crop: { left: 1000, top: 0, right: 0, bottom: 0 } };
   const { state, field, host, change } = editor(fill);
   expect(field("大きさ(%)")).toBeNull();
+  const ways = () => [...host.querySelectorAll<HTMLElement>('[role="radiogroup"][aria-label="置き方"] [role="radio"]')];
+  expect(ways().map((way) => [way.textContent, way.getAttribute("aria-checked")])).toEqual([
+    ["いっぱいに", "true"],
+    ["並べる", "false"],
+  ]);
   await change("不透明度(%)", "47");
-  await change("置き方", "tile");
+  ways()[1]!.click();
   await change("大きさ(%)", "50");
   await change("横にずらす(cm)", "-1");
   await change("1枚おきに左右反転", true);
@@ -83,7 +88,7 @@ it("changes the opacity and the tiles of a picture, and keeps its crop", async (
     alpha: 47000,
     tile: { x: -360000, y: 0, scaleX: 50000, scaleY: 50000, alignment: "br", flip: "xy" },
   });
-  await change("置き方", "fill");
+  ways()[0]!.click();
   expect(state.fill).toEqual({ ...fill, alpha: 47000 });
 });
 

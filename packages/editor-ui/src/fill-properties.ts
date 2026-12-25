@@ -176,15 +176,7 @@ function imageFillFields(fields: PropertyFields, fill: ImageFill, target: FillTa
     });
   if (target.chooseImage) fields.button("画像を選ぶ", () => target.chooseImage!());
   const { tile } = fill;
-  fields.select(
-    "imageTile",
-    "置き方",
-    [
-      ["fill", "いっぱいに"],
-      ["tile", "並べる"],
-    ],
-    tile ? "tile" : "fill",
-  );
+  fields.row("置き方", () => fields.segments("imageTile", "置き方", { fill: "いっぱいに", tile: "並べる" }, tile ? "tile" : "fill"));
   if (tile) {
     fields.number("imageTileScale", "大きさ(%)", tile.scaleX, { unit: "percent", min: 1, caption: "大きさ" });
     fields.row("ずらす", () => {
