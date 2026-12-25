@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import type { Browser, Locator } from "playwright";
 import * as vscode from "vscode";
-import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
-import { createDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
+import { createDocument, ScenarioDocument, savedDocument, testApi } from "./scenario-document.ts";
 import { editorFrame, until, untilEqual, vscodeMessages } from "./wait.ts";
 
 /**
@@ -25,7 +25,7 @@ export async function checkFileChanges(root: vscode.Uri, browser: Browser): Prom
       .flatMap((group) => group.tabs)
       .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString())?.isDirty;
   const notes = () => doc.deck.slides[0]!.notes;
-  const onDisk = async () => loadDocument(await vscode.workspace.fs.readFile(uri)).deck.slides[0]!.notes;
+  const onDisk = async () => (await savedDocument(uri)).deck.slides[0]!.notes;
   const withNotes = (text: string) => {
     const deck = doc.deck;
     deck.slides[0]!.notes = text;

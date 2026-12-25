@@ -14,11 +14,18 @@ import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts"
 
 test.use({ viewport: { width: 1500, height: 1000 }, launchOptions: measurementFonts });
 
+/** Without 游ゴシック, as in CI, the font in its place gives Japanese letters no length along a vertical line. */
+function verticalDeck() {
+  const deck = createEmptyDeck();
+  deck.theme.fonts.minor.eastAsian = "IPAGothic";
+  return deck;
+}
+
 test("vertical-cell-check", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(serverURL("playground"));
-  const deck = createEmptyDeck();
+  const deck = verticalDeck();
   deck.slides.push(createSlide("s", [createTable("t", createFrame(900000, 900000, 6000000, 3600000), 2, 3)]));
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
   const state = () => page.evaluate(() => window.playground.canvas.editor.deck);
@@ -110,7 +117,7 @@ test("vertical-cell-check", async ({ page }) => {
 
 test("keeps vertical lines in their cell at each zoom", async ({ page }) => {
   await page.goto(serverURL("playground"));
-  const deck = createEmptyDeck();
+  const deck = verticalDeck();
   const modes = TEXT_VERTICAL_MODES.filter((mode) => mode !== "horz");
   const table = createTable("t", createFrame(400000, 400000, 1700000 * modes.length, 1000000), 1, modes.length);
   for (const [i, vertical] of modes.entries()) table.cells[i]!.text.vertical = vertical;
