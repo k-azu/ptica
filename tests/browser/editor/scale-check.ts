@@ -47,7 +47,8 @@ test("scale-check", async ({ context }) => {
               "rect",
               createFrame(points(10 + (i % 20) * 35), points(10 + (Math.floor(i / 20) % 15) * 25), points(30), points(20)),
             );
-            el.text = createTextBody([createParagraph([createTextRun("文字")])]);
+            // The text fits, so that no overflow mark takes the press of the drag below.
+            el.text = createTextBody([createParagraph([createTextRun("文字", { size: 600 })])]);
             return el;
           }),
         ),
