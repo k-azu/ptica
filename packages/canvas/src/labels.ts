@@ -88,10 +88,13 @@ const PLACEHOLDER_PROMPTS: Partial<Record<Placeholder["kind"], string>> = {
   date: "日付",
 };
 
+/** What an empty placeholder shows in place of its text. */
+export const placeholderPrompt = (kind: Placeholder["kind"]): string => PLACEHOLDER_PROMPTS[kind] ?? "テキストを入力";
+
 export function renderLabels(translate: (text: string) => string): RenderLabels {
   return {
     unsupportedElement: (extension) => translate(`未対応の要素: ${extension}`),
-    placeholder: (kind) => translate(PLACEHOLDER_PROMPTS[kind] ?? "テキストを入力"),
+    placeholder: (kind) => translate(placeholderPrompt(kind)),
     placeholderLevel: (level) => translate(`${level + 1}段目`),
   };
 }

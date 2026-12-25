@@ -13,6 +13,7 @@ import {
   points,
 } from "@ptica/extension-office/model";
 import type { Page } from "playwright";
+import { expect } from "playwright/test";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1600, height: 1000 } });
@@ -188,6 +189,8 @@ test("selecting-check", async ({ page }) => {
       await page.mouse.move(x, y);
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
     };
+    // The words for a screen reader come after the double click and lay out their own box.
+    await expect(page.locator(".pg-spoken")).toContainText("グループの中");
     const first = await boxOf(element("r0"));
     const before = await layouts();
     for (let i = 0; i < 20; i++) await moveTo(first.x + 3 + (i % 5), first.y + 5 + i);

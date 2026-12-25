@@ -83,6 +83,7 @@ const chartUi: EditorUiExtension = {
   id: CHART_ID,
   label: "グラフ",
   customElement: { version: CHART_DATA_VERSION },
+  elementContent: (element) => (element as ChartElement).data.title,
   sections(element, ui) {
     const el = element as ChartElement;
     const chart = drawnChart(el.data);

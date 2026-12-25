@@ -25,6 +25,7 @@ const barChartUi: EditorUiExtension = {
   },
   bubble: (element, ui) => [{ id: "data", label: "データを編集", icon: "table", run: () => ui.showSection(element.id, "bar-chart") }],
   customElement: { version: 1 },
+  elementContent: (element) => (element.type === "custom" ? barChartData(element).title : undefined),
   sections(element, { canvas }) {
     if (element.type !== "custom") return undefined;
     const data = barChartData(element);

@@ -166,7 +166,7 @@ function hasText(deck: Deck, mode: Extract<ModeState, { kind: "text" }>): boolea
   }
 }
 
-const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+export const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
 /** The place in the slides that are left. Returns the same object when nothing changes. */
 function normalizePlace(place: SlidePlace, deck: Deck): SlidePlace {
@@ -386,7 +386,7 @@ export function openGroup(model: CanvasModel): string | undefined {
 }
 
 /** The visible elements beside the selected ones, in drawing order: those of the open group, or those of the slide. */
-function siblingIds(model: CanvasModel, deck: Deck): string[] {
+export function siblingIds(model: CanvasModel, deck: Deck): string[] {
   const { visible, parents } = slideElements(deck, shownSurface(model, deck));
   const group = openGroup(model);
   return [...visible.keys()].filter((id) => parents.get(id) === group);

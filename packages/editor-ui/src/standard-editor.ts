@@ -757,6 +757,7 @@ export class StandardEditor {
         },
       ],
       openElement: (id) => this._data?.open(id) ?? false,
+      describeElement: (element) => ({ kind: this._format?.nameOf(element), content: this._format?.contentOf(element) }),
       editor: this._createDocumentEditor(options.deck),
       onMessage: ({ kind, text, failure, action }) => {
         if (failure) this.showFailure(failure.what, failure.error, { ...(action && { actions: [action] }) });
@@ -1095,7 +1096,7 @@ export class StandardEditor {
     this._overflow.hidden = true;
     this._footer = this._el("footer", "pg-footer");
     this._footer.append(shell.position, this._design.effect, this._overflow, this._agentStatus, this.canvas.view.layout.status, footerEnd);
-    for (const status of [this._agentStatus, this.canvas.view.layout.status]) status.setAttribute("role", "status");
+    this._agentStatus.setAttribute("role", "status");
     const actions = options.files?.owner === "application" ? options.files.conflict : undefined;
     if (actions)
       this._conflict = new FileConflictBar(this._doc, {

@@ -323,7 +323,8 @@ export class FormatPanel {
       });
   }
 
-  private _nameOf(element: SlideElement): string {
+  /** The kind of an element, in the words of the panel. */
+  nameOf(element: SlideElement): string {
     if (element.placeholder && this.canvas.state.design) return "入力枠";
     for (const extension of this._host.uiExtensions) {
       const label = this._safeExtension(() => extension.elementLabel?.(element), undefined);
@@ -342,6 +343,14 @@ export class FormatPanel {
         return this._customExtension(element)?.label ?? "独自要素";
     }
   }
+  /** What an element shows, where an extension knows it. */
+  contentOf(element: SlideElement): string | undefined {
+    for (const extension of this.#extensionsOf(element)) {
+      const content = this._safeExtension(() => extension.elementContent?.(element), undefined);
+      if (content) return content;
+    }
+    return undefined;
+  }
   private _scopeItems(deck: Deck): InspectorScopeItem[] {
     const { shown } = this._host.designs;
     const { selection, slideIndex, cells } = this.canvas.state;
@@ -355,7 +364,7 @@ export class FormatPanel {
       for (let id = found?.parentId; id; ) {
         const parent = locateElement(deck, id);
         if (!parent) break;
-        groups.unshift({ scope: "element", label: this._nameOf(parent.element), elementId: id });
+        groups.unshift({ scope: "element", label: this.nameOf(parent.element), elementId: id });
         id = parent.parentId;
       }
       // Elements that are selected together have the same parent.
@@ -363,7 +372,7 @@ export class FormatPanel {
       if (selection.length > 1) items.push({ scope: "element", label: `${selection.length}個` });
       else if (found) {
         const table = found.element.type === "table" && cells ? found.element : undefined;
-        items.push({ scope: "element", label: this._nameOf(found.element), ...(table && { elementId: table.id }) });
+        items.push({ scope: "element", label: this.nameOf(found.element), ...(table && { elementId: table.id }) });
         const range = table && this.canvas.tables.range(table);
         if (range) {
           const { rowSpan, columnSpan } = range;
@@ -748,7 +757,7 @@ export class FormatPanel {
       split: this.#split,
       setSplit,
       fonts: () => this.#fonts(),
-      nameOf: (element) => this._nameOf(element),
+      nameOf: (element) => this.nameOf(element),
       openDocument: () => this.showScope("document"),
       redraw: () => this.renderPanels(true),
       toggleLink: (control) => this._host.toggleLink(control),

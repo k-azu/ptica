@@ -163,6 +163,11 @@ export interface EditorUiExtension {
   emptyReason?(element: SlideElement, error: unknown): string | undefined;
   /** The name of an element in the path at the top of the panel, such as SmartArt, or undefined. A custom element uses label. */
   elementLabel?(element: SlideElement): string | undefined;
+  /**
+   * What an element shows in a few words, such as the title of a chart, or undefined. A screen reader reads it after the
+   * name of the element, unless the element has an alternative text.
+   */
+  elementContent?(element: SlideElement): string | undefined;
   /** Drawing tools below the shapes of the shape menu. */
   shapeMenu?: readonly EditorUiMenuItem[];
   /** The geometries that the shape gallery offers besides the basic ones. */

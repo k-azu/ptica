@@ -583,6 +583,18 @@ body.vscode-reduce-motion .pg-theme {
   outline: none;
 }
 
+/* For a screen reader alone, which reads nothing that is hidden. */
+.pg-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  contain: strict;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* The status line, which a host shows where it wants. The mark says that it is a failure without its color. */
 .pg-status[data-error] {
   color: var(--pg-danger);

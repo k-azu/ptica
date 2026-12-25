@@ -90,6 +90,7 @@ export const checks: Record<string, BrowserCheck> = {
   "narrow-check": { file: "tests/browser/editor/narrow-check.ts", place: "A", servers: ["playground"] },
   "touch-check": { file: "tests/browser/editor/touch-check.ts", place: "A", servers: ["playground"] },
   "areas-check": { file: "tests/browser/editor/areas-check.ts", place: "A", servers: ["playground"] },
+  "speech-check": { file: "tests/browser/editor/speech-check.ts", place: "A", servers: ["playground"] },
   "list-touch-check": { file: "tests/browser/editor/list-touch-check.ts", place: "A", servers: ["playground"] },
   "format-check": {
     file: "tests/browser/text/format-check.ts",

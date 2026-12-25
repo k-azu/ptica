@@ -116,6 +116,7 @@ import { CanvasPointer } from "./canvas-pointer.ts";
 import { CanvasPoints } from "./canvas-points.ts";
 import { CanvasPreview } from "./canvas-preview.ts";
 import { CanvasScroll } from "./canvas-scroll.ts";
+import { CanvasSpeech } from "./canvas-speech.ts";
 import * as canvasState from "./canvas-state.ts";
 import {
   type CanvasDecks,
@@ -451,6 +452,7 @@ export class SlideCanvas {
   private _marqueeLayer: HTMLElement;
   private _overlay: HTMLElement;
   private readonly _pointed: PointedOutline;
+  private readonly _speech: CanvasSpeech;
   /** The text host attached at the last render, used to find the edited element without searching the slide. */
   private _editingHost: HTMLElement | undefined;
   /** What the text had of the keyboard when a new Editor ended its editing, for the editing that goes on in its place. */
@@ -495,7 +497,9 @@ export class SlideCanvas {
     this._marqueeLayer = this._el("div", "pg-marquee-layer");
     this._canvas = this._el("div", "pg-canvas");
     this._canvas.tabIndex = 0;
-    this._canvas.setAttribute("aria-label", "スライド編集領域");
+    // The keys are those of the canvas, and not those with which a screen reader walks a page.
+    this._canvas.setAttribute("role", "application");
+    this._canvas.setAttribute("aria-label", this._translate("スライド編集領域"));
     this._space = new CanvasSpace(this._el("div", "pg-canvas-space"));
     this._overlay = this._el("div", "pg-overlay");
     this._pointed = new PointedOutline(this._el("div", "pg-pointed"), this._translate("ドラッグで線をつなぐ"));
@@ -505,7 +509,6 @@ export class SlideCanvas {
     this._space.element.append(this._canvas);
     this._surface.append(this._space.element);
     this._status = this._el("div", "pg-status");
-    this._status.setAttribute("role", "status");
     this._status.hidden = true;
     // The one host of the internal modules. Each module takes the part of it that it uses.
     const canvas = this;
@@ -640,6 +643,7 @@ export class SlideCanvas {
       insertImages: (files, place) => this._imageInsertion.insertFiles(files, place),
       paste: (pasteOptions) => this._paste.paste(pasteOptions),
     };
+    this._speech = new CanvasSpeech(host);
     this._finder = new CanvasFind(host);
     this._clipboard = new CanvasClipboard(host);
     this._paste = new CanvasPaste(host);
@@ -657,7 +661,7 @@ export class SlideCanvas {
     });
     if (options.findPanel !== false) this._marqueeLayer.append(this._finder.panel);
     this._surface.addEventListener("scroll", () => this._updateRulers(), { passive: true });
-    root.replaceChildren(this._surface, this._marqueeLayer, this._status);
+    root.replaceChildren(this._surface, this._marqueeLayer, this._status, this._speech.element);
     this._contextMenu = new ContextMenu(root, this._translate);
     this._coarse = this._doc.defaultView?.matchMedia?.("(pointer: coarse)");
     this._canvasPan = new CanvasPan(this._surface);
@@ -1083,6 +1087,7 @@ export class SlideCanvas {
         this.showFailure(editFailed(label), transactionError(result.errors));
         return;
       }
+      this._speech.did(this._translate(label));
       if (result.changes.scope === "order") return;
       const inserted = operations.find((op) => op.type === "insertSlide");
       if (inserted || !this._model.design) {
@@ -1888,6 +1893,8 @@ export class SlideCanvas {
     this._lateChanges = [];
     this._pendingAfterCommit = [];
     this._stage.dispose();
+    this._speech.dispose();
+    this._speech.element.remove();
     this._surface.remove();
     this._rulers.dispose();
     this._marqueeLayer.remove();
@@ -2100,6 +2107,7 @@ export class SlideCanvas {
   private _documentChanged(event: ChangeEvent): void {
     // Move the caret with a change from elsewhere before the text is drawn again, which would restore its old offset.
     this._editing?.documentChanged(event);
+    if (event.kind !== "transact") this._speech.stepped(event.kind);
     this._batch(() => {
       this._round.documents.push(event);
       if (event.changes.scope === "order") this._round.order = true;
@@ -2210,6 +2218,7 @@ export class SlideCanvas {
       this._renderView();
     }
     this._showGuidance();
+    this._speech.changed();
     for (const run of this._pendingAfterCommit.splice(0)) {
       run();
       if (this._disposed) return true;
@@ -2258,6 +2267,7 @@ export class SlideCanvas {
       const content = this._stage.element;
       if (content.parentElement !== this._canvas)
         this._canvas.replaceChildren(content, this._gridLayer, this._finder.layer, this._pointed.layer, this._overlay);
+      this._speech.name(content, deck);
       const table = this._cells ? locateElement(deck, this._cells.tableId)?.element : undefined;
       this._cellHighlight.update(
         content,
@@ -2269,6 +2279,9 @@ export class SlideCanvas {
         const text = findTextHost(content, this._editing, this._editingHost);
         this._editingHost = text;
         if (text) {
+          text.setAttribute("role", "textbox");
+          text.setAttribute("aria-multiline", "true");
+          text.setAttribute("aria-label", this._translate("文字"));
           this._editing.attach(text, held);
           this._measureEditingText(deck);
         } else textShown = false;
@@ -2357,6 +2370,7 @@ export class SlideCanvas {
 
   private _writeStatus(text: string, error: boolean): void {
     this._status.textContent = this._translate(text);
+    this._speech.tell(this._status.textContent);
     this._status.toggleAttribute("data-error", error);
   }
 
@@ -2370,7 +2384,7 @@ export class SlideCanvas {
       // ドラッグ中の見た目の移動を戻す。
       this._render();
       this.showFailure(editFailed(label), transactionError(result.errors));
-    }
+    } else this._speech.did(this._translate(label));
     return result.ok;
   }
 
