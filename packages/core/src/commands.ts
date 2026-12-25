@@ -2,9 +2,10 @@
 // 結果は Editor.transact や Editor.propose にそのまま渡せる。
 import { getTextBody, locateElement, OperationError } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck, Paragraph, SlideElement, TextStyle } from "./drawing-view.ts";
+import type { Deck, Paragraph, SlideElement } from "./drawing-view.ts";
 import { walkElements } from "./element-traits.ts";
 import { type Rect, visualBounds } from "./geometry.ts";
+import { toParagraphs } from "./paragraphs.ts";
 import { slideSpace } from "./slide-space.ts";
 import { resolvePosition, styleAt, textLength } from "./text.ts";
 import type { TextLocation } from "./text-format.ts";
@@ -59,15 +60,6 @@ export function insertLineBreak(deck: Deck, location: TextLocation, from: number
   return [
     { type: "replaceText", elementId, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}), from, to, paragraphs: [paragraph] },
   ];
-}
-
-function toParagraphs(text: string, base: Paragraph, style: TextStyle): Paragraph[] {
-  return text.split(/\r\n|\r|\n/).map((line, index) => ({
-    ...base,
-    ...(index && base.bullet.kind === "number" ? { bullet: { ...base.bullet, restart: false } } : {}),
-    inlines: line ? [{ type: "text", text: line, style }] : [],
-    endStyle: style,
-  }));
 }
 
 /** [from, to) を削除する。 */

@@ -51,6 +51,7 @@ export * from "./header-footer.ts";
 export * from "./image.ts";
 export * from "./image-attachments.ts";
 export * from "./json-schema.ts";
+export * from "./layouts.ts";
 export * from "./links.ts";
 export * from "./master-import.ts";
 export * from "./masters.ts";

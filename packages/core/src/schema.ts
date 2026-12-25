@@ -343,6 +343,7 @@ export const TextBody = object({
 /** 要素の役割。PowerPointのプレースホルダーに対応させる。 */
 export const Role = Type.Union([Type.Literal("none"), Type.Literal("title"), Type.Literal("subtitle"), Type.Literal("body")]);
 
+/** The text of a placeholder on a layout or master is its prompt, which the empty placeholders of slides show. */
 export const Placeholder = object({
   kind: Type.Union([
     Type.Literal("title"),

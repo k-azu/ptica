@@ -6,6 +6,7 @@ import {
   type JsonValue,
   type Line,
   OperationError,
+  type Paragraph,
   type Placeholder,
   resolveColor,
   type Surface,
@@ -18,6 +19,7 @@ import {
   dateFieldText,
   isElementVisible,
   isLineGeometry,
+  isSlide,
   localBounds,
   masterGraphics,
   presetOutline,
@@ -57,7 +59,7 @@ export interface RenderOptions {
   onCustomRenderWarning?: (elementId: string, message: string) => void;
   /** 編集用の作業領域にスライド外の要素も表示する。出力・サムネイルの既定はfalse。 */
   showOutsideSlide?: boolean;
-  /** 編集画面だけに空の入力枠の案内を表示する。 */
+  /** Shows the prompts of empty placeholders, for the screen where a person fills them in. */
   showPlaceholders?: boolean;
   /** 自動の日付に使う現在時刻。省略時は実行環境の時計。 */
   now?: () => Date;
@@ -80,9 +82,9 @@ export interface RenderOptions {
 export interface RenderLabels {
   /** The text in place of a custom element that cannot be drawn, from its extension. Outputs such as a PDF show it too. */
   unsupportedElement(extension: string): string;
-  /** The prompt in the first paragraph of an empty placeholder, by the kind of the placeholder. */
+  /** The prompt in the first paragraph of an empty placeholder whose layout gives none, by the kind of the placeholder. */
   placeholder(kind: Placeholder["kind"]): string;
-  /** The prompt in each later paragraph of an empty placeholder, from the level of the paragraph counted from 0. */
+  /** The label in each later paragraph of an empty placeholder, from the level of the paragraph counted from 0. */
   placeholderLevel(level: number): string;
 }
 
@@ -97,7 +99,7 @@ const PLACEHOLDER_PROMPTS: Partial<Record<Placeholder["kind"], string>> = {
 const DEFAULT_LABELS: RenderLabels = {
   unsupportedElement: (extension) => `未対応の要素: ${extension}`,
   placeholder: (kind) => PLACEHOLDER_PROMPTS[kind] ?? "テキストを入力",
-  placeholderLevel: (level) => `第${level + 1}レベル`,
+  placeholderLevel: (level) => `${level + 1}段目`,
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -111,7 +113,27 @@ interface Context extends TextContext {
   labels: RenderLabels;
   customInstances: Map<string, { extension: string; version: number; instance: CustomRenderInstance }>;
   imageUrl: (assetId: string) => string | undefined;
+  /** The drawn surface is a layout or master, whose placeholders hold the prompts. */
+  design: boolean;
+  /** The prompt that the layout of the slide gives an empty placeholder. */
+  layoutPrompt: (element: SlideElement) => string | undefined;
 }
+
+/** An element as it was drawn, with the prompt that it took from the layout. */
+interface Drawn {
+  readonly element: SlideElement;
+  readonly node: HTMLElement;
+  readonly prompt: string | undefined;
+}
+
+const hasText = ({ inlines }: Paragraph) => inlines.some((inline) => inline.type !== "text" || inline.text);
+
+/** The prompt of a placeholder of a layout, with a line for each paragraph that has text. */
+const promptText = ({ paragraphs }: TextBody) =>
+  paragraphs
+    .filter(hasText)
+    .map(({ inlines }) => inlines.map((inline) => (inline.type === "text" ? inline.text : " ")).join(""))
+    .join("\n");
 
 /**
  * Draw a slide, or a layout or a master by itself, and return its view. Each drawn element carries data-element-id, and a
@@ -171,7 +193,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
   // A host such as a button centers inline content. Custom elements lay out their content from the left, as on a canvas.
   root.style.textAlign = "left";
   // 通信で参照が失われても同じ内容のDOMを保持する。通常の編集では参照一致で比較を省く。
-  let nodes = new Map<string, { element: SlideElement; node: HTMLElement }>();
+  let nodes = new Map<string, Drawn>();
   let previousSlide: Surface | undefined;
   let previousElements: readonly SlideElement[] = [];
   let previousCommon: SlideElement[] | undefined;
@@ -233,6 +255,14 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
       const theme = slideTheme(deck, slide);
       const width = options.width ?? deck.slideSize.cx / EMU_PER_PX;
       const units = createUnits(deck.slideSize.cx > 0 ? width / deck.slideSize.cx : 1 / EMU_PER_PX);
+      const source = surfaceSource(deck, slide);
+      const master = surfaceMaster(deck, slide);
+      const layoutPrompt = (el: SlideElement) => {
+        if (!options.showPlaceholders || !el.placeholder?.sourceId || el.type !== "shape" || el.text?.paragraphs.some(hasText))
+          return undefined;
+        const from = isSlide(slide) ? source?.elements.find(({ id }) => id === el.placeholder!.sourceId) : undefined;
+        return (from?.type === "shape" && from.text && promptText(from.text)) || undefined;
+      };
       const ctx: Context = {
         ...textContext(doc, deck, units, { theme, fontMetrics: options.fontMetrics, resolveAssetUrl: options.resolveAssetUrl }),
         viewId,
@@ -245,9 +275,9 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
           return asset && options.resolveAssetUrl?.(asset);
         },
         alignmentQueue: [],
+        design: !isSlide(slide),
+        layoutPrompt,
       };
-      const source = surfaceSource(deck, slide);
-      const master = surfaceMaster(deck, slide);
       const unchangedCondition =
         condition &&
         sameJson(condition.theme, theme) &&
@@ -305,7 +335,8 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         if (elementsBefore.length !== shown.length) return undefined;
         const out: SlideElement[] = [];
         for (const [i, el] of shown.entries()) {
-          if (el === elementsBefore[i] && !(refreshCustom && containsCustom(el))) continue;
+          const samePrompt = nodes.get(el.id)?.prompt === layoutPrompt(el);
+          if (el === elementsBefore[i] && samePrompt && !(refreshCustom && containsCustom(el))) continue;
           if (el.id !== elementsBefore[i]!.id || !nodes.has(el.id)) return undefined;
           out.push(el);
         }
@@ -313,15 +344,17 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
       })();
       previousCommon = common;
       const elements = changed ?? [...common, ...shown];
-      const next = new Map<string, { element: SlideElement; node: HTMLElement }>();
-      const rendered: { el: SlideElement; previous: { element: SlideElement; node: HTMLElement } | undefined }[] = [];
+      const next = new Map<string, Drawn>();
+      const rendered: { el: SlideElement; previous: Drawn | undefined }[] = [];
       for (const el of elements) {
         const drawn = nodes.get(el.id);
         // A graphic of a master takes no pointer on a slide, but does on the master itself.
         const previous = drawn && commonIds.has(el.id) === "masterGraphic" in drawn.node.dataset ? drawn : undefined;
+        const prompt = layoutPrompt(el);
+        const samePrompt = previous?.prompt === prompt;
         let node: HTMLElement;
-        if (previous && !(refreshCustom && containsCustom(el)) && sameJson(previous.element, el)) node = previous.node;
-        else if (previous && !containsCustom(el) && positionOnly(previous.element, el)) {
+        if (previous && samePrompt && !(refreshCustom && containsCustom(el)) && sameJson(previous.element, el)) node = previous.node;
+        else if (previous && samePrompt && !containsCustom(el) && positionOnly(previous.element, el)) {
           node = previous.node;
           node.style.left = `${units.px(el.frame.x)}px`;
           node.style.top = `${units.px(el.frame.y)}px`;
@@ -333,7 +366,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
           node.dataset.masterGraphic = "true";
           node.style.pointerEvents = "none";
         }
-        next.set(el.id, { element: el, node });
+        next.set(el.id, { element: el, node, prompt });
       }
       // 描き直した全要素の段落を1回の計測で揃える。段落ごとに測るとレイアウトの計算が段落の数だけ走る。
       alignParagraphs(ctx.alignmentQueue!);
@@ -370,7 +403,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
             node.dataset.masterGraphic = "true";
             node.style.pointerEvents = "none";
           }
-          next.set(el.id, { element: el, node });
+          next.set(el.id, { ...next.get(el.id)!, node });
         }
       }
       if (changed) {
@@ -554,31 +587,33 @@ function renderElement(el: SlideElement, origin: { x: number; y: number }, ctx: 
         // 外側の反転を打ち消して、その見え方にそろえる。
         if (flipH !== flipV) text.style.transform = "scaleX(-1)";
         wrapper.append(text);
-        if (
-          ctx.options.showPlaceholders &&
-          el.placeholder &&
-          !el.pageNumber &&
-          el.text.paragraphs.every((p) => p.inlines.every((r) => r.type !== "text" || !r.text))
-        ) {
-          const label = ctx.labels.placeholder(el.placeholder.kind);
+        const { paragraphs } = el.text;
+        const missing = ctx.design ? !paragraphs.every(hasText) : !paragraphs.some(hasText);
+        if (ctx.options.showPlaceholders && el.placeholder && !el.pageNumber && missing) {
+          const { kind } = el.placeholder;
+          const lines = ctx.layoutPrompt(el)?.split("\n");
+          const label = (p: Paragraph, index: number) => (index ? ctx.labels.placeholderLevel(p.level) : ctx.labels.placeholder(kind));
+          const filled = (p: Paragraph, text: string): Paragraph => ({ ...p, inlines: [{ type: "text", text, style: p.endStyle }] });
           const prompt = renderTextBody(
             {
               ...el.text,
-              paragraphs: el.text.paragraphs.map((p, index) => ({
-                ...p,
-                inlines: [{ type: "text", text: index ? ctx.labels.placeholderLevel(p.level) : label, style: p.endStyle }],
-              })),
+              paragraphs: lines
+                ? lines.map((line) => filled(paragraphs[0]!, line))
+                : paragraphs.map((p, index) => (hasText(p) ? p : filled(p, label(p, index)))),
             },
             ctx,
             units.px(rect.cx),
           );
+          // What the placeholder holds itself shows once. Here it only keeps its room.
+          for (const [index, p] of paragraphs.entries())
+            if (hasText(p)) prompt.querySelector<HTMLElement>(`:scope > [data-paragraph="${index}"]`)!.style.visibility = "hidden";
           prompt.className = "cx-placeholder-prompt";
           prompt.setAttribute("aria-hidden", "true");
           for (const key of ["left", "top", "right", "bottom", "width", "height", "transform"] as const)
             prompt.style[key] = text.style[key];
           prompt.style.pointerEvents = "none";
           prompt.style.opacity = "0.5";
-          if (el.placeholder) prompt.style.outline = "1px dashed #8888";
+          prompt.style.outline = "1px dashed #8888";
           wrapper.append(prompt);
         }
       }

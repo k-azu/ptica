@@ -1,4 +1,5 @@
 import {
+  addPlaceholder,
   addSlide,
   addStandardMaster,
   applyMasterLayout,
@@ -17,6 +18,7 @@ import {
   resetMasterLayout,
   setDefaultMasterLayout,
   setPlainText,
+  setTextStyle,
   upsertMasterLayout,
   upsertSlideMaster,
 } from "@ptica/core/engine";
@@ -308,6 +310,23 @@ it("親の入力枠を後から増やしても既存レイアウトに重複枠�
   expect(e.deck.masterLayouts!.map((l) => l.elements.length)).toEqual(counts);
 });
 
+it("links what follows nothing to a placeholder that a master gets, and keeps its format", () => {
+  const old = createDeck();
+  old.masters![0]!.elements = [];
+  for (const layout of old.masterLayouts!) for (const el of layout.elements) if (el.placeholder) delete el.placeholder.sourceId;
+  const title = old.masterLayouts![0]!.elements[0]!;
+  if (title.type !== "shape") throw new Error("Expected a title placeholder.");
+  title.text!.paragraphs[0]!.endStyle.size = 5000;
+  const e = new Editor(old);
+  run(e, addPlaceholder(e.deck, e.deck.masters![0]!.id, "parent", "title"));
+  expect(e.deck.masterLayouts![0]!.elements[0]).toEqual({ ...title, placeholder: { kind: "title", sourceId: "parent" } });
+  run(e, addSlide(e.deck, "s"));
+  run(e, setTextStyle(e.deck, { elementId: "parent" }, { size: 4000, italic: true }));
+  expect(e.deck.slides[0]!.elements[0]).toMatchObject({
+    text: { paragraphs: [expect.objectContaining({ endStyle: expect.objectContaining({ size: 5000, italic: true }) })] },
+  });
+});
+
 it("既存の独立した書式枠を参照付きに整え、個別書式・配置を保持し繰り返しても変わらない", () => {
   const old = createDeck();
   old.masters![0]!.elements = [];
@@ -332,4 +351,11 @@ it("既存の独立した書式枠を参照付きに整え、個別書式・配�
   expect(e.deck.slides[0]!.elements[0]).toMatchObject({
     text: { paragraphs: [expect.objectContaining({ endStyle: expect.objectContaining({ size: 5000 }) })] },
   });
+});
+
+it("leaves out what the source leaves out, so that a stored document reads back the same", () => {
+  const e = new Editor(createDeck());
+  run(e, addSlide(e.deck, "s"));
+  run(e, setTextStyle(e.deck, { elementId: e.deck.masters![0]!.elements[0]!.id }, { bold: true }));
+  expect(JSON.parse(JSON.stringify(e.deck))).toStrictEqual(e.deck);
 });

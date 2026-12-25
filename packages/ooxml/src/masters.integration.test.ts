@@ -201,6 +201,30 @@ it("マスターごとにテーマを出力し、配色・フォントの参照�
   }
 });
 
+it("keeps the prompts that a person wrote, and leaves out those of the program that made the file", async () => {
+  const editor = new Editor(createDeck());
+  const layout = editor.deck.masterLayouts![0]!;
+  const id = (kind: string) => layout.elements.find((el) => el.placeholder?.kind === kind)!.id;
+  expect(editor.transact({ operations: setPlainText(editor.deck, { elementId: id("title") }, "What we decided") }).ok).toBe(true);
+  expect(editor.transact({ operations: addSlide(editor.deck, "s", 0, layout.id) }).ok).toBe(true);
+  const parts = (await exportPptxParts(editor.deck)).data;
+  const path = "ppt/slideLayouts/slideLayout1.xml";
+  const xml = parts.get(path) as string;
+  expect(xml.match(/<p:ph[^>]*>/g)).toEqual([
+    expect.stringMatching(/type="title".* hasCustomPrompt="1"/),
+    expect.not.stringContaining("hasCustomPrompt"),
+  ]);
+  expect(parts.get("ppt/slides/slide1.xml")).not.toContain("hasCustomPrompt");
+  const read = (from: string) => {
+    parts.set(path, from);
+    const data = zipSync(Object.fromEntries([...parts].map(([name, part]) => [name, typeof part === "string" ? strToU8(part) : part])));
+    const [title] = importPptx(data).deck.masterLayouts![0]!.elements;
+    return title?.type === "shape" && title.text!.paragraphs.map(({ inlines }) => inlines.map((run) => run.type === "text" && run.text));
+  };
+  expect(read(xml)).toEqual([["What we decided"]]);
+  expect(read(xml.replace(' hasCustomPrompt="1"', ""))).toEqual([[]]);
+});
+
 it("親のタイトル・本文9階層をPPTXへ保存し、比較レイアウトの入力枠を重複なく再読込する", async () => {
   const e = new Editor(createDeck());
   const master = structuredClone(e.deck.masters![0]!);

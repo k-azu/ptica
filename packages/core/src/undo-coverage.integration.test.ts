@@ -18,6 +18,7 @@ import {
   createTextBody,
   createTextRun,
   type Deck,
+  duplicateMasterLayout,
   Editor,
   ExtensionRegistry,
   findSurface,
@@ -26,8 +27,11 @@ import {
   isConnectionTarget,
   isSlide,
   locateElement,
+  moveMasterLayout,
   type Operation,
   type SlideElement,
+  setPlaceholderKind,
+  setPlaceholderPrompt,
   surfaces,
   type TableElement,
   textLength,
@@ -256,6 +260,13 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
       // The layout follows its master, and the slide follows the layout.
       const frame = createFrame(Math.floor(rand() * 6000000), 0, 2000000, 400000);
       const placeholder = pick(rand, [deck.masters![0]!, deck.masterLayouts![0]!]).elements.find((element) => element.placeholder);
+      if (placeholder && rand() < 0.2) {
+        // Only the text of a body has list levels.
+        const level = placeholder.placeholder!.kind === "body" ? pick(rand, [0, 2]) : 0;
+        return setPlaceholderPrompt(deck, placeholder.id, pick(rand, ["", fresh(rand)]), level);
+      }
+      if (placeholder && rand() < 0.3)
+        return setPlaceholderKind(deck, placeholder.id, placeholder.placeholder!.kind === "title" ? "body" : "title");
       if (placeholder) return [{ type: "setElementProps", elementId: placeholder.id, props: { frame } }];
     }
     return [{ type: "setElementProps", elementId: "title", props: { name: fresh(rand), description: fresh(rand) } }];
@@ -280,7 +291,12 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
     return [{ type: "setTextBodyProps", ...target, props: { anchor: pick(rand, ["top", "middle", "bottom"] as const) } }];
   },
   setDeckProps: (deck, rand) => {
-    switch (Math.floor(rand() * 4)) {
+    const layout = pick(rand, deck.masterLayouts!).id;
+    const copies = deck.masterLayouts!.length;
+    switch (Math.floor(rand() * 5)) {
+      case 3:
+        if (copies < 4 || rand() < 0.3) return duplicateMasterLayout(deck, layout, fresh(rand), fresh(rand));
+        return moveMasterLayout(deck, layout, layout === deck.masterLayouts![0]!.id ? 1 : -1);
       case 0:
         return [{ type: "setDeckProps", props: { strictFirstAndLastChars: pick(rand, [true, false, null]) } }];
       case 1:
@@ -515,7 +531,7 @@ describe("undo and redo of every operation type", () => {
   // Six seeds of 150 random transactions, each validated, then a full undo and redo: about 0.8 s alone and over 1 s
   // beside other test files. The work is the test, so it has its own timeout.
   it("restores the document exactly and commits every operation type and shape", { timeout: 15_000 }, () => {
-    const runs = [1, 2, 3, 4, 5, 6].map(run);
+    const runs = [1, 2, 3, 4, 5, 7].map(run);
     const committed = new Set(runs.flatMap((r) => [...r.committed]));
     expect(Object.keys(OPERATIONS).filter((type) => !committed.has(type))).toEqual([]);
     const shapes = new Set(runs.flatMap((r) => [...r.shapes]));

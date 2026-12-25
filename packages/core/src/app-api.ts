@@ -61,8 +61,17 @@ export {
 } from "./header-footer.ts";
 export { cropImageEdge, fitImage, panImageCrop, resizeImage } from "./image.ts";
 export { deckJsonSchema, jsonSchemaOf, templateSetJsonSchema } from "./json-schema.ts";
+export {
+  duplicateMasterLayout,
+  followingSlides,
+  moveMasterLayout,
+  placeholderPrompt,
+  setPlaceholderKind,
+  setPlaceholderPrompt,
+} from "./layouts.ts";
 export * from "./master-import.ts";
 export {
+  addPlaceholder,
   addStandardMaster,
   applyMasterLayout,
   createMasterLayout,
@@ -70,6 +79,7 @@ export {
   deleteSlideMaster,
   detachMasterLayout,
   masterPlaceholder,
+  type PlaceholderKind,
   resetMasterLayout,
   setDefaultMasterLayout,
   slideMasterLayout,
