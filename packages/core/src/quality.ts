@@ -38,7 +38,7 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
   if (!slide) throw new OperationError("not-found", "Slide to inspect not found.");
   const issues: SlideIssue[] = [];
   for (const el of slide.elements) {
-    if (!isElementVisible(deck, el)) continue;
+    if (!isElementVisible(deck, slide, el)) continue;
     const b = visualBounds(el);
     if (b.x < 0 || b.y < 0 || b.x + b.cx > deck.slideSize.cx || b.y + b.cy > deck.slideSize.cy)
       issues.push({
@@ -153,7 +153,7 @@ export function inspectSlide(deck: Deck, slideId: string, measure?: TextMeasurer
     });
   };
   walkElements(slide.elements, (el) => {
-    if (!isElementVisible(deck, el)) return false;
+    if (!isElementVisible(deck, slide, el)) return false;
     if (
       el.type === "shape" &&
       // 空の段落にも行高や余白がある。文字や箇条書きの記号が見える図形だけを検査する。

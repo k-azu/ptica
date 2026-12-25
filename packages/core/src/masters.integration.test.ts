@@ -1,4 +1,5 @@
 import {
+  addPlaceholder,
   addSlide,
   addStandardMaster,
   applyMasterLayout,
@@ -13,10 +14,10 @@ import {
   masterGraphics,
   masterPlaceholder,
   type Operation,
-  prepareMasterStyles,
   resetMasterLayout,
   setDefaultMasterLayout,
   setPlainText,
+  setTextStyle,
   upsertMasterLayout,
   upsertSlideMaster,
 } from "@ptica/core/engine";
@@ -131,19 +132,13 @@ it("マスターの文字方向を同期し、個別変更を保ってリセッ�
   expect(vertical()).toBeUndefined();
 });
 
-it("共通図形は通常操作で変更できず、入力枠だけをスライドに置く", () => {
+it("puts only the placeholders on a slide, and shows the graphics of the master behind them", () => {
   const e = setup();
   expect(e.deck.slides[0]!.elements).toHaveLength(1);
   expect(masterGraphics(e.deck, e.deck.slides[0]!).map((e) => e.id)).toEqual(["logo"]);
-  expect(e.transact({ operations: [{ type: "deleteElement", elementId: "logo" }] })).toMatchObject({
-    ok: false,
-    errors: [{ code: "not-found" }],
-  });
-  expect(e.transact({ operations: [{ type: "setElementProps", elementId: "logo", props: { name: "変更" } }] })).toMatchObject({
-    ok: false,
-    errors: [{ code: "not-found" }],
-  });
   run(e, setPlainText(e.deck, { elementId: e.deck.slides[0]!.elements[0]!.id }, "実際のタイトル"));
+  run(e, [{ type: "deleteElement", elementId: "logo" }]);
+  expect(masterGraphics(e.deck, e.deck.slides[0]!)).toEqual([]);
 });
 
 it("原本の移動は未変更の枠へ届き、本文と個別位置を保持し、リセットで復元する", () => {
@@ -314,28 +309,26 @@ it("親の入力枠を後から増やしても既存レイアウトに重複枠�
   expect(e.deck.masterLayouts!.map((l) => l.elements.length)).toEqual(counts);
 });
 
-it("既存の独立した書式枠を参照付きに整え、個別書式・配置を保持し繰り返しても変わらない", () => {
+it("links what follows nothing to a placeholder that a master gets, and keeps its format", () => {
   const old = createDeck();
   old.masters![0]!.elements = [];
   for (const layout of old.masterLayouts!) for (const el of layout.elements) if (el.placeholder) delete el.placeholder.sourceId;
   const title = old.masterLayouts![0]!.elements[0]!;
-  if (title.type !== "shape") throw new Error("書式枠がありません");
+  if (title.type !== "shape") throw new Error("Expected a title placeholder.");
   title.text!.paragraphs[0]!.endStyle.size = 5000;
   const e = new Editor(old);
-  run(e, prepareMasterStyles(e.deck));
-  expect(e.deck.masterLayouts![0]!.elements[0]).toMatchObject({
-    frame: title.frame,
-    text: { paragraphs: [expect.objectContaining({ endStyle: expect.objectContaining({ size: 5000 }) })] },
-  });
-  expect(e.deck.masterLayouts![0]!.elements[0]!.placeholder!.sourceId).toBeDefined();
-  expect(prepareMasterStyles(e.deck)).toEqual([]);
+  run(e, addPlaceholder(e.deck, e.deck.masters![0]!.id, "parent", "title"));
+  expect(e.deck.masterLayouts![0]!.elements[0]).toEqual({ ...title, placeholder: { kind: "title", sourceId: "parent" } });
   run(e, addSlide(e.deck, "s"));
-  const master = structuredClone(e.deck.masters![0]!);
-  const parent = master.elements.find((el) => el.placeholder?.kind === "title")!;
-  if (parent.type !== "shape") throw new Error("書式枠がありません");
-  parent.text!.paragraphs[0]!.endStyle.size = 4000;
-  run(e, upsertSlideMaster(e.deck, master));
+  run(e, setTextStyle(e.deck, { elementId: "parent" }, { size: 4000, italic: true }));
   expect(e.deck.slides[0]!.elements[0]).toMatchObject({
-    text: { paragraphs: [expect.objectContaining({ endStyle: expect.objectContaining({ size: 5000 }) })] },
+    text: { paragraphs: [expect.objectContaining({ endStyle: expect.objectContaining({ size: 5000, italic: true }) })] },
   });
+});
+
+it("leaves out what the source leaves out, so that a stored document reads back the same", () => {
+  const e = new Editor(createDeck());
+  run(e, addSlide(e.deck, "s"));
+  run(e, setTextStyle(e.deck, { elementId: e.deck.masters![0]!.elements[0]!.id }, { bold: true }));
+  expect(JSON.parse(JSON.stringify(e.deck))).toStrictEqual(e.deck);
 });

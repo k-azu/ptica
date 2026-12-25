@@ -172,3 +172,31 @@ it("includePtとincludeDesignsで原本の要素をptで読む", () => {
   ]);
   expect(toolValue(tools.execute("read_deck", { includePt: true })).pt.designs).toBeUndefined();
 });
+
+it("sends an edit of a slide that names a layout or a master to the commands for them", () => {
+  const editor = new Editor(createEmptyDeck());
+  const tools = createDeckTools(editor);
+  const text = { type: "text", text: "A", x: 40, y: 30, width: 640, height: 50 };
+  accept(tools, editor, [
+    { type: "upsertSlideMaster", master: { id: "m", name: "M", background, elements: [] } },
+    { type: "addDesignContent", designId: "m", content: { ...text, id: "m.text" } },
+    { type: "upsertMasterLayout", layout: { id: "l", masterId: "m", name: "L", background, elements: [] } },
+    { type: "addDesignContent", designId: "l", content: { ...text, id: "l.text" } },
+  ]);
+  const before = editor.deck;
+  for (const [edit, design] of [
+    [{ type: "updateContent", elementId: "l.text", text: "B" }, "layout l"],
+    [{ type: "deleteElement", elementId: "m.text" }, "master m"],
+    [{ type: "addContent", slideId: "l", content: { ...text, id: "new" } }, "layout l"],
+    [{ type: "setMetadata", target: { kind: "element", elementId: "m.text" }, metadata: { a: 1 } }, "master m"],
+  ] as const) {
+    const { error } = editDeck(tools, editor, [edit]);
+    expect(error).toMatchObject({ code: "invalid-target" });
+    expect(error!.error).toContain(`the ${design}.`);
+    expect(error!.error).toContain("updateDesignContent");
+  }
+  expect(editor.deck).toBe(before);
+  // Reading by ID gives elements of slides, and names those that are not on one.
+  expect(toolError(tools.execute("read_deck", { elementIds: ["l.text"] }))).toMatchObject({ code: "not-found" });
+  expect(toolError(tools.execute("read_deck", { elementId: "m.text" }))).toMatchObject({ code: "not-found" });
+});

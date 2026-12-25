@@ -33,8 +33,7 @@ export function snapConnectorAdjustment(
   const parentSpace = elementParentSpace(deck, shape.id);
   const toWorld = (p: { x: number; y: number }) => parentSpace.toSlide(framePointToParent(shape.frame, p));
   const toLocal = (world: { x: number; y: number }) => parentPointToFrame(shape.frame, parentSpace.fromSlide(world));
-  const loc = locateElement(deck, shape.id)!;
-  const elements = deck.slides[loc.slideIndex]!.elements;
+  const { elements } = locateElement(deck, shape.id)!.surface;
   const targets: number[] = [];
   const edges = (points: { x: number; y: number }[], own = false) => {
     const ps = points.map(toLocal);

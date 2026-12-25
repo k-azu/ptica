@@ -12,6 +12,7 @@ import { applyMasterLayout } from "./masters.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
 import { type ResizeDirection, resizeFrame } from "./resize-frame.ts";
 import { copyJson } from "./snapshot.ts";
+import { findSurface, surfaces } from "./surface.ts";
 import { createTable } from "./table.ts";
 
 export function addTextBox(
@@ -75,9 +76,9 @@ export function addImage(
 }
 
 function insert(deck: Deck, slideId: string, element: SlideElement): Operation[] {
-  const slide = deck.slides.find((s) => s.id === slideId);
-  if (!slide) throw new OperationError("not-found", "Target slide not found.");
-  return [{ type: "insertElement", slideId, parentId: null, index: slide.elements.length, element }];
+  const surface = findSurface(deck, slideId);
+  if (!surface) throw new OperationError("not-found", "Target slide not found.");
+  return [{ type: "insertElement", slideId, parentId: null, index: surface.elements.length, element }];
 }
 
 export function duplicateSlide(deck: Deck, slideId: string): Operation[] {
@@ -107,11 +108,11 @@ export function duplicateElements(deck: Deck, ids: string[], dx = 180000, dy = 1
   const chosen = new Set(ids);
   for (const id of chosen) if (!locateElement(deck, id)) throw new OperationError("not-found", `Element not found: ${id}`);
   const copies: { slideId: string; parentId: string | null; element: SlideElement }[] = [];
-  for (const slide of deck.slides)
-    walkElements(slide.elements, (element, parent) => {
+  for (const { id: slideId, elements } of surfaces(deck))
+    walkElements(elements, (element, parent) => {
       if (!chosen.has(element.id)) return;
       copies.push({
-        slideId: slide.id,
+        slideId,
         parentId: parent?.id ?? null,
         element: copy.element(element, Math.round(dx), Math.round(dy), true),
       });
@@ -129,20 +130,20 @@ export function duplicateElements(deck: Deck, ids: string[], dx = 180000, dy = 1
 
 export function reorderElements(deck: Deck, ids: string[], order: "front" | "back"): Operation[] {
   const operations: Operation[] = [];
-  for (const slide of deck.slides) {
+  for (const surface of surfaces(deck)) {
     const visit = (elements: SlideElement[], parentId: string | null) => {
       const selected = elements.filter((e) => ids.includes(e.id));
       for (const e of order === "back" ? selected.toReversed() : selected)
         operations.push({
           type: "moveElement",
           elementId: e.id,
-          slideId: slide.id,
+          slideId: surface.id,
           parentId,
           index: order === "back" ? 0 : elements.length - 1,
         });
       for (const e of elements) if (e.type === "group") visit(e.children, e.id);
     };
-    visit(slide.elements, null);
+    visit(surface.elements, null);
   }
   return operations;
 }

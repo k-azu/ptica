@@ -683,10 +683,15 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
         if (!el) continue;
         if (el.placeholder && el.type === "shape") {
           el.text ??= createTextBody([]);
-          // 原本の案内文は本文ではない。既定書式だけ保持する。
+          // The text is a prompt. One that no person wrote is only in the language of the program that made the file.
+          const written = bool(placeholder(node)?.attributes.hasCustomPrompt) && !el.pageNumber;
           el.text = {
             ...el.text,
-            paragraphs: el.text.paragraphs.map((p) => ({ ...p, endStyle: p.inlines[0]?.style ?? p.endStyle, inlines: [] })),
+            paragraphs: el.text.paragraphs.map((p) => ({
+              ...p,
+              endStyle: p.inlines[0]?.style ?? p.endStyle,
+              inlines: written ? p.inlines : [],
+            })),
           };
           delete el.dateField;
         }

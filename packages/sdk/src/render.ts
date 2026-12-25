@@ -1,5 +1,6 @@
 import { type Deck, type Diagnostic, OperationError, validateDeck } from "@ptica/core";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
+import { findSurface } from "@ptica/core/engine";
 import type { ExportOptions } from "@ptica/ooxml";
 import { CustomRendererRegistry, type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
 import { type DrawStaticImages, prepareCustomAssetSelection } from "@ptica/renderer/adapter";
@@ -19,7 +20,7 @@ export interface RenderSdk<View extends DrawingDeck = DrawingDeck> extends Slide
   /** Give a host that shows documents in the drawing form, such as a canvas, the checks and rendering of the SDK. */
   renderOptions(options?: RenderOptions): RenderOptions;
   /**
-   * Draw a slide of a document in the stored form, and return its view. Call dispose when the slide leaves the page. The
+   * Draw a slide of a document in the stored form, or the layout or the master with this ID, and return its view. Call dispose when the slide leaves the page. The
    * view draws the drawing form: to draw the slide again, pass update the result of drawingDocument.
    */
   renderSlide(deck: Deck, slideId: string, options?: RenderOptions): SlideView;
@@ -72,7 +73,7 @@ export function createRenderSdk<View extends DrawingDeck = Deck>(...extensions: 
     renderOptions,
     renderSlide(deck, slideId, options = {}) {
       const view = sdk.drawingDocument(deck),
-        slide = view.slides.find((s) => s.id === slideId);
+        slide = findSurface(view, slideId);
       if (!slide) throw new OperationError("not-found", `Slide not found: ${slideId}`);
       return renderSlide(view, slide, renderOptions(options));
     },

@@ -51,6 +51,7 @@ export * from "./header-footer.ts";
 export * from "./image.ts";
 export * from "./image-attachments.ts";
 export * from "./json-schema.ts";
+export * from "./layouts.ts";
 export * from "./links.ts";
 export * from "./master-import.ts";
 export * from "./masters.ts";
@@ -73,6 +74,7 @@ export * from "./slide-list.ts";
 export { slideSpace } from "./slide-space.ts";
 export * from "./snapping.ts";
 export { freezeSnapshot, memoizeOnSnapshot, sameJson } from "./snapshot.ts";
+export { designSurfaces, findSurface, isSlide, type Surface, surfaceMaster, surfaceSource, surfaces } from "./surface.ts";
 export {
   changeTableAxis,
   createTable,

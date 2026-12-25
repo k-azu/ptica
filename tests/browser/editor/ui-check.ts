@@ -172,7 +172,7 @@ test("lines the view menu up, and opens what the insert tools have inside the wi
     // What a tool opens lies above the toolbar, inside the window, and scrolls when it is higher than the room.
     const dock = (await page.locator(".pg-toolbar").boundingBox())!;
     assert.equal(dock.height, 38);
-    assert.equal(await page.locator(".pg-toolbar .pg-button-label").first().isVisible(), width >= 480);
+    assert.equal(await page.locator(".pg-toolbar .pg-button-label", { hasText: "図形" }).isVisible(), width >= 480);
     for (const tool of ["図形", "表", "グラフ"]) {
       await takeTool(page, tool);
       const box = (await page.locator(".pg-insert-popover").boundingBox())!;

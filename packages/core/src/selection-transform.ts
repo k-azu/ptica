@@ -16,7 +16,7 @@ const OPPOSITE: Record<Corner, ResizeDirection> = { nw: "se", ne: "sw", sw: "ne"
 function together(deck: Deck, ids: readonly string[]): SlideElement[] {
   const found = [...new Set(ids)].map((id) => locateElement(deck, id));
   const first = found[0];
-  if (!first || found.some((loc) => !loc || loc.slideIndex !== first.slideIndex || loc.parentId !== first.parentId))
+  if (!first || found.some((loc) => !loc || loc.surface !== first.surface || loc.parentId !== first.parentId))
     throw new OperationError("invalid-target", "Select elements on the same slide and in the same group.");
   return found.map((loc) => loc!.element);
 }

@@ -132,6 +132,10 @@ export interface CanvasHost {
   select(ids: readonly string[]): void;
   selectCells(range: CellRange | null): void;
   selectSlide(index: number): void;
+  /** Shows the slide, the layout or the master with this ID. */
+  show(id: string): void;
+  /** Shows the next slide or the one before, or the next layout or master. Returns whether there is one to show. */
+  showBeside(direction: 1 | -1): boolean;
   /** Replaces the selection of the slide list. The shown slide stays. */
   selectSlides(ids: readonly string[], anchor?: string): void;
   /** Takes the one step back that Escape takes. Returns false when there is nothing left to leave. */

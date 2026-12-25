@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// The panel that imports masters from another file draws a preview of each master. A preview that leaves the panel
-// releases its view, with the custom elements drawn in it, while the master editor stays open.
+// The window that imports masters from another file draws a preview of each master. A preview that leaves the window
+// releases its view, with the custom elements drawn in it, while the editor stays open.
 import { type CustomElement, createDeck, createEmptyDeck, createFrame, createSlide } from "@ptica/core";
 import { ExtensionRegistry, JsonValue } from "@ptica/core/app-api";
 import { CustomRendererRegistry } from "@ptica/renderer";
@@ -38,7 +38,7 @@ afterEach(() => {
   live.clear();
 });
 
-it("releases the previews of a source when another source replaces it and when the panel closes", async () => {
+it("releases the previews of a source when another source replaces it and when the window closes", async () => {
   const source = createDeck();
   source.masters![0]!.name = "Counted";
   const element: CustomElement = {
@@ -66,14 +66,14 @@ it("releases the previews of a source when another source replaces it and when t
     await vi.waitFor(() => expect(root.querySelector('[aria-label="取り込む: Counted"]')).not.toBeNull());
   };
 
-  button("マスターを編集").click();
+  root.querySelector<HTMLButtonElement>('.pg-scope-bar button[data-scope="document"]')!.click();
   button("別のファイルから取り込む").click();
   expect(live.size).toBe(0);
   await choose();
   expect(live.size).toBe(1);
   await choose();
   expect(live.size).toBe(1);
-  button("マスター編集に戻る").click();
+  root.querySelector<HTMLDialogElement>(".pg-master-import")!.close();
   expect(root.querySelector(".pg-master-import")).toBeNull();
   expect(live.size).toBe(0);
 });

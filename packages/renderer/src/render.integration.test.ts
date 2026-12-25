@@ -15,6 +15,7 @@ import {
   type Deck,
   degrees,
   type SlideElement,
+  type TextBody,
 } from "@ptica/extension-office/model";
 import { createSlideView, renderSlide } from "@ptica/renderer";
 import { Window } from "happy-dom";
@@ -376,7 +377,7 @@ it("draws the labels it is given for empty placeholders and for elements it cann
   const prompts = (node: HTMLElement) =>
     [...node.querySelectorAll(".cx-placeholder-prompt")].map((prompt) => prompt.textContent!.replace(/\u200b/g, ""));
   const defaults = renderSlide(deck, deck.slides[0]!, { document: doc, showPlaceholders: true }).element;
-  expect(prompts(defaults)).toEqual(["タイトルを入力第3レベル", "フッター"]);
+  expect(prompts(defaults)).toEqual(["タイトルを入力3段目", "フッター"]);
   expect(defaults.querySelector('[data-element-id="custom"]')!.textContent).toBe("未対応の要素: test:none");
   const labelled = renderSlide(deck, deck.slides[0]!, {
     document: doc,
@@ -389,6 +390,41 @@ it("draws the labels it is given for empty placeholders and for elements it cann
   }).element;
   expect(prompts(labelled)).toEqual(["Add titleLevel 3", "Add footer"]);
   expect(labelled.querySelector('[data-element-id="custom"]')!.textContent).toBe("Cannot show test:none");
+});
+
+it("shows the prompt that a layout gives its placeholder, and draws it again when the layout changes", () => {
+  const text = (...lines: string[]) => createTextBody(lines.map((line) => createParagraph(line ? [createTextRun(line)] : [])));
+  const placeholder = (id: string, body: TextBody, sourceId?: string) =>
+    createTextBox(id, createFrame(0, 0, 4000000, 1000000), body, { placeholder: { kind: "body", ...(sourceId && { sourceId }) } });
+  const deck = deckWith(placeholder("empty", text(""), "slot"), placeholder("written", text("Mine"), "other"));
+  const [slide] = deck.slides;
+  const withPrompt = (body: TextBody): Deck => {
+    const design = { name: "", background: { kind: "none" as const } };
+    return {
+      ...deck,
+      masters: [{ ...design, id: "m", elements: [] }],
+      masterLayouts: [{ ...design, id: "l", masterId: "m", elements: [placeholder("slot", body)] }],
+    };
+  };
+  const shown = { ...slide!, masterLayoutId: "l" };
+  const view = createSlideView({ document: doc, showPlaceholders: true });
+  const prompts = () =>
+    [...view.element.querySelectorAll<HTMLElement>(".cx-placeholder-prompt > .cx-p")]
+      .filter((paragraph) => paragraph.style.visibility !== "hidden")
+      .map((paragraph) => paragraph.textContent!.replace(/\u200b/g, ""));
+  view.update(withPrompt(text("The goal", "", "and why")), shown);
+  expect(prompts()).toEqual(["The goal", "and why"]);
+  const written = view.element.querySelector('[data-element-id="written"]');
+  view.update(withPrompt(text("The result")), shown);
+  expect(prompts()).toEqual(["The result"]);
+  expect(view.element.querySelector('[data-element-id="written"]')).toBe(written);
+  view.update(withPrompt(text("")), shown);
+  expect(prompts()).toEqual(["本文を入力"]);
+
+  // The layout itself holds the prompt as its text, and names each level that has none.
+  const design = withPrompt({ ...text("The goal", ""), paragraphs: text("The goal", "").paragraphs.map((p, level) => ({ ...p, level })) });
+  view.update(design, design.masterLayouts![0]!);
+  expect(prompts()).toEqual(["2段目"]);
 });
 
 it("編集中に本文を空に戻しても入力ホストと変換状態を保ち、案内を復元する", () => {

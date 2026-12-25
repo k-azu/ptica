@@ -52,7 +52,7 @@ export function setText(node: HTMLElement, text: string): void {
 
 /** What the look of a slide says of it in the list and in the markers. */
 interface SlideMarks {
-  readonly hidden?: boolean | undefined;
+  readonly hidden?: boolean;
   /** An agent changed it, and the person has not looked at it since. */
   readonly unseen?: boolean;
   /** The change that is compared left it as it was. */
@@ -62,6 +62,11 @@ interface SlideMarks {
 export function slideName(index: number, { hidden, unseen, unchanged }: SlideMarks): string {
   const said = [...(hidden ? ["発表で飛ばす"] : []), ...(unseen ? ["AI が変更"] : []), ...(unchanged ? ["変更なし"] : [])];
   return `スライド ${index + 1}${said.length ? `（${said.join("、")}）` : ""}`;
+}
+
+interface ListMarker extends SlideMarks {
+  readonly id: string;
+  readonly name: string;
 }
 
 /** Which panels the person keeps open beside the slide. */
@@ -81,6 +86,8 @@ export class EditorShell {
   readonly toolbar: HTMLElement;
   readonly slidePanel: HTMLElement;
   readonly slideActions: HTMLElement;
+  /** What adds masters and layouts, in the place of the slide actions. */
+  readonly designActions: HTMLElement;
   readonly slideMarkers: HTMLElement;
   readonly workspace: HTMLElement;
   readonly dock: HTMLElement;
@@ -116,13 +123,14 @@ export class EditorShell {
   #lockReason = "";
   /** The tab and whether the inspector was closed when a lock took it, which releasing the lock gives back. */
   #beforeLock: { tab: string; collapsed: boolean } | undefined;
+  /** The tab of the slides, while a master or a layout shows. */
+  #beforeDesign: string | undefined;
   /** borrowTab opened the inspector, so that ending it closes the inspector again. */
   #borrowed = false;
   /** An agent's change waits for the person to look at it, which the AI tab says, and the button of a closed panel. */
   #unseen = false;
   readonly #listTitle: HTMLElement;
   readonly #slideCount: HTMLElement;
-  readonly #designOnly: boolean;
   readonly #choices: ViewChoices;
   readonly #onTab: (() => void) | undefined;
   /** Which panels the person keeps open beside the slide. */
@@ -132,21 +140,15 @@ export class EditorShell {
   #narrowTimer: number | undefined;
   constructor(
     root: HTMLElement,
-    {
-      designOnly = false,
-      choices,
-      onDockResize,
-      onTab,
-    }: { designOnly?: boolean; choices: ViewChoices; onDockResize?: () => void; onTab?: () => void },
+    { choices, onDockResize, onTab }: { choices: ViewChoices; onDockResize?: () => void; onTab?: () => void },
   ) {
     this.#root = root;
     this.#doc = root.ownerDocument;
-    this.#designOnly = designOnly;
     this.#choices = choices;
     this.#onTab = onTab;
-    const kept = designOnly ? undefined : choices.read<PanelChoices>(PANELS);
+    const kept = choices.read<PanelChoices>(PANELS);
     this.#kept = { slides: kept?.slides !== false, panel: kept?.panel !== false };
-    root.dataset.slidesCollapsed = String(designOnly || !this.#kept.slides);
+    root.dataset.slidesCollapsed = String(!this.#kept.slides);
     root.dataset.inspectorCollapsed = String(!this.#kept.panel);
     delete root.dataset.slidesPeek;
     const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = "") => {
@@ -174,7 +176,6 @@ export class EditorShell {
     this.#panelToggle.classList.add("pg-panel-toggle");
     this.header.append(this.#slidesToggle, this.actions, this.#panelToggle);
     this.slideMarkers = el("nav", "pg-slide-markers");
-    this.slideMarkers.setAttribute("aria-label", "スライドの移動");
     this.slideMarkers.tabIndex = 0;
     this.slideMarkers.onclick = (event) => {
       this.#keyboardPeek = event.detail === 0;
@@ -183,7 +184,6 @@ export class EditorShell {
     this.slideMarkers.onkeydown = this.#markerKeys;
     this.slideMarkers.addEventListener("scroll", () => this.#markOverflow(), { passive: true });
     this.slidePanel = el("aside", "pg-slide-panel");
-    this.slidePanel.setAttribute("aria-label", "スライド一覧");
     this.slidePanel.id = `pg-slides-${crypto.randomUUID()}`;
     this.#slidesToggle.setAttribute("aria-controls", this.slidePanel.id);
     this.slideMarkers.setAttribute("aria-controls", this.slidePanel.id);
@@ -191,7 +191,9 @@ export class EditorShell {
     this.#listTitle = el("span", "pg-list-title", "スライド");
     this.#slideCount = el("span", "pg-slide-count");
     this.slideActions = el("div", "pg-slide-actions");
-    slideHead.append(this.#listTitle, this.#slideCount, this.slideActions);
+    this.designActions = el("div", "pg-slide-actions");
+    this.designActions.hidden = true;
+    slideHead.append(this.#listTitle, this.#slideCount, this.slideActions, this.designActions);
     this.slidePanel.append(slideHead);
     this.workspace = el("section", "pg-workspace");
     this.workspace.setAttribute("aria-label", "編集キャンバス");
@@ -217,10 +219,6 @@ export class EditorShell {
       ["notes", "ノート", this.notes],
       ["ai", "AI", this.assistant],
     ] as const) {
-      if (designOnly && key !== "design") {
-        panel.hidden = true;
-        continue;
-      }
       const button = el("button", "pg-tab", label);
       button.type = "button";
       button.id = `${unique}-${key}-tab`;
@@ -233,7 +231,7 @@ export class EditorShell {
       button.onkeydown = (event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
-        const keys = [...this.#tabs.keys()],
+        const keys = [...this.#tabs].flatMap(([key, { button }]) => (button.hidden ? [] : [key])),
           index = keys.indexOf(key),
           next =
             event.key === "Home"
@@ -249,7 +247,7 @@ export class EditorShell {
     }
     this.inspector.append(tabs, this.design, this.notes, this.assistant);
     this.#selectTab("design");
-    this.#syncToggles();
+    this.#nameList();
     this.position = el("span", "pg-slide-position");
     this.#doc.addEventListener("pointerdown", this.#outside, true);
     this.#doc.addEventListener("keydown", this.#keys, true);
@@ -286,12 +284,12 @@ export class EditorShell {
       });
       this.#observer.observe(root);
       this.#observer.observe(this.dock, { box: "border-box" });
-      if (!designOnly) this.#observer.observe(this.slideMarkers);
+      this.#observer.observe(this.slideMarkers);
     }
   }
   /** Shows the slide list as a newly opened document shows it: as the person keeps it, unless the editor is narrow. */
   resetSlides(): void {
-    this.#setSlidesCollapsed(this.#designOnly || this.#narrow || !this.#kept.slides);
+    this.#setSlidesCollapsed(this.#narrow || !this.#kept.slides);
   }
   #setSlidesCollapsed(collapsed: boolean): void {
     this.#root.dataset.slidesCollapsed = String(collapsed);
@@ -308,7 +306,7 @@ export class EditorShell {
   /** Remembers what the person chose. What lies over the slide opens and closes for the moment, so it does not count. */
   #keep(choice: Partial<PanelChoices>): void {
     const kept = { ...this.#kept, ...choice };
-    if (this.#designOnly || (kept.slides === this.#kept.slides && kept.panel === this.#kept.panel)) return;
+    if (kept.slides === this.#kept.slides && kept.panel === this.#kept.panel) return;
     this.#kept = kept;
     this.#choices.write(PANELS, kept);
   }
@@ -356,7 +354,7 @@ export class EditorShell {
   #syncToggles(): void {
     const pinned = this.#root.dataset.slidesCollapsed !== "true";
     this.#slidesToggle.setAttribute("aria-expanded", String(pinned));
-    nameIcon(this.#slidesToggle, pinned ? "スライド一覧を閉じる" : "スライド一覧を開く");
+    nameIcon(this.#slidesToggle, `${this.#listName}を${pinned ? "閉じる" : "開く"}`);
     this.slideMarkers.setAttribute("aria-expanded", String(pinned || this.#root.dataset.slidesPeek === "true"));
     const open = this.#root.dataset.inspectorCollapsed !== "true";
     const waiting = this.#unseen && !open;
@@ -378,15 +376,11 @@ export class EditorShell {
       else button.removeAttribute("title");
     }
   }
-  updateSlideMarkers(
-    slides: readonly { id: string; hidden?: boolean }[],
-    current: number,
-    select: (index: number) => void,
-    { arrowsSelect = true, marks }: { arrowsSelect?: boolean; marks?: (id: string) => SlideMarks } = {},
-  ): void {
+  /** What the closed list shows of each slide, or of each master and layout. */
+  updateMarkers(items: readonly ListMarker[], current: number, select: (index: number) => void, arrowsSelect = true): void {
     this.#selectSlide = select;
     this.#arrowsSelect = arrowsSelect;
-    const ids = new Set(slides.map((slide) => slide.id));
+    const ids = new Set(items.map(({ id }) => id));
     let restoreFocus = false;
     let changed = false;
     for (const [id, marker] of this.#markers) {
@@ -396,34 +390,33 @@ export class EditorShell {
       this.#markers.delete(id);
       changed = true;
     }
-    slides.forEach((slide, index) => {
-      let marker = this.#markers.get(slide.id);
+    items.forEach(({ id, name, hidden = false, unseen = false, unchanged = false }, index) => {
+      let marker = this.#markers.get(id);
       if (!marker) {
         const button = this.#doc.createElement("button");
         button.type = "button";
         button.className = "pg-slide-marker";
-        button.dataset.slideId = slide.id;
+        button.dataset.slideId = id;
         button.onclick = () => this.#selectSlide?.(Number(button.dataset.index));
         marker = { button, state: "" };
-        this.#markers.set(slide.id, marker);
+        this.#markers.set(id, marker);
       }
       const { button } = marker;
-      const { unseen = false, unchanged = false } = marks?.(slide.id) ?? {};
-      const state = `${index}|${index === current}|${!!slide.hidden}|${unseen}|${unchanged}`;
+      const state = `${index}|${index === current}|${hidden}|${unseen}|${unchanged}|${name}`;
       if (state !== marker.state) {
         marker.state = state;
         button.dataset.index = String(index);
         button.tabIndex = index === current ? 0 : -1;
         button.setAttribute("aria-current", String(index === current));
-        nameIcon(button, slideName(index, { hidden: slide.hidden, unseen, unchanged }));
-        button.toggleAttribute("data-hidden", !!slide.hidden);
+        nameIcon(button, name);
+        button.toggleAttribute("data-hidden", hidden);
         button.toggleAttribute("data-unseen", unseen);
         button.toggleAttribute("data-unchanged", unchanged);
         changed = true;
       }
       if (this.slideMarkers.children[index] !== button) this.slideMarkers.insertBefore(button, this.slideMarkers.children[index] ?? null);
     });
-    this.slideMarkers.tabIndex = slides.length ? -1 : 0;
+    this.slideMarkers.tabIndex = items.length ? -1 : 0;
     if (changed) this.#scrollCurrentMarker();
     if (restoreFocus) this.#focusMarker();
   }
@@ -476,7 +469,8 @@ export class EditorShell {
       if (this.#arrowsSelect) this.#scrollCurrentMarker();
     }
     if (pressed || this.#arrowsSelect) this.#setPeek(true);
-    if (pressed) this.slidePanel.querySelector<HTMLElement>('.pg-thumb[aria-current="true"]')?.focus({ preventScroll: true });
+    if (pressed)
+      this.slidePanel.querySelector<HTMLElement>('nav:not([hidden]) .pg-thumb[aria-current="true"]')?.focus({ preventScroll: true });
   };
   #clearPeekTimer(): void {
     this.#doc.defaultView?.clearTimeout(this.#peekTimer);
@@ -608,21 +602,48 @@ export class EditorShell {
   }
   /** The heading of the list: how many slides the document has, or how many of several are selected. */
   showSlideCount(slides: number, selected: number): void {
-    setText(this.#listTitle, selected > 1 ? `${selected}枚を選択中` : "スライド");
-    setText(this.#slideCount, selected > 1 ? "" : String(slides));
+    if (this.#beforeDesign !== undefined) this.#showListTitle("マスターとレイアウト");
+    else if (selected > 1) this.#showListTitle(`${selected}枚を選択中`);
+    else this.#showListTitle("スライド", String(slides));
+  }
+  #showListTitle(title: string, count = ""): void {
+    setText(this.#listTitle, title);
+    setText(this.#slideCount, count);
   }
   /** The tab the inspector shows. */
   get tab(): string {
     for (const [name, { button }] of this.#tabs) if (button.getAttribute("aria-selected") === "true") return name;
     return "design";
   }
-  /** The tab that the person chose, which a lock gives back. */
+  /** The tab that the person chose for the slides, which a lock and the masters give back. */
   get chosenTab(): string {
-    return this.#beforeLock?.tab ?? this.tab;
+    return this.#beforeLock?.tab ?? this.#beforeDesign ?? this.tab;
   }
   /** Shows the tab that the person had chosen when the document was open before, and leaves the inspector open or closed. */
   restoreTab(key: unknown): void {
     if (typeof key === "string" && this.#tabs.has(key)) this.#selectTab(key);
+  }
+  /**
+   * Shows what is there for masters and layouts in place of that for slides: their list, and the one tab that they have.
+   * The slides get back the tab that they had.
+   */
+  showDesign(on: boolean): void {
+    if (on === (this.#beforeDesign !== undefined)) return;
+    const before = this.#beforeDesign;
+    this.#beforeDesign = on ? this.tab : undefined;
+    this.slideActions.hidden = on;
+    this.designActions.hidden = !on;
+    for (const [key, { button }] of this.#tabs) button.hidden = on && key !== "design";
+    this.#selectTab(before ?? "design");
+    this.#nameList();
+  }
+  get #listName(): string {
+    return this.#beforeDesign === undefined ? "スライド一覧" : "マスターとレイアウトの一覧";
+  }
+  #nameList(): void {
+    this.slidePanel.setAttribute("aria-label", this.#listName);
+    this.slideMarkers.setAttribute("aria-label", this.#beforeDesign === undefined ? "スライドの移動" : "マスターとレイアウトの移動");
+    this.#syncToggles();
   }
   /**
    * Keeps the inspector on one tab, as while the person compares a change of an agent with the document. The other tabs
@@ -661,7 +682,7 @@ export class EditorShell {
     this.#borrowed = borrowed;
   }
   showTab(key: string): void {
-    if (this.#lockedTab !== undefined && key !== this.#lockedTab) return;
+    if ((this.#lockedTab !== undefined && key !== this.#lockedTab) || this.#tabs.get(key)?.button.hidden) return;
     this.#borrowed = false;
     this.#setInspectorCollapsed(false);
     if (!this.#small && this.#lockedTab === undefined) this.#keep({ panel: true });

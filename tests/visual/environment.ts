@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { isElementVisible, masterGraphics, resolvedTextBody } from "@ptica/core/engine";
+import { masterGraphics, resolvedTextBody, shownElements } from "@ptica/core/engine";
 import { isChartElement } from "@ptica/extension-chart";
 import { type Deck, type SlideElement, slideTheme, type TextBody } from "@ptica/extension-office/model";
 import type { FontMetrics } from "@ptica/renderer/adapter";
@@ -83,14 +83,13 @@ export function fontUsage(deck: Deck): FontUse[] {
     };
     const visit = (elements: SlideElement[]) => {
       for (const el of elements) {
-        if (!isElementVisible(deck, el)) continue;
         if (el.type === "group") visit(el.children);
         else if (el.type === "shape" && el.text) body(el.id, el.text);
         else if (el.type === "table") for (const cell of el.cells) body(cell.id, cell.text);
         else if (isChartElement(el)) for (const family of Object.values(theme.fonts.minor)) add(family, el.id, "chart");
       }
     };
-    visit([...masterGraphics(deck, slide), ...slide.elements]);
+    visit([...masterGraphics(deck, slide), ...shownElements(deck, slide)]);
   }
   return [...uses.values()];
 }

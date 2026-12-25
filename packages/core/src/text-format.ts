@@ -4,6 +4,7 @@ import type { Operation } from "./drawing-operations.ts";
 import type { Color, Deck, Paragraph, TextBody, TextStyle } from "./drawing-view.ts";
 import { points } from "./factory.ts";
 import { sameJson } from "./snapshot.ts";
+import { surfaceSource } from "./surface.ts";
 import {
   applyStylePatch,
   inlineLength,
@@ -153,12 +154,16 @@ export function setParagraphStyle(
   });
 }
 
-/** 箇条書きだけを1階層移動する。レイアウトの階層書式があれば、個別書式を保持して追従する。 */
+/**
+ * Moves only bullets by one level. With formats for the levels in the layout, or in the master for a layout, the text
+ * takes those of the new level and keeps what was set by hand.
+ */
 export function changeListLevel(deck: Deck, target: TextTarget, direction: -1 | 1): Operation[] {
   const body = getTextBody(deck, target.elementId, target.cellId, target.textSlot);
   const location = locateElement(deck, target.elementId)!;
-  const layout = deck.masterLayouts?.find((l) => l.id === deck.slides[location.slideIndex]!.masterLayoutId);
-  const source = target.cellId ? undefined : layout?.elements.find((el) => el.id === location.element.placeholder?.sourceId);
+  const source = target.cellId
+    ? undefined
+    : surfaceSource(deck, location.surface)?.elements.find((el) => el.id === location.element.placeholder?.sourceId);
   const levels = source?.type === "shape" ? source.text?.paragraphs : undefined;
   const operations: Operation[] = [];
   let offset = 0;

@@ -33,10 +33,7 @@ export function snapResize(
   const resize = (x: number, y: number): Frame => resizeFrame(f, direction, x, y, proportional);
   const raw = resize(dx, dy),
     point = resizeHandlePoint(raw, direction);
-  const targets = [
-    { x: 0, y: 0, ...deck.slideSize },
-    ...deck.slides[loc.slideIndex]!.elements.filter((e) => !ids.includes(e.id)).map(visualBounds),
-  ];
+  const targets = [{ x: 0, y: 0, ...deck.slideSize }, ...loc.surface.elements.filter((e) => !ids.includes(e.id)).map(visualBounds)];
   const positions = (axis: "x" | "y") =>
     targets.flatMap((b) => [0, 0.5, 1].map((n) => Math.round(b[axis] + n * b[axis === "x" ? "cx" : "cy"])));
   const guides: SnapGuide[] = [];

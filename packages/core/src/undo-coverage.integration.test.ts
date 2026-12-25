@@ -3,12 +3,14 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   addConnector,
+  addSlide,
   applyOperation,
   type Changes,
   type CustomElement,
   createEmptyDeck,
   createFrame,
   createGroup,
+  createMasterLayout,
   createParagraph,
   createShape,
   createSlide,
@@ -16,16 +18,24 @@ import {
   createTextBody,
   createTextRun,
   type Deck,
+  duplicateMasterLayout,
   Editor,
   ExtensionRegistry,
+  findSurface,
   getTextBody,
   insertText,
   isConnectionTarget,
+  isSlide,
   locateElement,
+  moveMasterLayout,
   type Operation,
   type SlideElement,
+  setPlaceholderKind,
+  setPlaceholderPrompt,
+  surfaces,
   type TableElement,
   textLength,
+  upsertSlideMaster,
   validateDeck,
 } from "@ptica/core/engine";
 import { OPERATIONS } from "@ptica/core/operations";
@@ -84,6 +94,13 @@ function sampleDeck(): Deck {
     ]),
     createSlide("s2", [customElement("custom")]),
   );
+  const text = createTextBody([createParagraph([createTextRun("Title")])]);
+  const title = createShape("master-title", "rect", createFrame(0, 0, 2000000, 400000), { text, placeholder: { kind: "title" } });
+  const background = { kind: "none" } as const;
+  for (const op of upsertSlideMaster(deck, { id: "master", name: "Master", background, elements: [title] }))
+    deck = applyOperation(deck, op).deck;
+  for (const op of createMasterLayout(deck, "master", "layout", "Layout")) deck = applyOperation(deck, op).deck;
+  for (const op of addSlide(deck, "s3", 2, "layout")) deck = applyOperation(deck, op).deck;
   deck.assets.push(picture("picture"));
   for (const op of addConnector(deck, "connector", "a", "b", "elbow")) deck = applyOperation(deck, op).deck;
   return deck;
@@ -183,7 +200,7 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
     return [
       {
         type: "insertElement",
-        slideId: intoGroup ? deck.slides[locateElement(deck, "g")!.slideIndex]!.id : pick(rand, deck.slides).id,
+        slideId: intoGroup ? locateElement(deck, "g")!.surface.id : pick(rand, surfaces(deck)).id,
         parentId: intoGroup ? "g" : null,
         index: 0,
         element,
@@ -197,18 +214,18 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
     const from = containers.length && rand() < 0.7 ? containers : generated;
     return from.length ? [{ type: "deleteElement", elementId: pick(rand, from) }] : [];
   },
-  // Generated elements, to the top of a slide or into a group of their slide.
+  // Generated elements, to the top of a slide, a layout or a master, or into a group.
   moveElement: (deck, rand) => {
     const generated = generatedElements(deck);
     if (!generated.length) return [];
     const elementId = pick(rand, generated);
-    const groups = deck.slides.flatMap((slide) => groupsOf(slide.elements).map((group) => ({ slide, group })));
+    const groups = surfaces(deck).flatMap((slide) => groupsOf(slide.elements).map((group) => ({ slide, group })));
     if (rand() < 0.4 && groups.length) {
       const { slide, group } = pick(rand, groups);
       const index = Math.floor(rand() * (group.children.length + 1));
       return [{ type: "moveElement", elementId, slideId: slide.id, parentId: group.id, index }];
     }
-    return [{ type: "moveElement", elementId, slideId: pick(rand, deck.slides).id, parentId: null, index: 0 }];
+    return [{ type: "moveElement", elementId, slideId: pick(rand, surfaces(deck)).id, parentId: null, index: 0 }];
   },
   setElementProps: (deck, rand) => {
     const connectorsOf = (slide: Deck["slides"][number]) =>
@@ -239,6 +256,19 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
       children[0] = { ...children[0]!, name: fresh(rand) };
       return [{ type: "setElementProps", elementId: "g", props: { children } }];
     }
+    if (rand() < 0.5) {
+      // The layout follows its master, and the slide follows the layout.
+      const frame = createFrame(Math.floor(rand() * 6000000), 0, 2000000, 400000);
+      const placeholder = pick(rand, [deck.masters![0]!, deck.masterLayouts![0]!]).elements.find((element) => element.placeholder);
+      if (placeholder && rand() < 0.2) {
+        // Only the text of a body has list levels.
+        const level = placeholder.placeholder!.kind === "body" ? pick(rand, [0, 2]) : 0;
+        return setPlaceholderPrompt(deck, placeholder.id, pick(rand, ["", fresh(rand)]), level);
+      }
+      if (placeholder && rand() < 0.3)
+        return setPlaceholderKind(deck, placeholder.id, placeholder.placeholder!.kind === "title" ? "body" : "title");
+      if (placeholder) return [{ type: "setElementProps", elementId: placeholder.id, props: { frame } }];
+    }
     return [{ type: "setElementProps", elementId: "title", props: { name: fresh(rand), description: fresh(rand) } }];
   },
   replaceText: (deck, rand) => {
@@ -261,7 +291,12 @@ const generators: Record<keyof typeof OPERATIONS, Generator> = {
     return [{ type: "setTextBodyProps", ...target, props: { anchor: pick(rand, ["top", "middle", "bottom"] as const) } }];
   },
   setDeckProps: (deck, rand) => {
-    switch (Math.floor(rand() * 4)) {
+    const layout = pick(rand, deck.masterLayouts!).id;
+    const copies = deck.masterLayouts!.length;
+    switch (Math.floor(rand() * 5)) {
+      case 3:
+        if (copies < 4 || rand() < 0.3) return duplicateMasterLayout(deck, layout, fresh(rand), fresh(rand));
+        return moveMasterLayout(deck, layout, layout === deck.masterLayouts![0]!.id ? 1 : -1);
       case 0:
         return [{ type: "setDeckProps", props: { strictFirstAndLastChars: pick(rand, [true, false, null]) } }];
       case 1:
@@ -299,11 +334,12 @@ function tableOf(deck: Deck): TableElement | undefined {
   const table = locateElement(deck, "t")?.element;
   return table?.type === "table" ? table : undefined;
 }
-/** The title, a cell of the fixture table or the text slot of the fixture custom element. */
+/** The title, that of the master, a cell of the fixture table or the text slot of the fixture custom element. */
 function textTarget(deck: Deck, rand: () => number): { elementId: string; cellId?: string; textSlot?: string; length: number } {
   const table = tableOf(deck);
   const target = pick(rand, [
     { elementId: "title" },
+    { elementId: "master-title" },
     ...(table ? [{ elementId: table.id, cellId: pick(rand, table.cells).id }] : []),
     ...(locateElement(deck, "custom") ? [{ elementId: "custom", textSlot: "title" }] : []),
   ]);
@@ -320,16 +356,20 @@ function generatedElements(deck: Deck): string[] {
       if (element.type === "group") visit(element.children);
     }
   };
-  for (const slide of deck.slides) visit(slide.elements);
+  for (const { elements } of surfaces(deck)) visit(elements);
   return ids;
 }
 
 /**
  * The shapes of a committed transaction that the generators aim at beyond the operation types: text in table cells and
- * text slots, moves into a group, and deletions of groups, tables, custom elements and slides that hold elements.
+ * text slots, moves into a group, deletions of groups, tables, custom elements and slides that hold elements, and edits
+ * of what is on a layout or a master.
  */
 function shapesOf(before: Deck, operations: readonly Operation[]): string[] {
   return operations.flatMap((op): string[] => {
+    const place =
+      "elementId" in op ? locateElement(before, op.elementId)?.surface : "parentId" in op ? findSurface(before, op.slideId) : undefined;
+    if (place && !isSlide(place)) return [`${op.type} on a ${"masterId" in place ? "layout" : "master"}`];
     if ("cellId" in op && op.cellId !== undefined) return ["cell text"];
     if ("textSlot" in op && op.textSlot !== undefined) return ["slot text"];
     if (op.type === "moveElement" && op.parentId !== null) return ["move into group"];
@@ -339,7 +379,17 @@ function shapesOf(before: Deck, operations: readonly Operation[]): string[] {
     return [];
   });
 }
-const SHAPES = ["cell text", "slot text", "move into group", "delete group", "delete table", "delete custom", "delete slide with elements"];
+const SHAPES = [
+  "cell text",
+  "slot text",
+  "move into group",
+  "delete group",
+  "delete table",
+  "delete custom",
+  "delete slide with elements",
+  ...["insertElement", "moveElement", "deleteElement", "setElementProps"].flatMap((type) => [`${type} on a layout`, `${type} on a master`]),
+  "replaceText on a master",
+];
 
 /**
  * The slides and elements whose objects differ between two versions of a document, without the children of a group,
@@ -481,7 +531,7 @@ describe("undo and redo of every operation type", () => {
   // Six seeds of 150 random transactions, each validated, then a full undo and redo: about 0.8 s alone and over 1 s
   // beside other test files. The work is the test, so it has its own timeout.
   it("restores the document exactly and commits every operation type and shape", { timeout: 15_000 }, () => {
-    const runs = [1, 2, 3, 4, 5, 6].map(run);
+    const runs = [1, 2, 3, 4, 5, 7].map(run);
     const committed = new Set(runs.flatMap((r) => [...r.committed]));
     expect(Object.keys(OPERATIONS).filter((type) => !committed.has(type))).toEqual([]);
     const shapes = new Set(runs.flatMap((r) => [...r.shapes]));

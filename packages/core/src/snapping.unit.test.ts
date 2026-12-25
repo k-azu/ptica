@@ -81,7 +81,7 @@ it("lets copies meet the elements that they were made from", () => {
 
 it("moves the corner of a new frame to the edges and the centers that are near", () => {
   const deck = deckOf({ a: [1000, 5000, 1000, 600] });
-  expect(snapPoint(deck, 0, { x: 2030, y: 5320 }, 50)).toEqual({
+  expect(snapPoint(deck, deck.slides[0]!.id, { x: 2030, y: 5320 }, 50)).toEqual({
     x: 2000,
     y: 5300,
     guides: [
@@ -91,6 +91,10 @@ it("moves the corner of a new frame to the edges and the centers that are near",
   });
   // One axis can meet something without the other, and the middle of the slide counts too.
   const { cx } = deck.slideSize;
-  expect(snapPoint(deck, 0, { x: cx / 2 + 20, y: 9000 }, 50)).toEqual({ x: cx / 2, y: 9000, guides: [{ axis: "x", position: cx / 2 }] });
-  expect(snapPoint(deck, 0, { x: 2060, y: 9000 }, 50)).toEqual({ x: 2060, y: 9000, guides: [] });
+  expect(snapPoint(deck, deck.slides[0]!.id, { x: cx / 2 + 20, y: 9000 }, 50)).toEqual({
+    x: cx / 2,
+    y: 9000,
+    guides: [{ axis: "x", position: cx / 2 }],
+  });
+  expect(snapPoint(deck, deck.slides[0]!.id, { x: 2060, y: 9000 }, 50)).toEqual({ x: 2060, y: 9000, guides: [] });
 });

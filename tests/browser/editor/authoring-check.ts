@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import {
+  addMaster,
   addSlideWithLayout,
   chooseFromMenu,
   chooseOfferedFont,
   clickEditorButton,
   insertImageFile,
   insertWithTool,
+  leaveMasters,
   panelField,
   pressOnSlide,
   setColorOpacity,
@@ -108,22 +110,14 @@ test("authoring-check", async ({ context }) => {
   await click("元に戻す");
   assert.equal((await deck()).slides[targetIndex]!.elements[0]!.type, "group");
   await select([]);
-  await click("マスターを編集");
-  await page.getByRole("dialog", { name: "マスター編集", exact: true }).getByText("追加・取り込み", { exact: true }).click();
-  await page.getByRole("button", { name: "マスターを追加", exact: true }).click();
-  // 原本編集の配色・フォントは、範囲の階層の「テーマ」で開く。スライドの設定にも同じ欄があるため、マスター編集の画面に絞る。
-  const editing = page.getByRole("dialog", { name: "マスター編集", exact: true });
-  await editing.locator('.pg-scope-bar button[data-scope="document"]').click();
-  await editing.getByLabel("アクセント 1", { exact: true }).fill("#662244");
-  await editing.getByLabel("アクセント 1", { exact: true }).press("Tab");
-  await chooseOfferedFont(editing.getByLabel("見出し 欧文フォント", { exact: true }));
-  await page.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
+  await page.locator('.pg-scope-bar [data-scope="document"]').click();
+  await click("標準マスターを追加");
+  await addMaster(page, "マスターを追加");
+  await page.getByLabel("アクセント 1", { exact: true }).fill("#662244");
+  await page.getByLabel("アクセント 1", { exact: true }).press("Tab");
+  await chooseOfferedFont(page.getByLabel("見出し 欧文フォント", { exact: true }));
   assert.equal((await deck()).masters!.at(-1)!.theme!.colors.accent1, "662244");
-  await click("マスターを編集");
-  const masterEdit = page.getByRole("dialog", { name: "マスター編集", exact: true });
-  await masterEdit.getByText("追加・取り込み", { exact: true }).click();
-  await masterEdit.getByRole("button", { name: "標準マスターを追加", exact: true }).click();
-  await masterEdit.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
+  await leaveMasters(page);
   await addSlideWithLayout(page, "左右比較");
   const layoutIndex = await page.evaluate(() => window.playground.canvas.state.slideIndex);
   assert.equal((await deck()).slides[layoutIndex]!.elements.length, 3);

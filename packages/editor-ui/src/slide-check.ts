@@ -3,7 +3,7 @@
 import { COMMAND_NAMES, type SlideCanvas } from "@ptica/canvas";
 import { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssueOptions, scanSlideIssues } from "@ptica/core";
 import { type Deck, fitTableRows, locateElement } from "@ptica/core/app-api";
-import { sameJson, type TextBody, themedDeck } from "@ptica/core/engine";
+import { findSurface, sameJson, type TextBody, themedDeck } from "@ptica/core/engine";
 import { measureTextBody } from "@ptica/renderer/adapter";
 import { onFontsChange } from "@ptica/renderer/engine";
 
@@ -52,10 +52,9 @@ export function issueText({ issue }: DescribedIssue): string {
 
 /** The element on the shown slide that can be selected and that is or holds the element, such as its group. */
 export function selectableId(canvas: SlideCanvas, id: string): string | undefined {
-  const deck = canvas.shownDeck();
-  const location = locateElement(deck, id);
-  if (location?.slideIndex !== canvas.state.slideIndex) return undefined;
-  return deck.slides[location.slideIndex]!.elements[location.path[0]!]!.id;
+  const location = locateElement(canvas.shownDeck(), id);
+  if (location?.surface.id !== canvas.state.slideId) return undefined;
+  return location.surface.elements[location.path[0]!]!.id;
 }
 
 interface Overflow {
@@ -111,7 +110,7 @@ export class SlideCheck {
     if (slideId !== this.#slideId) this.#issues = [];
     this.#deck = deck;
     this.#slideId = slideId;
-    const slide = deck.slides.find(({ id }) => id === slideId);
+    const slide = slideId === null ? undefined : findSurface(deck, slideId);
     if (!slide) this.#done([]);
     else if (!now) {
       this.#state = "waiting";

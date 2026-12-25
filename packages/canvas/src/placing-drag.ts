@@ -10,7 +10,7 @@ import {
   type SlideElement,
   type SnapGuide,
 } from "@ptica/core/app-api";
-import { connectionSites, isElementVisible, snapPoint, snapToGrid, visualBounds } from "@ptica/core/engine";
+import { connectionSites, findSurface, shownElements, snapPoint, snapToGrid, visualBounds } from "@ptica/core/engine";
 import type { CanvasHost } from "./canvas-host.ts";
 import type { ConnectionSiteMark } from "./canvas-preview.ts";
 import { buildLine, type LineEnd, type NewThing, type Point, type Size } from "./new-thing.ts";
@@ -50,7 +50,7 @@ export class PlacingDrag {
   readonly #start: Point;
   readonly #id = `element-${crypto.randomUUID()}`;
   readonly #deck: Deck;
-  readonly #slideIndex: number;
+  readonly #slideId: string;
   readonly #sites: readonly ConnectionSite[];
 
   /** `start` is in EMU on the slide. */
@@ -60,7 +60,7 @@ export class PlacingDrag {
     this.#start = start;
     this.from = from;
     this.#deck = host.editor.drawingDeck();
-    this.#slideIndex = host.model.slideIndex;
+    this.#slideId = host.model.slideId!;
     this.#sites = "connector" in thing ? this.#elements().flatMap(connectionSites) : [];
   }
 
@@ -78,7 +78,7 @@ export class PlacingDrag {
       operations: editor.storeDrawingOperations([
         {
           type: "insertElement",
-          slideId: this.#deck.slides[this.#slideIndex]!.id,
+          slideId: this.#slideId,
           parentId: null,
           index: Number.MAX_SAFE_INTEGER,
           element: buildLine(this.#id, thing, ...ends),
@@ -98,7 +98,7 @@ export class PlacingDrag {
   }
 
   #elements(): SlideElement[] {
-    return this.#deck.slides[this.#slideIndex]!.elements.filter((element) => isElementVisible(this.#deck, element));
+    return shownElements(this.#deck, findSurface(this.#deck, this.#slideId)!);
   }
 
   /** The frame between two corners, which meet the edges of other elements and the grid as in any other drag. */
@@ -108,7 +108,7 @@ export class PlacingDrag {
     const snaps = keys.snap !== false;
     const corner = (at: Point) => {
       if (!snaps) return { ...at, guides: [] };
-      const snapped = snapPoint(this.#deck, this.#slideIndex, at, (SNAP_DISTANCE * emuPerPx()) / zoom);
+      const snapped = snapPoint(this.#deck, this.#slideId, at, (SNAP_DISTANCE * emuPerPx()) / zoom);
       const held = (axis: "x" | "y") => snapped.guides.some((guide) => guide.axis === axis);
       const { snapToGrid: grid, gridSpacing } = view;
       return {

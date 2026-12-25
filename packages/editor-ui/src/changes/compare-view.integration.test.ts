@@ -3,6 +3,7 @@
 // follows the document while the editor behind it is locked.
 
 import {
+  createDeck,
   createEmptyDeck,
   createFrame,
   createParagraph,
@@ -240,7 +241,7 @@ it("keeps the slide list and the menus from changing the document it hides", asy
   setup();
   await look([notes("s1", "一つ目")]);
   const before = deck();
-  for (const label of ["スライドを追加", "マスターを編集"]) {
+  for (const label of ["スライドを追加", "レイアウトを追加"]) {
     expect(buttonIn(root, label), label).toBeTruthy();
     buttonIn(root, label).click();
   }
@@ -555,7 +556,7 @@ it("gives the editor back when the host connects the changes again while it show
   app.ui.followChanges({ subscribe: () => () => {}, list: () => [], compare: () => undefined });
   expect(root.dataset.comparing).toBeUndefined();
   expect(app.ui.aside.hasAttribute("data-comparing")).toBe(false);
-  expect([tab("デザイン").disabled, buttonIn(root, "マスターを編集").disabled]).toEqual([false, false]);
+  expect([tab("デザイン").disabled, buttonIn(root, "レイアウトから追加").disabled]).toEqual([false, false]);
   expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(false);
   expect(canvas().canExecute("edit")).toBe(true);
   expect(root.querySelectorAll(".pg-compare-pane, .pg-compare-details")).toHaveLength(1);
@@ -636,4 +637,26 @@ it("folds a section of the list as ever, and leaves the canvas where it was", as
   heading.click();
   expect(shown()).toEqual(["s1", "s2"]);
   expect(canvas().state).toMatchObject({ slideId, slides });
+});
+
+it("covers a layout that is open, which shows again after it with what the change made of it", async () => {
+  setup((deck) => {
+    const { masters, masterLayouts } = createDeck();
+    Object.assign(deck, { masters, masterLayouts });
+  });
+  const [layout] = deck().masterLayouts!;
+  canvas().openDesign(layout!.id);
+  const lists = () => [".pg-slides", ".pg-designs"].map((list) => root.querySelector<HTMLElement>(list)!.hidden);
+  expect(lists()).toEqual([true, false]);
+  await look([write("s1-text", "書き直した")]);
+  expect(lists()).toEqual([false, true]);
+  expect(bar().textContent).not.toContain("マスター編集");
+  expect(root.querySelector<HTMLElement>(".pg-design-effect")!.hidden).toBe(true);
+  buttonIn(bar(), "編集に戻る").click();
+  await app.settle();
+  expect(lists()).toEqual([true, false]);
+  expect(canvas().state).toMatchObject({ slideId: layout!.id, design: { backTo: "s1" } });
+  expect(bar().textContent).toContain(`マスター編集${layout!.name}`);
+  buttonIn(bar(), "編集に戻る").click();
+  expect(canvas().state).toMatchObject({ slideId: "s1", design: null });
 });

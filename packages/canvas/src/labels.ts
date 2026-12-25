@@ -92,7 +92,7 @@ export function renderLabels(translate: (text: string) => string): RenderLabels 
   return {
     unsupportedElement: (extension) => translate(`未対応の要素: ${extension}`),
     placeholder: (kind) => translate(PLACEHOLDER_PROMPTS[kind] ?? "テキストを入力"),
-    placeholderLevel: (level) => translate(`第${level + 1}レベル`),
+    placeholderLevel: (level) => translate(`${level + 1}段目`),
   };
 }
 

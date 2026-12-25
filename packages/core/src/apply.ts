@@ -4,15 +4,16 @@ import { OperationError } from "@ptica/drawingml";
 import type { TObject } from "typebox";
 import { connectorPathPoints } from "./connector-path.ts";
 import type { Operation, OperationOf } from "./drawing-operations.ts";
-import type { Deck, Metadata, ShapeElement, Slide, SlideElement, TextBody } from "./drawing-view.ts";
+import type { Deck, Metadata, ShapeElement, SlideElement, TextBody } from "./drawing-view.ts";
 import { elementIds } from "./element-traits.ts";
 import { mapFlowLayout } from "./flow-layout.ts";
 import { SettableElementProps as SettableElementPropsSchema } from "./operations.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
 import * as Schema from "./schema.ts";
 import { isSnapshot } from "./snapshot.ts";
+import { findSurface, isSlide, type Surface, updateSurface } from "./surface.ts";
 import { planTableAxisChange, planTableAxisResize } from "./table.ts";
-import { extractText, formatText, fragmentLength, normalizeTextBody, replaceText } from "./text.ts";
+import { extractText, formatText, fragmentLength, normalizeSurface, normalizeTextBody, replaceText } from "./text.ts";
 
 export { OperationError };
 
@@ -27,7 +28,7 @@ export interface Changes {
    * - all: every slide, as a change to the theme, the slide size, the masters or the assets does.
    */
   scope: "slides" | "order" | "deck" | "all";
-  /** The slides whose content changed, and the slides inserted or deleted. */
+  /** The slides whose content changed, the slides inserted or deleted, and the layouts and masters whose elements changed. */
   slides: string[];
   /** The elements changed, inserted or deleted. A group stands for the elements in it. */
   elements: string[];
@@ -71,8 +72,9 @@ function mergeScope(a: Changes, b: Changes): Changes["scope"] {
 // 要素の場所
 
 export interface ElementLocation {
-  slideIndex: number;
-  /** スライドの直下からの添字の列。最後が要素自身の添字。 */
+  /** The slide, the layout or the master that holds the element. */
+  surface: Surface;
+  /** The indexes from the elements directly on the surface to the element itself. */
   path: number[];
   element: SlideElement;
   parentId: string | null;
@@ -82,28 +84,30 @@ function findSlideIndex(deck: Deck, slideId: string): number {
   return deck.slides.findIndex((s) => s.id === slideId);
 }
 
+/** Finds an element of a slide, a layout or a master, also in a group. */
 export function locateElement(deck: Deck, id: string): ElementLocation | undefined {
-  for (let slideIndex = 0; slideIndex < deck.slides.length; slideIndex++) {
-    const found = locateInSlide(deck.slides[slideIndex]!, id);
-    if (found) return { slideIndex, ...found, path: [...found.path] };
-  }
+  for (const list of [deck.slides, deck.masterLayouts, deck.masters])
+    for (const surface of list ?? []) {
+      const found = locateOn(surface, id);
+      if (found) return { surface, ...found, path: [...found.path] };
+    }
   return undefined;
 }
 
-type SlideLocation = Omit<ElementLocation, "slideIndex">;
+type Place = Omit<ElementLocation, "surface">;
 
 /**
- * 凍結済みのスライドの要素の場所。文字入力・移動のたびに全スライドの全要素を辿らないよう、スライドごとに覚える。
- * 編集で変わったスライドは別のオブジェクトになるので、覚えた場所が古くなることはない。
+ * The places of the elements of each frozen surface, so that typing and moving do not walk all elements of the document
+ * each time. An edit makes a new object of the surface that it changes, so a remembered place never gets old.
  */
-const slideIndexes = new WeakMap<Slide, ReadonlyMap<string, SlideLocation>>();
+const places = new WeakMap<Surface, ReadonlyMap<string, Place>>();
 
-function locateInSlide(slide: Slide, id: string): SlideLocation | undefined {
-  // 組み立て中のスライドは後から変わりうるので覚えない。変わったスライドだけが対象なので探索は小さい。
-  if (!isSnapshot(slide)) return search(slide.elements, id, [], null);
-  let index = slideIndexes.get(slide);
+function locateOn(surface: Surface, id: string): Place | undefined {
+  // One that is being built can change later, so it is not remembered. Only what changed is, which is little to search.
+  if (!isSnapshot(surface)) return search(surface.elements, id, [], null);
+  let index = places.get(surface);
   if (!index) {
-    const map = new Map<string, SlideLocation>();
+    const map = new Map<string, Place>();
     const visit = (list: SlideElement[], prefix: number[], parentId: string | null) => {
       for (const [i, element] of list.entries()) {
         const path = [...prefix, i];
@@ -112,14 +116,14 @@ function locateInSlide(slide: Slide, id: string): SlideLocation | undefined {
         if (element.type === "group") visit(element.children, path, element.id);
       }
     };
-    visit(slide.elements, [], null);
+    visit(surface.elements, [], null);
     index = map;
-    slideIndexes.set(slide, index);
+    places.set(surface, index);
   }
   return index.get(id);
 }
 
-function search(list: SlideElement[], id: string, prefix: number[], parentId: string | null): SlideLocation | undefined {
+function search(list: SlideElement[], id: string, prefix: number[], parentId: string | null): Place | undefined {
   for (let i = 0; i < list.length; i++) {
     const el = list[i]!;
     if (el.id === id) return { path: [...prefix, i], element: el, parentId };
@@ -131,14 +135,8 @@ function search(list: SlideElement[], id: string, prefix: number[], parentId: st
   return undefined;
 }
 
-function updateSlide(deck: Deck, slideIndex: number, fn: (slide: Slide) => Slide): Deck {
-  const slides = deck.slides.slice();
-  slides[slideIndex] = fn(slides[slideIndex]!);
-  return { ...deck, slides };
-}
-
-/** parentPath が指す要素の並び（空ならスライドの直下）を変える。 */
-function updateChildren(deck: Deck, slideIndex: number, parentPath: number[], fn: (children: SlideElement[]) => SlideElement[]): Deck {
+/** Changes the elements that parentPath leads to: those directly on the surface when it is empty. */
+function updateChildren(deck: Deck, surfaceId: string, parentPath: number[], fn: (children: SlideElement[]) => SlideElement[]): Deck {
   const rec = (list: SlideElement[], path: number[]): SlideElement[] => {
     if (path.length === 0) return fn(list);
     const [i, ...rest] = path as [number, ...number[]];
@@ -148,12 +146,12 @@ function updateChildren(deck: Deck, slideIndex: number, parentPath: number[], fn
     copy[i] = { ...group, children: rec(group.children, rest) };
     return copy;
   };
-  return updateSlide(deck, slideIndex, (s) => ({ ...s, elements: rec(s.elements, parentPath) }));
+  return updateSurface(deck, surfaceId, (surface) => ({ ...surface, elements: rec(surface.elements, parentPath) }));
 }
 
 function updateElement(deck: Deck, loc: ElementLocation, fn: (el: SlideElement) => SlideElement): Deck {
   const index = loc.path.at(-1)!;
-  return updateChildren(deck, loc.slideIndex, loc.path.slice(0, -1), (list) => {
+  return updateChildren(deck, loc.surface.id, loc.path.slice(0, -1), (list) => {
     const copy = list.slice();
     copy[index] = fn(list[index]!);
     return copy;
@@ -172,14 +170,21 @@ function requireSlideIndex(deck: Deck, slideId: string): number {
   return i;
 }
 
-/** 要素を入れる先（スライドの直下、またはグループ）の添字の列。 */
-function resolveParent(deck: Deck, slideId: string, parentId: string | null): { slideIndex: number; parentPath: number[] } {
-  const slideIndex = requireSlideIndex(deck, slideId);
-  if (parentId === null) return { slideIndex, parentPath: [] };
+/** The indexes that lead to where an element goes: directly on the surface, or in a group on it. */
+function resolveParent(deck: Deck, surfaceId: string, parentId: string | null): number[] {
+  if (!findSurface(deck, surfaceId)) throw new OperationError("not-found", `Slide not found: ${surfaceId}`);
+  if (parentId === null) return [];
   const loc = requireElement(deck, parentId);
-  if (loc.slideIndex !== slideIndex) throw new OperationError("invalid-target", `Group ${parentId} is not on slide ${slideId}.`);
+  if (loc.surface.id !== surfaceId) throw new OperationError("invalid-target", `Group ${parentId} is not on slide ${surfaceId}.`);
   if (loc.element.type !== "group") throw new OperationError("invalid-target", `Expected a group: ${parentId}`);
-  return { slideIndex, parentPath: loc.path };
+  return loc.path;
+}
+
+/** Names the elements that changed and what holds them. Every slide can show what is on a layout or a master. */
+function touch(changes: Changes, surface: Surface, elements: readonly string[]): void {
+  if (!isSlide(surface)) changes.scope = "all";
+  changes.slides.push(surface.id);
+  changes.elements.push(...elements);
 }
 
 const clampIndex = (index: number, length: number) => Math.min(index, length);
@@ -244,7 +249,8 @@ export function applyOperation(deck: Deck, op: Operation): ApplyResult {
   ) {
     if (!deck.slides.some((slide) => slide.layout)) return result;
     const loc = locateElement(deck, op.elementId)!;
-    const slide = deck.slides[loc.slideIndex]!;
+    const slide = loc.surface;
+    if (!isSlide(slide)) return result;
     if (
       op.type === "setElementProps" &&
       (!op.props.frame ||
@@ -295,7 +301,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
         changes.scope = "deck";
       } else if (target.kind === "slide") {
         const index = requireSlideIndex(deck, target.slideId);
-        next = updateSlide(deck, index, replace);
+        next = { ...deck, slides: deck.slides.with(index, replace(deck.slides[index]!)) };
         changes.slides.push(target.slideId);
       } else {
         const loc = requireElement(deck, target.elementId);
@@ -307,8 +313,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
           if (!el[key].some((item) => item.id === id)) throw new OperationError("not-found", `Table target not found: ${id}`);
           return { ...el, [key]: el[key].map((item) => (item.id === id ? replace(item) : item)) };
         });
-        changes.slides.push(deck.slides[loc.slideIndex]!.id);
-        changes.elements.push(target.elementId);
+        touch(changes, loc.surface, [target.elementId]);
       }
       return { deck: next, inverse: [{ ...op, metadata: previous ?? null }], changes };
     }
@@ -346,7 +351,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       const slide = deck.slides[index]!;
       changes.slides.push(slide.id);
       return {
-        deck: updateSlide(deck, index, (s) => mergeProps(s, op.props, SLIDE_OPTIONAL)),
+        deck: { ...deck, slides: deck.slides.with(index, mergeProps(slide, op.props, SLIDE_OPTIONAL)) },
         inverse: [{ type: "setSlideProps", slideId: op.slideId, props: previousProps(slide, op.props, SLIDE_OPTIONAL) }],
         changes,
       };
@@ -355,11 +360,10 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       for (const id of elementIds(op.element)) {
         if (locateElement(deck, id)) throw new OperationError("duplicate-id", `Duplicate element ID: ${id}`);
       }
-      const { slideIndex, parentPath } = resolveParent(deck, op.slideId, op.parentId);
-      changes.slides.push(op.slideId);
-      changes.elements.push(...elementIds(op.element));
+      const parentPath = resolveParent(deck, op.slideId, op.parentId);
+      touch(changes, findSurface(deck, op.slideId)!, elementIds(op.element));
       return {
-        deck: updateChildren(deck, slideIndex, parentPath, (list) => {
+        deck: updateChildren(deck, op.slideId, parentPath, (list) => {
           const copy = list.slice();
           copy.splice(clampIndex(op.index, copy.length), 0, op.element);
           return copy;
@@ -371,11 +375,10 @@ function apply(deck: Deck, op: Operation): ApplyResult {
     case "deleteElement": {
       const loc = requireElement(deck, op.elementId);
       const index = loc.path.at(-1)!;
-      const slideId = deck.slides[loc.slideIndex]!.id;
-      changes.slides.push(slideId);
-      changes.elements.push(...elementIds(loc.element));
+      const slideId = loc.surface.id;
+      touch(changes, loc.surface, elementIds(loc.element));
       return {
-        deck: updateChildren(deck, loc.slideIndex, loc.path.slice(0, -1), (list) => list.filter((_, i) => i !== index)),
+        deck: updateChildren(deck, slideId, loc.path.slice(0, -1), (list) => list.filter((_, i) => i !== index)),
         inverse: [{ type: "insertElement", slideId, parentId: loc.parentId, index, element: loc.element }],
         changes,
       };
@@ -386,13 +389,13 @@ function apply(deck: Deck, op: Operation): ApplyResult {
         throw new OperationError("cycle", "Cannot move a group into itself.");
       }
       const oldIndex = loc.path.at(-1)!;
-      const oldSlideId = deck.slides[loc.slideIndex]!.id;
-      const removed = updateChildren(deck, loc.slideIndex, loc.path.slice(0, -1), (list) => list.filter((_, i) => i !== oldIndex));
-      const { slideIndex, parentPath } = resolveParent(removed, op.slideId, op.parentId);
-      changes.slides.push(oldSlideId, op.slideId);
-      changes.elements.push(op.elementId);
+      const oldSlideId = loc.surface.id;
+      const removed = updateChildren(deck, oldSlideId, loc.path.slice(0, -1), (list) => list.filter((_, i) => i !== oldIndex));
+      const parentPath = resolveParent(removed, op.slideId, op.parentId);
+      touch(changes, loc.surface, [op.elementId]);
+      touch(changes, findSurface(deck, op.slideId)!, []);
       return {
-        deck: updateChildren(removed, slideIndex, parentPath, (list) => {
+        deck: updateChildren(removed, op.slideId, parentPath, (list) => {
           const copy = list.slice();
           copy.splice(clampIndex(op.index, copy.length), 0, loc.element);
           return copy;
@@ -433,8 +436,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       const loc = requireElement(deck, op.elementId);
       const element = loc.element;
       if (element.type !== "custom") throw new OperationError("invalid-target", "Specify a custom element.");
-      changes.slides.push(deck.slides[loc.slideIndex]!.id);
-      changes.elements.push(element.id);
+      touch(changes, loc.surface, [element.id]);
       return {
         deck: updateElement(deck, loc, (el) => ({ ...el, data: op.data, dataVersion: op.dataVersion })),
         inverse: [{ type: "setCustomData", elementId: element.id, data: element.data, dataVersion: element.dataVersion }],
@@ -490,8 +492,7 @@ function apply(deck: Deck, op: Operation): ApplyResult {
           };
         }
       }
-      changes.slides.push(deck.slides[loc.slideIndex]!.id);
-      changes.elements.push(op.elementId);
+      touch(changes, loc.surface, [op.elementId]);
       return {
         deck: updateElement(deck, loc, (el) => mergeProps(el, props, optional)),
         inverse: [
@@ -516,8 +517,15 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       )
         ? "deck"
         : "all";
+      const { masters, masterLayouts } = op.props;
+      const props = {
+        ...op.props,
+        // Like the text of setElementProps, so that a later change of the text can be taken back exactly.
+        ...(masters && { masters: masters.map(normalizeSurface) }),
+        ...(masterLayouts && { masterLayouts: masterLayouts.map(normalizeSurface) }),
+      };
       return {
-        deck: mergeProps(deck, op.props, DECK_OPTIONAL),
+        deck: mergeProps(deck, props, DECK_OPTIONAL),
         inverse: [{ type: "setDeckProps", props: previousProps(deck, op.props, DECK_OPTIONAL) }],
         changes,
       };
@@ -587,8 +595,7 @@ function applyTextOperation(deck: Deck, op: TextOperation, changes: Changes): Ap
       break;
     }
   }
-  changes.slides.push(deck.slides[loc.slideIndex]!.id);
-  changes.elements.push(op.elementId);
+  touch(changes, loc.surface, [op.elementId]);
   if (loc.element.type === "shape" && (loc.element.pageNumber || loc.element.dateField))
     inverse = [{ type: "setElementProps", elementId: op.elementId, props: { text: body } }];
   if (op.textSlot) inverse = inverse.map((operation) => ({ ...operation, textSlot: op.textSlot }) as Operation);

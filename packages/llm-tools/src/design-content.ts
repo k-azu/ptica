@@ -42,7 +42,7 @@ const PlaceholderKind = Type.Union(
 
 export const AddDesignContent = object(
   { type: Type.Literal("addDesignContent"), designId, content: Content, placeholder: Type.Optional(PlaceholderKind) },
-  "Add text, shapes, images, SVG, or custom elements to a master or layout using addContent syntax in points. Supply x, y, width, and height. Use placeholder for a placeholder.",
+  "Add text, shapes, images, SVG, or custom elements to a master or layout using addContent syntax in points. Supply x, y, width, and height. Use placeholder for a placeholder, whose text is the prompt that slides show while it is empty.",
 );
 export const UpdateDesignContent = object(
   { ...UpdateContent.properties, type: Type.Literal("updateDesignContent"), designId },

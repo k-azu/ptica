@@ -3,12 +3,12 @@
 import {
   changeTableAxis,
   type Deck,
-  isElementVisible,
   lineConnectionSites,
   locateElement,
   resetConnectorRoute,
   type SlideElement,
   sameJson,
+  shownElements,
   slideSpace,
   type TableElement,
   type TextLink,
@@ -20,7 +20,7 @@ import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { connectionStart, groupFrames } from "./canvas-overlay.ts";
 import type { ConnectionSiteMark } from "./canvas-preview.ts";
-import { openGroups, withElement } from "./canvas-state.ts";
+import { openGroups, shownSurface, withElement } from "./canvas-state.ts";
 import { valueText } from "./drag-value.ts";
 import { Refusal, requireFreeChildren, transactionError } from "./failure.ts";
 import { DRAG_LABELS } from "./labels.ts";
@@ -409,7 +409,7 @@ export class CanvasPointer {
     const link = (e.ctrlKey || e.metaKey) && drawnLink(e.target);
     if (link) this.#link = { to: link, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
     if (!id) {
-      if (!this._h.editor.deck.slides.length) return;
+      if (this._h.model.slideId === null) return;
       e.preventDefault();
       const original = this._h.model.elements.ids;
       // Beside the group that the person is in, a press goes back to the group.
@@ -496,11 +496,13 @@ export class CanvasPointer {
         cy = Math.abs(point.y - marquee.start.y);
       if (Math.hypot(cx, cy) * zoom < DRAG_THRESHOLD) return;
       const scale = this._h.emuPerPx();
-      const ids = this._h.editor.deck.slides[this._h.model.slideIndex]!.elements.filter((el) => {
-        if (!isElementVisible(this._h.editor.deck, el)) return false;
-        const b = visualBounds(el);
-        return b.x >= x * scale && b.y >= y * scale && b.x + b.cx <= (x + cx) * scale && b.y + b.cy <= (y + cy) * scale;
-      }).map((el) => el.id);
+      const { deck } = this._h.editor;
+      const ids = shownElements(deck, shownSurface(this._h.model, deck)!)
+        .filter((el) => {
+          const b = visualBounds(el);
+          return b.x >= x * scale && b.y >= y * scale && b.x + b.cx <= (x + cx) * scale && b.y + b.cy <= (y + cy) * scale;
+        })
+        .map((el) => el.id);
       this._h.select([...new Set([...marquee.initial, ...ids])]);
       const layer = this._h.marqueeLayer.getBoundingClientRect();
       this._h.preview.marquee({
@@ -563,7 +565,7 @@ export class CanvasPointer {
   /** Draws the slide from a document of a preview, as the drawing shows it. */
   private _draw(document: Deck): Deck {
     const deck = this._h.editor.drawingDeck(document);
-    this._h.preview.draw(deck, deck.slides[this._h.model.slideIndex]!);
+    this._h.preview.draw(deck, shownSurface(this._h.model, deck)!);
     return deck;
   }
 
@@ -596,11 +598,12 @@ export class CanvasPointer {
     const connected = line.connections?.[end];
     const marks: ConnectionSiteMark[] = [];
     const nearby = new Set(
-      deck.slides[this._h.model.slideIndex]!.elements.filter((el) => {
-        if (!isElementVisible(document, el)) return false;
-        const b = visualBounds(el);
-        return point.x >= b.x - margin && point.x <= b.x + b.cx + margin && point.y >= b.y - margin && point.y <= b.y + b.cy + margin;
-      }).map((el) => el.id),
+      shownElements(deck, shownSurface(this._h.model, deck)!)
+        .filter((el) => {
+          const b = visualBounds(el);
+          return point.x >= b.x - margin && point.x <= b.x + b.cx + margin && point.y >= b.y - margin && point.y <= b.y + b.cy + margin;
+        })
+        .map((el) => el.id),
     );
     for (const site of lineConnectionSites(deck, line.id)) {
       if (!nearby.has(site.elementId) && connected?.elementId !== site.elementId) continue;
@@ -653,7 +656,6 @@ export class CanvasPointer {
         drag.nodes = undefined;
         this._draw(preview.base);
       }
-      const { slideIndex } = this._h.model;
       const frame = (deck: Deck) => locateElement(deck, preview.elementIds[0]!)!.element.frame;
       const from = frame(preview.base),
         to = frame(preview.deck);
@@ -664,8 +666,8 @@ export class CanvasPointer {
       // that takes compositing alone, and no layout or paint of the slide. Draw the slide when a line follows, or
       // anything else changes with them.
       drag.composited &&= onlyMoved(
-        preview.base.slides[slideIndex]!.elements,
-        preview.deck.slides[slideIndex]!.elements,
+        shownSurface(this._h.model, preview.base)!.elements,
+        shownSurface(this._h.model, preview.deck)!.elements,
         new Set(preview.elementIds),
         step,
       );
@@ -863,7 +865,7 @@ export class CanvasPointer {
       this._h.startCropping(id);
       return;
     }
-    if (element?.placeholder?.kind === "picture" && !this._h.options.designMode) {
+    if (element?.placeholder?.kind === "picture" && !this._h.model.design) {
       this._h.chooseImage(id);
       return;
     }
