@@ -426,7 +426,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   await frame.getByLabel("表示倍率", { exact: true }).selectOption("1.5");
   await frame.locator('.pg-canvas [data-element-id="rename-shape"]').first().click();
   await showNotes();
-  await frame.getByLabel("発表者ノート本文").fill("名前変更前の未保存の編集");
+  await frame.getByRole("textbox", { name: "ノート", exact: true }).fill("名前変更前の未保存の編集");
   await unsaved(source);
   await shownUnsaved();
   await rename(source, target);
@@ -449,9 +449,9 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   assert.deepEqual(await savedNotes(target), ["", "名前変更前の未保存の編集"], "改名の前に未保存の編集を保存する");
   await saved(target, "The renamed document is saved");
   await showNotes();
-  assert.equal(await frame.getByLabel("発表者ノート本文").inputValue(), "名前変更前の未保存の編集");
+  assert.equal(await frame.getByRole("textbox", { name: "ノート", exact: true }).inputValue(), "名前変更前の未保存の編集");
   await showNotes();
-  await frame.getByLabel("発表者ノート本文").fill("保存後の追加編集");
+  await frame.getByRole("textbox", { name: "ノート", exact: true }).fill("保存後の追加編集");
   await unsaved(target);
   const nextName = `${newName}-再改名`;
   const nextPath = vscode.Uri.joinPath(root, "slides", `${nextName}.ptica`);
@@ -462,7 +462,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   assert.deepEqual(await place(), left, "A second rename keeps the place too");
   // Undo back to the saved version shows the document as saved in VS Code too.
   await showNotes();
-  await frame.getByLabel("発表者ノート本文").fill("改名後の編集");
+  await frame.getByRole("textbox", { name: "ノート", exact: true }).fill("改名後の編集");
   await unsaved(nextPath);
   await shownUnsaved();
   await frame.locator(".pg-canvas").focus();
@@ -509,7 +509,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   // document stays as it was. A save that reports a change on disk names Save As as the way to keep the edits.
   await vscode.workspace.getConfiguration("files").update("simpleDialog.enable", true, vscode.ConfigurationTarget.Workspace);
   await showNotes();
-  await frame.getByLabel("発表者ノート本文").fill("別名で保存する編集");
+  await frame.getByRole("textbox", { name: "ノート", exact: true }).fill("別名で保存する編集");
   await unsaved(nextPath);
   await shownUnsaved();
   const beforeSaveAs = new Uint8Array(await vscode.workspace.fs.readFile(nextPath));
@@ -660,7 +660,7 @@ export async function run(): Promise<void> {
       );
       if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible())) await frame.locator(".pg-panel-toggle").click();
       await frame.getByRole("tab", { name: "ノート", exact: true }).click();
-      await frame.getByLabel("発表者ノート本文").fill(`禁則設定: ${String(strict)}`);
+      await frame.getByRole("textbox", { name: "ノート", exact: true }).fill(`禁則設定: ${String(strict)}`);
       await untilEqual(() => parseDeck(doc.getText()).slides[0]!.notes, `禁則設定: ${String(strict)}`, "Typed notes reach the document");
       assert.ok(await doc.save());
       const saved = loadDocument(await vscode.workspace.fs.readFile(uri)).deck;
@@ -1548,7 +1548,7 @@ export async function run(): Promise<void> {
     if (!(await view.getByRole("tab", { name: "ノート", exact: true }).isVisible())) await view.locator(".pg-panel-toggle").click();
     await view.getByRole("tab", { name: "ノート", exact: true }).click();
     const typedReloads = doc.reloads;
-    await view.getByLabel("発表者ノート本文").fill("Typed before the change on disk");
+    await view.getByRole("textbox", { name: "ノート", exact: true }).fill("Typed before the change on disk");
     const afterTyping = parseDeck(valid);
     afterTyping.slides[0]!.notes = "Changed on disk after typing";
     await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(afterTyping, loadDocument(disk).images));

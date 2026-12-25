@@ -421,7 +421,7 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
     next.setAttribute("aria-label", "次のスライド");
     notes.tabIndex = 0;
     notes.setAttribute("role", "region");
-    notes.setAttribute("aria-label", "発表者ノート");
+    notes.setAttribute("aria-label", "ノート");
     let size = 18;
     const heading = el("div", "pg-presenter-notes-heading");
     heading.append(el("h2", "", "ノート"));

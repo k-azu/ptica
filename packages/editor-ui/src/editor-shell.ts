@@ -247,12 +247,12 @@ export class EditorShell {
     this.dock.append(this.toolbar);
     this.workspace.append(this.dock);
     this.inspector = el("aside", "pg-inspector");
-    this.inspector.setAttribute("aria-label", "編集パネル");
+    this.inspector.setAttribute("aria-label", "右のパネル");
     this.inspector.id = `pg-inspector-${crypto.randomUUID()}`;
     this.#panelToggle.setAttribute("aria-controls", this.inspector.id);
     const tabs = el("div", "pg-tabs");
     tabs.setAttribute("role", "tablist");
-    tabs.setAttribute("aria-label", "編集パネルの切替");
+    tabs.setAttribute("aria-label", "右のパネルのタブ");
     this.design = el("div", "pg-tab-panel pg-design");
     this.notes = el("div", "pg-tab-panel pg-notes");
     this.assistant = el("div", "pg-tab-panel pg-aside");

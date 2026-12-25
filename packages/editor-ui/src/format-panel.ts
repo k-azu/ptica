@@ -170,8 +170,6 @@ export class FormatPanel {
     this._doc = host.canvas.view.layout.surface.ownerDocument;
     this.element = this._doc.createElement("div");
     this.element.className = "pg-properties";
-    this.element.setAttribute("role", "region");
-    this.element.setAttribute("aria-label", "選択要素の書式");
     this.notes = new NotesPanel(host.shell.notes, (slideId, notes) => this._writeNotes(slideId, notes));
     this._inspectorParts = host.options.inspector ?? {};
     this.scopeBar = new InspectorScopeBar(this._doc, (item) => {

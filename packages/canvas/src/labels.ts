@@ -45,7 +45,7 @@ export function handleLabels(translate: (text: string) => string): HandleLabels 
     tableBand: (axis, index) => translate(`${index + 1}${axis === "row" ? "行" : "列"}目を選ぶ`),
     addToTable: (axis) => translate(axis === "row" ? "ここに行を足す" : "ここに列を足す"),
     handle: (handle, several) => translate(handleName(handle, several)),
-    adjustment: (index) => translate(`図形の調整 ${index + 1}`),
+    adjustment: (index) => translate(`形を変えるハンドル ${index + 1}`),
     point(kind, number) {
       const [name, title] = {
         point: [`点 ${number}`, "ドラッグで動かす。Delete で消す"],

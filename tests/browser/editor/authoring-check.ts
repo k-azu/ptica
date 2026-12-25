@@ -14,6 +14,7 @@ import {
   pressOnSlide,
   setColorOpacity,
   setEditorProperty,
+  settled,
 } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -142,7 +143,8 @@ test("authoring-check", async ({ context }) => {
   if (free.type === "shape") assert.equal(free.connections?.end, undefined);
   await click("元に戻す");
   await page.getByRole("tab", { name: "ノート", exact: true }).click();
-  await setEditorProperty(page, "発表者ノート本文", "説明 & <確認>\n2行目");
+  await page.getByRole("textbox", { name: "ノート", exact: true }).fill("説明 & <確認>\n2行目");
+  await settled(page);
   assert.equal((await deck()).slides[layoutIndex]!.notes, "説明 & <確認>\n2行目");
   await click("発表");
   const presentation = page.getByRole("dialog", { name: "スライド発表", exact: true });

@@ -258,10 +258,10 @@ test("ui-check", async ({ context }) => {
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual((await state()).deck, before.deck);
   await page.getByRole("tab", { name: "ノート", exact: true }).click();
-  await page.getByLabel("発表者ノート本文").fill("ノートの変更を保持");
+  await page.getByRole("textbox", { name: "ノート", exact: true }).fill("ノートの変更を保持");
   await page.getByRole("tab", { name: "デザイン", exact: true }).click();
   await page.getByRole("tab", { name: "ノート", exact: true }).click();
-  assert.equal(await page.getByLabel("発表者ノート本文").inputValue(), "ノートの変更を保持");
+  assert.equal(await page.getByRole("textbox", { name: "ノート", exact: true }).inputValue(), "ノートの変更を保持");
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual((await state()).deck, before.deck);
   await page.getByRole("tab", { name: "デザイン", exact: true }).click();
@@ -619,7 +619,7 @@ test("the notes fill the panel under the number of their slide, and long ones sc
   await page.goto(serverURL("playground"));
   await page.getByRole("tab", { name: "ノート", exact: true }).click();
   const panel = page.getByRole("tabpanel", { name: "ノート", exact: true });
-  const notes = page.getByRole("textbox", { name: "発表者ノート本文", exact: true });
+  const notes = page.getByRole("textbox", { name: "ノート", exact: true });
   const fits = async () => {
     const panelBox = (await panel.boundingBox())!;
     const inputBox = (await notes.boundingBox())!;

@@ -83,7 +83,7 @@ export async function checkConcurrentEdits(root: vscode.Uri, browser: Browser): 
   const notes = "Typed into the notes";
   if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible())) await frame.locator(".pg-panel-toggle").click();
   await frame.getByRole("tab", { name: "ノート", exact: true }).click();
-  await frame.getByLabel("発表者ノート本文").click();
+  await frame.getByRole("textbox", { name: "ノート", exact: true }).click();
   await during(() => keyboard.type(notes, { delay: 12 }));
   await untilEqual(() => doc.deck.slides[0]!.notes, notes, "every character of the notes reaches the document");
 

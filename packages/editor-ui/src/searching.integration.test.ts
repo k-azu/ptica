@@ -27,7 +27,7 @@ afterEach(() => {
 
 const field = <T extends HTMLElement = HTMLInputElement>(label: string) => root.querySelector<T>(`[aria-label="${label}"]`)!;
 const query = () => field("検索する文字");
-const notes = () => field<HTMLTextAreaElement>("発表者ノート本文");
+const notes = () => field<HTMLTextAreaElement>("ノート");
 const bubble = () => !root.querySelector<HTMLElement>(".pg-bubble")!.hidden;
 const open = () => !ui.canvas.find.panel.hidden;
 const press = (key: string, init: KeyboardEventInit = {}) => {

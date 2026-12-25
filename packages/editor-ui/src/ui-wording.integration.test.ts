@@ -123,3 +123,19 @@ it("throws an English error with a code when a host reads a field that holds no 
   fields.number("size", "大きさ", undefined);
   expect(() => fields.stored("size")).toThrow(new OperationError("invalid-number", "The field size holds no number."));
 });
+
+it("calls a place the same for a screen reader as on the screen", () => {
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s", [createShape("round", "roundRect", createFrame(1000000, 1000000, 3000000, 1000000))]));
+  const root = document.body.appendChild(document.createElement("div"));
+  const ui = new StandardEditor(root, { deck });
+  editors.push(ui);
+  ui.canvas.select(["round"]);
+  const names = (selector: string) => [...root.querySelectorAll(selector)].map((node) => node.getAttribute("aria-label"));
+  expect(names(".pg-inspector")).toEqual(["右のパネル"]);
+  expect(names(".pg-panel-toggle")[0]).toContain("右のパネル");
+  // The tab names what is in it, and nothing inside takes a second name.
+  expect(names('.pg-design :is([role="region"], section[aria-label])')).toEqual([]);
+  expect(names(".pg-notes textarea")).toEqual(["ノート"]);
+  expect(names('[data-handle^="adjust"]')).toEqual(["形を変えるハンドル 1"]);
+});
