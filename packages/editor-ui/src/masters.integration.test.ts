@@ -60,9 +60,7 @@ function setupImport() {
   const source = createDeck();
   source.masters![0]!.name = "外部デザイン";
   const root = setup({
-    save() {},
-    open() {},
-    exportPptx() {},
+    owner: "application",
     loadDocumentSource: async () => ({ deck: source, images: {} }),
   });
   const before = ui.canvas.editor.deck;
@@ -118,7 +116,7 @@ it("画像が欠落した原本は一部だけ取り込まず、原本編集に�
   const source = createDeck();
   source.assets = [{ id: "image", kind: "image", uri: "asset:image", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 }];
   source.masters![0]!.elements.push(createImage("logo", "image", createFrame(0, 0, 100, 100)));
-  const root = setup({ save() {}, open() {}, exportPptx() {}, loadDocumentSource: async () => ({ deck: source, images: {} }) });
+  const root = setup({ owner: "application" as const, loadDocumentSource: async () => ({ deck: source, images: {} }) });
   const before = ui.canvas.editor.deck;
   button(root, "マスター編集").click();
   button(root, "別のファイルから取り込む").click();
@@ -136,7 +134,7 @@ it("寸法違い・マスターなし・読み込み中のキャンセルでは�
   const data = { deck: createDeck(), images: {} };
   data.deck.slideSize.cx++;
   const load = vi.fn(async () => data);
-  const root = setup({ save() {}, open() {}, exportPptx() {}, loadDocumentSource: load });
+  const root = setup({ owner: "application" as const, loadDocumentSource: load });
   const before = ui.canvas.editor.deck;
   button(root, "マスター編集").click();
   button(root, "別のファイルから取り込む").click();

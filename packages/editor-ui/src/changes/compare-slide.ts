@@ -1,6 +1,7 @@
 // One slide of a comparison in the whole view. It zooms and pans, and switches between the slide as it was and as it is
 // now without moving.
-import { CanvasZoom } from "@ptica/canvas";
+import { type CanvasFit, CanvasZoom, KeyTable } from "@ptica/canvas";
+import { tooltip } from "../icon-controls.ts";
 import { clampZoom, MAX_ZOOM, ZoomControl, zoomForKey } from "../zoom-control.ts";
 
 interface Size {
@@ -20,6 +21,13 @@ export const FIT_MARGIN = 24;
 const CHANGE_MARGIN = 48;
 /** The class that marks an element that the change added or changed on a drawn slide. */
 export const CHANGED_CLASS = "pg-compare-changed";
+
+export const compareSlideKeys = new KeyTable({
+  previous: [{ key: "ArrowLeft", shift: "any" }],
+  next: [{ key: "ArrowRight", shift: "any" }],
+  side: [{ key: " ", shift: "any" }],
+  close: [{ key: "Escape", shift: "any" }],
+});
 
 /** The zoom that shows `content` whole in `view` with `margin` on every side. Empty content takes the largest zoom. */
 export function fitZoom(view: Size, content: Size, margin: number): number {
@@ -78,8 +86,7 @@ export interface CompareSlideState {
   /** The ID of the entry that is shown. */
   entry: string;
   side: CompareSide;
-  /** "fit" follows the size of the view. */
-  zoom: number | "fit";
+  zoom: number | CanvasFit;
   scrollLeft: number;
   scrollTop: number;
 }
@@ -98,6 +105,8 @@ interface CompareSlideOptions {
   shown(entry: string): void;
   /** The change rows of a slide, which the view shows open below it whichever side it shows. */
   rows(entry: string): HTMLElement | undefined;
+  /** A button that opens the key list, for the end of the footer. */
+  keyListButton(): HTMLElement;
 }
 
 interface Layer {
@@ -129,7 +138,7 @@ export class CompareSlide {
   #entry: string;
   #side: CompareSide;
   #zoom = 1;
-  #fit = true;
+  #fit: CanvasFit | null = "fit";
   #pan: { id: number; x: number; y: number; left: number; top: number } | undefined;
 
   constructor(parent: HTMLElement, options: CompareSlideOptions, initial: CompareSlideState) {
@@ -137,22 +146,24 @@ export class CompareSlide {
     this.#doc = doc;
     this.#options = options;
     this.element = this.#el("div", "pg-compare-one");
-    const back = this.#button(`‹ ${options.title}`, "一覧に戻る (Esc)", () => options.close(), `「${options.title}」の一覧に戻る`);
+    const tip = (name: string, ...of: Parameters<typeof compareSlideKeys.presses>) =>
+      tooltip(doc, name, compareSlideKeys.presses(...of)[0]);
+    const back = this.#button(`‹ ${options.title}`, tip("一覧に戻る", "close"), () => options.close(), `「${options.title}」の一覧に戻る`);
     back.classList.add("pg-compare-back");
     const separator = this.#el("span", "pg-compare-muted");
     separator.textContent = "›";
     separator.setAttribute("aria-hidden", "true");
     this.#title = this.#el("h3", "");
     this.#position = this.#el("span", "pg-compare-position");
-    this.#previous = this.#button("‹", "前のスライド (←)", () => this.move(-1), "前のスライド");
-    this.#next = this.#button("›", "次のスライド (→)", () => this.move(1), "次のスライド");
+    this.#previous = this.#button("‹", tip("前のスライド", "previous"), () => this.move(-1), "前のスライド");
+    this.#next = this.#button("›", tip("次のスライド", "next"), () => this.move(1), "次のスライド");
     const moves = this.#el("div", "pg-compare-moves");
     moves.append(this.#position, this.#previous, this.#next);
     const sides = this.#el("div", "pg-compare-sides");
     sides.setAttribute("role", "group");
     sides.setAttribute("aria-label", "表示する版");
     for (const side of ["before", "now"] as const) {
-      const button = this.#button(SIDE_LABELS[side], "変更前と変更後を切り替え (Space)", () => this.setSide(side));
+      const button = this.#button(SIDE_LABELS[side], tip("変更前と変更後を切り替え", "side"), () => this.setSide(side));
       this.#sideButtons.set(side, button);
       sides.append(button);
     }
@@ -170,7 +181,7 @@ export class CompareSlide {
     this.#toChanges = this.#button("変更箇所へ", "変更した要素が収まるように拡大", () => this.zoomToChanges());
     this.#zoomControl = new ZoomControl(doc, (zoom) => this.setZoom(zoom));
     const end = this.#el("div", "pg-footer-end");
-    end.append(this.#toChanges, this.#zoomControl.element);
+    end.append(this.#toChanges, this.#zoomControl.element, options.keyListButton());
     footer.append(this.#footerPosition, end);
     this.element.append(this.#viewport, this.#rows, footer);
     parent.append(this.element);
@@ -198,8 +209,8 @@ export class CompareSlide {
     this.#resize?.observe(this.#viewport);
     this.#entry = options.slides.some((slide) => slide.id === initial.entry) ? initial.entry : options.slides[0]!.id;
     this.#side = initial.side;
-    this.#fit = initial.zoom === "fit";
-    if (initial.zoom !== "fit") this.#zoom = clampZoom(initial.zoom);
+    this.#fit = typeof initial.zoom === "number" ? null : initial.zoom;
+    if (typeof initial.zoom === "number") this.#zoom = clampZoom(initial.zoom);
     this.#show();
     this.#viewport.scrollLeft = initial.scrollLeft;
     this.#viewport.scrollTop = initial.scrollTop;
@@ -209,7 +220,7 @@ export class CompareSlide {
     return {
       entry: this.#entry,
       side: this.#side,
-      zoom: this.#fit ? "fit" : this.#zoom,
+      zoom: this.#fit ?? this.#zoom,
       scrollLeft: this.#viewport.scrollLeft,
       scrollTop: this.#viewport.scrollTop,
     };
@@ -234,12 +245,12 @@ export class CompareSlide {
     this.#layout();
   }
 
-  setZoom(zoom: number | "fit"): void {
-    if (zoom !== "fit") {
+  setZoom(zoom: number | CanvasFit): void {
+    if (typeof zoom === "number") {
       this.#zoomAt(zoom, this.#center());
       return;
     }
-    this.#fit = true;
+    this.#fit = zoom;
     this.#layout();
   }
 
@@ -247,7 +258,7 @@ export class CompareSlide {
   zoomToChanges(): void {
     const bounds = this.#changedBounds();
     if (!bounds) return;
-    this.#fit = false;
+    this.#fit = null;
     this.#zoom = fitZoom(this.#viewSize(), bounds, CHANGE_MARGIN);
     this.#layout();
     const page = this.#page.getBoundingClientRect(),
@@ -258,18 +269,19 @@ export class CompareSlide {
 
   /** Handles a key of the view. Returns whether the key was used. */
   keydown(event: KeyboardEvent): boolean {
-    if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
-    if (event.key === "Escape") {
+    if (event.isComposing) return false;
+    const key = compareSlideKeys.find(event);
+    if (key === "close") {
       this.#options.close();
       return true;
     }
     const target = event.target as Element | null;
     if (target?.closest?.("select, input, textarea")) return false;
-    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-      this.move(event.key === "ArrowLeft" ? -1 : 1);
+    if (key === "previous" || key === "next") {
+      this.move(key === "previous" ? -1 : 1);
       return true;
     }
-    if (event.key === " ") {
+    if (key === "side") {
       // Space presses a focused button.
       if (target?.closest?.("button")) return false;
       this.setSide(this.#side === "before" ? "now" : "before");
@@ -339,9 +351,12 @@ export class CompareSlide {
 
   #layout(): void {
     const size = this.#layers.get(this.#side)!.size;
-    if (this.#fit) this.#zoom = fitZoom(this.#viewSize(), size, FIT_MARGIN);
-    // A fitted slide never scrolls. Hiding the scroll bars also keeps them from changing the size that the fit uses.
-    this.#viewport.toggleAttribute("data-fit", this.#fit);
+    // Whole, a slide never scrolls. Hiding the scroll bars also keeps them from changing the size that the fit uses.
+    // Fitted to its width, it is mostly taller than the view, so the room of the scroll bar stays reserved.
+    if (this.#fit) this.#viewport.dataset.fit = this.#fit;
+    else delete this.#viewport.dataset.fit;
+    if (this.#fit === "fit") this.#zoom = fitZoom(this.#viewSize(), size, FIT_MARGIN);
+    else if (this.#fit === "fit-width") this.#zoom = clampZoom((this.#viewSize().width - 2 * FIT_MARGIN) / size.width);
     this.#page.style.width = `${size.width * this.#zoom}px`;
     this.#page.style.height = `${size.height * this.#zoom}px`;
     for (const layer of this.#layers.values()) scaleSlide(layer.element, layer.slide, layer.size, this.#zoom);
@@ -352,7 +367,7 @@ export class CompareSlide {
   #zoomAt(zoom: number, point: { x: number; y: number }): void {
     const before = this.#page.getBoundingClientRect(),
       old = this.#zoom;
-    this.#fit = false;
+    this.#fit = null;
     this.#zoom = clampZoom(zoom);
     this.#layout();
     const after = this.#page.getBoundingClientRect(),

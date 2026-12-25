@@ -15,7 +15,7 @@ import {
   type Operation,
 } from "@ptica/extension-office/model";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { connectView, ExtensionHost } from "../../../tests/fixtures/extension-host.ts";
+import { connectView, ExtensionHost, settle } from "../../../tests/fixtures/extension-host.ts";
 import { snapshot } from "./open-documents.ts";
 
 const box = (id: string, text: string, y = 0) =>
@@ -35,13 +35,11 @@ const moveTo = (elementId: string, x: number): Operation => ({
 
 const host = new ExtensionHost();
 
-/** Lets every message on its way arrive, every reply come back and a view that waits for the person look again. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
 const shape = (id: string) => document.querySelector<HTMLElement>(`.pg-canvas .cx-element[data-element-id="${id}"]`)!;
 /** The text that the view draws, without the zero-width space that keeps an empty line's height. */
 const shown = (id: string) => shape(id)?.querySelector(".cx-text")?.textContent?.replaceAll("\u200b", "");
 const editable = () => document.querySelector<HTMLElement>('.pg-canvas [contenteditable="true"]');
-const errors = () => document.querySelector("#error span")?.textContent ?? "";
+const errors = () => document.querySelector(".pg-notice-error .pg-notice-text")?.textContent ?? "";
 const pointer = (type: string, target: Element, x: number) =>
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: 10 }));
 /** Starts editing the text of a shape, with the caret at its end. */
@@ -65,7 +63,6 @@ function compose(data: string): void {
 // times that under the concurrent load of a full check.
 beforeAll(async () => {
   connectView(host);
-  document.body.dataset.layout = "canvas";
   document.body.innerHTML = '<div id="app"></div><div id="error"></div>';
   await host.open(deck());
   await import("./webview.ts");
@@ -78,6 +75,8 @@ beforeEach(async () => {
   await host.open(deck());
   host.post({ kind: "state", state: snapshot(host.model, host.panel, true) });
   await settle();
+  // An undo can have left the view on the other slide.
+  document.querySelector<HTMLElement>(".pg-thumb")!.click();
   expect([shown("a"), shown("b")]).toEqual(["Hello", "Other"]);
   host.requests.length = 0;
 });
@@ -164,6 +163,30 @@ it("makes one undo step of typing, and undoes only the typing after another chan
   await settle();
   expect([host.text("a"), host.text("b")]).toEqual(["Helloab", "By the agent"]);
   expect(shown("a")).toBe("Helloab");
+});
+
+it("goes to the slide that an undo of the host changed, and stays while an agent changes another slide", async () => {
+  const position = () => document.querySelector(".pg-slide-position")!.textContent;
+  const selected = () => [...document.querySelectorAll<HTMLElement>(".pg-selection")].map((node) => node.dataset.elementId);
+  await host.commit([setText("c", "By the agent")]);
+  await settle();
+  expect(position()).toBe("1 / 2");
+  host.edits[--host.done]!.undo();
+  await settle();
+  expect([position(), shown("c"), selected()]).toEqual(["2 / 2", "Second", ["c"]]);
+});
+
+it("says what an export of a command could not reproduce, and goes to its slide", async () => {
+  const lost = { severity: "warning", code: "custom-rasterized", message: "", path: ["slides", 1, "elements", 0] };
+  host.post({ kind: "exported", made: { deck: host.session.editor.deck, diagnostics: [lost] } });
+  await settle();
+  expect(document.querySelector(".pg-notice-text")!.textContent).toBe("PowerPoint を書き出しました。再現できなかったもの 1 件");
+  document.querySelector<HTMLElement>(".pg-notice-action")!.click();
+  document.querySelector<HTMLElement>("button.pg-export-loss")!.click();
+  expect(document.querySelector(".pg-slide-position")!.textContent).toBe("2 / 2");
+  host.post({ kind: "exported", made: { format: "KPI JSON" } });
+  await settle();
+  expect(document.querySelector(".pg-notice-text")!.textContent).toBe("KPI JSON を書き出しました");
 });
 
 it("holds a change until a drag ends, and then has the drag and the change", async () => {

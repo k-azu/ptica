@@ -70,7 +70,7 @@ function japaneseMessages(source: string): string[] {
 it("finds the coded errors whose arguments hold Japanese, and not the English ones", () => {
   const japanese = 'throw new OperationError("a", text("画像", id)); throw new Refusal("b", "一致しません"); new TextRangeError(\n"カ");';
   expect(japaneseMessages(japanese)).toHaveLength(3);
-  expect(japaneseMessages('throw new OperationError("a", text("Image", id)); setStatus("数値を入力してください");')).toEqual([]);
+  expect(japaneseMessages('throw new OperationError("a", text("Image", id)); showMessage("数値を入力してください");')).toEqual([]);
 });
 
 it("throws coded errors with English messages from the packages", () => {

@@ -1,9 +1,9 @@
 // Why the canvas did not do what was asked, when the content or the state does not allow it. Where a person's action
-// meets a refusal, the canvas shows its reason on the status line in the words of the editor UI. A host that called a
+// meets a refusal, the canvas tells its reason in the words of the editor UI. A host that called a
 // method branches on its code, the reason. Its message is English, for that host and for logs.
 import { OperationError } from "@ptica/core/app-api";
 
-/** The status line text of each reason, in the Japanese of the editor UI. */
+/** What the canvas says for each reason, in the Japanese of the editor UI. */
 const REASONS = {
   "needs-slide": "この操作にはスライドが必要です",
   "select-elements": "コピーする要素を選んでください",
@@ -32,13 +32,13 @@ export class Refusal extends OperationError {
   }
 }
 
-/** The status line text of a reason. */
+/** What the canvas says for a reason. */
 export function refusalText(reason: RefusalReason): string {
   return REASONS[reason];
 }
 
-/** The status line text of a failure: the reason of a refusal, or else the message of the error. */
-export function statusText(error: unknown): string {
+/** What the canvas says for a failure: the reason of a refusal, or else the message of the error. */
+export function failureText(error: unknown): string {
   if (error instanceof Refusal) return REASONS[error.code];
   return error instanceof Error ? error.message : String(error);
 }

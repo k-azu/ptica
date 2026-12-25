@@ -307,7 +307,7 @@ export function tableActions(canvas: SlideCanvas, table: TableElement): BubbleAc
       try {
         canvas.execute(run(own), label);
       } catch (error) {
-        canvas.setStatus((error as Error).message, true);
+        canvas.showMessage((error as Error).message, "error");
       }
     },
   });

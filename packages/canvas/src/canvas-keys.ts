@@ -1,5 +1,5 @@
 // Keys on the canvas, handled in one order: a pointer gesture, then a mode, then the format brush, then find and
-// format copying, then the editing shortcuts. One Escape ends only the innermost state.
+// format copying, then Space to pan, then the editing shortcuts. One Escape ends only the innermost state.
 //
 // handleStateKey runs the steps up to the shortcuts and handleShortcut the shortcuts; a host calls them for keys
 // pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so two
@@ -11,7 +11,7 @@ import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleCanvasShortcut, type ShortcutHost } from "./canvas-shortcuts.ts";
-import { shortcutOf } from "./shortcut-keys.ts";
+import { type CanvasKeyName, canvasKeys } from "./key-table.ts";
 
 /** What the keys use of the canvas. */
 type KeyHost = ShortcutHost &
@@ -38,14 +38,16 @@ type KeyHost = ShortcutHost &
     | "openObjectMenu"
     | "keyDownPlugins"
     | "selectedTable"
+    | "holdToPan"
   >;
 
 /** The result of a step: true when it took the key, undefined to pass it on. */
 type Step = (e: KeyboardEvent) => true | undefined;
 
 const target = (e: KeyboardEvent) => e.target as Element | null;
+const isEscape = (e: KeyboardEvent) => canvasKeys.find(e) === "escape";
 /** The shortcuts that edit the selection in place: during drawing they belong to the tool. */
-const DRAWING_KEYS = new Set(["Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+const DRAWING_KEYS = new Set<CanvasKeyName | undefined>(["delete", "nudge"]);
 /** A move, a resize or a marquee: Escape cancels it, and plugins get no keys while it lasts. A drag over table cells does neither. */
 const takesKeys = (gesture: CanvasGesture | null) => gesture !== null && gesture !== "cells";
 const taken = (e: KeyboardEvent): true => {
@@ -70,6 +72,7 @@ export class CanvasKeys {
       (e) => this.#brush(e),
       (e) => this.#findAndFormat(e),
       (e) => this.#field(e),
+      (e) => this.#pan(e),
     ];
   }
 
@@ -95,13 +98,14 @@ export class CanvasKeys {
   /** Capture phase on the slide: Tab moves between table cells, also out of the text of a cell. */
   readonly onCellKeyDown = (e: KeyboardEvent): void => {
     const h = this.#h;
-    if (e.isComposing || e.keyCode === 229 || !h.editable() || e.key !== "Tab") return;
+    const shortcut = canvasKeys.find(e);
+    if (e.isComposing || e.keyCode === 229 || !h.editable() || (shortcut !== "nextCell" && shortcut !== "previousCell")) return;
     const selected = h.selectedTable();
     if (!selected) return;
     taken(e);
     const cells = selected.table.cells.toSorted((a, b) => a.row - b.row || a.column - b.column);
     const index = cells.findIndex((c) => c.id === (h.editing?.cellId ?? h.model.cells!.focus));
-    const next = cells[index + (e.shiftKey ? -1 : 1)];
+    const next = cells[index + (shortcut === "previousCell" ? -1 : 1)];
     h.batch(() => {
       h.exitMode("text");
       if (next) h.startEditing(selected.table.id, { cellId: next.id });
@@ -126,25 +130,24 @@ export class CanvasKeys {
   handleShortcut(e: KeyboardEvent): boolean {
     const h = this.#h;
     if (h.disposed) return false;
-    const mod = e.ctrlKey || e.metaKey;
-    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const shortcut = canvasKeys.find(e);
     // A drawing tool has these keys. The selection shows no handles then, so they would edit what the person cannot see.
-    if (h.model.mode.kind === "draw" && DRAWING_KEYS.has(key)) return false;
+    if (h.model.mode.kind === "draw" && DRAWING_KEYS.has(shortcut)) return false;
     const node = target(e)?.closest?.<HTMLElement>("[data-handle]");
     const handle = node ? parseHandle(node.dataset.handle!) : undefined;
-    if (node && handle?.kind === "adjust" && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key) && !mod && !e.altKey) {
+    if (node && handle?.kind === "adjust" && shortcut === "nudge") {
       taken(e);
-      this.#adjustByKey(node.dataset.elementId!, handle.index, key, e.shiftKey ? 10 : 1);
+      this.#adjustByKey(node.dataset.elementId!, handle.index, e.key, e.shiftKey ? 10 : 1);
       return true;
     }
-    if ((key === "ContextMenu" || (key === "F10" && e.shiftKey)) && h.surface.contains(e.target as Node)) {
+    if (shortcut === "objectMenu" && h.surface.contains(e.target as Node)) {
       if (h.editing?.busy || !h.editable()) return true;
       taken(e);
       const bounds = h.slideElement.getBoundingClientRect();
       h.openObjectMenu(bounds.left + 32, bounds.top + 32);
       return true;
     }
-    if (!handleCanvasShortcut(h, e, key, mod)) return false;
+    if (!handleCanvasShortcut(h, e)) return false;
     taken(e);
     return true;
   }
@@ -177,7 +180,7 @@ export class CanvasKeys {
   #customElement(e: KeyboardEvent): true | undefined {
     const h = this.#h;
     if (h.model.mode.kind !== "custom" || !inInteractiveCustom(target(e))) return undefined;
-    if (e.key === "Escape") {
+    if (isEscape(e)) {
       h.exitMode("custom");
       e.preventDefault();
     }
@@ -208,6 +211,7 @@ export class CanvasKeys {
   #gesture(e: KeyboardEvent): true | undefined {
     const pointer = this.#h.pointer;
     if (!takesKeys(pointer.gesture)) return undefined;
+    // Also with Ctrl or Alt, which the person can hold for the drag.
     if (e.key === "Escape") pointer.onPointerCancel();
     else pointer.onDragModifier(e);
     return taken(e);
@@ -216,7 +220,7 @@ export class CanvasKeys {
   /** Escape ends cropping, vertex editing or drawing, and leaves the selection. */
   #mode(e: KeyboardEvent): true | undefined {
     const h = this.#h;
-    if (e.key !== "Escape") return undefined;
+    if (!isEscape(e)) return undefined;
     const { kind } = h.model.mode;
     if (kind !== "crop" && kind !== "vertices" && kind !== "draw") return undefined;
     h.exitMode(kind);
@@ -225,14 +229,16 @@ export class CanvasKeys {
 
   /** Tab moves between the selected cells when the key comes from outside the slide, as from a host panel. */
   #cellTab(e: KeyboardEvent): true | undefined {
-    if (e.key !== "Tab" || !this.#h.model.cells || target(e)?.closest?.("input, textarea, select, button, summary")) return undefined;
+    const shortcut = canvasKeys.find(e);
+    if (shortcut !== "nextCell" && shortcut !== "previousCell") return undefined;
+    if (!this.#h.model.cells || target(e)?.closest?.("input, textarea, select, button, summary")) return undefined;
     this.onCellKeyDown(e);
     return true;
   }
 
   #brush(e: KeyboardEvent): true | undefined {
     const h = this.#h;
-    if (e.key !== "Escape" || !h.model.brush) return undefined;
+    if (!isEscape(e) || !h.model.brush) return undefined;
     h.setFormatBrush(null);
     return taken(e);
   }
@@ -241,7 +247,7 @@ export class CanvasKeys {
   #findAndFormat(e: KeyboardEvent): true | undefined {
     const h = this.#h;
     if (target(e)?.closest?.("input, textarea, select")) return undefined;
-    const shortcut = shortcutOf(e);
+    const shortcut = canvasKeys.find(e);
     let handled = false;
     if (h.options.findPanel !== false && (shortcut === "find" || shortcut === "replace")) {
       h.openFind(shortcut === "replace");
@@ -252,6 +258,15 @@ export class CanvasKeys {
       handled = true;
     }
     return handled ? taken(e) : undefined;
+  }
+
+  /** Space held on the slide lets a drag move the view. A focused button takes Space as a press. */
+  #pan(e: KeyboardEvent): true | undefined {
+    const h = this.#h;
+    if (canvasKeys.find(e) !== "pan" || e.isComposing || e.keyCode === 229) return undefined;
+    if (!h.surface.contains(e.target as Node) || target(e)?.closest?.("button, summary, a")) return undefined;
+    h.holdToPan();
+    return taken(e);
   }
 
   /** Keys typed in a field belong to it. */

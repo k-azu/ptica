@@ -13,7 +13,7 @@ import {
   type ShapeElement,
   type TableElement,
 } from "@ptica/extension-office/model";
-import { clickEditorButton, panelField, revealProperty, setColorOpacity } from "../../playwright/editor-controls.ts";
+import { openMasterEditor, panelField, revealProperty, setColorOpacity } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1300, height: 900 } });
@@ -138,7 +138,7 @@ test("color-check", async ({ context }) => {
   await select("");
   await choose("背景の色", "テーマ色 淡色 2");
   assert.deepEqual((await state()).slides[0]!.background, { kind: "solid", color: { kind: "theme", value: "lt2" } });
-  await clickEditorButton(page, "マスター編集");
+  await openMasterEditor(page);
   // 原本編集の配色は、範囲の階層の「テーマ」で開く。
   await page.getByRole("dialog").locator('.pg-scope-bar button[data-scope="document"]').click();
   await choose("アクセント 2", "テーマ色 アクセント 6", page.getByRole("dialog"));
@@ -218,7 +218,7 @@ test("color-check", async ({ context }) => {
   });
   const beforeColor = await page.locator('.pg-canvas [data-element-id="shape"] svg > path').first().getAttribute("fill");
   await select("");
-  await clickEditorButton(page, "マスター編集");
+  await openMasterEditor(page);
   // 原本編集の配色は、範囲の階層の「テーマ」で開く。
   await page.getByRole("dialog").locator('.pg-scope-bar button[data-scope="document"]').click();
   await choose("アクセント 1", "テーマ色 アクセント 3", page.getByRole("dialog"));

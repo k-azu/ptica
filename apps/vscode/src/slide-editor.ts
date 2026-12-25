@@ -20,6 +20,9 @@ import {
 
 export const SLIDE_EDITOR = "ptica.archive";
 
+/** Sets the context with which package.json shows the commands that need an open document. */
+const offerCommands = () => void vscode.commands.executeCommand("setContext", "ptica.documentOpen", documents.size > 0);
+
 /** What the editor needs from the rest of the extension. */
 export interface SlideEditorHost {
   createModel(document: SlideDocument): OpenDocument;
@@ -167,6 +170,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
         cancelCheck(document);
         model.autoSave?.dispose();
         if (documents.get(uri.toString()) === model) documents.delete(uri.toString());
+        offerCommands();
         // The edits kept for a rename that failed go with the document. After a rename, they wait for the new path.
         for (const [target, entry] of carried)
           if (entry.source === document)
@@ -175,6 +179,7 @@ export function registerSlideEditor(host: SlideEditorHost): vscode.Disposable[] 
             });
       };
       documents.set(uri.toString(), model);
+      offerCommands();
       return document;
     },
     resolveCustomEditor: async (document, panel) => {

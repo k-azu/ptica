@@ -43,10 +43,25 @@ it.each([false, true])(
     const deck = sample(),
       original = structuredClone(deck);
     const { document, drawn } = rasterizingDocument();
-    const loading = getDocument({ data: await exportPdf(deck, { document, includeHidden, width: 16 }), verbosity: 0 });
+    // Each slide is counted before it is drawn.
+    const progress: [number, number, number][] = [];
+    const onProgress = (current: number, total: number) => progress.push([current, total, drawn.length]);
+    const loading = getDocument({ data: await exportPdf(deck, { document, includeHidden, width: 16, onProgress }), verbosity: 0 });
     const pdf = await loading.promise;
     try {
       expect(pdf.numPages).toBe(includeHidden ? 3 : 2);
+      expect(progress).toEqual(
+        includeHidden
+          ? [
+              [1, 3, 0],
+              [2, 3, 1],
+              [3, 3, 2],
+            ]
+          : [
+              [1, 2, 0],
+              [2, 2, 1],
+            ],
+      );
       expect(drawn.map((svg) => svg.match(/data-slide-id="(\w+)"/)?.[1])).toEqual(
         includeHidden ? ["one", "hidden", "three"] : ["one", "three"],
       );
@@ -81,6 +96,6 @@ it("出力するページがない場合は理由を返す", async () => {
   const deck = sample();
   for (const slide of deck.slides) slide.hidden = true;
   const { document, drawn } = rasterizingDocument();
-  await expect(exportPdf(deck, { document })).rejects.toThrow("No slides to export to PDF.");
+  await expect(exportPdf(deck, { document })).rejects.toThrow("No slides to export.");
   expect(drawn).toEqual([]);
 });

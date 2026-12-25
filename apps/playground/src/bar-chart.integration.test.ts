@@ -48,7 +48,7 @@ it("Playgroundの書式パネルで棒グラフを編集し、ダウンロード
     expect(pg.canvas.editor.canUndo).toBe(true);
     expect(root.querySelector('.pg-canvas svg[aria-label="販売量"]')).toBeTruthy();
     await pg.downloadPptx();
-    expect(click, root.querySelector(".pg-status")?.textContent ?? "").toHaveBeenCalledOnce();
+    expect(click, pg.notice?.text ?? "").toHaveBeenCalledOnce();
     const bytes = new Uint8Array(await (download.mock.calls[0]![0] as Blob).arrayBuffer());
     expect(importPptx(bytes).deck.slides[0]!.elements[0]).toMatchObject({
       type: "custom",

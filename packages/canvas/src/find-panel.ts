@@ -1,4 +1,5 @@
 import type { FindOptions } from "@ptica/core/engine";
+import { canvasKeys, findKeys } from "./key-table.ts";
 
 interface FindPanelHost {
   search(query: string, options: FindOptions): void;
@@ -65,9 +66,10 @@ export class FindPanel {
     this.#count.className = "pg-find-count";
     this.#count.setAttribute("role", "status");
     search.append(this.#count);
-    button(search, "前を検索", "↑", () => host.move(-1), "Shift+Enter");
-    button(search, "次を検索", "↓", () => host.move(1), "Enter");
-    button(search, "検索を閉じる", "×", () => host.close(), "Esc");
+    const { platform } = doc.defaultView!.navigator;
+    button(search, "前を検索", "↑", () => host.move(-1), findKeys.label("previous", platform));
+    button(search, "次を検索", "↓", () => host.move(1), findKeys.label("next", platform));
+    button(search, "検索を閉じる", "×", () => host.close(), findKeys.label("close", platform));
     const options = row();
     this.#matchCase = check(options, "大文字と小文字を区別");
     this.#wholeWord = check(options, "単語単位");
@@ -77,12 +79,13 @@ export class FindPanel {
     button(this.#replaceRow, "すべて置換", "すべて置換", () => host.replaceAll(this.#replacement.value));
     element.addEventListener("keydown", (event) => {
       if (event.isComposing) return;
-      if (event.key === "Escape") host.close();
-      else if (event.key === "Enter" && event.target === this.#query) host.move(event.shiftKey ? -1 : 1);
-      else if (event.key === "Enter" && event.target === this.#replacement) host.replace(this.#replacement.value);
+      const pressed = findKeys.find(event);
+      if (pressed === "close") host.close();
+      else if (pressed && event.target === this.#query) host.move(pressed === "previous" ? -1 : 1);
+      else if (pressed && event.target === this.#replacement) host.replace(this.#replacement.value);
       else {
-        // 文字の入力を編集画面のショートカットへ渡さない。
-        event.stopPropagation();
+        // Typing here must not run the canvas shortcuts. Ctrl with another key goes on to the application, such as Ctrl+S.
+        if (canvasKeys.find(event) || !(event.ctrlKey || event.metaKey)) event.stopPropagation();
         return;
       }
       event.preventDefault();

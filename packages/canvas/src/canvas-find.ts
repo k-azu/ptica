@@ -25,7 +25,7 @@ type FindHost = Pick<
   | "afterCommit"
   | "notify"
   | "commit"
-  | "setStatus"
+  | "showMessage"
   | "exitMode"
   | "selectSlide"
   | "select"
@@ -140,7 +140,7 @@ export class CanvasFind {
     this._findAgain();
     const { matches } = this._find;
     if (!matches.length) return;
-    if (this._replaceMatches(matches, text, "すべて置換")) this._h.setStatus(`${matches.length}件を置換しました`);
+    if (this._replaceMatches(matches, text, "すべて置換")) this._h.showMessage(`${matches.length}件を置換しました`);
   }
 
   private _replaceMatches(matches: readonly TextMatch[], text: string, label: string): boolean {
@@ -192,7 +192,6 @@ export class CanvasFind {
       if (match.notes) {
         this._h.select([]);
         this._h.notify({ kind: "find-match", notes: true });
-        this._h.setStatus(`スライド${slide + 1}の発表者ノートに一致: ${match.text}`);
         return;
       }
       this._h.select([topLevelId(this._h.shownDeck(), this._h.model.slideIndex, match.elementId)]);

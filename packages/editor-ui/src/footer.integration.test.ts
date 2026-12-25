@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The right end of the footer: the view menu and the zoom, whose keys are those of the one-slide view of a comparison.
+// The right end of the footer: the view menu, the zoom and the key list. The zoom's keys are those of the one-slide view of a comparison.
 import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/extension-office/model";
 import { afterEach, expect, it } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
@@ -24,7 +24,7 @@ const select = () => end().querySelector<HTMLSelectElement>('select[aria-label="
 const zoomButton = (label: string) => end().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const view = () => {
   const { zoom, fit } = ui!.canvas.state.view;
-  return fit ? "fit" : zoom;
+  return fit ?? zoom;
 };
 const press = (key: string, target: Element, init: KeyboardEventInit = {}) => {
   const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
@@ -32,13 +32,13 @@ const press = (key: string, target: Element, init: KeyboardEventInit = {}) => {
   return event.defaultPrevented;
 };
 
-it("holds the view menu and the zoom at the right end of the footer, and leaves the insert tools alone in the dock", () => {
+it("holds the view menu, the zoom and the key list at the right end of the footer, and leaves the insert tools alone in the dock", () => {
   setup();
   expect(
     [...end().querySelectorAll("summary, button, select")]
       .filter((node) => !node.closest(".pg-menu-panel"))
       .map((node) => node.getAttribute("aria-label")),
-  ).toEqual(["表示", "縮小", "表示倍率", "拡大"]);
+  ).toEqual(["表示", "縮小", "表示倍率", "拡大", "キーの一覧"]);
   expect(end().querySelector(".pg-menu-panel")!.textContent).toContain("ルーラー");
   expect([...root.querySelector(".pg-dock")!.children].map((node) => node.className)).toEqual(["pg-toolbar"]);
   expect(select().value).toBe("fit");
@@ -59,7 +59,7 @@ it("goes back to the zoom on screen, also one between the levels, when a choice 
   const control = new ZoomControl(document, () => {});
   const choice = control.element.querySelector("select")!;
   for (const zoom of [1, 1.23]) {
-    control.show(zoom, false);
+    control.show(zoom, null);
     choice.value = "0.5";
     choice.dispatchEvent(new Event("change"));
     expect(choice.value).toBe(String(zoom));

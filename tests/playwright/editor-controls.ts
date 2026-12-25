@@ -1,5 +1,10 @@
-import type { Locator, Page } from "playwright";
+import type { Frame, FrameLocator, Locator, Page } from "playwright";
 
+/** Presses a key on the slide, as for a shortcut that a focused field would take. */
+export async function pressOnSlide(page: Page, key: string): Promise<void> {
+  await page.locator(".pg-canvas").focus();
+  await page.keyboard.press(key);
+}
 /** 折り畳んだコマンドも実際のメニュー操作で開く。操作の結果は各検査で確かめる。 */
 export async function revealEditorControl(page: Page, control: Locator): Promise<Locator> {
   if (await control.evaluate((node) => Boolean(node.closest(".pg-slide-panel")))) await pinSlideSidebar(page);
@@ -80,28 +85,52 @@ export async function panelField(page: Page, label: string): Promise<Locator> {
   return revealProperty(page.getByLabel(label, { exact: true }).and(page.locator(":not(.pg-bubble *)")));
 }
 
-/** サムネイルの操作を確かめるときは、マーカーから一覧を開いて固定する。 */
-export async function pinSlideSidebar(page: Page): Promise<void> {
-  const editor = page.locator(".ptica-editor").first();
-  const pin = editor.locator(":scope > .pg-slide-panel .pg-slide-pin");
-  if ((await pin.getAttribute("aria-pressed")) === "true") return;
-  if (!(await pin.isVisible())) await hoverSlideSidebar(page, editor.locator(":scope > .pg-workspace > .pg-slide-markers"));
-  await pin.click();
+/** Resizes the window, and waits until the editor has the layout for the width. */
+export async function resizeEditor(page: Page, width: number, height: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page
+    .locator(`.ptica-editor${width <= 900 ? "[data-narrow]" : ":not([data-narrow])"}${width < 640 ? "[data-small]" : ":not([data-small])"}`)
+    .first()
+    .waitFor();
 }
 
-/** Unpins the slide list, which a wide editor opens pinned, and waits until the list closes. */
-export async function closeSlideSidebar(page: Page): Promise<void> {
-  const editor = page.locator(".ptica-editor").first();
-  const panel = editor.locator(":scope > .pg-slide-panel");
-  const pin = panel.locator(".pg-slide-pin");
-  if ((await pin.getAttribute("aria-pressed")) === "true") await pin.click();
-  // An unpinned list stays shown until the pointer leaves it.
-  if (await panel.isVisible()) {
-    const workspace = (await editor.locator(":scope > .pg-workspace").boundingBox())!;
-    await page.mouse.move(workspace.x + workspace.width / 2, workspace.y + workspace.height / 2);
-  }
-  await panel.waitFor({ state: "hidden" });
+const slidesToggle = (page: Page) => page.locator(".ptica-editor").first().locator(":scope > .pg-header .pg-slides-toggle");
+
+/** Opens the slide list beside the slide, for a check that uses the thumbnails. */
+export async function pinSlideSidebar(page: Page): Promise<void> {
+  const toggle = slidesToggle(page);
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
 }
+
+/** Closes the slide list, which a wide editor opens, or which the pointer over the markers shows. */
+export async function closeSlideSidebar(page: Page): Promise<void> {
+  const toggle = slidesToggle(page);
+  if ((await toggle.getAttribute("aria-expanded")) === "true") await toggle.click();
+  await toggle.hover();
+  await page.locator(".ptica-editor").first().locator(":scope > .pg-slide-panel").waitFor({ state: "hidden" });
+}
+
+/** The button of the right panel, which names what a press does. */
+export const panelToggle = (page: Page | Frame | FrameLocator) => page.locator(".pg-panel-toggle").first();
+
+/** Opens the editor of the masters, from the settings of the document in the right panel. */
+export async function openMasterEditor(page: Page): Promise<void> {
+  const toggle = panelToggle(page);
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  await page.getByRole("tab", { name: "デザイン", exact: true }).first().click();
+  await page.locator('.pg-scope-bar [data-scope="document"]').first().click();
+  await page.getByRole("button", { name: "マスター編集", exact: true }).click();
+}
+
+/** Runs an item of the context menu of the current slide in the slide list. */
+export async function chooseSlideAction(page: Page, name: string): Promise<void> {
+  await pinSlideSidebar(page);
+  await page.locator(".pg-thumb[aria-current=true]").click({ button: "right" });
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+/** Opens the dialog that copies slides from another document. */
+export const openSlideImport = (page: Page): Promise<void> => chooseSlideAction(page, "別の文書からスライドを追加");
 
 /** ホバーするとマーカー自身が一覧に覆われるため、実際の座標へカーソルを移して結果を待つ。 */
 export async function hoverSlideSidebar(page: Page, marker: Locator): Promise<void> {

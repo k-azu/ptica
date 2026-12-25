@@ -75,8 +75,10 @@ import type {
   CanvasChange,
   CanvasChangeKind,
   CanvasDrawingContext,
+  CanvasFit,
   CanvasGesture,
   CanvasImagesApi,
+  CanvasMessage,
   CanvasMode,
   CanvasOutputApi,
   CanvasState,
@@ -101,9 +103,11 @@ import {
   outputPrintDocument,
   outputSlideInspection,
   outputSlidePng,
+  outputSlidePngs,
   type PrintOptions,
 } from "./canvas-output.ts";
 import { CellHighlight, overlayNodes, showOverlay } from "./canvas-overlay.ts";
+import { CanvasPan } from "./canvas-pan.ts";
 import { CanvasPointer } from "./canvas-pointer.ts";
 import { CanvasPreview } from "./canvas-preview.ts";
 import { CanvasScroll } from "./canvas-scroll.ts";
@@ -120,18 +124,26 @@ import {
   normalize,
   selectedSlideIds,
   slideElements,
-  topLevelId,
 } from "./canvas-state.ts";
 import { CanvasStore } from "./canvas-store.ts";
 import { findTextHost, measureTextHost } from "./canvas-text-host.ts";
 import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
+import { changedPlace } from "./changed-place.ts";
 import { ContextMenu } from "./context-menu.ts";
 import type { CanvasDocumentData } from "./document-codec.ts";
+import { textKeys } from "./key-table.ts";
 import { handleLabels, renderLabels, TEXT_EDITING_LABELS } from "./labels.ts";
-import { refusalText, statusText } from "./refusal.ts";
+import { failureText, refusalText } from "./refusal.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
+
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 4;
+/** Space, in CSS px, around a slide that fits the view, and around what is scrolled into it. */
+const SLIDE_MARGIN = 24;
+/** Space, in CSS px, around the selection when the view zooms to it. */
+const SELECTION_MARGIN = 48;
 
 /** What a flush draws and tells. */
 interface Round {
@@ -165,7 +177,7 @@ interface StateView {
   readonly busy: boolean;
   readonly gesture: CanvasGesture | null;
   readonly zoom: number;
-  readonly fit: boolean;
+  readonly fit: CanvasFit | null;
   readonly guides: ViewGuides;
   /** The selection in the text being edited, as positions in it. */
   readonly textAnchor: number;
@@ -280,6 +292,8 @@ export class SlideCanvas {
         return canvas._renderWidth;
       },
       setZoom: (value) => this._setZoom(value),
+      zoomToSelection: () => this._zoomToSelection(),
+      reveal: (ids) => this._reveal(ids),
       setInsets: (insets) => this._setViewportInsets(insets),
       setGuides: (guides) => this._setViewGuides(guides),
       refresh: () => this._refresh(),
@@ -291,12 +305,12 @@ export class SlideCanvas {
 
   /** PDF, print and pictures of the document as the canvas draws it. */
   readonly output: CanvasOutputApi = {
-    exportPdf: (width) => this._exportPdf(width),
+    exportPdf: async (width = 1920, onProgress) => outputPdf(this._outputSource(), width, onProgress),
     print: (options) => this._print(options),
     createPrintDocument: (options) => this._createPrintDocument(options),
     renderSlidePng: (slideId, width) => this._renderSlidePng(slideId, width),
+    renderSlidePngs: async (width = 1280, onProgress) => outputSlidePngs(this._outputSource(), width, onProgress),
     inspectSlide: (slideId) => this._inspectSlide(slideId),
-    showInspection: () => this._showInspection(),
     drawStaticImages: (deck, images, ids) => this._outputImages.draw(deck, images, ids),
   };
   private _outputImages: OutputImages;
@@ -322,7 +336,7 @@ export class SlideCanvas {
   private _knownImages: Map<string, Uint8Array>;
   private _width: number;
   private _zoom = 1;
-  private _fit = false;
+  private _fit: CanvasFit | null = null;
   private _resizeObserver?: ResizeObserver;
   private _urls = new Map<string, string>();
   /** The state of the canvas. Every change goes through it, and it shows the result once for each call or event. */
@@ -339,7 +353,7 @@ export class SlideCanvas {
   /** The text selection to keep when text editing is recreated on a new connection. */
   private _carrySelection: { anchor: number; focus: number } | undefined;
   /** The drawing session that a drawing tool has the input for. */
-  private _drawing: { session: number; controller: AbortController; status: string } | undefined;
+  private _drawing: { session: number; controller: AbortController; guidance: string } | undefined;
   /** The custom element last drawn as interactive. */
   private _customShown: string | null = null;
   private _listeners = new Set<(change: CanvasChange) => void>();
@@ -390,6 +404,7 @@ export class SlideCanvas {
   private _contextMenu: ContextMenu;
   private _canvasZoom: CanvasZoom;
   private _canvasScroll: CanvasScroll;
+  private _canvasPan: CanvasPan;
   /** 本体の表示。文書の変わったところだけを描き直す。 */
   private _stage: SlideView;
   private readonly _cellHighlight = new CellHighlight();
@@ -430,7 +445,7 @@ export class SlideCanvas {
     this._width = options.width ?? 960;
 
     root.classList.add("pg-canvas-host", "pg-theme");
-    this._fit = options.fitToViewport ?? false;
+    this._fit = options.fitToViewport ? "fit" : null;
     this._stage = createSlideView({
       ...this._renderOptions(),
       showOutsideSlide: true,
@@ -503,6 +518,7 @@ export class SlideCanvas {
       get clipboard() {
         return canvas._clipboard;
       },
+      holdToPan: () => this._canvasPan.hold(),
       shownDeck: () => this.shownDeck(),
       editable: () => this._editable(),
       emuPerPx: () => this._emuPerPx(),
@@ -514,7 +530,7 @@ export class SlideCanvas {
       afterCommit: (run) => this._afterCommit(run),
       notify: (change) => this._notify(change),
       render: () => this._render(),
-      setStatus: (text, error) => this._setStatus(text, error),
+      showMessage: (text, kind) => this.showMessage(text, kind),
       gestureChanged: () => {
         this._round.state = true;
         this._store.invalidate();
@@ -559,6 +575,7 @@ export class SlideCanvas {
     this._surface.addEventListener("scroll", () => this._updateRulers(), { passive: true });
     root.replaceChildren(this._surface, this._marqueeLayer, this._status);
     this._contextMenu = new ContextMenu(root, this._translate);
+    this._canvasPan = new CanvasPan(this._surface);
     this._canvasZoom = new CanvasZoom(
       this._surface,
       () => {
@@ -647,39 +664,101 @@ export class SlideCanvas {
   private _onDrop = (event: DragEvent): void => {
     event.preventDefault();
     if (!this._editable()) {
-      this._setStatus(refusalText("not-editable"), true);
+      this.showMessage(refusalText("not-editable"), "error");
       return;
     }
     void this._imageInsertion.insertFiles([...(event.dataTransfer?.files ?? [])]).catch((error) => {
-      if (!this._disposed) this._setStatus(statusText(error), true);
+      if (!this._disposed) this.showMessage(failureText(error), "error");
     });
   };
   private _fitCanvas(): void {
     const { cx, cy } = this.editor.deck.slideSize;
-    if (this._fit && this._width > 0 && cx > 0 && cy > 0)
-      this._zoom = Math.max(
-        0.1,
-        Math.min((this._surface.clientWidth - 48) / this._width, (this._surface.clientHeight - 48) / ((this._width * cy) / cx)),
-      );
+    // Fitted to its width, a slide is mostly taller than the view, and the scroll bar must not change the width.
+    this._surface.toggleAttribute("data-fit-width", this._fit === "fit-width");
+    if (this._fit && this._width > 0 && cx > 0 && cy > 0) {
+      const free = this._freeView(SLIDE_MARGIN);
+      const width = free.width / this._width;
+      this._zoom = Math.max(MIN_ZOOM, this._fit === "fit" ? Math.min(width, free.height / ((this._width * cy) / cx)) : width);
+    }
     this._layoutCanvas();
+  }
+
+  /** The part of the surface that the host's UI leaves free, in client coordinates, with a margin on every side. */
+  private _freeView(margin: number): { left: number; top: number; width: number; height: number } {
+    const { left, top } = this._surface.getBoundingClientRect();
+    return {
+      left: left + margin,
+      top: top + margin,
+      width: this._surface.clientWidth - 2 * margin,
+      height: this._surface.clientHeight - (this._insets.bottom ?? 0) - 2 * margin,
+    };
+  }
+
+  /** Where the elements are on the screen, or undefined when none of them is drawn. */
+  private _screenBox(ids: readonly string[]): { left: number; top: number; width: number; height: number } | undefined {
+    const boxes = ids.flatMap((id) => this._elementAnchor(id)?.getBoundingClientRect() ?? []);
+    if (!boxes.length) return undefined;
+    const left = Math.min(...boxes.map((box) => box.left)),
+      top = Math.min(...boxes.map((box) => box.top));
+    return {
+      left,
+      top,
+      width: Math.max(...boxes.map((box) => box.right)) - left,
+      height: Math.max(...boxes.map((box) => box.bottom)) - top,
+    };
+  }
+
+  /** Scrolls no further than it takes to show the elements, or as much of them as fits. */
+  private _reveal(ids: readonly string[]): void {
+    this._afterCommit(() => {
+      const box = this._screenBox(ids);
+      if (!box) return;
+      const free = this._freeView(SLIDE_MARGIN);
+      // The nearer edge comes in, and what is inside the view or covers it stays, as with scrollIntoView and "nearest".
+      const shift = (start: number, size: number, from: number, room: number) => {
+        const [head, tail] = [start - from, start + size - (from + room)];
+        return head * tail <= 0 ? 0 : Math.abs(head) < Math.abs(tail) ? head : tail;
+      };
+      this._surface.scrollLeft += shift(box.left, box.width, free.left, free.width);
+      this._surface.scrollTop += shift(box.top, box.height, free.top, free.height);
+    });
+  }
+
+  /** Zooms so that the selected elements fill the view, and centers them. */
+  private _zoomToSelection(): void {
+    const box = this._screenBox(this._selection);
+    if (!box || (!box.width && !box.height)) return;
+    const free = this._freeView(SELECTION_MARGIN);
+    const zoom = this._zoom * Math.min(free.width / box.width, free.height / box.height);
+    this._batch(() => {
+      this._setZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom)));
+      this._afterCommit(() => {
+        // The zoom can bring scroll bars, which take room from the view.
+        const shown = this._screenBox(this._selection),
+          view = this._freeView(SELECTION_MARGIN);
+        if (!shown) return;
+        this._surface.scrollLeft += shown.left + shown.width / 2 - (view.left + view.width / 2);
+        this._surface.scrollTop += shown.top + shown.height / 2 - (view.top + view.height / 2);
+      });
+    });
   }
   /** Leave room for host UI that covers the canvas surface. The canvas keeps the insets until they are set again. */
   private _setViewportInsets(insets: CanvasViewportInsets): void {
     if (insets.bottom !== undefined && !(Number.isFinite(insets.bottom) && insets.bottom >= 0))
       throw new OperationError("invalid-inset", "A viewport inset must be a finite number of pixels, zero or more.");
     this._insets = { ...insets };
-    this._layoutCanvas();
+    this._fitCanvas();
   }
   private _insets: CanvasViewportInsets = {};
 
-  private _setZoom(value: number | "fit"): void {
-    if (value !== "fit" && (!Number.isFinite(value) || value < 0.1 || value > 4))
-      throw new OperationError("invalid-zoom", 'The zoom must be between 0.1 and 4, or "fit".');
+  private _setZoom(value: number | CanvasFit): void {
+    if (typeof value === "number" && !(value >= MIN_ZOOM && value <= MAX_ZOOM))
+      throw new OperationError("invalid-zoom", 'The zoom must be between 0.1 and 4, "fit" or "fit-width".');
     if (!this._movable()) return;
     this._batch(() => {
       this._stopEditing();
       this._pointer.cancel();
-      this._fit = value === "fit";
+      this._fit = typeof value === "number" ? null : value;
       if (typeof value === "number") this._zoom = value;
       // Handles are drawn for the zoom.
       this._round.draw = true;
@@ -754,7 +833,7 @@ export class SlideCanvas {
     try {
       return this.execute(this.editor.command(name, input), label);
     } catch (error) {
-      this._setStatus(statusText(error), true);
+      this.showMessage(failureText(error), "error");
       return false;
     }
   }
@@ -836,8 +915,8 @@ export class SlideCanvas {
   private _zoomAt(factor: number, point: { x: number; y: number }): void {
     const before = this._canvas.getBoundingClientRect(),
       old = this._zoom;
-    this._fit = false;
-    this._zoom = Math.max(0.1, Math.min(4, old * factor));
+    this._fit = null;
+    this._zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, old * factor));
     this._layoutCanvas();
     const after = this._canvas.getBoundingClientRect(),
       ratio = this._zoom / old;
@@ -855,7 +934,7 @@ export class SlideCanvas {
   /**
    * Changes the structure of the document, such as its slides, and shows the result: a slide that run inserts, or else
    * the slide shown before. Text editing ends before run builds the operations. keepSlides keeps those slides selected
-   * in the slide list. A failure shows on the status line.
+   * in the slide list. The person is told of a failure.
    */
   editStructure(run: () => Operation[], options: { label: string; keepSlides?: string[]; mergeKey?: string }): void {
     const { label, keepSlides, mergeKey = this._mergeKey } = options;
@@ -872,7 +951,7 @@ export class SlideCanvas {
       const currentSlide = this._model.slideId;
       const result = this.editor.transact({ operations, label, origin: "user", ...(mergeKey ? { mergeKey } : {}) });
       if (!result.ok) {
-        this._setStatus(result.errors.map((e) => e.message).join(" / "), true);
+        this.showMessage(result.errors.map((e) => e.message).join(" / "), "error");
         return;
       }
       if (result.changes.scope === "order") return;
@@ -898,7 +977,7 @@ export class SlideCanvas {
       );
       if (ids.length && !keepSlides) this.select(ids);
     } catch (error) {
-      this._setStatus(statusText(error), true);
+      this.showMessage(failureText(error), "error");
     }
   }
 
@@ -939,9 +1018,10 @@ export class SlideCanvas {
 
   /**
    * Lends input to a drawing tool until it finishes or the mode ends. Selecting, entering another mode or showing
-   * another slide ends it. Only the insertion on the starting slide enters the undo history.
+   * another slide ends it. Only the insertion on the starting slide enters the undo history. The status line shows
+   * guidance meanwhile: what to do, and how to leave.
    */
-  startDrawing(begin: (context: CanvasDrawingContext) => void, status: string): void {
+  startDrawing(begin: (context: CanvasDrawingContext) => void, guidance: string): void {
     if (!this.canExecute("edit")) return;
     const controller = new AbortController();
     const signal = controller.signal;
@@ -951,7 +1031,7 @@ export class SlideCanvas {
       this._store.update(() => next);
       // Leaving the previous mode can synchronously start another tool through its abort handler.
       if (next.mode.kind !== "draw" || this._model.mode !== next.mode || this._disposed) return;
-      this._drawing = { session: next.mode.session, controller, status };
+      this._drawing = { session: next.mode.session, controller, guidance };
       this._layoutCanvas();
       return next.mode;
     });
@@ -978,7 +1058,7 @@ export class SlideCanvas {
             this._canvas.focus({ preventScroll: true });
             if (!current()) return;
             if (mode.slideId !== null && !this.editor.deck.slides.some((slide) => slide.id === mode.slideId)) {
-              this._setStatus("作図を始めたスライドが削除されたため、図形を追加しませんでした", true);
+              this.showMessage("作図を始めたスライドが削除されたため、図形を追加しませんでした", "error");
               return;
             }
             this._insertElement(() => element, label, mode.slideId);
@@ -999,7 +1079,7 @@ export class SlideCanvas {
   /**
    * Inserts a custom element on the shown slide, as insertElement does, and selects it. The definition's create builds it
    * from input, in the frame that insertionFrame gives for the slide size and the definition's aspect ratio and default
-   * width. Invalid input shows on the status line.
+   * width. The person is told of invalid input.
    */
   insertCustomElement(extension: string, input: unknown, label = "要素の挿入"): void {
     const { extensions, deck } = this.editor;
@@ -1055,40 +1135,6 @@ export class SlideCanvas {
     this._update((model, deck) => canvasState.selectCells(model, deck, range));
   }
 
-  /** Select elements with layout issues and report their names and diagnostics in the status line. */
-  private _showInspection(): void {
-    const slideId = this._model.slideId;
-    if (!slideId) {
-      this._setStatus(refusalText("needs-slide"), true);
-      return;
-    }
-    const generation = this._documentGeneration;
-    void this._inspectSlide()
-      .then((result) => {
-        if (this._disposed || this._documentGeneration !== generation || this._model.slideId !== slideId) return;
-        if (!result.issues.length) {
-          this._setStatus("はみ出し・スライド外の要素は見つかりませんでした");
-          return;
-        }
-        const deck = this.editor.deck;
-        const index = deck.slides.findIndex((s) => s.id === slideId);
-        // Only top-level slide elements can be selected; select the outermost group for nested elements.
-        const tops = new Set(result.issues.map((i) => topLevelId(deck, index, i.elementId)));
-        this.select(deck.slides[index]?.elements.filter((el) => tops.has(el.id)).map((el) => el.id) ?? []);
-        const names = (id: string) => {
-          const el = locateElement(this.editor.deck, id)?.element;
-          return el?.name || id;
-        };
-        this._setStatus(
-          `${result.issues.length}件の問題を選択しました: ${result.issues.map((i) => `「${names(i.elementId)}」${i.message}`).join(" / ")}`,
-          true,
-        );
-      })
-      .catch((error) => {
-        if (!this._disposed && this._documentGeneration === generation) this._setStatus(statusText(error), true);
-      });
-  }
-
   /** Selects elements of the shown slide. A mode bound to another element ends. */
   select(ids: string[]): void {
     if (!this._movable()) return;
@@ -1129,14 +1175,14 @@ export class SlideCanvas {
         !sameJson(now.data, element.data) ||
         !this.canExecute("edit")
       ) {
-        this._setStatus(refusalText("document-changed"), true);
+        this.showMessage(refusalText("document-changed"), "error");
         return false;
       }
       if (sameJson(data, element.data)) return true;
       return this.execute([{ type: "setCustomData", elementId: id, dataVersion: element.dataVersion, data }], "グラフの表示状態を保存");
     } catch (error) {
       // A failure of work for a document that is no longer shown says nothing about the current one.
-      if (current()) this._setStatus(statusText(error), true);
+      if (current()) this.showMessage(failureText(error), "error");
       return false;
     }
   }
@@ -1281,9 +1327,17 @@ export class SlideCanvas {
     return format && this._editing ? { ...format, style: this._editing.currentStyle } : format;
   }
 
-  /** 状態の行に文字を表示する。 */
-  setStatus(text: string, error = false): void {
-    this._setStatus(text, error);
+  /** Tells the person what happened, as the canvas does for its own operations. See SlideCanvasOptions.onMessage. */
+  showMessage(text: string, kind: CanvasMessage["kind"] = "info"): void {
+    // During a change the message waits until the change is drawn, which shows the guidance.
+    if (this._store.busy) this._afterCommit(() => this._sendMessage(text, kind));
+    else this._sendMessage(text, kind);
+  }
+
+  private _sendMessage(text: string, kind: CanvasMessage["kind"]): void {
+    const { onMessage } = this._options;
+    if (onMessage) onMessage({ kind, text: this._translate(text) });
+    else this._writeStatus(text, kind === "error");
   }
 
   /** ブラウザでの文字の実測。LLMの配置の計算などに渡す（単位はEMU）。 */
@@ -1297,13 +1351,44 @@ export class SlideCanvas {
   }
 
   undo(): void {
-    if (!this.canExecute("undo")) return;
-    if (!this.editor.undo() && !this.editor.canUndo) this._setStatus("元に戻す操作はありません");
+    if (this.canExecute("undo")) this._showing(() => this.editor.undo());
   }
 
   redo(): void {
-    if (!this.canExecute("redo")) return;
-    if (!this.editor.redo() && !this.editor.canRedo) this._setStatus("やり直す操作はありません");
+    if (this.canExecute("redo")) this._showing(() => this.editor.redo());
+  }
+
+  private _showing(change: () => void): void {
+    this._batch(() => {
+      const before = this.editor.deck;
+      change();
+      this.showChange(before);
+    });
+  }
+
+  /**
+   * Goes to a slide that differs from an earlier version of the document, and selects what changed on it, as after an
+   * undo. The shown slide stays when it changed too, and so does the text being edited on it. For a host that undoes in
+   * a document of its own.
+   */
+  showChange(before: Deck): void {
+    const { deck } = this.editor;
+    const { slideId } = this._model;
+    const selectedNow = () => new Set(this._selection.map((id) => canvasState.topLevelId(this.shownDeck(), this._slideIndex, id)));
+    const place = changedPlace(before, deck, slideId, selectedNow());
+    if (!place || !this._movable()) return;
+    this._batch(() => {
+      if (place.slideId !== slideId) this.selectSlide(deck.slides.findIndex(({ id }) => id === place.slideId));
+      else if (this._model.mode.kind === "text") return;
+      if (!place.elementIds) return;
+      const shown = this.shownDeck();
+      const { visible } = slideElements(shown, shown.slides[this._slideIndex]);
+      const changed = place.elementIds.filter((id) => visible.has(id));
+      const selected = selectedNow();
+      // What is selected inside a group or a table stays selected when it is what changed.
+      if (selected.size !== changed.length || changed.some((id) => !selected.has(id))) this.select(changed);
+      this._reveal(changed);
+    });
   }
 
   deleteSelection(): void {
@@ -1508,7 +1593,7 @@ export class SlideCanvas {
 
   /**
    * Copies the selected slides of a validated document, in their original order, after the current slide, and returns
-   * true. Returns false when the canvas cannot edit (see canExecute) or the document refuses the slides; the status line
+   * true. Returns false when the canvas cannot edit (see canExecute) or the document refuses the slides; a message
    * says why the document refused them. Throws in design mode, and when slideIds or the images of source are wrong.
    */
   insertSlides(source: CanvasDocumentData, slideIds: string[]): boolean {
@@ -1589,7 +1674,6 @@ export class SlideCanvas {
       }
       this._round.changes.push({ kind: "replace", preserveView, imagesChanged });
       this._render();
-      if (!preserveView) this._setStatus("文書を開きました。開く前の操作は元に戻せません");
     });
   }
 
@@ -1624,6 +1708,7 @@ export class SlideCanvas {
     this._contextMenu.dispose();
     this._canvasZoom.dispose();
     this._canvasScroll.dispose();
+    this._canvasPan.dispose();
     this._resizeObserver?.disconnect();
     this._editing?.detach();
     this._drawing?.controller.abort();
@@ -1647,10 +1732,6 @@ export class SlideCanvas {
     return outputSlideInspection(this._outputSource(), slideId, (deck, body, width) =>
       measureTextBody(themedDeck(deck, slideId), body, width, { document: this._doc }),
     );
-  }
-
-  private async _exportPdf(width = 1920): Promise<Uint8Array> {
-    return outputPdf(this._outputSource(), width);
   }
 
   /** A document to print, as HTML with one slide per page, for a host that makes a PDF with its own printing. */
@@ -1775,7 +1856,7 @@ export class SlideCanvas {
     try {
       this._copiedFormat = copyFormat(this.editor.deck, target);
     } catch (error) {
-      this._setStatus((error as Error).message, true);
+      this.showMessage((error as Error).message, "error");
       return false;
     }
     this.setFormatBrush(brush);
@@ -1881,6 +1962,7 @@ export class SlideCanvas {
     const editing = new TextEditing({
       editor: this.editor,
       labels: TEXT_EDITING_LABELS,
+      keyOf: (event) => textKeys.find(event),
       elementId: mode.elementId,
       ...(mode.cellId ? { cellId: mode.cellId } : {}),
       ...(mode.textSlot ? { textSlot: mode.textSlot } : {}),
@@ -1924,6 +2006,7 @@ export class SlideCanvas {
       this._round = newRound();
       this._renderView();
     }
+    this._showGuidance();
     for (const run of this._pendingAfterCommit.splice(0)) {
       run();
       if (this._disposed) return true;
@@ -2007,18 +2090,25 @@ export class SlideCanvas {
       this._space.setText(undefined);
     }
 
-    if (this._editing && textShown) this._showMode("テキストを編集中（Esc か図形の外のクリックで終了。Shift+Enter で段落内の改行）");
-    else if (this._drawing) this._showMode(this._drawing.status);
-    else if (this._model.mode.kind === "custom") this._showMode("グラフを操作中 · Escapeで通常の編集に戻る");
-    else {
-      const names = this._selection.map((id) => visible.get(id)?.name ?? id);
-      this._showMode(names.length ? `${names.join("、")} を選択中` : "クリックで選択 · ドラッグで移動 · Shift+クリックで複数選択");
-    }
     return textShown;
   }
 
-  /** Show the current mode after a render. Rewriting the same text on every keystroke would lay out the document again. */
-  private _showMode(text: string): void {
+  /** What the person can do next in a state other than the ordinary one, and how to leave it. */
+  private _guidance(): string {
+    const { mode, brush, elements } = this._model;
+    if (mode.kind === "draw") return this._drawing?.guidance ?? "";
+    if (mode.kind === "crop") return "切り抜き：枠を動かして残す所を決める　Esc で終わる";
+    if (mode.kind === "vertices") return "点を編集：点を動かす　Esc で終わる";
+    if (mode.kind === "custom") return "グラフを操作中：Esc で編集に戻る";
+    if (this._pointer.reconnecting) return "つなぎ直す：つなぐ図形の上で離す　Esc でやめる";
+    if (brush) return `書式のコピー：貼り付ける${brush === "once" ? "ものを押す" : "ものを続けて押す"}　Esc でやめる`;
+    if (elements.parents.size) return "グループの中：Esc で選択を外す";
+    return "";
+  }
+
+  /** Rewriting the same text on every keystroke would lay out the document again. */
+  private _showGuidance(): void {
+    const text = this._guidance();
     if (!this._status.hasAttribute("data-error") && this._status.textContent === this._translate(text)) return;
     this._writeStatus(text, false);
   }
@@ -2047,12 +2137,6 @@ export class SlideCanvas {
     return url ?? "";
   }
 
-  /** Shows a message on the status line. During a change it waits until the change is drawn, which shows the mode. */
-  private _setStatus(text: string, error = false): void {
-    if (this._store.busy) this._afterCommit(() => this._writeStatus(text, error));
-    else this._writeStatus(text, error);
-  }
-
   private _writeStatus(text: string, error: boolean): void {
     this._status.textContent = this._translate(text);
     this._status.toggleAttribute("data-error", error);
@@ -2066,7 +2150,7 @@ export class SlideCanvas {
     if (!result.ok) {
       // ドラッグ中の見た目の移動を戻す。
       this._render();
-      this._setStatus(`${label}できませんでした: ${result.errors.map((e) => e.message).join(" / ")}`, true);
+      this.showMessage(`${label}できませんでした: ${result.errors.map((e) => e.message).join(" / ")}`, "error");
     }
     return result.ok;
   }

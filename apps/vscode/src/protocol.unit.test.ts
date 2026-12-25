@@ -55,7 +55,7 @@ it("refuses a request of an unknown method or with arguments that do not match i
   // Images as arrays of numbers, as before bytes were sent as they are.
   const numbers = { baseVersion: 3, operations: [], images: { a: [1, 2] } };
   expect(() => hostCall({ method: "transact", args: numbers })).toThrow("Invalid arguments of transact: /images/a must be a Uint8Array.");
-  expect(() => hostCall({ method: "rename", args: {} })).toThrow(/^Invalid arguments of rename/);
+  expect(() => hostCall({ method: "download", args: {} })).toThrow(/^Invalid arguments of download/);
   expect(() => hostCall({ method: "undoLatest", args: { version: 1 } })).not.toThrow();
   expect(() => hostReceives({ kind: "request", method: "state" })).toThrow(/^Invalid request/);
 });

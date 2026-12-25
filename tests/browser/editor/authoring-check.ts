@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
-import { clickEditorButton, panelField, setColorOpacity, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, panelField, pressOnSlide, setColorOpacity, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1800, height: 1400 } });
@@ -32,12 +32,12 @@ test("authoring-check", async ({ context }) => {
   await click("元に戻す");
   const revertedLine = ((await deck()).slides[slideIndex]!.elements[0] as typeof styled).line;
   assert.ok(revertedLine.kind === "solid" && revertedLine.width === 12700, "自動適用した最後の項目だけをUndoする");
-  await click("やり直し");
+  await click("やり直す");
   await setEditorProperty(page, "位置X(cm)", "2");
   await setEditorProperty(page, "横幅(cm)", "8");
   assert.equal((await deck()).slides[slideIndex]!.elements[0]!.frame.x, 720000);
   assert.equal((await deck()).slides[slideIndex]!.elements[0]!.frame.cx, 2880000);
-  await click("複製");
+  await pressOnSlide(page, "Control+d");
   const ids = (await deck()).slides[slideIndex]!.elements.map((e) => e.id);
   await select(ids);
   await click("左端に揃える");
@@ -89,9 +89,9 @@ test("authoring-check", async ({ context }) => {
   await click("グループ化");
   const grouped = (await deck()).slides[slideIndex]!.elements.find((e) => e.type === "group")!;
   assert.ok(grouped);
-  await click("コピー");
+  await pressOnSlide(page, "Control+c");
   await click("スライドを追加");
-  await click("貼り付け");
+  await pressOnSlide(page, "Control+v");
   const targetIndex = await page.evaluate(() => window.playground.canvas.state.slideIndex);
   const pasted = (await deck()).slides[targetIndex]!.elements[0]!;
   assert.equal(pasted.type, "group");
@@ -146,7 +146,7 @@ test("authoring-check", async ({ context }) => {
   await page.getByRole("tab", { name: "ノート", exact: true }).click();
   await setEditorProperty(page, "発表者ノート本文", "説明 & <確認>\n2行目");
   assert.equal((await deck()).slides[layoutIndex]!.notes, "説明 & <確認>\n2行目");
-  await click("発表を開始");
+  await click("発表");
   const presentation = page.getByRole("dialog", { name: "スライド発表", exact: true });
   assert.ok(await presentation.isVisible());
   const beforePresent = await deck();
@@ -179,7 +179,7 @@ test("authoring-check", async ({ context }) => {
   await page.evaluate(async (data) => window.playground.open(new Uint8Array(data)), saved);
   assert.deepEqual(await deck(), before);
   const downloading = page.waitForEvent("download");
-  await click("PPTX をダウンロード");
+  await click("PowerPoint（.pptx）");
   const data = readFileSync((await (await downloading).path())!);
   mkdirSync("out", { recursive: true });
   writeFileSync("out/authoring.pptx", data);

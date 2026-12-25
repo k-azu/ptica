@@ -178,7 +178,7 @@ it("標準UIを破棄した後に、予約済みの文書名変更を実行し�
   ui = new StandardEditor(root, {
     deck: createEmptyDeck(),
     title: "資料",
-    files: { rename, save: vi.fn(), open: vi.fn(), exportPptx: vi.fn() },
+    files: { owner: "editor", rename, save: vi.fn() },
   });
   root.querySelector<HTMLButtonElement>('[aria-label="文書名を変更"]')!.click();
   const input = root.querySelector<HTMLInputElement>(".pg-title-input")!;
@@ -201,7 +201,7 @@ it.each([false, true])("文書名の確定待ちは別文書への切替だけ�
   ui = new StandardEditor(root, {
     deck: createEmptyDeck(),
     title: "資料",
-    files: { rename, save: vi.fn(), open: vi.fn(), exportPptx: vi.fn() },
+    files: { owner: "editor", rename, save: vi.fn() },
   });
   root.querySelector<HTMLButtonElement>('[aria-label="文書名を変更"]')!.click();
   const input = root.querySelector<HTMLInputElement>(".pg-title-input")!;

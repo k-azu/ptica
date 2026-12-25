@@ -1,6 +1,7 @@
 // The zoom of a slide on screen: its levels, its keys and the control at the right end of the footer. The editor and the
 // one-slide view of a comparison show the same control in the same place.
 
+import { type CanvasFit, KeyTable } from "@ptica/canvas";
 import { iconButton } from "./icon-controls.ts";
 
 export const MIN_ZOOM = 0.1;
@@ -18,24 +19,42 @@ export function stepZoom(zoom: number, direction: 1 | -1): number {
   return next ?? zoom;
 }
 
-/** The zoom that a key asks for, or undefined for any other key: + and − step, 0 fits the slide, 1 shows it at 100%. */
-export function zoomForKey(event: KeyboardEvent, zoom: number): number | "fit" | undefined {
-  if (event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return undefined;
-  switch (event.key) {
-    case "+":
-    case "=":
+export const zoomKeys = new KeyTable({
+  in: [
+    { key: "+", shift: "any" },
+    { key: "=", shift: "any", alias: true },
+  ],
+  out: [{ key: "-", shift: "any" }],
+  fit: [{ key: "0", shift: "any" }],
+  actual: [{ key: "1", shift: "any" }],
+});
+
+/** The zoom that a key asks for, or undefined for any other key. */
+export function zoomForKey(event: KeyboardEvent, zoom: number): number | CanvasFit | undefined {
+  if (event.isComposing || event.keyCode === 229) return undefined;
+  switch (zoomKeys.find(event)) {
+    case "in":
       return stepZoom(zoom, 1);
-    case "-":
+    case "out":
       return stepZoom(zoom, -1);
-    case "0":
+    case "fit":
       return "fit";
-    case "1":
+    case "actual":
       return 1;
   }
   return undefined;
 }
 
-/** − 画面に合わせる +. What it asks for goes to `set`, and `show` tells it the zoom on screen. */
+const FITS: readonly [CanvasFit, string][] = [
+  ["fit", "画面に合わせる"],
+  ["fit-width", "幅に合わせる"],
+];
+const SELECTION = "selection";
+
+/**
+ * − 画面に合わせる +. What it asks for goes to `set`, and `show` tells it the zoom on screen. With `selection` it also
+ * offers to zoom to what is selected.
+ */
 export class ZoomControl {
   readonly element: HTMLElement;
   readonly #doc: Document;
@@ -43,36 +62,51 @@ export class ZoomControl {
   readonly #in: HTMLButtonElement;
   readonly #select: HTMLSelectElement;
   #zoom = 1;
-  #fit = true;
+  #fit: CanvasFit | null = "fit";
 
-  constructor(doc: Document, set: (zoom: number | "fit") => void) {
+  constructor(
+    doc: Document,
+    set: (zoom: number | CanvasFit) => void,
+    selection?: { readonly selected: () => boolean; readonly zoomTo: () => void },
+  ) {
     this.#doc = doc;
     this.element = doc.createElement("div");
     this.element.className = "pg-zoom";
     this.element.setAttribute("role", "group");
     this.element.setAttribute("aria-label", "ズーム");
-    this.#out = iconButton(doc, "縮小", [doc.createTextNode("−")], () => set(stepZoom(this.#zoom, -1)), { text: "−" });
-    this.#in = iconButton(doc, "拡大", [doc.createTextNode("+")], () => set(stepZoom(this.#zoom, 1)), { text: "+" });
+    this.#out = iconButton(doc, "縮小", [doc.createTextNode("−")], () => set(stepZoom(this.#zoom, -1)), zoomKeys.presses("out")[0]);
+    this.#in = iconButton(doc, "拡大", [doc.createTextNode("+")], () => set(stepZoom(this.#zoom, 1)), zoomKeys.presses("in")[0]);
     this.#select = doc.createElement("select");
     this.#select.setAttribute("aria-label", "表示倍率");
-    this.#select.title = "表示倍率（0: 画面に合わせる、1: 100%）";
-    this.#select.append(this.#option("fit", "画面に合わせる"), ...ZOOM_STEPS.map((step) => this.#option(String(step), `${step * 100}%`)));
+    const { platform } = doc.defaultView!.navigator;
+    this.#select.title = `表示倍率（${zoomKeys.label("fit", platform)}: 画面に合わせる、${zoomKeys.label("actual", platform)}: 100%）`;
+    const toSelection = this.#option(SELECTION, "選んだものに合わせる");
+    this.#select.append(
+      ...FITS.map(([value, text]) => this.#option(value, text)),
+      ...(selection ? [toSelection] : []),
+      ...ZOOM_STEPS.map((step) => this.#option(String(step), `${step * 100}%`)),
+    );
+    // Asked when the person comes to the control, so that a change of the selection does not touch the footer.
+    this.#select.onfocus = () => {
+      toSelection.disabled = !selection?.selected();
+    };
     this.#select.onchange = () => {
       const { value } = this.#select;
-      set(value === "fit" ? "fit" : Number(value));
+      if (value === SELECTION) selection?.zoomTo();
+      else set(FITS.find(([fit]) => fit === value)?.[0] ?? Number(value));
       // Where the zoom could not change, as while text is being composed, the control goes back to what is on screen.
       this.show(this.#zoom, this.#fit);
     };
     this.element.append(this.#out, this.#select, this.#in);
   }
 
-  show(zoom: number, fit: boolean): void {
+  show(zoom: number, fit: CanvasFit | null): void {
     this.#zoom = zoom;
     this.#fit = fit;
     this.#out.disabled = stepZoom(zoom, -1) === zoom;
     this.#in.disabled = stepZoom(zoom, 1) === zoom;
     const step = ZOOM_STEPS.find((value) => Math.abs(value - zoom) < 1e-6);
-    const value = fit ? "fit" : String(step ?? zoom);
+    const value = fit ?? String(step ?? zoom);
     const shown = this.#select.querySelector<HTMLOptionElement>("[data-custom]");
     if (shown?.value !== value) {
       shown?.remove();

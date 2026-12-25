@@ -12,7 +12,7 @@ import {
   createTextRun,
 } from "@ptica/extension-office/model";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { connectView, ExtensionHost } from "../../../tests/fixtures/extension-host.ts";
+import { connectView, ExtensionHost, settle } from "../../../tests/fixtures/extension-host.ts";
 import { snapshot } from "./open-documents.ts";
 
 const box = (id: string, text: string) =>
@@ -23,8 +23,6 @@ const deck = () => {
   return deck;
 };
 const host = new ExtensionHost();
-/** Lets every message on its way arrive and every reply come back. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
 const button = (scope: string, label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>(`${scope} button`)].find((b) => b.textContent === label)!;
 const text = (id: string, value: string) => ({ type: "setPlainText", elementId: id, text: value });

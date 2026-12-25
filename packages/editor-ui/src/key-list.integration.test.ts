@@ -1,0 +1,220 @@
+// @vitest-environment happy-dom
+// The key list shows every key that the editor takes, and no key that does nothing.
+import { canvasKeys, findKeys, type KeyPress, textKeys } from "@ptica/canvas";
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTable,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+} from "@ptica/extension-office/model";
+import { officeEditorExtension } from "@ptica/extension-office/ui";
+import { afterEach, expect, it, vi } from "vitest";
+import { type EditedByAi, editedByAi } from "../../../tests/fixtures/edited-by-ai.ts";
+import { compareSlideKeys } from "./changes/compare-slide.ts";
+import { compareKeys } from "./changes/compare-view.ts";
+import { createEditorSdk } from "./editor-sdk.ts";
+import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, type KeyListGroup, type KeyListRow, PRESENTATION_KEYS } from "./key-list.ts";
+import { presentationKeys } from "./presentation.ts";
+import { slideListKeys } from "./slide-list-panel.ts";
+import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
+import { zoomKeys } from "./zoom-control.ts";
+
+let root: HTMLElement;
+let ui: StandardEditor | undefined;
+let app: EditedByAi | undefined;
+afterEach(() => {
+  ui?.dispose();
+  app?.ui.dispose();
+  ui = app = undefined;
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+});
+
+function sample() {
+  const deck = createEmptyDeck();
+  const frame = createFrame(1000000, 1000000, 2000000, 1000000);
+  const listed = createParagraph([createTextRun("項目")], { bullet: { kind: "char", char: "•", size: 100000 }, level: 1 });
+  deck.slides = ["s1", "s2", "s3"].map((id) =>
+    createSlide(id, [
+      createShape(`${id}-shape`, "rect", frame),
+      createTextBox(`${id}-text`, frame, createTextBody([listed])),
+      createTable(`${id}-table`, frame, 1, 3),
+    ]),
+  );
+  return deck;
+}
+function open(options: Partial<StandardEditorOptions> = {}): void {
+  root = document.body.appendChild(document.createElement("div"));
+  ui = new StandardEditor(root, { deck: sample(), sdk: createEditorSdk(officeEditorExtension), ...options });
+  ui.canvas.selectSlide(1);
+}
+function press(target: Element, { key, mod, shift }: KeyPress): boolean {
+  const event = new KeyboardEvent("keydown", { key, ctrlKey: !!mod, shiftKey: shift === true, bubbles: true, cancelable: true });
+  target.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+const button = (label: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>("button")].find((node) => (node.getAttribute("aria-label") ?? node.textContent) === label)!;
+const dialog = () => root.querySelector<HTMLDialogElement>(".pg-key-list");
+const lines = () =>
+  [...dialog()!.querySelectorAll("section")].map((group) => ({
+    title: group.querySelector("h3")!.textContent!,
+    rows: [...group.querySelectorAll("dl > div")].map((line) => ({
+      keys: [...line.querySelectorAll("kbd")].map((node) => node.textContent!),
+      text: line.querySelector("dd")!.textContent!,
+    })),
+  }));
+
+const surface = () => root.querySelector(".pg-canvas")!;
+const editText = () => {
+  ui!.canvas.startEditing("s2-text");
+  const text = root.querySelector('.pg-canvas [contenteditable="true"]')!;
+  getSelection()!.selectAllChildren(text);
+  return text;
+};
+/** Where the keys of a row work, by what the row says, or else by the title of its group. */
+const PLACES: Record<string, () => Element> = {
+  文書: surface,
+  検索の窓: () => {
+    press(surface(), { key: "f", mod: true });
+    return root.querySelector(".pg-find input")!;
+  },
+  選んだもの: () => {
+    ui!.canvas.select(["s2-shape"]);
+    ui!.canvas.copyFormat("sticky");
+    return surface();
+  },
+  テキスト: () => {
+    ui!.canvas.select(["s2-text"]);
+    return surface();
+  },
+  表のセル: () => {
+    const table = ui!.canvas.editor.deck.slides[1]!.elements[2]!;
+    if (table.type !== "table") throw new Error("Not a table");
+    ui!.canvas.selectCells({ tableId: table.id, anchor: table.cells[1]!.id, focus: table.cells[1]!.id });
+    return surface();
+  },
+  "文字のあるもの、編集中": editText,
+  編集中: editText,
+  見え方: surface,
+  テキストを選んでいないとき: surface,
+  スライド一覧: () => root.querySelector('.pg-thumb[data-slide-id="s2"]')!,
+  自由曲線を描くとき: () => {
+    button("自由曲線を描く").click();
+    return surface();
+  },
+  発表: () => {
+    button("発表").click();
+    return document.querySelector(".pg-presentation")!;
+  },
+};
+/** The browser runs these, as clipboard events or as its own paste. */
+const BROWSER = new Set([...canvasKeys.presses("copy", "cut", "paste"), ...textKeys.presses("pastePlain")]);
+
+const ROWS = [...EDITING_KEYS, PRESENTATION_KEYS].flatMap(({ title, rows }) =>
+  rows.map(({ action, keys, when }) => ({ title, action, place: when ?? title, keys: keys.filter((key) => !BROWSER.has(key)) })),
+);
+it.each(ROWS.filter(({ keys }) => keys.length))("takes every key that the list shows: $title, $action", ({ place, keys }) => {
+  for (const key of keys) {
+    open();
+    expect([key.key, press(PLACES[place]!(), key)]).toEqual([key.key, true]);
+    ui!.dispose();
+    document.body.replaceChildren();
+  }
+});
+
+it("takes the keys that an extension adds for its tool", () => {
+  open();
+  ui!.toggleKeyList();
+  const group = lines().find(({ title }) => title === "自由曲線を描くとき")!;
+  expect(group.rows.map(({ keys }) => keys.join(" "))).toEqual(["Enter", "C", "↑ ↓ ← →", "Space", "Backspace Ctrl+Z", "Esc"]);
+  ui!.toggleKeyList();
+  const target = PLACES[group.title]!();
+  for (const key of ["ArrowUp", " ", "Backspace", "Escape"]) expect([key, press(target, { key })]).toEqual([key, true]);
+  expect(ui!.canvas.state.mode.kind).toBe("select");
+});
+
+it("shows every key of the tables that the handlers match", () => {
+  const shown = new Set([...EDITING_KEYS, PRESENTATION_KEYS, ...COMPARISON_KEYS].flatMap(({ rows }) => rows.flatMap(({ keys }) => keys)));
+  for (const table of [
+    canvasKeys,
+    textKeys,
+    findKeys,
+    editorKeys,
+    zoomKeys,
+    slideListKeys,
+    presentationKeys,
+    compareKeys,
+    compareSlideKeys,
+  ])
+    expect(table.presses().filter((key) => !shown.has(key))).toEqual([]);
+});
+
+it("shows only the keys of a comparison while it takes the place of the canvas", async () => {
+  root = document.body.appendChild(document.createElement("div"));
+  app = editedByAi(root, sample());
+  const id = await app.write([{ type: "setPlainText", elementId: "s2-text", text: "書き直した" }]);
+  root.querySelector<HTMLButtonElement>(`.pg-change-card[data-change="${id}"] button`)!.click();
+  await app.settle();
+  const pane = root.querySelector(".pg-compare-pane")!;
+  expect(press(pane, { key: "/", mod: true })).toBe(true);
+  expect(lines().map(({ title }) => title)).toEqual(COMPARISON_KEYS.map(({ title }) => title));
+  press(dialog()!, { key: "/", mod: true });
+  expect(dialog()).toBeNull();
+  const taken = (rows: readonly KeyListRow[]) =>
+    rows.flatMap(({ action, keys }) => keys.filter((key) => key.key !== "Escape" && !press(pane, key)).map(() => action));
+  const rows = COMPARISON_KEYS[0]!.rows.filter(({ keys }) => !editorKeys.presses().includes(keys[0]!));
+  expect(taken(rows)).toEqual([]);
+  root.querySelector<HTMLButtonElement>('.pg-compare-card button[title="押すと1枚で表示"]')!.click();
+  await app.settle();
+  expect(taken(COMPARISON_KEYS[1]!.rows)).toEqual([]);
+  expect([press(pane, { key: "Escape" }), root.querySelectorAll(".pg-compare-one").length]).toEqual([true, 0]);
+  expect([press(pane, { key: "Escape" }), root.hasAttribute("data-comparing")]).toEqual([true, false]);
+});
+
+it("opens from the footer and with Ctrl+/ also from a field, keeps the keys to itself, and closes with the same key", () => {
+  open();
+  const help = root.querySelector<HTMLButtonElement>(".pg-footer-end > :last-child")!;
+  expect([help.getAttribute("aria-label"), help.title]).toEqual(["キーの一覧", "キーの一覧　Ctrl+/"]);
+  help.click();
+  expect(lines()[0]!.rows[0]).toEqual({ keys: ["Ctrl+Z", "Ctrl+Shift+Z"], text: "元に戻す、やり直す" });
+  ui!.canvas.select(["s2-shape"]);
+  press(dialog()!.querySelector("h2")!, { key: "Delete" });
+  expect(ui!.canvas.editor.deck.slides[1]!.elements).toHaveLength(3);
+  expect(press(dialog()!, { key: "/", mod: true })).toBe(true);
+  expect(dialog()).toBeNull();
+  for (const target of [PLACES.検索の窓!(), editText(), root.querySelector(".pg-inspector input, .pg-inspector select")!]) {
+    expect(press(target, { key: "/", mod: true })).toBe(true);
+    expect(dialog()).not.toBeNull();
+    ui!.toggleKeyList();
+  }
+});
+
+it("shows only the keys of a presentation while one runs", () => {
+  open();
+  button("発表").click();
+  ui!.toggleKeyList();
+  expect(lines().map(({ title }) => title)).toEqual(["発表"]);
+});
+
+it("names the keys as a Mac does", () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  open();
+  ui!.toggleKeyList();
+  expect(lines()[0]!.rows[0]!.keys).toEqual(["⌘Z", "⇧⌘Z"]);
+});
+
+it("leaves the key to an application that opens the list itself, and shows the application's own keys", () => {
+  const save: KeyListGroup = { title: "文書", rows: [{ keys: [{ key: "s", mod: true }], action: "保存" }] };
+  open({ keys: { opensKeyList: true, groups: [save] } });
+  expect(press(surface(), { key: "/", mod: true })).toBe(false);
+  expect(dialog()).toBeNull();
+  ui!.toggleKeyList();
+  expect(lines()[0]!.rows.at(-1)).toEqual({ keys: ["Ctrl+S"], text: "保存" });
+  expect(lines().filter(({ title }) => title === "文書")).toHaveLength(1);
+});

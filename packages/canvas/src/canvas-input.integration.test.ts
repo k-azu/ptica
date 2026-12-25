@@ -5,6 +5,7 @@ import {
   type CustomElement,
   createEmptyDeck,
   createFrame,
+  createGroup,
   createImage,
   createParagraph,
   createShape,
@@ -16,12 +17,21 @@ import {
   defineCommand,
   Editor,
   ExtensionRegistry,
+  locateElement,
   OperationError,
+  type TableElement,
 } from "@ptica/core/engine";
 import { CustomRendererRegistry } from "@ptica/renderer";
 import Type from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type CanvasDrawingContext, type CanvasGesture, type CanvasPlugin, type ShapeAdjustments, SlideCanvas } from "./index.ts";
+import {
+  type CanvasDrawingContext,
+  type CanvasGesture,
+  type CanvasPlugin,
+  type ShapeAdjustments,
+  SlideCanvas,
+  type SlideCanvasOptions,
+} from "./index.ts";
 
 const canvases: SlideCanvas[] = [];
 afterEach(() => {
@@ -76,7 +86,7 @@ const adjustments: ShapeAdjustments = {
   ],
 };
 
-function mount(plugins: CanvasPlugin[] = []) {
+function mount(plugins: CanvasPlugin[] = [], options: Partial<SlideCanvasOptions> = {}) {
   const editor = new Editor(sampleDeck());
   const root = document.createElement("div");
   document.body.append(root);
@@ -95,6 +105,7 @@ function mount(plugins: CanvasPlugin[] = []) {
     adjustments,
     customRenderers,
     writeClipboard: async () => {},
+    ...options,
   });
   canvases.push(canvas);
   // happy-dom lays nothing out. A marquee needs the size of the slide on the screen.
@@ -111,7 +122,8 @@ const key = (type: "keydown" | "keyup", target: Element, name: string) => {
   target.dispatchEvent(event);
   return event;
 };
-const escapeKey = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+const escapeKey = (held: KeyboardEventInit = {}) =>
+  new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...held });
 const overlayHandles = (canvas: SlideCanvas) =>
   [...surfaceOf(canvas).querySelectorAll<HTMLElement>(".pg-overlay [data-handle]")].map((node) => node.dataset.handle).sort();
 const elementNode = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`.cx-element[data-element-id="${id}"]`)!;
@@ -200,13 +212,32 @@ describe("pointer gestures", () => {
   });
 
   it("cancels a move, a resize or a marquee with Escape, and leaves a range of cells to the next key handler", () => {
-    const taken: Record<string, [boolean, CanvasGesture | null]> = {};
-    for (const kind of GESTURES) {
-      const mounted = mount();
-      startGesture(kind, mounted);
-      taken[kind] = [mounted.canvas.handleStateKey(escapeKey()), mounted.canvas.state.gesture];
+    // Ctrl and Alt can be held for the drag.
+    for (const held of [{}, { ctrlKey: true }, { altKey: true }]) {
+      const taken: Record<string, [boolean, CanvasGesture | null]> = {};
+      for (const kind of GESTURES) {
+        const mounted = mount();
+        startGesture(kind, mounted);
+        taken[kind] = [mounted.canvas.handleStateKey(escapeKey(held)), mounted.canvas.state.gesture];
+      }
+      expect(taken).toEqual({ move: [true, null], resize: [true, null], marquee: [true, null], cells: [false, "cells"] });
     }
-    expect(taken).toEqual({ move: [true, null], resize: [true, null], marquee: [true, null], cells: [false, "cells"] });
+  });
+
+  it("keeps typing and the canvas shortcuts in the find panel, and lets other keys with Ctrl reach the application", () => {
+    const { canvas } = mount();
+    canvas.find.open();
+    const query = canvas.view.layout.marqueeLayer.querySelector(".pg-find input")!;
+    const seen: string[] = [];
+    const listen = (event: KeyboardEvent) => seen.push(event.key);
+    document.addEventListener("keydown", listen);
+    try {
+      for (const init of [{ key: "a" }, { key: "Delete" }, { key: "z", ctrlKey: true }, { key: "s", ctrlKey: true }])
+        query.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    } finally {
+      document.removeEventListener("keydown", listen);
+    }
+    expect(seen).toEqual(["s"]);
   });
 
   it("keeps Alt and Shift with a move or a resize, and gives plugins no keys during a move, a resize or a marquee", () => {
@@ -506,23 +537,153 @@ describe("selection and view changes refused while text is being composed or aft
     });
 });
 
-it("tells a person on the status line, instead of throwing, why an action that needs a slide or an editable canvas did nothing", async () => {
+describe("moving the view with the middle button, or with Space held", () => {
+  const drag = (target: Element, button: number) => {
+    for (const [type, x, y] of [
+      ["pointerdown", 300, 200],
+      ["pointermove", 260, 180],
+      ["pointerup", 260, 180],
+      ["click", 260, 180],
+      ["dblclick", 260, 180],
+    ] as const)
+      target.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, cancelable: true, button, pointerId: 1, pointerType: "mouse", clientX: x, clientY: y }),
+      );
+  };
+  const scrolled = (canvas: SlideCanvas) => {
+    const { scrollLeft, scrollTop } = surfaceOf(canvas);
+    return [scrollLeft, scrollTop];
+  };
+
+  it("scrolls the surface and does nothing to the element under the pointer", () => {
+    const { canvas, editor, root, slide } = mount();
+    const surface = surfaceOf(canvas);
+    surface.scrollTo(100, 100);
+    canvas.select(["t"]);
+    const { version } = editor;
+    drag(elementNode(root, "s"), 1);
+    expect(scrolled(canvas)).toEqual([140, 120]);
+    expect(key("keydown", slide, " ").defaultPrevented).toBe(true);
+    expect(surface.dataset.pan).toBe("ready");
+    drag(elementNode(root, "s"), 0);
+    expect(scrolled(canvas)).toEqual([180, 140]);
+    key("keyup", slide, " ");
+    expect(surface.dataset.pan).toBeUndefined();
+    expect(canvas.state).toMatchObject({ selection: ["t"], mode: { kind: "select" }, gesture: null });
+    expect(editor.version).toBe(version);
+    drag(elementNode(root, "s"), 0);
+    expect(scrolled(canvas)).toEqual([180, 140]);
+    expect(canvas.state.selection).toEqual(["s"]);
+  });
+
+  it("cancels the mouse events of a middle press, whose release pastes on Linux", () => {
+    const { root } = mount();
+    const target = elementNode(root, "s");
+    const canceled = (event: MouseEvent) => !target.dispatchEvent(event);
+    const init = { bubbles: true, cancelable: true, button: 1 };
+    // A canceled pointerdown would send neither mousedown nor mouseup.
+    expect(canceled(new PointerEvent("pointerdown", { ...init, pointerId: 1, pointerType: "mouse" }))).toBe(false);
+    expect(canceled(new MouseEvent("mousedown", init))).toBe(true);
+    expect(canceled(new MouseEvent("mouseup", init))).toBe(true);
+  });
+
+  it("leaves Space to a text being edited, a focused button, an input method and a custom element", () => {
+    const { canvas, root, slide } = mount();
+    const surface = surfaceOf(canvas);
+    canvas.startEditing("t");
+    key("keydown", root.querySelector('[contenteditable="true"]')!, " ");
+    expect(surface.dataset.pan).toBeUndefined();
+    canvas.exitMode("text");
+    canvas.select(["s"]);
+    expect(key("keydown", root.querySelector('[data-handle="shape:se"]')!, " ").defaultPrevented).toBe(false);
+    slide.dispatchEvent(new KeyboardEvent("keydown", { key: " ", keyCode: 229, bubbles: true, cancelable: true }));
+    slide.dispatchEvent(new KeyboardEvent("keydown", { key: " ", isComposing: true, bubbles: true, cancelable: true }));
+    canvas.startCustomInteraction("c");
+    key("keydown", elementNode(root, "c").querySelector("div")!, " ");
+    drag(elementNode(root, "c").querySelector("div")!, 1);
+    expect(surface.dataset.pan).toBeUndefined();
+    expect(scrolled(canvas)).toEqual([0, 0]);
+  });
+});
+
+it("says what to do on the status line only in a state other than the ordinary one", () => {
   const { canvas, editor, root } = mount();
   const status = () => canvas.view.layout.status.textContent;
+  editor.transact({
+    operations: [
+      {
+        type: "insertElement",
+        slideId: "A",
+        parentId: null,
+        index: 0,
+        element: createGroup("group", [createShape("inner", "rect", createFrame(0, 0, 100000, 100000))]),
+      },
+      {
+        type: "insertElement",
+        slideId: "A",
+        parentId: null,
+        index: 0,
+        element: createShape("line", "line", createFrame(0, 0, 1000000, 1000000)),
+      },
+    ],
+    origin: "user",
+  });
+  const ordinary = [
+    () => canvas.select([]),
+    () => canvas.select(["s", "t"]),
+    () => canvas.startEditing("t"),
+    () => canvas.selectSlide(1),
+    () => canvas.selectSlide(0),
+  ];
+  for (const enter of ordinary) {
+    enter();
+    expect(status()).toBe("");
+  }
+  const unusual: [() => void, string][] = [
+    [() => canvas.startDrawing(() => {}, "Draw a curve"), "Draw a curve"],
+    [() => canvas.startCropping("img"), "切り抜き"],
+    [() => canvas.startVertexEditing("s"), "点を編集"],
+    [() => canvas.startCustomInteraction("c"), "グラフを操作中"],
+    [() => canvas.select(["inner"]), "グループの中"],
+    [
+      () => {
+        canvas.select(["s"]);
+        canvas.copyFormat("once");
+      },
+      "書式のコピー",
+    ],
+  ];
+  for (const [enter, text] of unusual) {
+    enter();
+    expect(status()).toContain(text);
+    canvas.exitMode();
+    canvas.setFormatBrush(null);
+    canvas.select([]);
+    expect(status()).toBe("");
+  }
+  canvas.select(["line"]);
+  pointer("pointerdown", root.querySelector('[data-handle^="line:"]')!, 0);
+  expect(status()).toContain("つなぎ直す");
+  pointer("pointercancel", surfaceOf(canvas), 0);
+  expect(status()).toBe("");
+});
+
+it("tells a person, instead of throwing, why an action that needs a slide or an editable canvas did nothing", async () => {
+  const onMessage = vi.fn();
+  const { canvas, editor, root } = mount([], { onMessage });
   canvas.lockEditing(true);
   root.querySelector(".pg-canvas")!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true }));
-  expect(status()).toBe("編集中の変換や AI の変更の確認を終えてください");
+  expect(onMessage).toHaveBeenLastCalledWith({ kind: "error", text: "編集中の変換や AI の変更の確認を終えてください" });
   canvas.lockEditing(false);
 
   editor.transact({ operations: ["A", "B"].map((slideId) => ({ type: "deleteSlide" as const, slideId })), origin: "user" });
   expect(canvas.state.slideId).toBeNull();
-  expect(canvas.output.showInspection()).toBeUndefined();
-  expect(status()).toBe("この操作にはスライドが必要です");
   canvas.clipboard.copyImage("slide");
-  await vi.waitFor(() => expect(status()).toBe("コピーするスライドがありません"));
+  await vi.waitFor(() => expect(onMessage).toHaveBeenLastCalledWith({ kind: "error", text: "コピーするスライドがありません" }));
+  expect(canvas.view.layout.status.textContent).toBe("");
 });
 
-it("shows a person the message of a failure on the status line, without the name of the error class", async () => {
+it("shows the message of a failure on the status line where the host shows none, without the name of the error class", async () => {
   const extensions = new ExtensionRegistry({
     commands: [
       defineCommand({
@@ -548,4 +709,41 @@ it("shows a person the message of a failure on the status line, without the name
   Object.defineProperty(drop, "dataTransfer", { value: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })] } });
   root.querySelector(".pg-canvas")!.dispatchEvent(drop);
   await vi.waitFor(() => expect(status()).toBe("Select a PNG, JPEG, GIF, or SVG image."));
+});
+
+describe("what an undo or a redo shows", () => {
+  const moveShape = (elementId: string, x: number) =>
+    ({ type: "setElementProps", elementId, props: { frame: createFrame(x, 2000000, 1000000, 1000000) } }) as const;
+
+  it("goes to the changed slide in one change of the view, and selects what changed there", () => {
+    const { canvas } = mount();
+    canvas.execute([moveShape("s", 1000000)], "Move");
+    canvas.selectSlide(1);
+    const views: (string | null)[] = [];
+    canvas.subscribe(({ kind }) => kind === "view" && views.push(canvas.state.slideId));
+    canvas.undo();
+    expect(canvas.state).toMatchObject({ slideId: "A", selection: ["s"] });
+    expect(views).toEqual(["A"]);
+    canvas.select(["t"]);
+    canvas.redo();
+    expect(canvas.state).toMatchObject({ slideId: "A", selection: ["s"] });
+    canvas.undo();
+    canvas.selectSlide(1);
+    canvas.undo();
+    expect(canvas.state.slideId).toBe("B");
+  });
+
+  it("leaves cells selected in the table that changed, and a text being edited on a slide that changed", () => {
+    const { canvas, editor } = mount();
+    const table = locateElement(editor.deck, "tbl")!.element as TableElement;
+    const [first, second] = table.cells;
+    canvas.selectCells({ tableId: "tbl", anchor: first!.id, focus: second!.id });
+    canvas.execute([{ type: "setElementProps", elementId: "tbl", props: { name: "Prices" } }], "Rename");
+    canvas.undo();
+    expect(canvas.state.cells).toEqual({ tableId: "tbl", anchor: first!.id, focus: second!.id });
+    canvas.execute([moveShape("s", 1000000)], "Move");
+    canvas.startEditing("t");
+    canvas.undo();
+    expect(canvas.state).toMatchObject({ mode: { kind: "text", elementId: "t" }, selection: ["t"] });
+  });
 });

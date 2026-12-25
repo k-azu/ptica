@@ -13,7 +13,7 @@ import {
 } from "@ptica/extension-office/model";
 import { expect } from "playwright/test";
 import { PNG } from "pngjs";
-import { closeSlideSidebar, hoverSlideSidebar } from "../../playwright/editor-controls.ts";
+import { closeSlideSidebar, hoverSlideSidebar, panelToggle, pinSlideSidebar, resizeEditor } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -88,7 +88,7 @@ test("バブルの塗りなしは均一な市松模様、線なしは枠で示�
   }
 });
 
-test("the bubble takes a font size between whole points without a status error", async ({ page }) => {
+test("the bubble takes a font size between whole points", async ({ page }) => {
   await page.goto(serverURL("playground"));
   const deck = createEmptyDeck();
   deck.slides = [
@@ -113,9 +113,7 @@ test("the bubble takes a font size between whole points without a status error",
     )
     .toMatchObject({ style: { size: 1050 } });
   await expect(size).toHaveValue("10.5");
-  const status = page.locator(".pg-status");
-  await expect(status).not.toHaveAttribute("data-error");
-  await expect(status).not.toContainText("単位で入力してください");
+  await expect(page.locator(".pg-notice")).toHaveCount(0);
 });
 
 test("表示・グラフメニューの文字と入力欄が揃い、重ならない", async ({ page }) => {
@@ -130,8 +128,7 @@ test("表示・グラフメニューの文字と入力欄が揃い、重なら�
     });
   for (const width of [1440, 420]) {
     await page.setViewportSize({ width, height: 800 });
-    if (width < 640 && (await page.locator(".pg-inspector").isVisible()))
-      await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
+    if (width < 640 && (await page.locator(".pg-inspector").isVisible())) await panelToggle(page).click();
     const view = page.locator('[data-command-menu="表示"]');
     await view.locator("summary").click();
     const label = await textBox('[data-command-menu="表示"] label');
@@ -210,14 +207,14 @@ test("ui-check", async ({ context }) => {
   await page.keyboard.press("Escape");
   assert.equal(await menu("図形").evaluate((node) => node === document.activeElement), true);
   assert.equal(await page.locator(".pg-menu[open]").count(), 0);
-  await menu("メインメニュー").click();
+  await menu("ファイル").click();
   await page.keyboard.press("Home");
   assert.equal(
     await page.getByRole("button", { name: "文書を開く", exact: true }).evaluate((node) => node === document.activeElement),
     true,
   );
   await page.keyboard.press("Escape");
-  await menu("メインメニュー").click();
+  await menu("ファイル").click();
   await page.getByRole("button", { name: "文書名を変更" }).click();
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".pg-menu[open]").count(), 0, "メニュー外をクリックすると閉じる");
@@ -233,7 +230,7 @@ test("ui-check", async ({ context }) => {
     .first()
     .evaluate((node) => parseFloat(getComputedStyle(node).height));
   assert.ok(borderHeight <= 8, "UIボタンのスタイルが表の罫線ハンドルを拡大しない");
-  await menu("メインメニュー").click();
+  await menu("書き出す").click();
   await page.keyboard.press("Tab");
   assert.equal(
     await page.evaluate(() => document.activeElement?.closest(".pg-menu-panel") !== null),
@@ -257,41 +254,30 @@ test("ui-check", async ({ context }) => {
   assert.equal(await page.getByRole("tab", { name: /^AI/ }).getAttribute("aria-selected"), "true");
   await page.getByRole("tab", { name: "デザイン", exact: true }).click();
   const unchanged = await state();
-  const slidesToggle = page.locator(".pg-slide-pin");
+  const slidesToggle = page.locator(".pg-slides-toggle");
   const markers = page.locator(".pg-slide-markers");
   const marker = markers.locator("button").first();
   const slidePanel = page.getByRole("complementary", { name: "スライド一覧", exact: true });
   const workspace = page.getByRole("region", { name: "編集キャンバス", exact: true });
-  assert.equal(await slidesToggle.getAttribute("aria-pressed"), "true", "A wide editor opens the slide list pinned.");
+  assert.equal(await slidesToggle.getAttribute("aria-expanded"), "true", "A wide editor opens the slide list beside the slide.");
   await closeSlideSidebar(page);
   await workspace.hover();
   await slidePanel.waitFor({ state: "hidden" });
   const wide = await workspace.boundingBox();
   const canvasBeforePeek = await page.locator(".pg-canvas").boundingBox();
   const markersBox = (await markers.boundingBox())!;
-  assert.ok(markersBox.x > wide!.x && markersBox.x + markersBox.width < wide!.x + wide!.width, "マーカーはキャンバスの内側に浮かぶ");
-  assert.equal(await markers.evaluate((node) => getComputedStyle(node).position), "absolute");
-  assert.equal(await markers.evaluate((node) => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)");
-  assert.equal((await marker.boundingBox())!.height, 12, "横線をコンパクトに並べる");
-  assert.equal(await marker.evaluate((node) => getComputedStyle(node, "::before").width), "22px");
+  assert.ok(markersBox.x + markersBox.width <= wide!.x, "The markers do not lie over the slide.");
+  const [first, second] = [(await marker.boundingBox())!, (await markers.locator("button").nth(1).boundingBox())!];
+  assert.ok(first.height >= 20 && second.y >= first.y + 20, "A marker is 20px high to press.");
   await page.screenshot({ path: "out/ui-sidebar-markers.png" });
   await hoverSlideSidebar(page, marker);
-  assert.equal(await slidesToggle.getAttribute("aria-expanded"), "true");
-  assert.equal(await slidesToggle.getAttribute("aria-pressed"), "false");
+  assert.equal(await slidesToggle.getAttribute("aria-expanded"), "false");
   assert.ok(await slidePanel.isVisible());
   assert.deepEqual(await workspace.boundingBox(), wide, "一時表示ではキャンバスの領域を狭めない");
   assert.deepEqual(await page.locator(".pg-canvas").boundingBox(), canvasBeforePeek, "一時表示で表示倍率や位置を変えない");
   const panelBox = (await slidePanel.boundingBox())!;
   assert.ok(panelBox.width > 150 && panelBox.height > 100, "一時表示は幅と高さを持つ");
-  assert.ok(panelBox.x <= markersBox.x && panelBox.x + panelBox.width >= markersBox.x + markersBox.width, "一覧がマーカーの領域を覆う");
-  assert.equal(
-    await marker.evaluate((node) => {
-      const box = node.getBoundingClientRect();
-      return Boolean(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest(".pg-slide-panel"));
-    }),
-    true,
-    "マーカーより一覧を前面に表示する",
-  );
+  assert.ok(panelBox.x >= markersBox.x + markersBox.width - 1, "The list opens beside the markers, which stay usable.");
   await slidePanel.hover({ position: { x: 30, y: 20 } });
   assert.ok(await slidePanel.isVisible(), "マーカーから一覧へ移動しても表示を保つ");
   await page.locator(".pg-thumb").first().click({ button: "right" });
@@ -304,29 +290,27 @@ test("ui-check", async ({ context }) => {
   await page.locator(".pg-thumb").first().locator(".cx-element").first().waitFor();
   await page.screenshot({ path: "out/ui-sidebar-hover.png" });
   await slidesToggle.click();
-  assert.equal(await slidesToggle.getAttribute("aria-pressed"), "true");
+  assert.equal(await slidesToggle.getAttribute("aria-expanded"), "true");
   await workspace.hover();
   assert.ok(await slidePanel.isVisible(), "クリックで固定した後はカーソルを離しても閉じない");
   assert.ok((await workspace.boundingBox())!.width < wide!.width, "固定表示ではサイドバーの幅を確保する");
   await slidesToggle.focus();
   await page.keyboard.press("Enter");
-  assert.ok(await slidePanel.isVisible(), "固定解除直後は一時表示を保つ");
-  await page.keyboard.press("Escape");
   await slidePanel.waitFor({ state: "hidden" });
-  assert.equal(await marker.evaluate((node) => node === document.activeElement), true);
+  await marker.focus();
   await page.keyboard.press("Space");
   assert.ok(await slidePanel.isVisible(), "マーカーからキーボードで一時表示できる");
   await slidesToggle.focus();
   await page.keyboard.press("Enter");
-  assert.equal(await slidesToggle.getAttribute("aria-pressed"), "true");
+  assert.equal(await slidesToggle.getAttribute("aria-expanded"), "true");
   assert.deepEqual(await state(), unchanged, "一覧の表示切替で文書や履歴を変えない");
-  for (const width of [900, 600, 420]) {
+  for (const width of [900, 640, 600, 420, 320]) {
     await page.setViewportSize({ width, height: 800 });
-    // A window this narrow unpins the list, which would otherwise cover the slide and the menus.
-    await expect.poll(() => slidesToggle.getAttribute("aria-pressed"), { message: `the list unpins at ${width}px` }).toBe("false");
+    // An editor this narrow closes the list, which would otherwise cover the slide and the menus.
+    await expect.poll(() => slidesToggle.getAttribute("aria-expanded"), { message: `the list closes at ${width}px` }).toBe("false");
     await workspace.hover();
     await slidePanel.waitFor({ state: "hidden" });
-    const inspectorToggle = page.getByRole("button", { name: "プロパティの表示切替", exact: true });
+    const inspectorToggle = panelToggle(page);
     if ((await inspectorToggle.getAttribute("aria-expanded")) === "true") await inspectorToggle.click();
     // The check is that nothing overflows after the layout changes, which a wait on a state cannot show.
     await page.waitForTimeout(100);
@@ -335,32 +319,34 @@ test("ui-check", async ({ context }) => {
       const box = await page.locator(selector).boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${width}: ${selector} ${JSON.stringify(box)}`);
     }
-    const present = page.getByRole("button", { name: "発表を開始", exact: true });
-    assert.equal(
-      await present.locator(".pg-button-label").evaluate((node) => {
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        return range.getClientRects().length;
-      }),
-      1,
-      "狭い画面でも発表ボタンの文字を折り返さない",
-    );
+    // Every control of the header stays inside it and keeps its size. The words go below 640px.
     const header = (await page.locator(".pg-header").boundingBox())!;
-    const presentBox = (await present.boundingBox())!;
-    assert.ok(presentBox.y >= header.y && presentBox.y + presentBox.height <= header.y + header.height, "発表ボタンがヘッダー内に収まる");
+    const controls = await page.locator(".pg-header :is(button, summary):not(.pg-menu-panel *)").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { x, y, right, bottom, height } = node.getBoundingClientRect();
+        const words = node.querySelector(".pg-button-label")?.checkVisibility() ?? false;
+        return { label: node.getAttribute("aria-label") ?? node.textContent, x, y, right, bottom, height, words };
+      }),
+    );
+    assert.equal(controls.length, 11, JSON.stringify(controls.map(({ label }) => label)));
+    for (const { label, x, y, right, bottom, height, words } of controls) {
+      const inside = x >= 0 && right <= width && y >= header.y && bottom <= header.y + header.height;
+      assert.ok(inside && height === 32, `${width}: ${label} ${JSON.stringify({ x, y, right, bottom, height })}`);
+      if (width < 640) assert.equal(words, false, `${width}: ${label}`);
+    }
     await menu("書き出す").click();
-    assert.ok(await page.getByRole("button", { name: "PPTX をダウンロード", exact: true }).isVisible());
+    assert.ok(await page.getByRole("button", { name: "PowerPoint（.pptx）", exact: true }).isVisible());
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
+    await panelToggle(page).click();
     assert.ok(await page.getByRole("tab", { name: "デザイン", exact: true }).isVisible());
-    await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
+    await panelToggle(page).click();
     await page.screenshot({ path: `out/ui-${width}.png` });
   }
   assert.deepEqual(await state(), unchanged);
   await page.setViewportSize({ width: 1440, height: 960 });
   await hoverSlideSidebar(page, marker);
   await slidesToggle.click();
-  await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
+  await panelToggle(page).click();
   // Lets the editor refit the canvas to the wider window, which it does from a ResizeObserver, before the slide is captured.
   await page.waitForTimeout(200);
   const slideImage = async () => {
@@ -401,7 +387,6 @@ test("多数の浮かぶマーカーでも現在位置・キーボード・ス�
     p.canvas.selectSlide(99);
   });
   await closeSlideSidebar(page);
-  const pin = page.locator(".pg-slide-pin");
   const panel = page.locator(".pg-slide-panel");
   const nav = page.locator(".pg-slide-markers");
   await page.locator(".pg-workspace").hover();
@@ -420,20 +405,13 @@ test("多数の浮かぶマーカーでも現在位置・キーボード・ス�
   await page.keyboard.press("End");
   assert.equal(await last.getAttribute("aria-current"), "true");
   await page.keyboard.press("Enter");
-  assert.equal(await pin.evaluate((node) => node === document.activeElement), true, "Enterで一覧内の操作へ移れる");
+  const thumb = page.locator('.pg-thumb[data-slide-id="marker-99"]');
+  assert.equal(await thumb.evaluate((node) => node === document.activeElement), true, "Enter goes into the list");
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "hidden" });
   assert.equal(await last.evaluate((node) => node === document.activeElement), true);
   await page.mouse.move(500, 500);
   await hoverSlideSidebar(page, last);
-  assert.equal(
-    await last.evaluate((node) => {
-      const bounds = node.getBoundingClientRect();
-      return Boolean(document.elementFromPoint(bounds.x + 16, bounds.y + 6)?.closest(".pg-slide-panel"));
-    }),
-    true,
-    "多数のマーカーも一時表示の一覧で覆う",
-  );
   await page.keyboard.press("Escape");
   const second = page.locator('.pg-slide-marker[data-slide-id="marker-1"]');
   await second.focus();
@@ -441,7 +419,8 @@ test("多数の浮かぶマーカーでも現在位置・キーボード・ス�
   assert.equal(await second.getAttribute("aria-current"), "true");
   await page.setViewportSize({ width: 420, height: 600 });
   const compact = (await nav.boundingBox())!;
-  assert.ok(compact.y >= 54 && compact.y + compact.height <= 572, "狭い画面でもマーカーがキャンバスに収まる");
+  const above = (await page.locator(".pg-header").boundingBox())!;
+  assert.ok(compact.y >= above.height && compact.y + compact.height <= 600, "狭い画面でもマーカーがキャンバスに収まる");
   await page.close();
 });
 
@@ -488,13 +467,9 @@ test("ui-check: markers that do not fit keep the current slide in the middle and
   assert.equal(state.overflow, "start");
   assert.ok(state.place > 0.9, "the last slide stays at the bottom");
 
-  await hoverSlideSidebar(page, nav);
-  await page.locator(".pg-slide-pin").click();
-  await page.locator(".pg-workspace").hover({ position: { x: 600, y: 300 } });
+  await pinSlideSidebar(page);
   await select(60);
-  await page.locator(".pg-slide-pin").click();
-  await page.locator(".pg-workspace").hover({ position: { x: 600, y: 300 } });
-  await panel.waitFor({ state: "hidden" });
+  await closeSlideSidebar(page);
   await expect
     .poll(async () => (await markers()).offset <= 1, { message: "a slide chosen while pinned is centered after unpinning" })
     .toBe(true);
@@ -518,61 +493,22 @@ test("ui-check: markers that do not fit keep the current slide in the middle and
   await page.close();
 });
 
-test("ルーラーと浮かぶマーカー・一時表示の一覧が重ならない", async ({ context }) => {
-  const page = await context.newPage();
+test("the markers and the rulers stand beside each other, and the hovered list fits a narrow window", async ({ page }) => {
   await page.goto(serverURL("playground"));
-  await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
   await closeSlideSidebar(page);
-  const panel = page.locator(".pg-slide-panel");
   const nav = page.locator(".pg-slide-markers");
-  const workspace = page.locator(".pg-workspace");
-  await workspace.hover({ position: { x: (await workspace.boundingBox())!.width - 24, y: 80 } });
-  await panel.waitFor({ state: "hidden" });
-  for (const count of [2, 100]) {
-    await page.evaluate((count) => {
-      const p = window.playground;
-      const deck = p.canvas.editor.deck;
-      p.replaceDocument(
-        { ...deck, slides: Array.from({ length: count }, (_, i) => ({ ...deck.slides[0]!, id: `ruler-nav-${i}`, elements: [] })) },
-        {},
-      );
-      p.canvas.selectSlide(0);
-    }, count);
-    await closeSlideSidebar(page);
-    for (const width of [1440, 420]) {
-      await page.setViewportSize({ width, height: 600 });
-      await page.evaluate(() => window.playground.canvas.view.setZoom("fit"));
-      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-      const marker = nav.locator("button").first();
-      const off = (await nav.boundingBox())!;
-      const canvas = await page.locator(".pg-canvas").boundingBox();
-      for (const rulers of [true, false]) {
-        await page.evaluate((rulers) => window.playground.canvas.view.setGuides({ rulers }), rulers);
-        const box = (await nav.boundingBox())!;
-        if (rulers) {
-          const left = (await page.locator(".pg-ruler-left").boundingBox())!;
-          const top = (await page.locator(".pg-ruler-top").boundingBox())!;
-          assert.ok(box.x >= left.x + left.width + 8, "マーカーのホバー領域も縦ルーラーから離す");
-          assert.ok(box.y >= top.y + top.height + 8, "多数のマーカーも横ルーラーから離す");
-        } else assert.deepEqual(box, off, "ルーラーを隠すとマーカーは元の位置と高さへ戻る");
-        assert.deepEqual(await page.locator(".pg-canvas").boundingBox(), canvas, "ルーラーの切替でキャンバスの位置と倍率を変えない");
-        await hoverSlideSidebar(page, marker);
-        await panel.waitFor({ state: "visible" });
-        if (rulers) {
-          const bounds = (await panel.boundingBox())!;
-          const top = (await page.locator(".pg-ruler-top").boundingBox())!;
-          const left = (await page.locator(".pg-ruler-left").boundingBox())!;
-          assert.ok(bounds.y >= top.y + top.height + 8, "一時表示の一覧は横ルーラーを覆わない");
-          assert.ok(bounds.x >= left.x + left.width + 8, "一時表示の一覧は縦ルーラーを覆わない");
-          assert.ok(bounds.x + bounds.width <= width, "狭い画面でも一覧がはみ出さない");
-          if (width === 1440 && count === 2) await page.screenshot({ path: "out/ui-sidebar-rulers.png" });
-        }
-        await workspace.hover({ position: { x: (await workspace.boundingBox())!.width - 24, y: 80 } });
-        await panel.waitFor({ state: "hidden" });
-      }
-    }
+  for (const width of [1440, 420]) {
+    await page.setViewportSize({ width, height: 600 });
+    await page.evaluate(() => window.playground.canvas.view.setGuides({ rulers: true }));
+    const markers = (await nav.boundingBox())!;
+    const ruler = (await page.locator(".pg-ruler-left").boundingBox())!;
+    assert.ok(markers.x + markers.width <= ruler.x, `${width}: ${JSON.stringify({ markers, ruler })}`);
+    await hoverSlideSidebar(page, nav.locator("button").first());
+    const list = (await page.locator(".pg-slide-panel").boundingBox())!;
+    assert.ok(list.x + list.width <= width);
+    await page.mouse.move(width - 24, 100);
+    await page.locator(".pg-slide-panel").waitFor({ state: "hidden" });
   }
-  await page.close();
 });
 
 test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ page }) => {
@@ -592,9 +528,9 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
   await title.waitFor();
   assert.equal(await title.textContent(), "四半期報告");
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "文書を保存", exact: true }).click();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
   assert.equal((await download).suggestedFilename(), "四半期報告.ptica");
-  assert.equal(await page.locator(".pg-save-state").textContent(), "書き出し済み");
+  assert.equal(await page.locator(".pg-save-state").textContent(), "保存済み");
   assert.equal(
     await page
       .locator('.pg-header [data-command-menu="編集"], .pg-header [data-command-menu="配置"], .pg-header [data-command-menu="表示"]')
@@ -620,9 +556,8 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
       deck: pg.canvas.editor.deck,
       title: "ホスト文書",
       files: {
+        owner: "editor",
         save: () => {},
-        open: () => {},
-        exportPptx: () => {},
         rename: async () => {
           throw new Error("同名のファイルがあります");
         },
@@ -673,9 +608,8 @@ test("ノートはパネル全体に収まり、長文でもスクロールを�
     [900, 600],
     [420, 480],
   ] as const) {
-    await page.setViewportSize({ width, height });
-    if (!(await page.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
-      await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
+    await resizeEditor(page, width, height);
+    if (!(await page.getByRole("tab", { name: "ノート", exact: true }).isVisible())) await panelToggle(page).click();
     await fits();
     assert.equal(await notes.evaluate((node) => node.scrollHeight > node.clientHeight), true, "長文だけが縦にスクロールする");
     assert.equal(await notes.evaluate((node) => node.scrollWidth > node.clientWidth), false, "長文をパネル内で折り返す");
@@ -752,12 +686,13 @@ test("文書名の幅・鉛筆・フォーカス離脱での確定", async ({ pa
   assert.equal(await title.textContent(), "Tabで確定");
   assert.equal(await title.evaluate((node) => node === document.activeElement), false, "Tabの移動先から戻さない");
   for (const width of [900, 420]) {
-    await page.setViewportSize({ width, height: 800 });
+    await resizeEditor(page, width, 800);
     const normal = (await box.boundingBox())!;
     await title.click();
     assert.ok(Math.abs((await box.boundingBox())!.width - normal.width) < 1, "狭い画面も編集切替で幅を変えない");
     await input.fill("狭い画面でさらに長い名前を入力してもヘッダーがはみ出さない");
-    assert.ok((await box.boundingBox())!.width <= 110);
+    const long = (await box.boundingBox())!;
+    assert.ok(long.width <= 240 && long.x + long.width <= width, JSON.stringify(long));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await input.press("Escape");
   }
@@ -787,9 +722,8 @@ test("同名の別文書へクリックで切り替えても前の入力で改�
       deck: pg.canvas.editor.deck,
       title: "資料",
       files: {
+        owner: "editor",
         save: () => {},
-        open: () => {},
-        exportPptx: () => {},
         rename: async (name) => {
           calls.push({ document: activeDocument, name });
           next.dataset.renameCalls = JSON.stringify(calls);

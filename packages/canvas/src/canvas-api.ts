@@ -100,7 +100,7 @@ export interface CanvasState {
   readonly busy: boolean;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
-  readonly view: { readonly zoom: number; readonly fit: boolean; readonly guides: Readonly<ViewGuides> };
+  readonly view: { readonly zoom: number; readonly fit: CanvasFit | null; readonly guides: Readonly<ViewGuides> };
 }
 
 /** The text of the selected elements, or the text being edited. */
@@ -168,21 +168,31 @@ export interface CanvasImagesApi {
    * and its asset.
    *
    * Resolves true when the image is in the document. Resolves false when the canvas cannot edit at the call, or when a
-   * change while the file is read stops the insertion, such as another document or a moved placeholder; the status line
-   * then says why. Rejects when replaceId is neither an image nor a picture placeholder, or the file is not an image.
+   * change while the file is read stops the insertion, such as another document or a moved placeholder; a message then
+   * says why. Rejects when replaceId is neither an image nor a picture placeholder, or the file is not an image.
    */
   insert(file: File, replaceId?: string): Promise<boolean>;
   /** Sets the width and the crop of an image, keeping its aspect ratio. While the canvas cannot edit, does nothing. */
   setLayout(id: string, width: number, crop: ImageElement["crop"]): void;
 }
 
+/** A zoom that follows the size of the view: it shows the whole slide, or the whole width of the slide. */
+export type CanvasFit = "fit" | "fit-width";
+
 /** How the canvas shows the slide on the screen. */
 export interface CanvasViewApi {
-  /** Elements to place on the screen. They may move out of the canvas root, next to host UI. */
+  /**
+   * Elements to place on the screen. They may move out of the canvas root, next to host UI. status says what to do next
+   * in a state other than the ordinary one, such as drawing or cropping, and is empty otherwise.
+   */
   readonly layout: { surface: HTMLElement; marqueeLayer: HTMLElement; status: HTMLElement };
   /** The width, in CSS pixels, at which a slide shows at a zoom of 1. */
   readonly width: number;
-  setZoom(value: number | "fit"): void;
+  setZoom(value: number | CanvasFit): void;
+  /** Zooms so that the selected elements fill the view. Does nothing while nothing is selected. */
+  zoomToSelection(): void;
+  /** Scrolls the surface, no further than it takes, to show elements of the shown slide. */
+  reveal(ids: readonly string[]): void;
   /** Leave room for host UI that covers the canvas surface. The canvas keeps the insets until they are set again. */
   setInsets(insets: CanvasViewportInsets): void;
   setGuides(guides: Partial<ViewGuides>): void;
@@ -197,26 +207,36 @@ export interface CanvasViewApi {
 
 /** Space, in CSS px, that host UI covers at an edge of the canvas surface. */
 export interface CanvasViewportInsets {
-  /** The canvas adds this much space below the slide, so that the bottom of the slide can scroll out from under it. */
+  /**
+   * The canvas adds this much space below the slide, so that the bottom of the slide can scroll out from under it, and
+   * a slide that fits the view stays above it.
+   */
   bottom?: number;
 }
 
 /** PDF, print and pictures of the document as the canvas draws it. Each output uses the document it started with. */
 export interface CanvasOutputApi {
-  exportPdf(width?: number): Promise<Uint8Array>;
+  /** A PDF of the slides that a presentation shows. onProgress runs before each slide, which it counts from 1. */
+  exportPdf(width?: number, onProgress?: (current: number, total: number) => void): Promise<Uint8Array>;
   print(options?: PrintOptions): Promise<void>;
   createPrintDocument(options?: PrintOptions): Promise<string>;
   /** A PNG picture of a slide, the shown one by default. */
   renderSlidePng(slideId?: string, width?: number): Promise<Uint8Array>;
+  /** A PNG picture of each slide that a presentation shows. onProgress runs as for exportPdf. */
+  renderSlidePngs(width?: number, onProgress?: (current: number, total: number) => void): Promise<{ slideId: string; data: Uint8Array }[]>;
   /** Text that overflows its box and elements outside the slide, the shown slide by default. */
   inspectSlide(slideId?: string): ReturnType<typeof outputSlideInspection>;
-  /** Selects the elements that inspectSlide finds on the shown slide and names them on the status line. */
-  showInspection(): void;
   /**
    * Draws the static images of custom elements as the outputs of the canvas do, with the images drawn ahead. An export
    * that the canvas does not make, such as a PPTX, passes it as RenderOptions.drawStaticImages.
    */
   drawStaticImages: DrawStaticImages;
+}
+
+/** What the canvas tells the person, such as why an edit was refused. */
+export interface CanvasMessage {
+  kind: "info" | "error";
+  text: string;
 }
 
 /** What a drawing tool gets while it has the input (see SlideCanvas.startDrawing). */
@@ -246,12 +266,14 @@ export interface SlideCanvasOptions {
    */
   drawStaticImagesAhead?: boolean;
   /**
-   * Translates text before the menu, the status line, the find panel, the handles or the prompts of empty placeholders
-   * show it. A sentence with values comes whole.
+   * Translates text before the menu, the status line, a message, the find panel, the handles or the prompts of empty
+   * placeholders show it. A sentence with values comes whole.
    */
   translate?: (text: string) => string;
   /** The default context menu: false shows none, and a function changes its items. */
   contextMenu?: false | ((items: (MenuItem | null)[]) => (MenuItem | null)[]);
+  /** Shows a message to the person. Without it, the status line of the canvas shows the message until the next change. */
+  onMessage?: (message: CanvasMessage) => void;
   /** false turns off the default find panel and Ctrl/⌘+F and H. A host can build its own with findText and the like. */
   findPanel?: boolean;
   /** The document of record. The app creates it, and the canvas does not dispose of it. */

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
-import { clickEditorButton } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, openMasterEditor, panelToggle } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1800, height: 1200 } });
@@ -306,7 +306,7 @@ test("llm-check", async ({ context }) => {
     new Uint8Array(await page.evaluate(async () => Array.from(await window.playground.canvas.output.renderSlidePng("composed")))),
   );
   const download = page.waitForEvent("download");
-  await clickEditorButton(page, "PPTX をダウンロード");
+  await clickEditorButton(page, "PowerPoint（.pptx）");
   const bytes = readFileSync((await (await download).path())!);
   writeFileSync("out/llm.pptx", bytes);
   const parts = unzipSync(bytes),
@@ -369,7 +369,7 @@ test("an edit of the agent lands while the person edits masters in a dialog, and
   await page.goto(serverURL("playground"));
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await clickEditorButton(page, "マスター編集");
+  await openMasterEditor(page);
   const editor = page.getByRole("dialog", { name: "マスター編集", exact: true });
   await editor.waitFor();
   await editor.locator(".pg-master-manage > summary").click();
@@ -485,10 +485,11 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
     );
     return box;
   };
-  // The zoom ends the footer, which sits below the slide alone.
+  // The zoom and the key list end the footer, which sits below the slide alone.
   const footer = await inside(".pg-footer");
+  const footerEnd = await inside(".pg-footer .pg-footer-end");
   const zoom = await inside(".pg-footer .pg-zoom");
-  assert.ok(footer.x + footer.width - (zoom.x + zoom.width) <= 24);
+  assert.ok(footer.x + footer.width - (footerEnd.x + footerEnd.width) <= 24);
   assert.equal(await page.locator(".pg-thumb[data-unseen]").count(), 1, "The slide on screen gets no dot");
   await page.locator(".pg-notice").getByRole("button", { name: "確認する" }).click();
   await page.locator(".pg-compare-card").nth(1).waitFor();
@@ -497,11 +498,12 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   assert.equal(Math.round(pane.y + pane.height), 800, "The comparison covers the footer");
   const outline = page.locator(".pg-compare-changed").first();
   assert.notEqual(await outline.evaluate((node) => getComputedStyle(node).boxShadow), "none");
-  // One slide: a bar in one line, and the footer of the editor with the same zoom.
+  // One slide: a bar in one line, and a footer like that of the editor.
   await page.locator(".pg-compare-open").nth(1).click();
   const bar = await inside(".pg-compare-bar");
   assert.ok(bar.height <= 50, `The bar takes one line: ${bar.height}`);
-  await inside(".pg-compare-footer .pg-zoom");
+  const oneZoom = await inside(".pg-compare-footer .pg-zoom");
+  assert.equal(oneZoom.x + oneZoom.width, zoom.x + zoom.width, "The zoom ends where it does in the editor");
   const slideWidth = async () => (await page.locator(".pg-compare-page").boundingBox())!.width;
   const fitted = await slideWidth();
   await page.getByRole("button", { name: "変更箇所へ", exact: true }).click();
@@ -534,7 +536,7 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   await inside(".pg-footer .pg-zoom");
   // The right panel lies over the slide, from the header down to the footer.
   await page.setViewportSize({ width: 420, height: 737 });
-  await page.getByRole("button", { name: "プロパティの表示切替", exact: true }).click();
+  await panelToggle(page).click();
   const [header, panel, bottom] = [await inside(".pg-header"), await inside(".pg-inspector"), await inside(".pg-footer")];
   assert.deepEqual([panel.y, panel.y + panel.height].map(Math.round), [header.y + header.height, bottom.y].map(Math.round));
 });

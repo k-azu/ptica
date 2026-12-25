@@ -121,11 +121,11 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
   for (let i = 0; i < 2; i++) await vscode.commands.executeCommand("redo");
   assert.deepEqual((await read()).slide, accepted);
   // 直前のRedoの同期で編集画面の文書が置き換わると、画像の読み込み中の貼り付けは中断される（文書の取り違えを防ぐ）。
-  // 利用者と同じく、中断の通知が出たら貼り付け直す。
+  // Like a person, paste again when the notice says that the paste was stopped.
   for (let attempt = 0; attempt < 3; attempt++) {
     await frame.evaluate(
       (data) => {
-        document.querySelector(".pg-status")!.textContent = "";
+        document.querySelector<HTMLElement>(".pg-notice-close")?.click();
         const canvas = document.querySelector<HTMLElement>(".pg-canvas")!;
         canvas.focus();
         const clipboard = new DataTransfer();
@@ -137,7 +137,7 @@ export async function checkImages(root: vscode.Uri, browser: Browser): Promise<v
     await until(
       async () =>
         (await read()).slide.elements.filter((el) => el.type === "image").length >= 2 ||
-        (await frame.locator(".pg-status").textContent())?.includes("読み込み中に文書が切り替わりました"),
+        (await frame.locator(".pg-notice-error", { hasText: "読み込み中に文書が切り替わりました" }).count()) > 0,
       "The pasted image reaches the document, or the view reports that the document changed during the paste",
     );
     if ((await read()).slide.elements.filter((el) => el.type === "image").length >= 2) break;

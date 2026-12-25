@@ -95,6 +95,7 @@ export class ExtensionHost {
       if (this.done) this.edits[--this.done]!.undo();
       return true;
     }
+    if (method === "keepChoice") return true;
     if (method === "changes") return this.session.changes.list();
     if (method === "compareChange") return this.session.changes.compare((args as HostArgs<"compareChange">).id) ?? null;
     throw new Error(`The test host does not handle ${method}.`);
@@ -112,6 +113,14 @@ function textOf(deck: Stored, id: string): string | undefined {
   const element = elementOf(deck, id);
   if (element?.type !== "shape") return undefined;
   return element.text?.paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n");
+}
+
+/**
+ * Lets every message on its way arrive and every reply come back. A message takes a task, and a request that leads to
+ * another one takes several, so this waits in many short steps: on a busy machine one long wait can end after few tasks.
+ */
+export async function settle(): Promise<void> {
+  for (let step = 0; step < 30; step++) await new Promise((resolve) => setTimeout(resolve, 4));
 }
 
 /** Gives the view the message API of VS Code, answered by `host`. */

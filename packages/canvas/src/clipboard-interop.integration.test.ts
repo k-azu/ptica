@@ -124,7 +124,7 @@ it("同じスライドへのコピーだけずらし、切り取りや別文書�
   ui.clipboard.pasteElements(text);
   expect(ui.editor.deck.slides[0]!.elements[0]!.frame).toEqual(shape.frame);
 });
-it("says on the status line that pasting elements needs a slide", () => {
+it("says that pasting elements needs a slide", () => {
   const source = setup({ ...createEmptyDeck(), slides: [createSlide("s", [createShape("a", "rect", createFrame(0, 0, 100, 100))])] });
   source.ui.select(["a"]);
   source.ui.clipboard.copySelection();

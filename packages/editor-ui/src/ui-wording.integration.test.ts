@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// A person reads why the editor UI did not do something in its Japanese, on the status line. A host that calls a public
+// A person reads why the editor UI did not do something in its Japanese, in a notice. A host that calls a public
 // method reads the code and the English message of the error it throws.
 import { type CustomElement, createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/core";
 import { addStandardMaster, Editor, ExtensionRegistry, JsonValue, OperationError } from "@ptica/core/app-api";
@@ -47,7 +47,6 @@ function commit(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
-const status = (ui: StandardEditor) => [ui.canvas.view.layout.status.textContent, ui.canvas.view.layout.status.hasAttribute("data-error")];
 
 it("tells a person why the format panel did not apply an empty or out-of-range number, and shows the value again", async () => {
   const { ui, root } = mount();
@@ -55,11 +54,11 @@ it("tells a person why the format panel did not apply an empty or out-of-range n
   const before = ui.canvas.editor.deck;
   const x = field(root, "位置X(cm)").value;
   commit(field(root, "位置X(cm)"), "");
-  expect(status(ui)).toEqual(["数値を入力してください", true]);
+  expect(ui.notice).toEqual({ kind: "error", text: "数値を入力してください" });
   commit(field(root, "回転(度)"), "999");
-  expect(status(ui)).toEqual(["-360〜360 の範囲で入力してください", true]);
+  expect(ui.notice).toEqual({ kind: "error", text: "-360〜360 の範囲で入力してください" });
   commit(field(root, "横幅(cm)"), "0");
-  expect(status(ui)).toEqual(["0.00001 以上の値を入力してください", true]);
+  expect(ui.notice).toEqual({ kind: "error", text: "0.00001 以上の値を入力してください" });
   expect(ui.canvas.editor.deck).toBe(before);
   await frame();
   expect([field(root, "位置X(cm)").value, field(root, "回転(度)").value]).toEqual([x, "0"]);
@@ -92,10 +91,10 @@ it("tells a person why an extension's fields were not applied, without running i
   const { ui, root } = mount(sdk);
   ui.canvas.select(["card"]);
   commit(field(root, "Title"), "");
-  expect(status(ui)).toEqual(["値を入力してください", true]);
+  expect(ui.notice).toEqual({ kind: "error", text: "値を入力してください" });
   commit(field(root, "Title"), "b");
   commit(field(root, "Count"), "");
-  expect(status(ui)).toEqual(["数値を入力してください", true]);
+  expect(ui.notice).toEqual({ kind: "error", text: "数値を入力してください" });
   expect(changed).toHaveBeenCalledTimes(1);
 });
 

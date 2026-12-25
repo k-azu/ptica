@@ -31,7 +31,7 @@ import {
 import { basicDocumentCodec, type CanvasDocumentCodec } from "./document-codec.ts";
 import { decodeElements, ELEMENT_CLIPBOARD, encodeElements } from "./element-clipboard.ts";
 import { parseClipboardTable, pasteClipboardTable } from "./html-table-clipboard.ts";
-import { Refusal, statusText } from "./refusal.ts";
+import { failureText, Refusal } from "./refusal.ts";
 import { decodeSlides, encodeSlides, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } from "./slide-clipboard.ts";
 
 /** コピーと貼り付けの操作。 */
@@ -65,7 +65,7 @@ type ClipboardHost = Pick<
   | "commit"
   | "editStructure"
   | "select"
-  | "setStatus"
+  | "showMessage"
   | "deleteSelection"
   | "insertImages"
 >;
@@ -121,9 +121,9 @@ export class CanvasClipboard {
           label: "スライドの切り取り",
           keepSlides: ids,
         });
-      } else this._h.setStatus("スライドをコピーしました");
+      }
     } catch (error) {
-      this._h.setStatus(statusText(error), true);
+      this._h.showMessage(failureText(error), "error");
     }
   }
   pasteSlides(text: string): void {
@@ -177,9 +177,8 @@ export class CanvasClipboard {
         this._h.editStructure(() => this._h.model.elements.ids.map((elementId) => ({ type: "deleteElement", elementId })), {
           label: "要素の切り取り",
         });
-      else this._h.setStatus("コピーしました");
     } catch (error) {
-      this._h.setStatus(statusText(error), true);
+      this._h.showMessage(failureText(error), "error");
     }
   }
   private _elementClipboardContent(internal: string) {
@@ -203,13 +202,13 @@ export class CanvasClipboard {
   }
   private _writeCopiedText(content: { text: string; html: string }): void {
     void this._writeClipboard(textClipboardContent(content)).catch((error) =>
-      this._h.setStatus(`アプリ内にはコピーしました。外部へのコピーに失敗しました: ${statusText(error)}`, true),
+      this._h.showMessage(`アプリ内にはコピーしました。外部へのコピーに失敗しました: ${failureText(error)}`, "error"),
     );
   }
   copyImage(target: "selection" | "slide"): void {
     void this.copyAsImage(target).then(
-      () => this._h.setStatus("画像をコピーしました"),
-      (error) => this._h.setStatus(statusText(error), true),
+      () => this._h.showMessage("画像をコピーしました"),
+      (error) => this._h.showMessage(failureText(error), "error"),
     );
   }
   /** 選択要素は透明背景で枠の範囲、スライドは背景を含めてPNGにする。ユーザー操作から呼ぶ。 */
@@ -294,7 +293,7 @@ export class CanvasClipboard {
         this._elementClipboard = text;
         if (event.type === "cut") this._h.deleteSelection();
       } catch (error) {
-        this._h.setStatus(statusText(error), true);
+        this._h.showMessage(failureText(error), "error");
       }
       return;
     }
@@ -333,7 +332,7 @@ export class CanvasClipboard {
               "セルの貼り付け",
             );
           } catch (error) {
-            this._h.setStatus(statusText(error), true);
+            this._h.showMessage(failureText(error), "error");
           }
         }
         return;
@@ -343,7 +342,7 @@ export class CanvasClipboard {
     if (images.length) {
       event.preventDefault();
       event.stopPropagation();
-      void this._h.insertImages(images).catch((error) => this._h.setStatus(statusText(error), true));
+      void this._h.insertImages(images).catch((error) => this._h.showMessage(failureText(error), "error"));
       return;
     }
     if (this._h.editing) return;
@@ -361,7 +360,7 @@ export class CanvasClipboard {
         "セルの貼り付け",
       );
     } catch (error) {
-      this._h.setStatus(statusText(error), true);
+      this._h.showMessage(failureText(error), "error");
     }
   };
 

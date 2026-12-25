@@ -196,7 +196,7 @@ test("vega-lite-check", async ({ context }) => {
   mkdirSync("out", { recursive: true });
   writeFileSync("out/vega-lite.ptica", new Uint8Array(saved));
   const download = page.waitForEvent("download");
-  await clickEditorButton(page, "PPTX をダウンロード");
+  await clickEditorButton(page, "PowerPoint（.pptx）");
   const uiPptx = readFileSync((await (await download).path())!);
   writeFileSync("out/vega-lite.pptx", uiPptx);
   const parts = unzipSync(uiPptx);

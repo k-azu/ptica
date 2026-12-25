@@ -41,6 +41,7 @@ function open() {
     close,
     shown,
     rows: () => undefined,
+    keyListButton: () => document.createElement("button"),
   };
   focus = new CompareSlide(panel, options, { entry: "first", side: "now", zoom: 1, scrollLeft: 0, scrollTop: 0 });
   // The comparison puts the controls in its bar.
@@ -129,6 +130,10 @@ it("zooms in steps, follows the view when fitted and keeps the zoom in its state
   expect(press(view, viewport, "1")).toBe(true);
   expect(view.state.zoom).toBe(1);
   expect(viewport.hasAttribute("data-fit")).toBe(false);
+  expect([...select.options].map((option) => option.text)).not.toContain("選んだものに合わせる");
+  select.value = "fit-width";
+  select.dispatchEvent(new Event("change"));
+  expect([view.state.zoom, viewport.dataset.fit]).toEqual(["fit-width", "fit-width"]);
 
   view.setZoom(1.2);
   expect(select.selectedOptions[0]!.textContent).toBe("120%");

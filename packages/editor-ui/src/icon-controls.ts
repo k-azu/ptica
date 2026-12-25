@@ -1,4 +1,4 @@
-import { type ShortcutName, shortcutLabel } from "@ptica/canvas";
+import { type CanvasKeyName, canvasKeys, type KeyPress, keyLabel } from "@ptica/canvas";
 
 type BorderEdge = "top" | "bottom" | "left" | "right" | "horizontal" | "vertical";
 /** A 2×2 cell grid with the chosen edges as lines and the rest as dots, as in PowerPoint's Borders menu. */
@@ -65,6 +65,7 @@ const paths = {
   outdent: "M4 5h16M11 10h9M11 14h9M4 19h16M8 9l-4 3 4 3",
   indent: "M4 5h16M11 10h9M11 14h9M4 19h16M4 9l4 3-4 3",
   plus: "M12 5v14M5 12h14",
+  close: "M6 6l12 12M18 6 6 18",
   arrowUp: "M12 20V4M5 11l7-7 7 7",
   arrowDown: "M12 4v16M5 13l7 7 7-7",
   minus: "M5 12h14",
@@ -114,13 +115,14 @@ export function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGEleme
   return strokeIcon(doc, paths[name], 16);
 }
 
-/** The keys that do what a control does: a shortcut of the canvas, or the text to show for a key of another part. */
-export type ControlKeys = ShortcutName | { readonly text: string };
+/** The keys that do what a control does: a command of the canvas, or a key of another part. */
+export type ControlKeys = CanvasKeyName | KeyPress;
 
 /** What a tooltip says of a control: its name, then the keys that do the same. */
 export function tooltip(doc: Document, name: string, keys?: ControlKeys): string {
   if (!keys) return name;
-  return `${name}　${typeof keys === "string" ? shortcutLabel(keys, doc.defaultView!.navigator.platform) : keys.text}`;
+  const { platform } = doc.defaultView!.navigator;
+  return `${name}　${typeof keys === "string" ? canvasKeys.label(keys, platform) : keyLabel(keys, platform)}`;
 }
 
 /** Names a control that shows an icon in place of words: for a screen reader, and in a tooltip with the keys it has. */

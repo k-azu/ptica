@@ -48,7 +48,7 @@ test("chart-check", async ({ context }) => {
     assert.deepEqual(chart.data.series[0]!.values, [12, 18, 9]);
     await click("元に戻す");
     assert.notDeepEqual((await state()).slide.elements.at(-1), chart);
-    await click("やり直し");
+    await click("やり直す");
     assert.deepEqual((await state()).slide.elements.at(-1), chart);
     if (kind !== "pie") await click("スライドを追加");
   }
@@ -56,7 +56,7 @@ test("chart-check", async ({ context }) => {
   const saved = await page.evaluate(() => Array.from(window.playground.save()));
   assert.deepEqual(loadDocument(new Uint8Array(saved)).deck, before);
   const download = page.waitForEvent("download");
-  await click("PPTX をダウンロード");
+  await click("PowerPoint（.pptx）");
   const data = readFileSync((await (await download).path())!);
   mkdirSync("out", { recursive: true });
   writeFileSync("out/charts-ui.pptx", data);
@@ -78,7 +78,7 @@ test("標準UIのグラフ挿入から負の値を含む棒グラフを出力す
   const svg = page.locator('.pg-canvas [data-type="custom"] svg');
   assert.equal(await svg.count(), 1);
   const download = page.waitForEvent("download");
-  await clickEditorButton(page, "PPTX をダウンロード");
+  await clickEditorButton(page, "PowerPoint（.pptx）");
   const data = readFileSync((await (await download).path())!);
   const chart = importPptx(data)
     .deck.slides.flatMap((s) => s.elements)

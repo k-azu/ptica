@@ -92,7 +92,7 @@ test("clipboard-image-check", async ({ context }) => {
         pg.replaceDocument(deck, {}, { preserveView });
         release(new Uint8Array(data).buffer);
         const inserted = await pending;
-        return { status: inserted ? "ok" : pg.canvas.view.layout.status.textContent, count: pg.canvas.editor.deck.assets.length };
+        return { status: inserted ? "ok" : pg.notice?.text, count: pg.canvas.editor.deck.assets.length };
       },
       { data: [...bytes], deck, preserveView },
     );

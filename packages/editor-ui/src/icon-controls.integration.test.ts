@@ -78,7 +78,7 @@ it("adds the keys of a control to its tooltip, as the keyboard of the platform n
     vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
     const root = setup();
     ui.canvas.select(["shape"]);
-    const result = ['.pg-history [aria-label="元に戻す"]', '.pg-history [aria-label="やり直し"]'].map(
+    const result = ['.pg-history [aria-label="元に戻す"]', '.pg-history [aria-label="やり直す"]'].map(
       (selector) => root.querySelector<HTMLElement>(selector)!.title,
     );
     result.push(root.querySelector<HTMLElement>('.pg-properties [aria-label="太字"]')!.closest("label")!.title);
@@ -86,6 +86,6 @@ it("adds the keys of a control to its tooltip, as the keyboard of the platform n
     document.body.replaceChildren();
     return result;
   };
-  expect(tips("Win32")).toEqual(["元に戻す　Ctrl+Z", "やり直し　Ctrl+Shift+Z", "太字　Ctrl+B"]);
-  expect(tips("MacIntel")).toEqual(["元に戻す　⌘Z", "やり直し　⇧⌘Z", "太字　⌘B"]);
+  expect(tips("Win32")).toEqual(["元に戻す　Ctrl+Z", "やり直す　Ctrl+Shift+Z", "太字　Ctrl+B"]);
+  expect(tips("MacIntel")).toEqual(["元に戻す　⌘Z", "やり直す　⇧⌘Z", "太字　⌘B"]);
 });

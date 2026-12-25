@@ -203,12 +203,12 @@ function mount(options: Partial<SlideCanvasOptions>) {
   return { root, canvas };
 }
 
-it("表示する文言を差し替えられる", () => {
+it("shows the texts that the host translates", () => {
   const { root, canvas } = mount({
     translate: (text) => (text === "テキストを挿入" ? "Insert text" : text === "保存しました" ? "Saved" : text),
   });
   expect(openMenu(root)).toContain("Insert text");
-  canvas.setStatus("保存しました");
+  canvas.showMessage("保存しました");
   expect(root.querySelector(".pg-status")?.textContent).toBe("Saved");
 });
 

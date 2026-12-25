@@ -80,7 +80,7 @@ test("autofit-check", async ({ context }) => {
   });
   assert.equal(report.issues.filter((i) => i.code === "text-overflow").length, 0, JSON.stringify(report));
   const download = page.waitForEvent("download");
-  await clickEditorButton(page, "PPTX をダウンロード");
+  await clickEditorButton(page, "PowerPoint（.pptx）");
   writeFileSync("out/autofit.pptx", readFileSync((await (await download).path())!));
   await page.evaluate((id) => {
     const pg = window.playground;

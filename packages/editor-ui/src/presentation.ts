@@ -1,15 +1,34 @@
+import { KeyTable } from "@ptica/canvas";
 import type { Deck, Slide } from "@ptica/core/app-api";
 import { type RenderOptions, refreshTextLayout, renderSlide, type SlideView } from "@ptica/renderer/adapter";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 
+export const presentationKeys = new KeyTable({
+  next: [
+    { key: "ArrowRight", shift: "any" },
+    { key: "ArrowDown", shift: "any" },
+    { key: "PageDown", shift: "any" },
+    { key: " ", shift: "any" },
+  ],
+  previous: [
+    { key: "ArrowLeft", shift: "any" },
+    { key: "ArrowUp", shift: "any" },
+    { key: "PageUp", shift: "any" },
+  ],
+  first: [{ key: "Home", shift: "any" }],
+  last: [{ key: "End", shift: "any" }],
+  blank: [{ key: "b", shift: "any" }],
+  end: [{ key: "Escape", shift: "any" }],
+});
+
 interface PresentationOptions {
-  /** 発表者ビュー（現在と次のスライド・ノート・タイマー）で開く。 */
+  /** Opens with the view for the presenter: the current and the next slide, the notes and the timer. */
   presenter?: boolean;
   /** タイマーと時計の時刻（ミリ秒）。省略時は実行環境の時計。 */
   now?: () => number;
 }
 
-/** 発表者ビューの描画の基準の幅。小さい幅で描くと文字の丸めで折り返しが変わるので、同じ幅で描いて縮小する。 */
+/** The width at which the presenter's view draws a slide, to scale it down: drawn small, rounded text would wrap elsewhere. */
 const BASE_WIDTH = 1280;
 const CONTROLS_IDLE_MS = 3000;
 
@@ -51,7 +70,7 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
   if (presenter) host.classList.add("pg-presenter");
   host.setAttribute("role", "dialog");
   host.setAttribute("aria-modal", "true");
-  host.setAttribute("aria-label", presenter ? "発表者ビュー" : "スライド発表");
+  host.setAttribute("aria-label", presenter ? "発表者の画面" : "スライド発表");
   host.tabIndex = 0;
   Object.assign(host.style, { position: "fixed", inset: "0", zIndex: "10000" });
   if (!presenter) Object.assign(host.style, { display: "flex", alignItems: "center", justifyContent: "center" });
@@ -135,7 +154,7 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     draw();
   };
 
-  // タイマーは発表者ビューの間だけ動かす。止めている間の時間は数えない。
+  // The timer runs only while the presenter's view shows, and does not count the time it was stopped.
   let elapsed = 0,
     running: number | null = now();
   const time = () => elapsed + (running === null ? 0 : now() - running);
@@ -203,14 +222,15 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     draw();
   };
   const onKey = (event: KeyboardEvent) => {
-    if (inInteractiveCustom(event.target) && event.key !== "Escape") return;
+    const key = presentationKeys.find(event);
+    if (inInteractiveCustom(event.target) && key !== "end") return;
     if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
-    if (event.key === "Escape") close();
-    else if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(event.key)) go(1);
-    else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) go(-1);
-    else if (event.key === "Home") go(1, -1);
-    else if (event.key === "End") go(-1, deck.slides.length);
-    else if (event.key === "b" || event.key === "B") {
+    if (key === "end") close();
+    else if (key === "next") go(1);
+    else if (key === "previous") go(-1);
+    else if (key === "first") go(1, -1);
+    else if (key === "last") go(-1, deck.slides.length);
+    else if (key === "blank") {
       blank = !blank;
       draw();
     } else if (event.key === "Tab") {

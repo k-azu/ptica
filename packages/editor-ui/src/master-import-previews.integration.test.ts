@@ -58,7 +58,7 @@ it("releases the previews of a source when another source replaces it and when t
   deck.slides.push(createSlide("s"));
   const root = document.createElement("div");
   document.body.append(root);
-  const files = { save() {}, open() {}, exportPptx() {}, loadDocumentSource: async () => ({ deck: source, images: {} }) };
+  const files = { owner: "application" as const, loadDocumentSource: async () => ({ deck: source, images: {} }) };
   ui = new StandardEditor(root, { deck, sdk, files });
   const button = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === text)!;
   const choose = async () => {

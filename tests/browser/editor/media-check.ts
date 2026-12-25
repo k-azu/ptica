@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { ImageElement } from "@ptica/extension-office/model";
 import { unzipSync } from "fflate";
+import { expect } from "playwright/test";
 import { PNG } from "pngjs";
 import { clickEditorButton, panelField, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
@@ -115,22 +116,21 @@ test("media-check", async ({ context }) => {
   await clickEditorButton(page, "枠を画像で埋める");
   assert.deepEqual((await state()).frame, image.frame);
   const download = page.waitForEvent("download");
-  await clickEditorButton(page, "PPTX をダウンロード");
+  await clickEditorButton(page, "PowerPoint（.pptx）");
   const pptx = readFileSync((await (await download).path())!);
   const parts = unzipSync(pptx);
   assert.ok(Object.entries(parts).some(([name, data]) => name.startsWith("ppt/media/") && Buffer.from(data).equals(bytes)));
   const before = await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck));
   const saving = page.waitForEvent("download");
-  await clickEditorButton(page, "文書を保存");
+  await clickEditorButton(page, "保存");
   const archive = readFileSync((await (await saving).path())!);
   await page.reload();
   const opening = page.waitForEvent("filechooser");
   await clickEditorButton(page, "文書を開く");
   await (await opening).setFiles({ name: "document.ptica", mimeType: "application/zip", buffer: archive });
-  await page.waitForFunction(() => document.querySelector(".pg-status")?.textContent?.startsWith("文書を開きました"));
-  assert.equal(await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck)), before);
+  await expect.poll(() => page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck))).toBe(before);
   const afterDownload = page.waitForEvent("download");
-  await clickEditorButton(page, "PPTX をダウンロード");
+  await clickEditorButton(page, "PowerPoint（.pptx）");
   assert.deepEqual(readFileSync((await (await afterDownload).path())!), pptx);
   assert.ok(
     await page.evaluate(async () => {
@@ -246,7 +246,7 @@ for (const [edge, label, dy] of [
     await clickEditorButton(page, "元に戻す");
     assert.deepEqual(await state(), before);
     await unchangedImage();
-    await clickEditorButton(page, "やり直し");
+    await clickEditorButton(page, "やり直す");
     assert.deepEqual(await state(), after);
     await unchangedImage();
   });

@@ -164,7 +164,7 @@ it("pastes only on a thumbnail while editing is not locked, and changes nothing 
   data.setData(SLIDE_CLIPBOARD, encodeSlides(other, ["s0"], {}));
   clipboard(thumb("s0"), "paste", data);
   expect(ui.canvas.editor.deck).toBe(before);
-  expect(root.querySelector(".pg-status")?.textContent).toContain("寸法");
+  expect(ui.notice?.text).toContain("寸法");
 });
 
 it("VSCodeが以前のキャンバスへ送ったイベントも、フォーカス中の別の一覧だけで扱う", () => {

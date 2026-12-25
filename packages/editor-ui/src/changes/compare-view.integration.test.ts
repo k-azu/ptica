@@ -237,12 +237,9 @@ it("locks the editor while it shows and gives it back when it closes", async () 
 
 it("keeps the slide list and the menus from changing the document it hides", async () => {
   setup();
-  canvas().select(["s1-text"]);
-  canvas().clipboard.copySelection();
-  canvas().copyFormat();
   await look([notes("s1", "一つ目")]);
   const before = deck();
-  for (const label of ["スライドを追加", "スライドを複製", "スライドを削除", "複製", "貼り付け", "書式を貼り付け"]) {
+  for (const label of ["スライドを追加", "マスター編集"]) {
     expect(buttonIn(root, label), label).toBeTruthy();
     buttonIn(root, label).click();
   }
@@ -250,11 +247,9 @@ it("keeps the slide list and the menus from changing the document it hides", asy
   expect(root.querySelector(".pg-context-menu:not([hidden])")).toBeNull();
   expect(deck()).toBe(before);
   expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(true);
-  // The document menu's commands that change the document say they wait.
-  expect(["別の文書からスライドを追加", "マスター編集"].map((label) => buttonIn(root, label).disabled)).toEqual([true, true]);
+  expect(root.querySelector("dialog[open]")).toBeNull();
   press("Escape");
   expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(false);
-  expect(buttonIn(root, "マスター編集").disabled).toBe(false);
   buttonIn(root, "スライドを追加").click();
   expect(deck().slides).toHaveLength(3);
 });
@@ -283,7 +278,7 @@ it("keeps an image bullet whose file the person chose before it opened from chan
   chosen();
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(deck()).toBe(before);
-  expect(root.querySelector(".pg-status[data-error]")?.textContent).toBe("編集中の変換や AI の変更の確認を終えてください");
+  expect(root.querySelector(".pg-notice-error .pg-notice-text")?.textContent).toBe("編集中の変換や AI の変更の確認を終えてください");
   // Once the comparison closes, the same choice applies.
   press("Escape");
   canvas().select(["s1-text"]);
@@ -294,12 +289,12 @@ it("keeps an image bullet whose file the person chose before it opened from chan
 
 it("gives the inspector back as it was, closed or open, wide or narrow", async () => {
   setup();
-  const toggle = root.querySelector<HTMLButtonElement>('[data-panel-toggle="inspectorCollapsed"]')!;
-  const tooltip = toggle.title;
+  const toggle = root.querySelector<HTMLButtonElement>(".pg-panel-toggle")!;
   const size = vi.spyOn(root, "getBoundingClientRect").mockReturnValue(sized(1200));
   // Wide, with the panel closed: the comparison opens it for its details and closes it again.
   toggle.click();
   expect(root.dataset.inspectorCollapsed).toBe("true");
+  const tooltip = toggle.title;
   await look([notes("s1", "一つ目")]);
   expect(root.dataset.inspectorCollapsed).toBe("false");
   expect(toggle.title).not.toBe(tooltip);
@@ -332,7 +327,6 @@ it("moves the details into the comparison while the editor is narrow, and back w
   await look([notes("s1", "一つ目")], { title: "ノートを書く", request: "書いて" });
   const head = root.querySelector<HTMLElement>(".pg-compare-head")!;
   const shown = () => [...details().querySelectorAll<HTMLElement>("button:not([hidden])")].map((button) => button.textContent);
-  expect(pane().hasAttribute("data-narrow")).toBe(true);
   expect(details().parentElement!.className).toBe("pg-compare-bottom");
   expect([shown(), root.dataset.inspectorCollapsed]).toEqual([["閉じる"], "true"]);
   // What the change is for sits above the cards.
@@ -340,7 +334,6 @@ it("moves the details into the comparison while the editor is narrow, and back w
   expect(head.nextElementSibling).toBe(cardOf("slide:s1"));
   rect.mockReturnValue(sized(1200));
   for (const callback of resized) callback();
-  expect(pane().hasAttribute("data-narrow")).toBe(false);
   expect([details().parentElement, head.textContent, root.dataset.inspectorCollapsed]).toEqual([app.ui.aside, "", "false"]);
   expect(details().textContent).toContain("「書いて」");
   expect(shown()).toEqual(["閉じる"]);

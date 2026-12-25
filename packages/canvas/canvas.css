@@ -311,6 +311,20 @@ body.vscode-reduce-motion .pg-theme {
   align-items: safe center;
   justify-content: safe center;
 }
+/* The scroll bar comes and goes with the height of the slide, and must not change the width that the slide fits. */
+.pg-stage[data-fit-width] {
+  scrollbar-gutter: stable;
+}
+.pg-stage[data-pan],
+.pg-stage[data-pan] * {
+  /* biome-ignore lint/complexity/noImportantStyles: the handles have a cursor in their style attribute */
+  cursor: grab !important;
+}
+.pg-stage[data-pan="moving"],
+.pg-stage[data-pan="moving"] * {
+  /* biome-ignore lint/complexity/noImportantStyles: the handles have a cursor in their style attribute */
+  cursor: grabbing !important;
+}
 .pg-marquee-layer {
   grid-area: 1 / 1;
   position: relative;

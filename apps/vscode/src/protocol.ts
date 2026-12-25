@@ -35,11 +35,19 @@ const Snapshot = Type.Object({
   dirty: Type.Boolean(),
 });
 export type Snapshot = Static<typeof Snapshot>;
+/** The document that went into a PPTX, without its images, and what the file does not reproduce, by position in it. */
+const PptxExport = Type.Object({ deck: Opaque<StoredDeck>(), diagnostics: Type.Array(Opaque<Diagnostic>()) });
+export type PptxExport = Static<typeof PptxExport>;
+/** What an export wrote: a PPTX, or another format by its label. */
+const ExportedFile = Type.Union([PptxExport, Type.Object({ format: Type.String() })]);
+export type ExportedFile = Static<typeof ExportedFile>;
 const DocumentPatch = Type.Object({
   baseVersion: Type.Number(),
   version: Type.Number(),
   operations: Type.Immutable(Operations),
   images: Images,
+  /** An undo or a redo brought an earlier version back, so the view shows the person what changed. */
+  restores: Type.Optional(Type.Boolean()),
 });
 export type DocumentPatch = Static<typeof DocumentPatch>;
 /** The requests that the view sends and the extension host handles. */
@@ -53,14 +61,15 @@ export const hostMethods = {
   ),
   undo: method(None, Done),
   redo: method(None, Done),
+  /** Saves a file that the view made. False when the person canceled. */
   download: method(Type.Object({ data: Bytes, name: Type.String() }), Type.Boolean()),
-  rename: method(Type.Object({ name: Type.String() }), Type.String()),
-  save: method(None, Type.Boolean()),
   loadDocumentSource: method(None, Type.Union([Type.Object({ deck: Opaque<StoredDeck>(), images: Images }), Type.Null()])),
-  newDocument: method(None, Done),
-  importPptx: method(None, Done),
-  open: method(None, Done),
-  exportPptx: method(None, Done),
+  /** What the PPTX could not reproduce. Null when the person canceled. */
+  exportPptx: method(None, Type.Union([PptxExport, Type.Null()])),
+  /** Asks for a format and exports to it. Null when the person canceled. */
+  exportOther: method(None, Type.Union([ExportedFile, Type.Null()])),
+  /** Keeps what the person chose for the view, such as the panels that are open, for the views that open later. */
+  keepChoice: method(Type.Object({ key: Type.String(), value: Type.String() }), Done),
   /** What agents changed, the change written last first, with what the document says about each part. */
   changes: method(None, Type.Array(Opaque<ChangeEntry>())),
   /** Historical snapshots of one change. Null when there is none. */
@@ -104,6 +113,10 @@ const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("state"), state: Snapshot }),
   Type.Object({ kind: Type.Literal("patch"), patch: DocumentPatch }),
   Type.Object({ kind: Type.Literal("file_state"), title: Type.String(), dirty: Type.Boolean() }),
+  /** A command of VS Code wrote a file. */
+  Type.Object({ kind: Type.Literal("exported"), made: ExportedFile }),
+  /** The command that shows the keys, whose own key the person can change. */
+  Type.Object({ kind: Type.Literal("toggle_key_list") }),
   Type.Object({ kind: Type.Literal("focus_canvas") }),
   Type.Object({ kind: Type.Literal("release_image"), id: Type.String() }),
   /**

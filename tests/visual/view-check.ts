@@ -114,6 +114,7 @@ test("view-check", async ({ page }) => {
       const editing = new api.TextEditing({
         editor,
         labels: { typing: "Typing", textFormat: "Text format", paragraphFormat: "Paragraph format", listLevel: "List level" },
+        keyOf: () => undefined,
         elementId: "b",
       });
       editing.attach(p.parentElement!);

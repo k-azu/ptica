@@ -14,7 +14,7 @@ import {
 } from "@ptica/core/engine";
 import type { CanvasHost } from "./canvas-host.ts";
 import { readInsertableImage } from "./image-file.ts";
-import { Refusal, statusText } from "./refusal.ts";
+import { failureText, Refusal } from "./refusal.ts";
 
 const ACCEPT = "image/png,image/jpeg,image/gif,image/svg+xml";
 type InsertableImage = Awaited<ReturnType<typeof readInsertableImage>>;
@@ -36,7 +36,7 @@ type ImagesHost = Pick<
   | "disposed"
   | "editable"
   | "commit"
-  | "setStatus"
+  | "showMessage"
   | "exitMode"
   | "selectSlide"
   | "select"
@@ -51,7 +51,7 @@ export class CanvasImages {
 
   choose(replaceId?: string): void {
     if (!this._h.editable()) return;
-    this._pick((file) => void this.insert(file, replaceId).catch((error) => this._h.setStatus(statusText(error), true)));
+    this._pick((file) => void this.insert(file, replaceId).catch((error) => this._h.showMessage(failureText(error), "error")));
   }
 
   /**
@@ -77,7 +77,7 @@ export class CanvasImages {
           );
         })
         .catch((error) => {
-          if (!this._h.disposed) this._h.setStatus(statusText(error), true);
+          if (!this._h.disposed) this._h.showMessage(failureText(error), "error");
         });
     });
   }
@@ -93,7 +93,7 @@ export class CanvasImages {
    * picture placeholder, takes the first file, and the other files go on the same slide as new images.
    *
    * Resolves false when the canvas cannot edit at the call, and when a change while the files are read stops the
-   * insertion; the status line then says why. A file that is not a readable image rejects.
+   * insertion; a message then says why. A file that is not a readable image rejects.
    */
   async insertFiles(files: readonly File[], replaceId?: string): Promise<boolean> {
     if (replaceId) {
@@ -119,7 +119,7 @@ export class CanvasImages {
       }
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
-      if (!this._h.disposed) this._h.setStatus(statusText(error), true);
+      if (!this._h.disposed) this._h.showMessage(failureText(error), "error");
       return false;
     }
     return true;

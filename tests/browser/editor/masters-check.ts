@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { masterDeck } from "../../../packages/ooxml/examples/master-deck.ts";
 import { images } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
-import { clickEditorButton, pinSlideSidebar } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, openMasterEditor, pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -22,7 +22,7 @@ test("masters-check", async ({ context }) => {
   await page.goto(url);
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), masterDeck());
   await pinSlideSidebar(page);
-  await clickEditorButton(page, "マスター編集");
+  await openMasterEditor(page);
   const edit = page.getByRole("dialog", { name: "マスター編集", exact: true });
   assert.equal(await page.locator("dialog[open]").count(), 1);
   for (const viewport of [
@@ -92,7 +92,7 @@ test("masters-check", async ({ context }) => {
   assert.equal(saved.masters![0]!.theme!.fonts.minor.eastAsian, fontValue);
   assert.equal(saved.theme.colors.accent1, masterDeck().theme.colors.accent1);
   assert.equal(saved.masterLayouts![1]!.name, "本文用レイアウト");
-  await clickEditorButton(page, "マスター編集");
+  await openMasterEditor(page);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("dialog[open]").count(), 1);
   await edit.getByRole("button", { name: "変更を破棄して終了", exact: true }).click();
@@ -145,7 +145,7 @@ test("masters-check", async ({ context }) => {
   withNotes.slides[0]!.notes = "マスターとノートの接続確認\n日本語 & <説明> 😀";
   writeFileSync("out/masters-notes.pptx", (await exportPptx(withNotes, { resolveAsset: (a) => media[a.id]! })).data);
   await page.screenshot({ path: "out/masters.png" });
-  await clickEditorButton(page, "マスター編集");
+  await openMasterEditor(page);
   await edit.locator(".pg-master-manage > summary").click();
   await edit.getByRole("button", { name: "標準マスターを追加", exact: true }).click();
   await edit.getByRole("button", { name: "レイアウト: 左右比較", exact: true }).click();
@@ -187,7 +187,7 @@ test("masters-check", async ({ context }) => {
     ["default-layout-not-exported"],
   );
   writeFileSync("out/layout-defaults.pptx", exported.data);
-  await clickEditorButton(page, "マスター編集");
+  await openMasterEditor(page);
   await edit.locator(".pg-master-manage > summary").click();
   await edit.getByRole("button", { name: "別のファイルから取り込む", exact: true }).click();
   assert.equal(await page.locator("dialog[open]").count(), 1);
@@ -224,7 +224,7 @@ test("masters-check", async ({ context }) => {
   assert.deepEqual(await page.evaluate(() => window.playground.canvas.editor.deck), explicit);
   await page.evaluate(() => window.playground.canvas.redo());
   assert.deepEqual(await page.evaluate(() => window.playground.canvas.editor.deck), copied.deck);
-  await clickEditorButton(page, "マスター編集");
+  await openMasterEditor(page);
   await edit.locator(`[data-source-id="${copied.deck.masters!.at(-1)!.id}"]`).click({ button: "right" });
   const masterMenu = edit.getByRole("menu", { name: "マスターの操作", exact: true });
   await masterMenu.waitFor();

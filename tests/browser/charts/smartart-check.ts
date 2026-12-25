@@ -83,7 +83,7 @@ test("smartart-check", async ({ page }) => {
   assert.equal(readSmartArt(group(changed))!.nodes.length, 2);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.notEqual(getTextBody(await state(), first.textId).paragraphs[0]!.inlines[0]!.style.size, 2000);
-  await page.getByRole("button", { name: "やり直し", exact: true }).click();
+  await page.getByRole("button", { name: "やり直す", exact: true }).click();
   assert.deepEqual(await state(), changed);
   await click("SmartArtの項目に戻る");
   const output = await exportPptx(changed),

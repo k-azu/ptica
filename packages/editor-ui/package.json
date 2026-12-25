@@ -27,7 +27,8 @@
     "@ptica/renderer": "workspace:*",
     "@ptica/document": "workspace:*",
     "@ptica/canvas": "workspace:*",
-    "@ptica/sdk": "workspace:*"
+    "@ptica/sdk": "workspace:*",
+    "@ptica/zip": "workspace:*"
   },
   "devDependencies": {
     "@ptica/llm-tools": "workspace:*",

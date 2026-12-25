@@ -28,6 +28,9 @@ type MenuHost = Pick<
   | "editor"
   | "model"
   | "clipboard"
+  | "formatCopied"
+  | "copyFormat"
+  | "pasteFormat"
   | "selectedTable"
   | "selectedCells"
   | "editStructure"
@@ -62,7 +65,7 @@ export class CanvasMenu {
     });
     const items: (MenuItem | null)[] = [
       { id: "undo", label: "元に戻す", disabled: !this._h.editor.canUndo, run: () => this._h.undo() },
-      { id: "redo", label: "やり直し", disabled: !this._h.editor.canRedo, run: () => this._h.redo() },
+      { id: "redo", label: "やり直す", disabled: !this._h.editor.canRedo, run: () => this._h.redo() },
       null,
       { id: "cut", label: "切り取り", disabled: !ids.length, run: () => this._h.clipboard.copySelection(true) },
       { id: "copy", label: "コピー", disabled: !ids.length, run: () => this._h.clipboard.copySelection() },
@@ -73,6 +76,8 @@ export class CanvasMenu {
         disabled: !this._h.clipboard.elementClipboard || !slide,
         run: () => this._h.clipboard.pasteElements(this._h.clipboard.elementClipboard!),
       },
+      { id: "copy-format", label: "書式をコピー", disabled: !ids.length, run: () => this._h.copyFormat() },
+      { id: "paste-format", label: "書式を貼り付け", disabled: !ids.length || !this._h.formatCopied, run: () => this._h.pasteFormat() },
       { id: "duplicate", ...action("複製", () => duplicateElements(this._h.editor.deck, ids), !ids.length) },
       {
         id: "delete",

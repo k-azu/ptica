@@ -1,27 +1,59 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EditorShell } from "./editor-shell.ts";
+import { ViewChoices } from "./view-storage.ts";
 
+/** happy-dom lays nothing out, so a test says how wide the editor is. */
+class Observer {
+  static readonly all = new Set<Observer>();
+  readonly #targets = new Set<Element>();
+  readonly #report: ResizeObserverCallback;
+  constructor(report: ResizeObserverCallback) {
+    this.#report = report;
+    Observer.all.add(this);
+  }
+  observe(target: Element): void {
+    this.#targets.add(target);
+  }
+  disconnect(): void {
+    Observer.all.delete(this);
+  }
+  static resize(target: Element, width: number): void {
+    const entry = { target, contentRect: { width } } as unknown as ResizeObserverEntry;
+    for (const observer of Observer.all)
+      if (observer.#targets.has(target)) observer.#report([entry], observer as unknown as ResizeObserver);
+  }
+}
+
+const shells: EditorShell[] = [];
+let kept: Map<string, string>;
 let shell: EditorShell, root: HTMLElement, toggle: HTMLButtonElement, marker: HTMLButtonElement;
-const viewport = (width: number) =>
-  (window as unknown as { happyDOM: { setViewport(size: object): void } }).happyDOM.setViewport({ width, height: 768 });
-beforeEach(() => {
-  vi.useFakeTimers();
-  // A narrow window opens the list closed, which the hover and touch tests start from.
-  viewport(800);
-  root = document.createElement("div");
+function mount(width: number, { designOnly = false } = {}) {
+  const root = document.createElement("div");
   root.className = "ptica-editor";
   document.body.append(root);
-  shell = new EditorShell(root, "資料");
-  root.append(shell.header, shell.slidePanel, shell.workspace, shell.inspector);
-  toggle = root.querySelector('[data-panel-toggle="slidesCollapsed"]')!;
+  const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
+  const shell = new EditorShell(root, { designOnly, choices: new ViewChoices(document, storage) });
+  shells.push(shell);
+  root.append(shell.header, shell.slidePanel, shell.slideMarkers, shell.workspace, shell.inspector);
+  Observer.resize(root, width);
+  const [slides, panel] = [".pg-slides-toggle", ".pg-panel-toggle"].map((name) => shell.header.querySelector<HTMLButtonElement>(name)!);
+  return { shell, root, slides: slides!, panel: panel! };
+}
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("ResizeObserver", Observer);
+  kept = new Map();
+  // A narrow editor opens with the list closed, which the hover and touch tests start from.
+  ({ shell, root, slides: toggle } = mount(800));
   shell.updateSlideMarkers([{ id: "s1" }, { id: "s2" }], 0, () => {});
   marker = shell.slideMarkers.querySelector("button")!;
 });
 afterEach(() => {
-  shell.dispose();
-  viewport(1024);
+  for (const shell of shells.splice(0)) shell.dispose();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
@@ -30,15 +62,15 @@ function pointer(type: string, target: Element, relatedTarget: Element | null = 
 }
 const peek = () => root.dataset.slidesPeek === "true";
 
-it("ホバーで一時表示し、マーカーから一覧へ移動でき、一覧を離れると閉じる", () => {
+it("shows the closed list while the pointer is on the markers or the list, and leaves the focus where it is", () => {
   const focused = document.createElement("button");
   shell.workspace.append(focused);
   focused.focus();
   pointer("pointerover", marker);
   expect(peek()).toBe(true);
   expect(root.dataset.slidesCollapsed).toBe("true");
-  expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(shell.slideMarkers.getAttribute("aria-expanded")).toBe("true");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(focused);
   pointer("pointerout", marker, shell.header);
   vi.advanceTimersByTime(100);
@@ -48,32 +80,27 @@ it("ホバーで一時表示し、マーカーから一覧へ移動でき、一�
   pointer("pointerout", shell.slidePanel, shell.workspace);
   vi.runAllTimers();
   expect(peek()).toBe(false);
-  expect(toggle.getAttribute("aria-expanded")).toBe("false");
 });
 
-it("一覧右上で固定し、解除直後は一時表示を保ち、離れてから閉じる", () => {
-  expect(shell.slidePanel.contains(toggle)).toBe(true);
-  expect(shell.header.contains(toggle)).toBe(false);
+it("has the button that keeps the list open at the left end of the header", () => {
+  expect(shell.header.firstElementChild).toBe(toggle);
+  expect(shell.header.lastElementChild).toBe(shell.header.querySelector(".pg-panel-toggle"));
   pointer("pointerover", marker);
+  expect(toggle.getAttribute("aria-label")).toBe("スライド一覧を開く");
   toggle.click();
   expect(peek()).toBe(false);
   expect(root.dataset.slidesCollapsed).toBe("false");
-  expect(toggle.getAttribute("aria-pressed")).toBe("true");
-  expect(toggle.getAttribute("aria-label")).toBe("一覧の固定を解除");
-  pointer("pointerout", shell.slidePanel, shell.workspace);
-  vi.runAllTimers();
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  toggle.click();
-  expect(peek()).toBe(true);
-  expect(toggle.getAttribute("aria-label")).toBe("一覧を固定");
+  expect(toggle.getAttribute("aria-label")).toBe("スライド一覧を閉じる");
   pointer("pointerout", shell.slidePanel, shell.workspace);
   vi.runAllTimers();
+  expect(root.dataset.slidesCollapsed).toBe("false");
+  toggle.click();
+  expect(root.dataset.slidesCollapsed).toBe("true");
   expect(peek()).toBe(false);
-  pointer("pointerover", marker);
-  expect(peek()).toBe(true);
 });
 
-it("一時表示中も右クリックメニューとドラッグを操作できる", () => {
+it("keeps the hovered list open for its context menu and while slides are dragged", () => {
   pointer("pointerover", marker);
   pointer("pointerover", shell.slidePanel);
   const menu = document.createElement("div");
@@ -101,16 +128,14 @@ it("一時表示中も右クリックメニューとドラッグを操作でき�
   expect(peek()).toBe(false);
 });
 
-it("タッチのマーカーはタップで一時表示し、ピンで固定する", () => {
+it("shows the closed list at a tap on a marker", () => {
   pointer("pointerover", marker, null, "touch");
   expect(peek()).toBe(false);
   marker.click();
   expect(peek()).toBe(true);
-  toggle.click();
-  expect(toggle.getAttribute("aria-pressed")).toBe("true");
 });
 
-it("Escapeと外側クリックで閉じ、非表示になる一覧にフォーカスを残さない", () => {
+it("closes the hovered list at Esc and at a press outside, and takes the focus out of it", () => {
   const thumb = document.createElement("button");
   shell.slidePanel.append(thumb);
   pointer("pointerover", marker);
@@ -128,7 +153,7 @@ it("Escapeと外側クリックで閉じ、非表示になる一覧にフォー�
   expect(peek()).toBe(false);
 });
 
-it("破棄時にタイマーとイベント購読を解除する", () => {
+it("stops its timers and listeners when it is disposed", () => {
   pointer("pointerover", marker);
   pointer("pointerout", marker, shell.workspace);
   shell.dispose();
@@ -137,7 +162,7 @@ it("破棄時にタイマーとイベント購読を解除する", () => {
   expect(peek()).toBe(false);
 });
 
-it("マーカーは矢印・Home・Endで移動でき、Enterで一覧を開き、フォーカス中は閉じない", () => {
+it("moves between markers with the arrows, Home and End, and goes into the list with Enter", () => {
   const select = vi.fn();
   shell.updateSlideMarkers([{ id: "s1" }, { id: "s2" }], 0, select);
   marker.focus();
@@ -146,6 +171,8 @@ it("マーカーは矢印・Home・Endで移動でき、Enterで一覧を開き�
   expect(document.activeElement).toBe(shell.slideMarkers.children[1]);
   expect(peek()).toBe(true);
   const thumb = document.createElement("button");
+  thumb.className = "pg-thumb";
+  thumb.setAttribute("aria-current", "true");
   shell.slidePanel.append(thumb);
   thumb.focus();
   vi.runAllTimers();
@@ -162,10 +189,10 @@ it("マーカーは矢印・Home・Endで移動でき、Enterで一覧を開き�
   expect(select).toHaveBeenLastCalledWith(0);
   marker.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   expect(peek()).toBe(true);
-  expect(document.activeElement).toBe(toggle);
+  expect(document.activeElement).toBe(thumb);
 });
 
-it("マーカーは追加・削除・並べ替え・非表示・現在位置に追従し、同じ状態ではDOMを変更しない", () => {
+it("keeps the markers in step with the slides, and changes nothing in the DOM for the same state", () => {
   const slides = [{ id: "s2", hidden: true }, { id: "s1" }, { id: "s3" }];
   const select = vi.fn();
   shell.updateSlideMarkers(slides, 1, select);
@@ -184,7 +211,7 @@ it("マーカーは追加・削除・並べ替え・非表示・現在位置に�
   expect(document.activeElement).toBe(shell.slideMarkers.firstElementChild);
 });
 
-it("スライドが0枚でもキーボードで一覧を開ける", () => {
+it("opens the list of a document without slides with the keyboard", () => {
   shell.updateSlideMarkers([], 0, () => {});
   expect(shell.slideMarkers.tabIndex).toBe(0);
   shell.slideMarkers.focus();
@@ -192,52 +219,102 @@ it("スライドが0枚でもキーボードで一覧を開ける", () => {
   expect(peek()).toBe(true);
 });
 
-it("opens the list pinned beside the slide, and closed where a pinned list would cover the slide", () => {
+it.each([
+  { width: 1280, slides: true, panel: true, narrow: false, small: false },
+  { width: 901, slides: true, panel: true, narrow: false, small: false },
+  { width: 900, slides: false, panel: true, narrow: true, small: false },
+  { width: 640, slides: false, panel: true, narrow: true, small: false },
+  { width: 639, slides: false, panel: false, narrow: true, small: true },
+  { width: 320, slides: false, panel: false, narrow: true, small: true },
+])("opens at $width px with the panels that fit beside the slide", ({ width, slides, panel, narrow, small }) => {
+  const { root } = mount(width);
+  expect(root.dataset.slidesCollapsed).toBe(String(!slides));
+  expect(root.dataset.inspectorCollapsed).toBe(String(!panel));
+  expect([root.hasAttribute("data-narrow"), root.hasAttribute("data-small")]).toEqual([narrow, small]);
+});
+
+it("leaves the widths at which the layout changes to breakpoints.ts", () => {
+  const style = readFileSync("packages/editor-ui/style.css", "utf8");
+  const conditions = [...style.matchAll(/@(?:media|container)[^{]*/g)].map(([rule]) => rule);
+  expect(conditions.filter((rule) => /width|inline-size/.test(rule))).toEqual([]);
+  expect(style).toContain("[data-narrow]");
+  expect(style).toContain("[data-small]");
+});
+
+it("closes the list when the editor becomes narrow, and leaves it closed when it widens again", () => {
+  const { root } = mount(1280);
+  expect(root.dataset.slidesCollapsed).toBe("false");
+  Observer.resize(root, 800);
+  vi.advanceTimersByTime(1000);
   expect(root.dataset.slidesCollapsed).toBe("true");
-  expect(peek()).toBe(false);
-  expect(toggle.getAttribute("aria-pressed")).toBe("false");
-  expect(toggle.getAttribute("aria-label")).toBe("一覧を固定");
-  viewport(901);
-  for (const designOnly of [false, true]) {
-    const wideRoot = document.createElement("div");
-    document.body.append(wideRoot);
-    const wide = new EditorShell(wideRoot, "資料", designOnly);
-    const pin = wide.slidePanel.querySelector(".pg-slide-pin")!;
-    expect(wideRoot.dataset.slidesCollapsed).toBe(String(designOnly));
-    expect(pin.getAttribute("aria-pressed")).toBe(String(!designOnly));
-    expect(pin.getAttribute("aria-label")).toBe(designOnly ? "一覧を固定" : "一覧の固定を解除");
-    wide.dispose();
-  }
+  expect(root.dataset.slidesPeek).toBeUndefined();
+  Observer.resize(root, 1280);
+  expect(root.dataset.slidesCollapsed).toBe("true");
 });
 
-it("narrowing the window unpins the list, and widening it again leaves the list closed", () => {
-  viewport(1280);
-  const wideRoot = document.createElement("div");
-  document.body.append(wideRoot);
-  const wide = new EditorShell(wideRoot, "資料");
-  wideRoot.append(wide.header, wide.slidePanel, wide.workspace, wide.inspector);
-  expect(wideRoot.dataset.slidesCollapsed).toBe("false");
-  viewport(800);
+it("leaves a closed list on show under the pointer when the editor becomes narrow", () => {
+  const { shell, root, slides } = mount(1280);
+  slides.click();
+  shell.updateSlideMarkers([{ id: "s1" }], 0, () => {});
+  Observer.resize(root, 800);
+  pointer("pointerover", shell.slideMarkers.querySelector("button")!);
   vi.advanceTimersByTime(1000);
-  expect(wideRoot.dataset.slidesCollapsed).toBe("true");
-  expect(wideRoot.dataset.slidesPeek).toBeUndefined();
-  viewport(1280);
-  expect(wideRoot.dataset.slidesCollapsed).toBe("true");
-  wide.dispose();
+  expect(root.dataset.slidesPeek).toBe("true");
 });
 
-it("a window that is narrow for a moment, as when VS Code shows a hidden tab, keeps the list pinned", () => {
-  viewport(1280);
-  const wideRoot = document.createElement("div");
-  document.body.append(wideRoot);
-  const wide = new EditorShell(wideRoot, "資料");
-  wideRoot.append(wide.header, wide.slidePanel, wide.workspace, wide.inspector);
+it("keeps the list open when the editor is narrow for a moment, as when VS Code shows a hidden tab", () => {
+  const { root } = mount(1280);
   // VS Code lays out a webview it shows again at the default iframe size, 300 by 150, for a frame.
-  viewport(300);
+  Observer.resize(root, 300);
   vi.advanceTimersByTime(20);
-  viewport(1280);
+  Observer.resize(root, 1280);
   vi.advanceTimersByTime(1000);
-  expect(wideRoot.dataset.slidesCollapsed).toBe("false");
-  expect(wide.slidePanel.querySelector(".pg-slide-pin")!.getAttribute("aria-pressed")).toBe("true");
-  wide.dispose();
+  expect(root.dataset.slidesCollapsed).toBe("false");
+});
+
+it("opens the next editor with the panels that the person left open", () => {
+  const first = mount(1280);
+  first.slides.click();
+  first.panel.click();
+  const second = mount(1280);
+  expect(second.root.dataset.slidesCollapsed).toBe("true");
+  expect(second.root.dataset.inspectorCollapsed).toBe("true");
+  second.panel.click();
+  const third = mount(1280);
+  expect(third.root.dataset.slidesCollapsed).toBe("true");
+  expect(third.root.dataset.inspectorCollapsed).toBe("false");
+});
+
+it("does not take a panel that a narrow editor closed, or that lay over the slide, for a choice", () => {
+  const { root, slides, panel } = mount(1280);
+  Observer.resize(root, 500);
+  vi.advanceTimersByTime(1000);
+  slides.click();
+  slides.click();
+  panel.click();
+  const next = mount(1280);
+  expect(next.root.dataset.slidesCollapsed).toBe("false");
+  expect(next.root.dataset.inspectorCollapsed).toBe("false");
+});
+
+it("neither follows nor changes the choices of the person in the editor of a master", () => {
+  mount(1280).panel.click();
+  const { root, panel } = mount(1280, { designOnly: true });
+  expect(root.dataset.slidesCollapsed).toBe("true");
+  expect(root.dataset.inspectorCollapsed).toBe("false");
+  panel.click();
+  panel.click();
+  expect(mount(1280).root.dataset.inspectorCollapsed).toBe("true");
+});
+
+it("says on the button of the closed panel that an agent's change waits", () => {
+  const { shell, panel } = mount(1280);
+  shell.showUnseen(true);
+  expect(panel.hasAttribute("data-unseen")).toBe(false);
+  panel.click();
+  expect(panel.hasAttribute("data-unseen")).toBe(true);
+  expect(panel.getAttribute("aria-label")).toBe("右のパネルを開く（見ていない AI の変更があります）");
+  shell.showUnseen(false);
+  expect(panel.hasAttribute("data-unseen")).toBe(false);
+  expect(panel.getAttribute("aria-label")).toBe("右のパネルを開く");
 });

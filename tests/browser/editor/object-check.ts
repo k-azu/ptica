@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
-import { clickEditorButton, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { chooseSlideAction, clickEditorButton, pressOnSlide, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1800, height: 1300 } });
@@ -47,15 +47,15 @@ test("object-check", async ({ context }) => {
   assert.deepEqual(await shape(), before);
   await drag("要素を回転", 60, 30);
   assert.notEqual((await shape()).frame.rot, 0);
-  await click("複製");
+  await pressOnSlide(page, "Control+d");
   assert.notEqual((await shape()).id, before.id);
   const copied = (await shape()).id;
   await click("最背面へ");
   assert.equal((await deck()).slides[1]!.elements[0]!.id, copied);
-  await click("スライドを複製");
+  await chooseSlideAction(page, "スライドを複製");
   assert.equal((await deck()).slides.length, original + 2);
-  await click("スライドを前へ");
-  await click("スライドを後へ");
+  await chooseSlideAction(page, "スライドを前へ");
+  await chooseSlideAction(page, "スライドを後へ");
   const saved = await page.evaluate(() => Array.from(window.playground.save()));
   const beforeOpen = await deck();
   await page.evaluate(async (bytes) => {
@@ -63,14 +63,14 @@ test("object-check", async ({ context }) => {
   }, saved);
   assert.deepEqual(await deck(), beforeOpen);
   const download = page.waitForEvent("download");
-  await click("PPTX をダウンロード");
+  await click("PowerPoint（.pptx）");
   const parts = unzipSync(readFileSync((await (await download).path())!));
   assert.ok(
     Object.entries(parts).some(
       ([name, bytes]) => name.startsWith("ppt/slides/slide") && name.endsWith(".xml") && strFromU8(bytes).includes("新しい本文"),
     ),
   );
-  await click("スライドを削除");
+  await chooseSlideAction(page, "スライドを削除");
   assert.equal((await deck()).slides.length, original + 1);
   await click("元に戻す");
   assert.deepEqual(await deck(), beforeOpen);

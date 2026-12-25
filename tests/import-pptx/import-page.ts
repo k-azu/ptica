@@ -1,3 +1,4 @@
+import { textKeys } from "@ptica/canvas";
 import { locateElement } from "@ptica/extension-office/app-api";
 import { Editor, type SlideElement } from "@ptica/extension-office/model";
 import type { ImportResult } from "@ptica/ooxml";
@@ -142,6 +143,7 @@ const api = {
         editing = new TextEditing({
           editor: next,
           labels,
+          keyOf: (event) => textKeys.find(event),
           elementId: id,
           ...(el.type === "table" && cellId ? { cellId } : {}),
           onSettled: render,

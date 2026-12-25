@@ -254,7 +254,7 @@ describe("links", () => {
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
     pointer("pointerdown", withLink("javascript:alert(1)"), 0, 0, { ctrlKey: true });
     expect(open).not.toHaveBeenCalled();
-    expect(root.querySelector(".pg-status")?.hasAttribute("data-error")).toBe(true);
+    expect(pg.notice?.kind).toBe("error");
     open.mockRestore();
   });
 });

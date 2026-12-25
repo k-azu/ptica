@@ -117,7 +117,7 @@ it("追加・複製・削除は表示と選択を確定して一度だけ通知�
   }
 });
 
-it("他のページの追加・削除・Undoで表示中のページを切り替えない", () => {
+it("stays on the shown slide while others come and go, and an undo shows the slide that it brings back", () => {
   setup();
   click("s3");
   ui.canvas.editor.transact({ operations: [{ type: "insertSlide", index: 0, slide: createSlide("new") }] });
@@ -125,9 +125,8 @@ it("他のページの追加・削除・Undoで表示中のページを切り替
   ui.canvas.editor.transact({ operations: [{ type: "deleteSlide", slideId: "s1" }] });
   expect(ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id).toBe("s3");
   ui.canvas.undo();
-  ui.canvas.undo();
-  expect(ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id).toBe("s3");
-  expect(selected()).toEqual(["s3"]);
+  expect(ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id).toBe("s1");
+  expect(selected()).toEqual(["s1"]);
 });
 
 it("Ctrl/⌘で追加・解除し、通常クリックは表示中のスライドでも単一選択に戻す", () => {
@@ -266,18 +265,21 @@ it("浮かぶマーカーで表示スライドを切り替え、追加とUndoに
   expect(ui.canvas.editor.deck).toEqual(before);
 });
 
-it("opening another document pins the list again, and a host update keeps the list as the user left it", () => {
+it("keeps the list as the person left it when the host updates the document and when another document opens", () => {
   const deck = setup();
   const root = document.querySelector<HTMLElement>(".pg-slide-panel")!.parentElement!;
-  const pin = root.querySelector<HTMLButtonElement>(".pg-slide-pin")!;
+  const pin = root.querySelector<HTMLButtonElement>(".pg-slides-toggle")!;
   expect(root.dataset.slidesCollapsed).toBe("false");
   pin.click();
   expect(root.dataset.slidesCollapsed).toBe("true");
   ui.replaceDocument(deck, {}, { preserveView: true });
   expect(root.dataset.slidesCollapsed).toBe("true");
   ui.replaceDocument(deck, {});
-  expect(root.dataset.slidesCollapsed).toBe("false");
+  expect(root.dataset.slidesCollapsed).toBe("true");
   expect(root.dataset.slidesPeek).toBeUndefined();
+  pin.click();
+  ui.replaceDocument(deck, {});
+  expect(root.dataset.slidesCollapsed).toBe("false");
 });
 
 it("reads the canvas state a fixed number of times to show another slide, however many slides there are", () => {

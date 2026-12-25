@@ -27,6 +27,7 @@ import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { checkArchive } from "./archive.ts";
 import { checkAutoSave } from "./auto-save.ts";
+import { checkCommands } from "./commands.ts";
 import { checkConcurrentEdits } from "./concurrent-edits.ts";
 import { checkConnectors } from "./connectors.ts";
 import { checkDense } from "./dense.ts";
@@ -217,14 +218,17 @@ async function checkPasteStyle(frame: Frame, doc: ScenarioDocument): Promise<voi
   await to.waitFor({ state: "detached" });
 }
 
+/** Opens the slide list beside the slide. Returns whether it was open. */
+async function pinSlides(frame: Frame): Promise<boolean> {
+  const toggle = frame.locator(".pg-slides-toggle");
+  const open = (await toggle.getAttribute("aria-expanded")) === "true";
+  if (!open) await toggle.click();
+  return open;
+}
+
 async function checkSlideClipboard(frame: Frame, doc: ScenarioDocument, viaHost: boolean): Promise<void> {
-  const toggle = frame.locator(".pg-slide-pin");
-  const wasPinned = (await toggle.getAttribute("aria-pressed")) === "true";
-  if (!wasPinned) {
-    await frame.locator(".pg-slide-marker").first().focus();
-    await frame.page().keyboard.press("Enter");
-    await toggle.click();
-  }
+  const toggle = frame.locator(".pg-slides-toggle");
+  const wasPinned = await pinSlides(frame);
   const original = doc.getText();
   const slides = () => parseDeck(doc.getText()).slides;
   const initialCount = slides().length;
@@ -359,6 +363,14 @@ async function enterFileDialogPath(page: Page, path: string): Promise<void> {
   await dialog.waitFor({ state: "hidden" }).catch(async () => assert.fail(`The file dialog stays open with ${await input.inputValue()}`));
 }
 
+/** Opens the editor of the masters, from the settings of the document in the right panel. */
+async function openMasterEditor(frame: Frame): Promise<void> {
+  if ((await frame.locator(".pg-panel-toggle").getAttribute("aria-expanded")) === "false") await frame.locator(".pg-panel-toggle").click();
+  await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
+  await frame.locator('.pg-scope-bar [data-scope="document"]').click();
+  await frame.getByRole("button", { name: "マスター編集", exact: true }).click();
+}
+
 async function checkRename(root: vscode.Uri, browser: import("playwright").Browser): Promise<void> {
   const api = await testApi();
   const find = (title: string) => editorFrame(browser, title);
@@ -382,33 +394,29 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   const saved = (uri: vscode.Uri, message: string) =>
     until(() => api.document(uri)?.dirty === false && activeTab()?.isDirty === false, message);
   const showNotes = async () => {
-    if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
-      await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
+    if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible())) await frame.locator(".pg-panel-toggle").click();
     await frame.getByRole("tab", { name: "ノート", exact: true }).click();
   };
-  const renameTo = async (name: string) => {
-    await frame.getByRole("button", { name: "文書名を変更" }).click();
-    await frame.getByRole("textbox", { name: "文書名（拡張子を除く）" }).fill(name);
-    await frame.getByRole("textbox", { name: "文書名（拡張子を除く）" }).press("Enter");
+  /** Renames as the file explorer does. */
+  const rename = async (from: vscode.Uri, to: vscode.Uri) => {
+    const edit = new vscode.WorkspaceEdit();
+    edit.renameFile(from, to);
+    assert.ok(await vscode.workspace.applyEdit(edit));
   };
+  const unsaved = (uri: vscode.Uri) => until(() => api.document(uri)?.dirty === true, "The edit reaches the document");
   const savedNotes = async (uri: vscode.Uri) =>
     loadDocument(await vscode.workspace.fs.readFile(uri)).deck.slides.map((slide) => slide.notes);
-  assert.equal(await frame.locator(".pg-slide-pin").getAttribute("aria-pressed"), "true", "A wide editor opens the slide list pinned.");
+  assert.equal(await frame.locator("#app").getAttribute("data-slides-collapsed"), "false", "A wide editor opens the slide list.");
   await frame.locator(".pg-thumb").nth(1).click();
-  // Leave the list unpinned, unlike a newly opened document.
-  await frame.locator(".pg-slide-pin").click();
-  await frame.page().keyboard.press("Escape");
+  await frame.locator(".pg-slides-toggle").click();
   await frame.locator(".pg-slide-panel").waitFor({ state: "hidden" });
   await frame.getByLabel("表示倍率", { exact: true }).selectOption("1.5");
   await frame.locator('.pg-canvas [data-element-id="rename-shape"]').first().click();
   await showNotes();
   await frame.getByLabel("発表者ノート本文").fill("名前変更前の未保存の編集");
-  await frame.locator(".pg-save-state").filter({ hasText: "未保存" }).waitFor();
+  await unsaved(source);
   await shownUnsaved();
-  await frame.getByRole("button", { name: "文書名を変更" }).click();
-  await frame.getByRole("textbox", { name: "文書名（拡張子を除く）" }).fill(newName);
-  // Even when the name is committed by leaving the field, the editor opens as usual after VS Code renames the file.
-  await frame.getByLabel("発表者ノート本文").click();
+  await rename(source, target);
   frame = await find(newName);
   assert.equal(await frame.getByLabel("表示倍率", { exact: true }).inputValue(), "fit", "改名後は初期倍率に戻る");
   assert.equal(
@@ -419,8 +427,8 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   assert.equal(await frame.locator(".pg-selection").count(), 0, "図形の選択を復元しない");
   assert.equal(
     await frame.locator("#app").getAttribute("data-slides-collapsed"),
-    "false",
-    "Renaming opens the list pinned, as a new document does, instead of restoring it.",
+    "true",
+    "A document that opens has the panels as the person left them.",
   );
   await frame.locator(".pg-slide-marker").first().focus();
   await frame.page().keyboard.press("Enter");
@@ -434,52 +442,27 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   await saved(target, "The renamed document is saved");
   await showNotes();
   assert.equal(await frame.getByLabel("発表者ノート本文").inputValue(), "名前変更前の未保存の編集");
-  await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor({ state: "attached" });
-  const bytes = await vscode.workspace.fs.readFile(target);
-  const collision = vscode.Uri.joinPath(root, "slides", "既存.ptica");
-  await vscode.workspace.fs.writeFile(collision, bytes);
-  await renameTo("既存");
-  await frame.locator(".pg-title-error").waitFor();
-  const failedInput = frame.getByRole("textbox", { name: "文書名（拡張子を除く）" });
-  assert.equal(await failedInput.inputValue(), "既存", "失敗した入力を保持する");
-  await failedInput.press("Escape");
-  assert.equal(await frame.getByRole("button", { name: "文書名を変更" }).textContent(), newName);
-  assert.deepEqual(await vscode.workspace.fs.readFile(collision), bytes);
-
   await showNotes();
   await frame.getByLabel("発表者ノート本文").fill("保存後の追加編集");
-  await frame.locator(".pg-save-state").filter({ hasText: "未保存" }).waitFor();
+  await unsaved(target);
   const nextName = `${newName}-再改名`;
-  await renameTo(nextName);
-  frame = await find(nextName);
   const nextPath = vscode.Uri.joinPath(root, "slides", `${nextName}.ptica`);
+  await rename(target, nextPath);
+  frame = await find(nextName);
   assert.deepEqual(await savedNotes(nextPath), ["", "保存後の追加編集"], "改名のたびに未保存の編集を保存する");
   await saved(nextPath, "The document renamed again is saved");
   // Undo back to the saved version shows the document as saved in VS Code too.
   await showNotes();
   await frame.getByLabel("発表者ノート本文").fill("改名後の編集");
-  await frame.locator(".pg-save-state").filter({ hasText: "未保存" }).waitFor();
+  await unsaved(nextPath);
   await shownUnsaved();
   await frame.locator(".pg-canvas").focus();
   await vscode.commands.executeCommand("undo");
-  await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor();
   await saved(nextPath, "Undo back to the saved version shows the document as saved in VS Code too");
   await vscode.commands.executeCommand("redo");
-  await frame.locator(".pg-save-state").filter({ hasText: "未保存" }).waitFor();
-  // The save button saves its own document, also when another editor is active by the time the request arrives. A
-  // click event that does not move the focus keeps the text editor active.
-  const otherFile = vscode.Uri.joinPath(root, "other.txt");
-  await vscode.workspace.fs.writeFile(otherFile, new TextEncoder().encode("other"));
-  const otherEditor = await vscode.window.showTextDocument(otherFile, { viewColumn: vscode.ViewColumn.Beside });
-  await otherEditor.edit((edit) => edit.insert(new vscode.Position(0, 0), "unsaved "));
-  assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), otherFile.toString());
-  await frame.getByRole("button", { name: "文書を保存", exact: true }).dispatchEvent("click");
-  // A narrow view hides the save state.
-  await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor({ state: "attached" });
-  assert.ok(otherEditor.document.isDirty, "The save button does not save the active text editor");
-  assert.equal(new TextDecoder().decode(await vscode.workspace.fs.readFile(otherFile)), "other");
-  await vscode.window.showTextDocument(otherEditor.document);
-  await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  await unsaved(nextPath);
+  await vscode.commands.executeCommand("workbench.action.files.save");
+  await saved(nextPath, "VS Code's save command saves the document");
   // A text diff of the archive, which Source Control opens with a git: URI, has no text copy that VS Code would save,
   // so the slides save.
   const edited = parseDeck(api.document(nextPath)!.text);
@@ -491,23 +474,18 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     preview: false,
   });
   assert.ok(vscode.window.tabGroups.all.some((group) => group.tabs.some(({ input }) => input instanceof vscode.TabInputTextDiff)));
-  await frame.getByRole("button", { name: "文書を保存", exact: true }).dispatchEvent("click");
-  await until(() => api.document(nextPath)?.dirty === false, "The slides save while a diff of the archive is open");
   // The diff saves nothing, which VS Code reports as a failure of the save, but the slides are saved.
-  edited.slides[0]!.notes = "Saved again while a diff is open";
-  api.replaceDocument(nextPath, edited);
-  assert.equal(await api.viewRequest(nextPath, "save"), true, "The save reports success while a diff of the archive is open");
-  assert.equal(api.document(nextPath)?.dirty, false);
+  await vscode.workspace.save(nextPath);
+  await until(() => api.document(nextPath)?.dirty === false, "The slides save while a diff of the archive is open");
   const diffTab = vscode.window.tabGroups.all.flatMap((group) => group.tabs).find(({ input }) => input instanceof vscode.TabInputTextDiff);
   assert.ok(diffTab && (await vscode.window.tabGroups.close(diffTab)));
   await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
   await vscode.commands.executeCommand("vscode.openWith", nextPath, "ptica.archive");
-  await frame.getByRole("button", { name: "文書を保存", exact: true }).click();
-  await frame.locator(".pg-save-state").filter({ hasText: "保存済み" }).waitFor({ state: "attached" });
   const cleanName = `${nextName}-保存済み`;
-  await renameTo(cleanName);
+  const cleanPath = vscode.Uri.joinPath(root, "slides", `${cleanName}.ptica`);
+  await rename(nextPath, cleanPath);
   frame = await find(cleanName);
-  await saved(vscode.Uri.joinPath(root, "slides", `${cleanName}.ptica`), "Renaming a saved document keeps it saved");
+  await saved(cleanPath, "Renaming a saved document keeps it saved");
   // Undo right after a rename reverses the rename, as for other files, and the document opens again at its old path.
   await frame.locator(".pg-canvas").focus();
   await vscode.commands.executeCommand("undo");
@@ -517,13 +495,13 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
     "改名直後のUndoはファイル名を戻す",
   );
   frame = await find(nextName);
-  assert.equal((await savedNotes(nextPath))[0], "Saved again while a diff is open");
+  assert.equal((await savedNotes(nextPath))[0], "Edited while a diff is open");
   // Save As writes the unsaved edits to another file, which takes the place of the document in its tab. The file of the
   // document stays as it was. A save that reports a change on disk names Save As as the way to keep the edits.
   await vscode.workspace.getConfiguration("files").update("simpleDialog.enable", true, vscode.ConfigurationTarget.Workspace);
   await showNotes();
   await frame.getByLabel("発表者ノート本文").fill("別名で保存する編集");
-  await frame.locator(".pg-save-state").filter({ hasText: "未保存" }).waitFor();
+  await unsaved(nextPath);
   await shownUnsaved();
   const beforeSaveAs = new Uint8Array(await vscode.workspace.fs.readFile(nextPath));
   const copy = vscode.Uri.joinPath(root, "slides", "別名.ptica");
@@ -600,6 +578,10 @@ export async function run(): Promise<void> {
       await checkExtensions(root, browser);
       return;
     }
+    if (process.env.PTICA_TEST_ONLY === "commands") {
+      await checkCommands(root, browser);
+      return;
+    }
     if (process.env.PTICA_TEST_ONLY === "concurrent-edits") {
       await checkConcurrentEdits(root, browser);
       return;
@@ -629,8 +611,7 @@ export async function run(): Promise<void> {
         },
         strict === false ? "loose" : "strict",
       );
-      if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
-        await frame.getByRole("button", { name: "プロパティの表示切替" }).click();
+      if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible())) await frame.locator(".pg-panel-toggle").click();
       await frame.getByRole("tab", { name: "ノート", exact: true }).click();
       await frame.getByLabel("発表者ノート本文").fill(`禁則設定: ${String(strict)}`);
       await untilEqual(() => parseDeck(doc.getText()).slides[0]!.notes, `禁則設定: ${String(strict)}`, "Typed notes reach the document");
@@ -647,12 +628,7 @@ export async function run(): Promise<void> {
     assert.equal(created.masters?.length, 1, "新規作成時から標準マスターがある");
     assert.equal(created.masterLayouts?.length, 6);
     assert.equal(created.slides[0]!.masterLayoutId, created.defaultMasterLayoutId);
-    const initialSlidesToggle = frame.locator(".pg-slide-pin");
-    if ((await initialSlidesToggle.getAttribute("aria-pressed")) === "false") {
-      await frame.locator(".pg-slide-marker").first().focus();
-      await frame.page().keyboard.press("Enter");
-      await initialSlidesToggle.click();
-    }
+    await pinSlides(frame);
     const beforeEnter = doc.getText();
     await frame.locator(".pg-thumb").first().click();
     await frame.page().keyboard.press("Enter");
@@ -690,8 +666,7 @@ export async function run(): Promise<void> {
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(sourceUri, ".."));
     await vscode.workspace.fs.writeFile(sourceUri, sourceBytes);
     await vscode.workspace.getConfiguration("files").update("simpleDialog.enable", true, vscode.ConfigurationTarget.Workspace);
-    await frame.locator('summary[aria-label="メインメニュー"]').click();
-    await frame.getByRole("button", { name: "マスター編集", exact: true }).click();
+    await openMasterEditor(frame);
     await frame.locator(".pg-master-manage > summary").click();
     await frame.getByRole("button", { name: "別のファイルから取り込む", exact: true }).click();
     await frame.getByRole("button", { name: "Pticaファイルを選ぶ", exact: true }).click();
@@ -799,15 +774,14 @@ export async function run(): Promise<void> {
     // Longer than the 250 ms after which a narrow window unpins the list, so that the check below can see it unpin.
     await sleep(500);
     assert.equal(
-      await frame.locator(".pg-slide-pin").getAttribute("aria-pressed"),
+      await frame.locator(".pg-slides-toggle").getAttribute("aria-expanded"),
       "true",
-      "Returning to the tab keeps the slide list pinned.",
+      "Returning to the tab keeps the slide list open.",
     );
-    assert.equal(await frame.getByRole("button", { name: "文書名を変更", exact: true }).textContent(), "presentation");
     assert.equal(await frame.getByLabel("表示倍率", { exact: true }).inputValue(), "fit");
     const uiBefore = doc.getText();
-    await frame.locator('summary[aria-label="メインメニュー"]').click();
-    await frame.getByRole("button", { name: "別の文書からスライドを追加", exact: true }).click();
+    await frame.locator('.pg-thumb[aria-current="true"]').click({ button: "right" });
+    await frame.getByRole("menuitem", { name: "別の文書からスライドを追加", exact: true }).click();
     const slideImport = frame.getByRole("dialog", { name: "別の文書からスライドを追加", exact: true });
     await slideImport.locator('input[type="file"]').setInputFiles({
       name: "source.ptica",
@@ -829,16 +803,15 @@ export async function run(): Promise<void> {
     await frame.waitForFunction(() => document.querySelectorAll(".pg-thumb").length === 1);
     assert.equal(doc.getText(), uiBefore);
     console.log("VSCode実機: 別資料の読み込み・スライド挿入・ネイティブUndo/Redoが合格");
-    const inspectorToggle = frame.getByRole("button", { name: "プロパティの表示切替", exact: true });
+    const inspectorToggle = frame.locator(".pg-panel-toggle");
     if ((await inspectorToggle.getAttribute("aria-expanded")) === "false") await inspectorToggle.click();
     await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
-    await frame.locator('summary[aria-label="メインメニュー"]').click();
-    await frame.getByRole("button", { name: "マスター編集", exact: true }).click();
+    await openMasterEditor(frame);
     await frame.locator(".pg-master-manage > summary").click();
     await frame.getByRole("button", { name: "マスターを追加", exact: true }).click();
     await frame.getByRole("button", { name: "配色・フォント", exact: true }).click();
     // The editor does not offer to read the fonts of the machine, and the menu picks from the supported fonts.
-    await frame.locator('[aria-label="本文 日本語フォント"][aria-busy="false"]').waitFor();
+    await frame.locator('.pg-master-editor [aria-label="本文 日本語フォント"][aria-busy="false"]').waitFor();
     assert.equal(await frame.getByRole("button", { name: "端末のフォント一覧を取得", exact: true }).count(), 0);
     await frame.locator('.pg-master-item[aria-pressed="true"]').click({ button: "right" });
     await frame.getByRole("menuitem", { name: "レイアウトを追加", exact: true }).click();
@@ -855,12 +828,7 @@ export async function run(): Promise<void> {
     assert.equal(doc.getText(), uiBefore);
     await vscode.commands.executeCommand("redo");
     assert.equal(doc.getText(), withMaster);
-    const masterSlidesToggle = frame.locator(".pg-slide-pin");
-    if ((await masterSlidesToggle.getAttribute("aria-pressed")) === "false") {
-      await frame.locator(".pg-slide-marker").first().focus();
-      await frame.page().keyboard.press("Enter");
-      await masterSlidesToggle.click();
-    }
+    await pinSlides(frame);
     await frame.getByRole("button", { name: "スライドを追加", exact: true }).click();
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides.length, parseDeck(withMaster).slides.length + 1);
@@ -871,7 +839,7 @@ export async function run(): Promise<void> {
     assert.equal(doc.getText(), uiBefore);
     console.log("VSCode実機: マスター・レイアウトの一括保存とネイティブUndo/Redoが合格");
     await frame.locator('.pg-menu > summary[aria-label="書き出す"]').click();
-    assert.ok(await frame.getByRole("button", { name: "PPTX をダウンロード", exact: true }).isVisible());
+    assert.ok(await frame.getByRole("button", { name: "PowerPoint（.pptx）", exact: true }).isVisible());
     await frame.page().keyboard.press("Escape");
     assert.equal(doc.getText(), uiBefore, "パネルとメニューは文書を変更しない");
     await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-before.png") });
@@ -892,12 +860,7 @@ export async function run(): Promise<void> {
     const humanText = parseDeck(doc.getText()).slides[0]!.elements[0]!;
     assert.ok(humanText.type === "shape" && humanText.text?.autofit.kind === "resizeShape" && !humanText.text.wrap);
     await checkClipboard(frame, doc);
-    const slidesToggle = frame.locator(".pg-slide-pin");
-    if ((await slidesToggle.getAttribute("aria-pressed")) === "false") {
-      await frame.locator(".pg-slide-marker").first().focus();
-      await frame.page().keyboard.press("Enter");
-      await slidesToggle.click();
-    }
+    await pinSlides(frame);
     const contextBefore = doc.getText();
     await frame.locator(`.pg-canvas [data-element-id="${humanText.id}"]`).first().click({ button: "right" });
     await frame.getByRole("menuitem", { name: "複製", exact: true }).click();
@@ -964,8 +927,8 @@ export async function run(): Promise<void> {
     assert.equal(doc.getText(), contextBefore, "Ctrlホイールは文書を変更しない");
     assert.equal(
       await frame.locator(".pg-header").evaluate((el) => el.getBoundingClientRect().height),
-      54,
-      "VSCode全体ではなくスライドを拡大する",
+      44,
+      "Ctrl and the wheel zoom the slide, not VS Code",
     );
     await frame.getByLabel("表示倍率", { exact: true }).selectOption("fit");
     await frame.locator(`.pg-canvas [data-element-id="${humanText.id}"]`).first().click();
@@ -1163,11 +1126,7 @@ export async function run(): Promise<void> {
     );
     await writeDeck(extra);
 
-    if ((await slidesToggle.getAttribute("aria-pressed")) === "false") {
-      await frame.locator(".pg-slide-marker").first().focus();
-      await frame.page().keyboard.press("Enter");
-      await slidesToggle.click();
-    }
+    await pinSlides(frame);
     const waitForSlide = (id: string) =>
       frame.waitForFunction(
         (id) =>
@@ -1259,9 +1218,10 @@ export async function run(): Promise<void> {
     await waitPosition(20);
     const undoTimes: number[] = [];
     const responseTimes: number[] = [];
-    const historyClick = async (label: string, x: number) =>
+    // The key of the canvas asks the host for its history, as VS Code's own command does not go through the view.
+    const historyKey = async (shiftKey: boolean, x: number) =>
       frame!.evaluate(
-        ({ label, x }) =>
+        ({ shiftKey, x }) =>
           new Promise<number>((resolve, reject) => {
             const selector = '.pg-canvas .cx-element[data-element-id="sync-shape"]';
             const start = performance.now();
@@ -1277,23 +1237,24 @@ export async function run(): Promise<void> {
               resolve(performance.now() - start);
             });
             observer.observe(document.querySelector(".pg-canvas")!, { subtree: true, childList: true, attributes: true });
-            const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === label)!;
-            button.click();
+            document
+              .querySelector(".pg-canvas")!
+              .dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, shiftKey, bubbles: true, cancelable: true }));
           }),
-        { label, x },
+        { shiftKey, x },
       );
     for (let i = 0; i < 3; i++) {
       let started = performance.now();
-      responseTimes.push(await historyClick("元に戻す", 10));
+      responseTimes.push(await historyKey(false, 10));
       await waitPosition(10);
       undoTimes.push(performance.now() - started);
       started = performance.now();
-      responseTimes.push(await historyClick("やり直し", 20));
+      responseTimes.push(await historyKey(true, 20));
       await waitPosition(20);
       undoTimes.push(performance.now() - started);
     }
     console.log(`VSCode実機: 2MB画像を含むUndo/Redo ${undoTimes.map((ms) => Math.round(ms)).join(" / ")} ms`);
-    console.log(`VSCode実機: Undo/Redoのクリックから同期レイアウトまで ${responseTimes.map((ms) => Math.round(ms)).join(" / ")} ms`);
+    console.log(`VSCode実機: Undo/Redoのキーから同期レイアウトまで ${responseTimes.map((ms) => Math.round(ms)).join(" / ")} ms`);
     timeBudget("2MB画像を含むUndo/Redoの表示更新（最大）", Math.max(...undoTimes), 750);
     const retained = await watch.evaluate(({ image, source, thumbs, unexpected, observer, messages, imageBytes }) => {
       observer.disconnect();
@@ -1371,18 +1332,17 @@ export async function run(): Promise<void> {
     await frame.waitForFunction((count) => document.querySelectorAll(".pg-thumb").length === count, dense.slides.length);
     assert.deepEqual(parseDeck(doc.getText()), dense, "追加・削除をUndoできる");
     const beforeRapid = (await tool("read_deck")).version;
-    await frame.evaluate(() => {
-      const button = document.querySelector<HTMLButtonElement>('button[aria-label="やり直し"]')!;
-      button.click();
-      button.click();
-    });
+    const pressTwice = (shiftKey: boolean) =>
+      frame.evaluate((shiftKey) => {
+        for (let i = 0; i < 2; i++)
+          document
+            .querySelector(".pg-canvas")!
+            .dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, shiftKey, bubbles: true, cancelable: true }));
+      }, shiftKey);
+    await pressTwice(true);
     assert.equal((await tool("read_deck")).version, beforeRapid + 2, "連続Redoを順番どおりホストに反映する");
     assert.deepEqual(parseDeck(doc.getText()), dense);
-    await frame.evaluate(() => {
-      const button = document.querySelector<HTMLButtonElement>('button[aria-label="元に戻す"]')!;
-      button.click();
-      button.click();
-    });
+    await pressTwice(false);
     assert.equal((await tool("read_deck")).version, beforeRapid + 4, "連続Undoを順番どおりホストに反映する");
     assert.deepEqual(parseDeck(doc.getText()), dense);
     await frame.locator('.pg-thumb[data-slide-id="slide-1"]').click();
@@ -1557,8 +1517,7 @@ export async function run(): Promise<void> {
     // Notes typed just before a change on disk reach the document first and stay unsaved. Undo back to the saved version
     // then reads the change.
     const view = await editorFrame(browser, "presentation");
-    if (!(await view.getByRole("tab", { name: "ノート", exact: true }).isVisible()))
-      await view.getByRole("button", { name: "プロパティの表示切替" }).click();
+    if (!(await view.getByRole("tab", { name: "ノート", exact: true }).isVisible())) await view.locator(".pg-panel-toggle").click();
     await view.getByRole("tab", { name: "ノート", exact: true }).click();
     const typedReloads = doc.reloads;
     await view.getByLabel("発表者ノート本文").fill("Typed before the change on disk");
@@ -1805,6 +1764,7 @@ export async function run(): Promise<void> {
     await checkMoves(root);
     await checkSavePoint(root, browser);
     await checkRelease(root, browser);
+    await checkCommands(root, browser);
   } finally {
     await browser.close();
   }
