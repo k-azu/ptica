@@ -14,6 +14,7 @@ import {
   imageMatchesAsset,
   type MenuItem,
   readImageFile,
+  type ShortcutName,
   SlideCanvas,
   type SlideCanvasOptions,
   type ViewGuides,
@@ -34,7 +35,7 @@ import {
   OperationError,
   themedDeck,
 } from "@ptica/core/app-api";
-import { resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
+import { mixedTextKeys, resolvePosition, slideMoveTargets, styleAt } from "@ptica/core/engine";
 import { createImageStore, saveDocument } from "@ptica/document";
 import { AiChanges } from "./changes/ai-changes.ts";
 import type { EditorChangeSource } from "./changes/change-source.ts";
@@ -46,6 +47,7 @@ import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { decorateButton, EditorShell } from "./editor-shell.ts";
 import type { EditorUiContext } from "./extensions.ts";
 import { FormatPanel } from "./format-panel.ts";
+import { tooltip } from "./icon-controls.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { present } from "./presentation.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
@@ -244,11 +246,12 @@ export class StandardEditor {
     el.className = className;
     return el;
   }
-  private _button(parent: HTMLElement, label: string, shortcut: string, onClick: () => void): HTMLButtonElement {
+  /** tip says what the label does not, or names the shortcut that does the same. */
+  private _button(parent: HTMLElement, label: string, tip: string | { shortcut: ShortcutName }, onClick: () => void): HTMLButtonElement {
     const button = this._el("button", "");
     button.type = "button";
     button.textContent = label;
-    if (shortcut) button.title = shortcut;
+    if (tip) button.title = typeof tip === "string" ? tip : tooltip(this._doc, label, tip.shortcut);
     button.addEventListener("click", onClick);
     parent.append(button);
     return button;
@@ -480,7 +483,7 @@ export class StandardEditor {
     this._doc = root.ownerDocument;
     // The canvas owns only its own area: its keys, clipboard and menus. The editor decides what its other parts do.
     root.dataset.slideEditor = "true";
-    root.classList.add("ptica-editor");
+    root.classList.add("ptica-editor", "pg-theme");
     if (options.designMode) root.dataset.designMode = "true";
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
@@ -515,8 +518,8 @@ export class StandardEditor {
     this._file = options.files
       ? { kind: "host", files: options.files, saving: false }
       : { kind: "local", saving: false, savedDeck: this.canvas.editor.deck, downloaded: false };
-    // The editor lays out the canvas parts itself.
-    this._canvasArea.classList.remove("pg-canvas-host");
+    // The editor lays out the canvas parts itself, and its root has the theme.
+    this._canvasArea.classList.remove("pg-canvas-host", "pg-theme");
     const shell = new EditorShell(root, options.title ?? "プレゼンテーション", options.designMode, () => this._applyViewportInsets());
     this._shell = shell;
     this._applyViewportInsets();
@@ -577,17 +580,17 @@ export class StandardEditor {
       exportMenu.closest("details")!.hidden = true;
     }
     this._buttons = {
-      undo: this._button(shell.history, "元に戻す", "Ctrl+Z", () => this.canvas.undo()),
-      redo: this._button(shell.history, "やり直し", "Ctrl+Shift+Z", () => this.canvas.redo()),
-      delete: this._button(editMenu, "削除", "Delete", () => this.canvas.deleteSelection()),
+      undo: this._button(shell.history, "元に戻す", "", () => this.canvas.undo()),
+      redo: this._button(shell.history, "やり直し", "", () => this.canvas.redo()),
+      delete: this._button(editMenu, "削除", { shortcut: "delete" }, () => this.canvas.deleteSelection()),
     };
-    decorateButton(this._buttons.undo, "undo");
-    decorateButton(this._buttons.redo, "redo");
+    decorateButton(this._buttons.undo, "undo", undefined, "undo");
+    decorateButton(this._buttons.redo, "redo", undefined, "redo");
     this._button(shell.file, "文書を保存", "", () => {
       void this._saveFile();
     });
     shell.file.append(this._saveState);
-    if (options.files?.newDocument) this._button(fileMenu, "新しいスライド文書", "", () => options.files!.newDocument!());
+    if (options.files?.newDocument) this._button(fileMenu, "新しい文書", "", () => options.files!.newDocument!());
     this._button(fileMenu, "文書を開く", "", () => {
       if (this._file.kind === "host") return this._file.files.open();
       const input = this._doc.createElement("input");
@@ -607,8 +610,7 @@ export class StandardEditor {
       });
       input.click();
     });
-    if (options.files?.importPptx)
-      this._button(fileMenu, "PPTXを取り込む", "新しいPtica文書として開く", () => options.files!.importPptx!());
+    if (options.files?.importPptx) this._button(fileMenu, "PPTXを取り込む", "新しい文書として開く", () => options.files!.importPptx!());
     if (!options.designMode) {
       this._button(shell.slideActions, "スライドを追加", "", () =>
         this.canvas.editStructure(
@@ -616,9 +618,7 @@ export class StandardEditor {
           { label: "スライドの追加" },
         ),
       );
-      this._button(shell.slideActions, "レイアウトから追加", "マスターのレイアウトを選んで追加", () =>
-        this._openSlideLayout?.(this.canvas.state.slideIndex + 1),
-      );
+      this._button(shell.slideActions, "レイアウトから追加", "", () => this._openSlideLayout?.(this.canvas.state.slideIndex + 1));
     }
     shell.slideActions.append(slideMenu.parentElement!);
     this._button(slideMenu, "スライドを複製", "", () => {
@@ -661,9 +661,9 @@ export class StandardEditor {
     shapeDetails.addEventListener("toggle", () => {
       if (shapeDetails.open) this._initializeShapeGallery();
     });
-    this._button(editMenu, "検索と置換", "Ctrl+F", () => this.canvas.find.open(true));
-    this._button(editMenu, "書式をコピー", "Ctrl+Shift+C", () => this.canvas.copyFormat());
-    this._button(editMenu, "書式を貼り付け", "Ctrl+Shift+V", () => this.canvas.pasteFormat());
+    this._button(editMenu, "検索と置換", { shortcut: "find" }, () => this.canvas.find.open(true));
+    this._button(editMenu, "書式をコピー", { shortcut: "copyFormat" }, () => this.canvas.copyFormat());
+    this._button(editMenu, "書式を貼り付け", { shortcut: "pasteFormat" }, () => this.canvas.pasteFormat());
     // The right end of the footer holds how the slide shows: the view menu, then the zoom.
     const footerEnd = this._el("div", "pg-footer-end");
     const viewMenu = shell.menu(footerEnd, "表示", "chevronDown", false, true);
@@ -705,13 +705,13 @@ export class StandardEditor {
     };
     spacingLabel.append(spacing);
     viewMenu.append(spacingLabel);
-    this._button(editMenu, "要素を複製", "Ctrl+D", () =>
+    this._button(editMenu, "複製", { shortcut: "duplicate" }, () =>
       this.canvas.editStructure(() => duplicateElements(this.canvas.editor.deck, [...this.canvas.state.selection]), {
         label: "要素の複製",
       }),
     );
-    this._button(editMenu, "要素をコピー", "Ctrl+C", () => this.canvas.clipboard.copySelection());
-    this._button(editMenu, "要素を貼り付け", "Ctrl+V", () => {
+    this._button(editMenu, "コピー", { shortcut: "copy" }, () => this.canvas.clipboard.copySelection());
+    this._button(editMenu, "貼り付け", { shortcut: "paste" }, () => {
       if (this.canvas.clipboard.elementClipboard) this.canvas.clipboard.pasteElements(this.canvas.clipboard.elementClipboard);
     });
     this._button(toolbar, "画像を挿入", "", () => this.canvas.images.choose());
@@ -769,7 +769,7 @@ export class StandardEditor {
           if (!this._disposed) this.canvas.setStatus(error instanceof Error ? error.message : String(error), true);
         });
     });
-    this._button(exportMenu, "PDF をダウンロード", "全スライドをページ画像として出力", () => {
+    this._button(exportMenu, "PDF をダウンロード", "すべてのスライドを画像にして1つのPDFに出力", () => {
       void this.canvas.output
         .exportPdf()
         .then((data) => {
@@ -872,7 +872,7 @@ export class StandardEditor {
     });
     if (!options.designMode)
       this._documentEdits.push(
-        this._button(fileMenu, "別の資料からスライドを追加", "元の見た目を保ってスライドをコピー", () => {
+        this._button(fileMenu, "別の文書からスライドを追加", "元の見た目を保ってスライドをコピー", () => {
           if (this._compare?.showing) return;
           this._slideImport.open();
         }),
@@ -902,14 +902,14 @@ export class StandardEditor {
           });
           return before !== this.canvas.editor.deck;
         },
-        edit: (host: HTMLElement, data: DocumentData) =>
+        edit: (host: HTMLElement, data: DocumentData, title: string) =>
           new StandardEditor(host, {
             ...data,
             sdk: this._sdk,
             ...(options.toolbarInsertions ? { toolbarInsertions: options.toolbarInsertions } : {}),
             ...(this._fonts ? { fonts: this._fonts } : {}),
             designMode: true,
-            title: "原本編集",
+            title,
             fitToViewport: true,
           }),
       };
@@ -924,7 +924,7 @@ export class StandardEditor {
         openLayoutPicker(root, designOptions);
       };
       this._documentEdits.push(
-        this._button(fileMenu, "マスター編集", "原本と追加時の既定レイアウトを編集", () => {
+        this._button(fileMenu, "マスター編集", "マスター、レイアウト、追加時の既定を編集", () => {
           if (this.canvas.state.busy || this._compare?.showing) return;
           this.canvas.exitMode("text");
           openMasterLibrary(root, designOptions);
@@ -943,7 +943,8 @@ export class StandardEditor {
       this.canvas.state.selection.length === 1
         ? locateElement(this.canvas.editor.deck, this.canvas.state.selection[0]!)?.element
         : undefined;
-    const target = el && this.canvas.text.targets()[0];
+    const targets = el ? this.canvas.text.targets() : [];
+    const target = targets[0];
     let text: Parameters<typeof renderSelectionBubble>[1]["text"];
     if (target) {
       const body = getTextBody(this.canvas.editor.deck, target.elementId, target.cellId, target.textSlot);
@@ -954,6 +955,7 @@ export class StandardEditor {
         style: typing ?? styleAt(body, pos),
         paragraph: body.paragraphs[resolvePosition(body, pos).index]!,
         body,
+        mixed: mixedTextKeys(this.canvas.editor.deck, targets),
       };
     }
     // 線のオプションなどを開いたまま値を変えたときは、作り直した後も開いたままにする。
@@ -1096,7 +1098,7 @@ export class StandardEditor {
     this._changes = new AiChanges(this._doc, {
       source,
       undoTitle: (title) => {
-        this._buttons.undo.title = title ? `元に戻す：AI「${title}」（Ctrl+Z）` : "Ctrl+Z";
+        this._buttons.undo.title = tooltip(this._doc, title ? `元に戻す：AI「${title}」` : "元に戻す", "undo");
       },
       notices: this._notices,
       compare,

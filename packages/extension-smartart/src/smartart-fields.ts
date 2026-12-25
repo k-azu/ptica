@@ -1,5 +1,5 @@
 import { type Deck, type GroupElement, getTextBody, locateElement, type Operation, setPlainText } from "@ptica/core/app-api";
-import { PropertyFields, type PropertyIconName, propertyIcon } from "@ptica/editor-ui";
+import { iconButton, PropertyFields, type PropertyIconName } from "@ptica/editor-ui";
 import { readSmartArt } from "./binding.ts";
 import { deleteSmartArtNode, insertSmartArtNode, moveSmartArtNode } from "./smartart.ts";
 
@@ -63,17 +63,12 @@ export function smartArtFields(
     actions.setAttribute("role", "group");
     actions.setAttribute("aria-label", `項目${i + 1}の操作`);
     const button = (name: string, icon: PropertyIconName, disabled: boolean, run: () => Operation[], focusId = node.modelId) => {
-      const control = doc.createElement("button");
-      control.type = "button";
-      control.className = "pg-icon-action";
-      control.title = name;
-      control.setAttribute("aria-label", name);
-      control.disabled = disabled;
-      control.append(propertyIcon(doc, icon));
-      control.onclick = () => {
+      const control = iconButton(doc, name, icon, () => {
         apply(run, name);
         focusItem(focusId);
-      };
+      });
+      control.className = "pg-icon-action";
+      control.disabled = disabled;
       actions.append(control);
     };
     button(`項目${i + 1}を上へ`, "arrowUp", i === 0, () => moveSmartArtNode(deck(), group.id, node.modelId, i - 1));

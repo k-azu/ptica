@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-const field = <T extends HTMLElement>(label: string) => root.querySelector<T>(`[aria-label="${label}"]`)!;
+const field = <T extends HTMLElement>(label: string) => root.querySelector<T>(`.pg-inspector [aria-label="${label}"]`)!;
 const notesField = () => field<HTMLTextAreaElement>("発表者ノート本文");
 const moveOther: Operation = { type: "setElementProps", elementId: "b", props: { frame: createFrame(500000, 2000000, 3000000, 1000000) } };
 const setNotes = (notes: string): Operation => ({ type: "setSlideProps", slideId: "s1", props: { notes } });
@@ -79,7 +79,7 @@ it("shows the notes that others wrote, and those of the slide the person goes to
 
 it.each(["edit", "document"] as const)("keeps a value being typed in the format panel through a change as a new %s", async (as) => {
   ui.canvas.select(["a"]);
-  const size = field<HTMLInputElement>("文字サイズ(pt)");
+  const size = field<HTMLInputElement>("文字の大きさ(pt)");
   size.focus();
   size.value = "2";
   size.dispatchEvent(new Event("input", { bubbles: true }));
@@ -95,7 +95,7 @@ it.each(["edit", "document"] as const)("keeps a value being typed in the format 
 
 it("shows a change that waited for a value the person then left as it was", async () => {
   ui.canvas.select(["b"]);
-  const size = field<HTMLInputElement>("文字サイズ(pt)");
+  const size = field<HTMLInputElement>("文字の大きさ(pt)");
   size.focus();
   size.dispatchEvent(new Event("input", { bubbles: true }));
   change.edit(moveOther);
@@ -107,14 +107,14 @@ it("shows a change that waited for a value the person then left as it was", asyn
 
 it("draws nothing more once the editor is gone", async () => {
   ui.canvas.select(["b"]);
-  const size = field<HTMLInputElement>("文字サイズ(pt)");
+  const size = field<HTMLInputElement>("文字の大きさ(pt)");
   size.focus();
   size.dispatchEvent(new Event("input", { bubbles: true }));
   change.edit(moveOther);
   size.blur();
   ui.dispose();
   await frame();
-  expect(field("文字サイズ(pt)")).toBe(size);
+  expect(field("文字の大きさ(pt)")).toBe(size);
 });
 
 const handles = () => [...root.querySelectorAll<HTMLElement>(".pg-gradient-stop")];

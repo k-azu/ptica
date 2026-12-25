@@ -1,4 +1,5 @@
 import { COLOR_DISPLAY_EVENT, colorEdit } from "./color-picker.ts";
+import { iconButton } from "./icon-controls.ts";
 /** 丸めた表示から、触っていない座標・寸法を文書へ書き戻さない。 */
 export function propertyNumber(input: HTMLInputElement): number {
   return Number(input.dataset.displayValue === input.value ? (input.dataset.exactValue ?? input.value) : input.value);
@@ -79,12 +80,9 @@ export function decoratePropertyInput(input: HTMLInputElement): void {
   const buttons = doc.createElement("span");
   buttons.className = "pg-number-steps";
   for (const direction of [1, -1]) {
-    const button = doc.createElement("button");
-    button.type = "button";
+    const button = iconButton(doc, `${label}を${direction === 1 ? "増やす" : "減らす"}`, [chevron(doc, direction === 1)]);
+    button.title += "（Shiftで10倍）";
     button.tabIndex = -1;
-    button.setAttribute("aria-label", `${label}を${direction === 1 ? "増やす" : "減らす"}`);
-    button.title = `${direction === 1 ? "増やす" : "減らす"}（Shiftで10倍）`;
-    button.append(chevron(doc, direction === 1));
     button.addEventListener("pointerdown", (event) => event.preventDefault());
     button.addEventListener("click", (event) => {
       event.preventDefault();

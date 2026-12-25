@@ -199,15 +199,15 @@ it("塗りと線は見出しの＋・−で追加・削除し、色なしのと�
   const root = editor();
   ui!.canvas.select(["rect"]);
   const panel = root.querySelector<HTMLElement>(".pg-properties")!;
-  expect(panel.querySelector('[aria-label="枠線色"]')).toBeNull();
+  expect(panel.querySelector('[aria-label="線の色"]')).toBeNull();
   panel.querySelector<HTMLButtonElement>('[aria-label="線を追加"]')!.click();
   await frame();
   expect(shape("rect").line.kind).toBe("solid");
-  expect(panel.querySelector('[aria-label="枠線色"]')).not.toBeNull();
+  expect(panel.querySelector('[aria-label="線の色"]')).not.toBeNull();
   panel.querySelector<HTMLButtonElement>('[aria-label="塗りを削除"]')!.click();
   await frame();
   expect(shape("rect").fill).toEqual({ kind: "none" });
-  expect(panel.querySelector('[aria-label="図形の塗り"]')).toBeNull();
+  expect(panel.querySelector('[aria-label="塗りの色"]')).toBeNull();
   expect(panel.querySelector('[aria-label="塗りを追加"]')).not.toBeNull();
 });
 
@@ -253,7 +253,7 @@ it("複数選択では共通の書式をタブで出し、揃っていない値�
   ui!.canvas.select(["a", "b"]);
   const panel = root.querySelector<HTMLElement>(".pg-properties")!;
   expect([...panel.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["スタイル", "テキスト", "配置"]);
-  const size = panel.querySelector<HTMLInputElement>('[aria-label="文字サイズ(pt)"]')!;
+  const size = panel.querySelector<HTMLInputElement>('[aria-label="文字の大きさ(pt)"]')!;
   expect(size.value).toBe("");
   expect(size.placeholder).toBe("混在");
   size.value = "21";
@@ -264,6 +264,20 @@ it("複数選択では共通の書式をタブで出し、揃っていない値�
   panel.querySelector<HTMLButtonElement>('[aria-label="グループ化"]')!.click();
   await frame();
   expect(ui!.canvas.editor.deck.slides[0]!.elements.some((el) => el.type === "group")).toBe(true);
+});
+
+it("marks a toggle whose value differs in the selection, and turns it on for all of them", async () => {
+  const root = editor();
+  ui!.canvas.select(["a"]);
+  ui!.canvas.text.format({ bold: true });
+  ui!.canvas.select(["a", "b"]);
+  const toggle = (label: string) => root.querySelector<HTMLInputElement>(`.pg-properties [aria-label="${label}"]`)!;
+  expect([toggle("太字").getAttribute("aria-pressed"), toggle("斜体").getAttribute("aria-pressed")]).toEqual(["mixed", "false"]);
+  expect(toggle("太字").closest("label")!.title).toContain("混在");
+  toggle("太字").click();
+  await frame();
+  for (const id of ["a", "b"]) expect(shape(id).text!.paragraphs[0]!.inlines[0]!.style.bold).toBe(true);
+  expect(toggle("太字").getAttribute("aria-pressed")).toBe("true");
 });
 
 it("adds the items that open its panels to the canvas menu, before the host changes the menu", () => {
@@ -437,9 +451,9 @@ it("文字の編集中は、ボタン・ラジオ・タブを押してもフォ�
   expect(mousedown(panel.querySelector('[role="tab"]')!)).toBe(true);
   expect(mousedown(panel.querySelector("details > summary")!)).toBe(true);
   // 入力欄・選択欄はフォーカスが要るので止めない。
-  expect(mousedown(panel.querySelector('[aria-label="文字サイズ(pt)"]')!)).toBe(false);
+  expect(mousedown(panel.querySelector('[aria-label="文字の大きさ(pt)"]')!)).toBe(false);
   expect(mousedown(panel.querySelector("select")!)).toBe(false);
-  const size = panel.querySelector<HTMLInputElement>('[aria-label="文字サイズ(pt)"]')!;
+  const size = panel.querySelector<HTMLInputElement>('[aria-label="文字の大きさ(pt)"]')!;
   const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
   size.dispatchEvent(enter);
   expect(enter.defaultPrevented).toBe(true);

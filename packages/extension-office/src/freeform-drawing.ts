@@ -50,13 +50,14 @@ class FreeformDrawing {
     help.className = "pg-freeform-help";
     help.textContent = "クリックで点・ドラッグで曲線。Enterで確定、Cで閉じる、Escで取消。矢印＋Spaceでも点を追加";
     controls.append(help);
-    for (const [label, run] of [
-      ["自由曲線を確定", () => this.finish(false)],
-      ["閉じて確定", () => this.finish(true)],
-      ["自由曲線を取り消す", () => this.cancel()],
+    for (const [label, run, className] of [
+      ["自由曲線を確定", () => this.finish(false), "pg-outline"],
+      ["閉じて確定", () => this.finish(true), "pg-outline"],
+      ["自由曲線を取り消す", () => this.cancel(), ""],
     ] as const) {
       const button = doc.createElement("button");
       button.type = "button";
+      button.className = className;
       button.textContent = label;
       button.onclick = run;
       controls.append(button);

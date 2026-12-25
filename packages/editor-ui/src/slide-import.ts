@@ -24,7 +24,7 @@ export class SlideImport {
     this.#options = options;
     this.#dialog = root.ownerDocument.createElement("dialog");
     this.#dialog.className = "pg-template-library pg-slide-import";
-    this.#dialog.setAttribute("aria-label", "別の資料からスライドを追加");
+    this.#dialog.setAttribute("aria-label", "別の文書からスライドを追加");
     this.#dialog.addEventListener("keydown", (e) => e.stopPropagation());
     this.#dialog.addEventListener("close", () => {
       if (!this.#dialog.open) this.#clear();
@@ -108,7 +108,7 @@ export class SlideImport {
       this.#urls = [];
       update();
       status.setAttribute("role", "status");
-      status.textContent = "資料を読み込んでいます…";
+      status.textContent = "文書を読み込んでいます…";
       try {
         const data = await read();
         if (!active()) return;
@@ -119,8 +119,8 @@ export class SlideImport {
         if (typeof data === "string") return fail(data);
         const size = this.#options.slideSize();
         if (data.deck.slideSize.cx !== size.cx || data.deck.slideSize.cy !== size.cy)
-          return fail("スライド寸法が異なるため追加できません。同じ寸法の資料を選んでください。");
-        if (!data.deck.slides.length) return fail("この資料にはスライドがありません。");
+          return fail("スライド寸法が異なるため追加できません。同じ寸法の文書を選んでください。");
+        if (!data.deck.slides.length) return fail("この文書にはスライドがありません。");
         for (const asset of data.deck.assets) {
           const bytes = data.images[asset.id];
           if (!bytes?.length) return fail(`画像データがありません: ${asset.id}`);
@@ -200,7 +200,7 @@ export class SlideImport {
         );
       file.value = "";
     };
-    const browse = button("資料ファイルを選ぶ", () => (this.#options.load ? void load(this.#options.load) : file.click()));
+    const browse = button("文書を選ぶ", () => (this.#options.load ? void load(this.#options.load) : file.click()));
     const all = button("すべて選択", () => {
       for (const check of choices.values()) check.checked = true;
       update();
@@ -226,6 +226,7 @@ export class SlideImport {
         status.textContent = error instanceof Error ? error.message : String(error);
       }
     });
+    accept.className = "pg-outline";
     const controls = el("div");
     controls.className = "pg-template-actions";
     controls.append(
@@ -235,7 +236,7 @@ export class SlideImport {
       accept,
       button("キャンセル", () => this.#dialog.close()),
     );
-    this.#dialog.append(el("h2", "別の資料からスライドを追加"), hint, controls, file, status, gallery);
+    this.#dialog.append(el("h2", "別の文書からスライドを追加"), hint, controls, file, status, gallery);
     update();
     this.#dialog.showModal();
   }

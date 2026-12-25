@@ -1,4 +1,4 @@
-import { strokeIcon } from "./icon-controls.ts";
+import { type ControlKeys, nameIcon, strokeIcon } from "./icon-controls.ts";
 
 const paths = {
   menu: "M4 6h16M4 12h16M4 18h16",
@@ -24,12 +24,12 @@ const paths = {
 } as const;
 export type IconName = keyof typeof paths;
 export function icon(doc: Document, name: IconName): SVGSVGElement {
-  return strokeIcon(doc, paths[name], 18);
+  return strokeIcon(doc, paths[name], 16);
 }
-export function decorateButton(button: HTMLButtonElement, name: IconName, label?: string): void {
+/** Gives a button an icon. Its text becomes its name, and shows beside the icon only when there is a short label for it. */
+export function decorateButton(button: HTMLButtonElement, name: IconName, label?: string, keys?: ControlKeys): void {
   const full = button.textContent ?? "";
-  button.setAttribute("aria-label", full);
-  button.title ||= full;
+  nameIcon(button, full, keys);
   const text = button.ownerDocument.createElement("span");
   text.className = "pg-button-label";
   text.textContent = label ?? full;
@@ -41,7 +41,7 @@ export function decorateButton(button: HTMLButtonElement, name: IconName, label?
 
 /** The name of a slide in the list and in the markers, with what its look says. */
 export function slideName(index: number, hidden: boolean | undefined, unseen: boolean): string {
-  const said = [...(hidden ? ["非表示"] : []), ...(unseen ? ["AI が変更"] : [])];
+  const said = [...(hidden ? ["発表で飛ばす"] : []), ...(unseen ? ["AI が変更"] : [])];
   return `スライド ${index + 1}${said.length ? `（${said.join("、")}）` : ""}`;
 }
 
@@ -285,8 +285,7 @@ export class EditorShell {
     const expanded = pinned || this.#root.dataset.slidesPeek === "true";
     this.#slidesToggle.setAttribute("aria-pressed", String(pinned));
     this.#slidesToggle.setAttribute("aria-expanded", String(expanded));
-    this.#slidesToggle.title = pinned ? "一覧の固定を解除" : "一覧を固定";
-    this.#slidesToggle.setAttribute("aria-label", this.#slidesToggle.title);
+    nameIcon(this.#slidesToggle, pinned ? "一覧の固定を解除" : "一覧を固定");
     this.slideMarkers.setAttribute("aria-expanded", String(expanded));
   }
   updateSlideMarkers(
@@ -325,8 +324,7 @@ export class EditorShell {
         button.dataset.index = String(index);
         button.tabIndex = index === current ? 0 : -1;
         button.setAttribute("aria-current", String(index === current));
-        button.setAttribute("aria-label", slideName(index, slide.hidden, marked));
-        button.title = button.getAttribute("aria-label")!;
+        nameIcon(button, slideName(index, slide.hidden, marked));
         button.toggleAttribute("data-hidden", !!slide.hidden);
         button.toggleAttribute("data-unseen", marked);
         changed = true;
@@ -466,8 +464,7 @@ export class EditorShell {
     details.className = "pg-menu";
     details.dataset.commandMenu = label;
     const summary = this.#doc.createElement("summary");
-    summary.setAttribute("aria-label", label);
-    summary.title = label;
+    nameIcon(summary, label);
     summary.append(icon(this.#doc, name));
     if (!iconOnly) {
       const span = this.#doc.createElement("span");

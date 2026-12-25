@@ -31,7 +31,7 @@ test("format-check", async ({ context }) => {
   });
   assert.ok(family, "検証環境に利用可能なフォントが必要");
   await setEditorProperty(page, "日本語フォント", family);
-  await setEditorProperty(page, "文字サイズ(pt)", "24");
+  await setEditorProperty(page, "文字の大きさ(pt)", "24");
   await (await panelField(page, "太字")).check();
   t = await table();
   assert.equal(t.cells[0]!.text.paragraphs[0]!.endStyle.size, 2400);
@@ -50,7 +50,7 @@ test("format-check", async ({ context }) => {
   await cell.dblclick();
   await page.keyboard.insertText("甲乙丙");
   await page.evaluate(() => window.playground.canvas.text.setSelection(1, 2));
-  await setEditorProperty(page, "文字サイズ(pt)", "32");
+  await setEditorProperty(page, "文字の大きさ(pt)", "32");
   t = await table();
   assert.deepEqual(
     t.cells[0]!.text.paragraphs[0]!.inlines.map((i) => i.style.size),
@@ -60,7 +60,7 @@ test("format-check", async ({ context }) => {
   assert.equal((await table()).cells[0]!.text.paragraphs[0]!.inlines[0]!.style.size, 2400);
   await page.evaluate(() => window.playground.canvas.text.setSelection(3, 3));
   const beforeInvalid = await table();
-  await setEditorProperty(page, "文字サイズ(pt)", "0");
+  await setEditorProperty(page, "文字の大きさ(pt)", "0");
   await page.locator(".pg-properties").getByRole("radio", { name: "中央揃え", exact: true }).click();
   assert.equal(
     (await table()).cells[0]!.text.paragraphs[0]!.endStyle.size,
@@ -68,7 +68,7 @@ test("format-check", async ({ context }) => {
     "不正な文字サイズは適用しない",
   );
   assert.equal((await table()).cells[0]!.text.paragraphs[0]!.align, "center", "別の有効な項目は自動適用する");
-  await setEditorProperty(page, "文字サイズ(pt)", "24");
+  await setEditorProperty(page, "文字の大きさ(pt)", "24");
   await page.locator(".pg-properties").getByRole("radio", { name: "左揃え", exact: true }).click();
   await page.evaluate(() => {
     const pg = window.playground;

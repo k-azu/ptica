@@ -226,6 +226,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
+  "theme-check": { file: "tests/browser/editor/theme-check.ts", place: "A", servers: ["playground"] },
   "scroll-check": { file: "tests/browser/editor/scroll-check.ts", place: "A", servers: ["playground"] },
   "sdk-canvas-check": {
     file: "tests/browser/sdk/sdk-canvas-check.ts",

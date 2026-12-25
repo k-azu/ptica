@@ -177,7 +177,7 @@ export class CanvasClipboard {
         this._h.editStructure(() => this._h.model.elements.ids.map((elementId) => ({ type: "deleteElement", elementId })), {
           label: "要素の切り取り",
         });
-      else this._h.setStatus("要素をコピーしました");
+      else this._h.setStatus("コピーしました");
     } catch (error) {
       this._h.setStatus(statusText(error), true);
     }

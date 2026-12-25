@@ -5,6 +5,14 @@ import { AssistantPanel } from "./assistant-panel.ts";
 import { playgroundExtensions } from "./extensions.ts";
 import { createPlayground } from "./playground.ts";
 
+// ?theme=dark, hc-dark or hc-light shows a theme of VS Code, which marks it with these classes on the body of a webview.
+const THEMES: Record<string, string[]> = {
+  dark: ["vscode-dark"],
+  "hc-dark": ["vscode-high-contrast"],
+  "hc-light": ["vscode-high-contrast", "vscode-high-contrast-light"],
+};
+document.body.classList.add(...(THEMES[new URLSearchParams(location.search).get("theme") ?? ""] ?? ["vscode-light"]));
+
 // The first view fits the window. Checks that need a fixed scale for their coordinates set 100% with ?zoom=actual.
 const playground = createPlayground(document.getElementById("app")!, {
   deck: source.deck,

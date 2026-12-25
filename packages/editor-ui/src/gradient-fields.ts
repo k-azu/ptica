@@ -3,7 +3,7 @@ import { applyColorEdit, type ColorEdit, normalizeAngle, resolveColor } from "@p
 import { colorEdit, enableColorAlpha } from "./color-picker.ts";
 import { CENTER_FOCUS } from "./fill-kinds.ts";
 import { insertStop, moveStop, reverseStops, type StopEdit, stopCss, stopsCss, widestGapCenter } from "./gradient-stops.ts";
-import { type PropertyIconName, propertyIcon, shortLabel } from "./icon-controls.ts";
+import { iconButton, shortLabel } from "./icon-controls.ts";
 import { PropertyEditSession } from "./property-edit.ts";
 import { detailsBlock, type PropertyFields } from "./property-fields.ts";
 
@@ -46,17 +46,6 @@ const STOP_FIELDS = ["stopColor", "stopPosition"];
 
 const percent = (position: number) => `${position / 1000}%`;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-
-function iconButton(doc: Document, label: string, icon: PropertyIconName, run: () => void): HTMLButtonElement {
-  const button = doc.createElement("button");
-  button.type = "button";
-  button.className = "pg-gradient-action";
-  button.title = label;
-  button.setAttribute("aria-label", label);
-  button.append(propertyIcon(doc, icon));
-  button.onclick = run;
-  return button;
-}
 
 /**
  * ポインターの移動を文書へ流す。移動中はキャンバスに反映し、書式パネルは作り直さない（作り直すと操作中の要素が消える）。
@@ -138,10 +127,7 @@ function focusPicker(fields: PropertyFields, path: GradientPath, apply: ApplyGra
   grid.setAttribute("role", "group");
   grid.setAttribute("aria-label", "焦点の位置");
   for (const [name, x, y] of FOCUS_POINTS) {
-    const button = doc.createElement("button");
-    button.type = "button";
-    button.title = name;
-    button.setAttribute("aria-label", `焦点: ${name}`);
+    const button = iconButton(doc, `焦点: ${name}`, []);
     // 取り込んだ資料の任意の焦点は、9点のどれにも当たらなければ何も選ばずそのまま保つ。
     const { left, top, right, bottom } = path.focus;
     button.setAttribute("aria-pressed", String(left === x && top === y && right === 100000 - x && bottom === 100000 - y));

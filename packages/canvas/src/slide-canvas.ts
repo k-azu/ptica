@@ -429,7 +429,7 @@ export class SlideCanvas {
     this._knownImages = new Map(Object.entries(this._images));
     this._width = options.width ?? 960;
 
-    root.classList.add("pg-canvas-host");
+    root.classList.add("pg-canvas-host", "pg-theme");
     this._fit = options.fitToViewport ?? false;
     this._stage = createSlideView({
       ...this._renderOptions(),
@@ -1531,7 +1531,7 @@ export class SlideCanvas {
     return this._batch(() => {
       this._stopEditing();
       Object.assign(this._images, images);
-      if (!this._commit(result.operations, "別の資料からスライドを追加")) {
+      if (!this._commit(result.operations, "別の文書からスライドを追加")) {
         for (const id of Object.keys(images)) delete this._images[id];
         return false;
       }
@@ -1589,7 +1589,7 @@ export class SlideCanvas {
       }
       this._round.changes.push({ kind: "replace", preserveView, imagesChanged });
       this._render();
-      if (!preserveView) this._setStatus("文書を開きました（Undo履歴は初期化しました）");
+      if (!preserveView) this._setStatus("文書を開きました。開く前の操作は元に戻せません");
     });
   }
 

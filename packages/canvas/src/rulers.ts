@@ -17,17 +17,17 @@ interface RulerView {
   indent?: { textLeft: number; marginLeft: number; indent: number } | undefined;
 }
 
-/** 編集画面のテーマの色。VSCodeの配色に連動する変数なので、描くたびに読む。 */
+/** The colors of the theme. They follow VS Code, so every drawing reads them again. */
 const COLORS = {
-  outside: "var(--pg-field, #e4e4e7)",
-  slide: "var(--pg-bg, #fff)",
-  selection: "var(--pg-selected, #cfe2ff)",
-  text: "var(--pg-muted, #555)",
+  outside: "var(--pg-canvas)",
+  slide: "var(--pg-bg)",
+  selection: "var(--pg-selected)",
+  text: "var(--pg-muted)",
 } as const;
 
-/** 目盛りはPowerPointと同じくスライドの中央を0にしてcmで示す。 */
+/** The labels count centimeters from the middle of the slide, as in PowerPoint, and need the width of two digits. */
 function tickStep(pxPerCm: number): number {
-  return pxPerCm >= 14 ? 1 : pxPerCm >= 7 ? 2 : 5;
+  return pxPerCm >= 18 ? 1 : pxPerCm >= 7 ? 2 : 5;
 }
 
 /** スライドの上と左の目盛り。文書には保存しない。 */
@@ -146,7 +146,7 @@ export class CanvasRulers {
     const pxPerCm = EMU_PER_CM / view.emuPerPx;
     const step = tickStep(pxPerCm);
     context.fillStyle = context.strokeStyle = this.#color(COLORS.text);
-    context.font = "10px sans-serif";
+    context.font = `12px ${this.#doc.defaultView!.getComputedStyle(this.#probe).fontFamily}`;
     context.textAlign = "center";
     context.textBaseline = "middle";
     context.beginPath();

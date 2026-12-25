@@ -56,7 +56,7 @@ it("テキストの図形を選ぶと、塗り・線・文字の主要な書式�
   const root = setup();
   ui.canvas.select(["text"]);
   expect(bubble(root).hidden).toBe(false);
-  for (const label of ["塗りつぶし色", "枠線の色", "線のオプション", "文字の大きさ(pt)", "文字を太字", "文字の色", "文字の揃え"])
+  for (const label of ["塗りの色", "線の色", "線のオプション", "文字の大きさ(pt)", "文字を太字", "文字の色", "文字の揃え"])
     expect(control(root, label), label).not.toBeNull();
   await change(control(root, "文字を太字"), true);
   expect(element("text").text!.paragraphs[0]!.inlines[0]).toMatchObject({ style: { bold: true } });
@@ -88,53 +88,53 @@ it("塗りと枠線の色、色なし、線のオプションをバブルから�
   const root = setup();
   ui.canvas.select(["rect"]);
   expect(control(root, "文字の大きさ(pt)")).toBeNull();
-  await change(control(root, "塗りつぶし色"), "#112233");
+  await change(control(root, "塗りの色"), "#112233");
   expect(element("rect").fill).toEqual({ kind: "solid", color: { kind: "rgb", value: "112233" } });
   // 色の選択パネルの「塗りなし」で、塗りを外す。
-  control(root, "塗りつぶし色").click();
+  control(root, "塗りの色").click();
   root.querySelector<HTMLButtonElement>(".pg-color-picker .pg-color-none")!.click();
   await frame();
   expect(element("rect").fill).toEqual({ kind: "none" });
-  expect(control(root, "塗りつぶし色").dataset.empty).toBe("true");
+  expect(control(root, "塗りの色").dataset.empty).toBe("true");
   // 色を選び直すと、色なしの印は消える。
-  await change(control(root, "塗りつぶし色"), "#223344");
+  await change(control(root, "塗りの色"), "#223344");
   expect(element("rect").fill).toMatchObject({ kind: "solid" });
-  expect(control(root, "塗りつぶし色").dataset.empty).toBeUndefined();
-  await change(control(root, "枠線の色"), "#445566");
+  expect(control(root, "塗りの色").dataset.empty).toBeUndefined();
+  await change(control(root, "線の色"), "#445566");
   expect(element("rect").line).toMatchObject({ kind: "solid", color: { kind: "rgb", value: "445566" }, width: 12700 });
   await change(control(root, "線の太さ(pt)"), "3");
   expect(element("rect").line).toMatchObject({ kind: "solid", color: { kind: "rgb", value: "445566" }, width: 38100 });
   await change(control<HTMLSelectElement>(root, "線の種類の値"), "dash");
   expect(element("rect").line).toMatchObject({ dash: "dash", width: 38100 });
   // 図形の線端はサイドパネルだけで扱い、バブルには線の図形でだけ出す。
-  expect(control(root, "線の始点")).toBeNull();
-  await change(control(root, "線を表示しない"), true);
+  expect(control(root, "始点の矢印")).toBeNull();
+  await change(control(root, "線なし"), true);
   expect(element("rect").line).toEqual({ kind: "none" });
 });
 
 it("線の図形では塗りを出さず、線端を選べる", async () => {
   const root = setup();
   ui.canvas.select(["line"]);
-  expect(control(root, "塗りつぶし色")).toBeNull();
-  await change(control<HTMLSelectElement>(root, "線の終点の値"), "triangle");
+  expect(control(root, "塗りの色")).toBeNull();
+  await change(control<HTMLSelectElement>(root, "終点の矢印の値"), "triangle");
   expect(element("line").line).toMatchObject({ tailEnd: { type: "triangle" } });
 });
 
 it("矢印の幅と長さを両端で個別に設定し、PPTX往復でも保持する", async () => {
   const root = setup();
   ui.canvas.select(["line"]);
-  expect(control(root, "線の終点のサイズ")).toBeNull();
-  await change(control<HTMLSelectElement>(root, "線の終点の値"), "triangle");
-  const tail = control<HTMLSelectElement>(root, "線の終点のサイズの値");
+  expect(control(root, "終点の矢印の大きさ")).toBeNull();
+  await change(control<HTMLSelectElement>(root, "終点の矢印の値"), "triangle");
+  const tail = control<HTMLSelectElement>(root, "終点の矢印の大きさの値");
   expect(tail.options).toHaveLength(9);
   expect(tail.value).toBe("med-med");
   await change(tail, "lg-sm");
-  await change(control<HTMLSelectElement>(root, "線の始点の値"), "arrow");
+  await change(control<HTMLSelectElement>(root, "始点の矢印の値"), "arrow");
   const inspector = root.querySelector(".pg-inspector")!;
-  await change(inspector.querySelector<HTMLSelectElement>('[aria-label="始点の矢印のサイズの値"]')!, "sm-lg");
+  await change(inspector.querySelector<HTMLSelectElement>('[aria-label="始点の矢印の大きさの値"]')!, "sm-lg");
   const expected = { headEnd: { type: "arrow", width: "sm", length: "lg" }, tailEnd: { type: "triangle", width: "lg", length: "sm" } };
   expect(element("line").line).toMatchObject(expected);
-  expect(control<HTMLSelectElement>(root, "線の始点のサイズの値").value).toBe("sm-lg");
+  expect(control<HTMLSelectElement>(root, "始点の矢印の大きさの値").value).toBe("sm-lg");
   const reopened = importPptx((await exportPptx(ui.canvas.editor.deck)).data);
   expect(reopened.deck.slides[0]!.elements[2]).toMatchObject({ line: expected });
 });

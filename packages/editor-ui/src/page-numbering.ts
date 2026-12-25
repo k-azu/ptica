@@ -70,7 +70,7 @@ export function slidePageNumberFields(
   current.input("visible", "このスライドに番号を表示", shown(deck, index), "checkbox").closest("label")!.classList.add("pg-field-wide");
   const note = doc.createElement("p");
   note.className = "pg-field-status";
-  note.textContent = shown(deck, index) ? `番号: ${start + index}` : `非表示（${start + index}番として数える）`;
+  note.textContent = shown(deck, index) ? `番号: ${start + index}` : `番号は出ません（${start + index}番として数えます）`;
   current.parent.append(note);
   current.onChange(() => apply((deck) => setSlideNumberVisibility(deck, slideId, current.checked("visible")), "ページ番号の設定"));
   return current.parent;

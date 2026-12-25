@@ -91,7 +91,7 @@ test("bullet-options-check", async ({ context }) => {
   await (await panelField(page, "番号形式")).selectOption("romanLcPeriod");
   await change("開始番号", "4");
   assert.deepEqual(await page.locator('.pg-canvas [data-element-id="t"] .cx-bullet').allTextContents(), ["iv.", "v.", "vi.", "vii."]);
-  await change("記号・番号のサイズ", "75");
+  await change("記号・番号の大きさ", "75");
   assert.equal((getTextBody(await state(), "t").paragraphs[0]!.bullet as { size: number }).size, 75000);
   await change("本文位置 (pt)", "30");
   await change("記号・1行目の位置 (pt)", "12");

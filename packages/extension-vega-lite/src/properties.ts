@@ -41,11 +41,11 @@ export const vegaLiteProperties = (
     node.title = text;
     node.setAttribute("aria-description", text);
   };
-  const button = (parent: HTMLElement, label: string, run: () => void, className = "pg-apply") => {
+  const button = (parent: HTMLElement, label: string, run: () => void) => {
     const control = doc.createElement("button");
     control.type = "button";
     control.textContent = label;
-    control.className = className;
+    control.className = "pg-apply";
     control.onclick = run;
     parent.append(control);
     return control;
@@ -133,10 +133,8 @@ export const vegaLiteProperties = (
         : "グラフ内のズームや選択を操作します。配置中は移動・サイズ変更ができます",
     );
     toggle.setAttribute("aria-pressed", String(active));
-    toggle.className = active ? "pg-apply" : "pg-apply pg-extension-primary";
     toggle.disabled = !editable || saving;
     save.textContent = saving ? "状態を保存中…" : "現在の状態を保存";
-    save.className = active ? "pg-apply pg-extension-primary" : "pg-apply";
     save.disabled = !active || !editable || saving;
     reset.disabled = save.disabled;
     state.parent.setAttribute("aria-busy", String(saving));
@@ -194,16 +192,11 @@ export const vegaLiteProperties = (
       return "仕様を更新できませんでした。画面下のメッセージを確認してください。";
     return undefined;
   };
-  button(
-    advanced.parent,
-    "仕様を適用",
-    () => {
-      const message = apply();
-      if (message !== undefined) input.setAttribute("aria-invalid", "true");
-      report(error, message);
-    },
-    "pg-apply pg-extension-primary",
-  );
+  button(advanced.parent, "仕様を適用", () => {
+    const message = apply();
+    if (message !== undefined) input.setAttribute("aria-invalid", "true");
+    report(error, message);
+  });
   input.oninput = () => {
     input.removeAttribute("aria-invalid");
     report(error);

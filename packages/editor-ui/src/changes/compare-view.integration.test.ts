@@ -150,7 +150,7 @@ it("does not call it a change of the sections when new slides join one with thei
   ]);
   const [card, ...rest] = [...root.querySelectorAll(".pg-compare-card")];
   expect(rest).toEqual([]);
-  expect(card!.querySelector(".pg-compare-card-title")!.textContent).toBe("スライド3（追加） ・ レイアウト");
+  expect(card!.querySelector(".pg-compare-card-title")!.textContent).toBe("スライド3（追加） ・ マスターとレイアウト");
   // The title says which slides are new, so the card has no mark for it.
   expect(card!.querySelector(".pg-pill")).toBeNull();
 });
@@ -167,7 +167,9 @@ it("names three slides of a long part and counts the rest", async () => {
     { type: "upsertMasterLayout", layout },
     ...deck().slides.map(({ id }) => ({ type: "setSlideProps", slideId: id, props: { masterLayoutId: "new" } })),
   ]);
-  expect(cards().map(({ title }) => title)).toEqual(["スライド1「一枚目」 ・ スライド2「二枚目」 ・ スライド3 ・ ほか2枚 ・ レイアウト"]);
+  expect(cards().map(({ title }) => title)).toEqual([
+    "スライド1「一枚目」 ・ スライド2「二枚目」 ・ スライド3 ・ ほか2枚 ・ マスターとレイアウト",
+  ]);
 });
 
 it("does not list or outline the page number of a slide that only moved", async () => {
@@ -240,7 +242,7 @@ it("keeps the slide list and the menus from changing the document it hides", asy
   canvas().copyFormat();
   await look([notes("s1", "一つ目")]);
   const before = deck();
-  for (const label of ["スライドを追加", "スライドを複製", "スライドを削除", "要素を複製", "要素を貼り付け", "書式を貼り付け"]) {
+  for (const label of ["スライドを追加", "スライドを複製", "スライドを削除", "複製", "貼り付け", "書式を貼り付け"]) {
     expect(buttonIn(root, label), label).toBeTruthy();
     buttonIn(root, label).click();
   }
@@ -249,7 +251,7 @@ it("keeps the slide list and the menus from changing the document it hides", asy
   expect(deck()).toBe(before);
   expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(true);
   // The document menu's commands that change the document say they wait.
-  expect(["別の資料からスライドを追加", "マスター編集"].map((label) => buttonIn(root, label).disabled)).toEqual([true, true]);
+  expect(["別の文書からスライドを追加", "マスター編集"].map((label) => buttonIn(root, label).disabled)).toEqual([true, true]);
   press("Escape");
   expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(false);
   expect(buttonIn(root, "マスター編集").disabled).toBe(false);
@@ -369,10 +371,10 @@ it("lists each value that changed, with its value before and now", async () => {
     { type: "setElementProps", elementId: "s2-text", props: { frame: createFrame(500000, 500000, 3000000, 600000) } },
   ]);
   expect(allRows()).toEqual([
-    "テキストの文字サイズ18pt→60pt",
-    "テキストの文字色濃色 1→#FF0000",
+    "テキストの文字の大きさ18pt→60pt",
+    "テキストの文字の色濃色 1→#FF0000",
     "テキストの太字なし→あり",
-    "スライドの表示表示→非表示",
+    "発表で飛ばすしない→する",
     "テキストの文字二枚目→直した",
     "テキスト書式や位置",
   ]);

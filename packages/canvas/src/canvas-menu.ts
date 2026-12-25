@@ -64,17 +64,24 @@ export class CanvasMenu {
       { id: "undo", label: "元に戻す", disabled: !this._h.editor.canUndo, run: () => this._h.undo() },
       { id: "redo", label: "やり直し", disabled: !this._h.editor.canRedo, run: () => this._h.redo() },
       null,
-      { id: "cut", label: "要素を切り取り", disabled: !ids.length, run: () => this._h.clipboard.copySelection(true) },
-      { id: "copy", label: "要素をコピー", disabled: !ids.length, run: () => this._h.clipboard.copySelection() },
+      { id: "cut", label: "切り取り", disabled: !ids.length, run: () => this._h.clipboard.copySelection(true) },
+      { id: "copy", label: "コピー", disabled: !ids.length, run: () => this._h.clipboard.copySelection() },
       { id: "copy-image", label: "画像としてコピー", disabled: !ids.length, run: () => this._h.clipboard.copyImage("selection") },
       {
         id: "paste",
-        label: "要素を貼り付け",
+        label: "貼り付け",
         disabled: !this._h.clipboard.elementClipboard || !slide,
         run: () => this._h.clipboard.pasteElements(this._h.clipboard.elementClipboard!),
       },
-      { id: "duplicate", ...action("要素を複製", () => duplicateElements(this._h.editor.deck, ids), !ids.length) },
-      { id: "delete", ...action("要素を削除", () => ids.map((elementId) => ({ type: "deleteElement", elementId })), !ids.length) },
+      { id: "duplicate", ...action("複製", () => duplicateElements(this._h.editor.deck, ids), !ids.length) },
+      {
+        id: "delete",
+        ...action(
+          ids.length > 1 ? `${ids.length}個を削除` : "削除",
+          () => ids.map((elementId) => ({ type: "deleteElement", elementId })),
+          !ids.length,
+        ),
+      },
       {
         id: "select-all",
         label: "すべて選択",
@@ -158,7 +165,7 @@ export class CanvasMenu {
         children: [
           { label: "画像を差し替え", run: () => this._h.chooseImage(single.id) },
           {
-            label: "トリミング",
+            label: "切り抜き",
             run: () => {
               this._h.startCropping(single.id);
             },

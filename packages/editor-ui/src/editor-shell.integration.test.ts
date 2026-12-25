@@ -170,7 +170,7 @@ it("マーカーは追加・削除・並べ替え・非表示・現在位置に�
   const select = vi.fn();
   shell.updateSlideMarkers(slides, 1, select);
   expect([...shell.slideMarkers.children].map((b) => (b as HTMLElement).dataset.slideId)).toEqual(["s2", "s1", "s3"]);
-  expect(shell.slideMarkers.children[0]!.getAttribute("aria-label")).toBe("スライド 1（非表示）");
+  expect(shell.slideMarkers.children[0]!.getAttribute("aria-label")).toBe("スライド 1（発表で飛ばす）");
   expect(marker.getAttribute("aria-current")).toBe("true");
   expect(marker.tabIndex).toBe(0);
   const spy = vi.spyOn(marker, "setAttribute");

@@ -91,7 +91,7 @@ it("無効な文字サイズを編集中でも横揃えだけを変更できる"
   const { doc } = environment();
   const apply = vi.fn();
   textProperties(doc.body, plainFormat, createEmptyDeck().theme, apply);
-  const size = doc.querySelector<HTMLInputElement>('[aria-label="文字サイズ(pt)"]')!;
+  const size = doc.querySelector<HTMLInputElement>('[aria-label="文字の大きさ(pt)"]')!;
   size.value = "0";
   size.dispatchEvent(new doc.defaultView!.Event("change", { bubbles: true }));
   expect(apply).not.toHaveBeenCalled();

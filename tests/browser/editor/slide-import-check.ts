@@ -64,8 +64,8 @@ test("slide-import-check", async ({ context }) => {
   const open = async () => {
     await page.locator('summary[aria-label="メインメニュー"]').click();
     assert.equal(await page.getByRole("button", { name: "テンプレート", exact: true }).count(), 0);
-    await page.getByRole("button", { name: "別の資料からスライドを追加", exact: true }).click();
-    return page.getByRole("dialog", { name: "別の資料からスライドを追加", exact: true });
+    await page.getByRole("button", { name: "別の文書からスライドを追加", exact: true }).click();
+    return page.getByRole("dialog", { name: "別の文書からスライドを追加", exact: true });
   };
   let dialog = await open();
   const bytes = officeSdk.saveDocument(editor.deck, { photo: png });

@@ -54,7 +54,7 @@ export async function revealProperty(control: Locator): Promise<Locator> {
 
 /** 色のパネルを開いて不透明度を入力し、閉じる。 */
 export async function setColorOpacity(page: Page, label: string, value: string): Promise<void> {
-  await (await revealProperty(page.getByLabel(label, { exact: true }))).click();
+  await (await panelField(page, label)).click();
   const input = page.locator(".pg-color-picker").getByLabel("不透明度(%)", { exact: true });
   await input.fill(value);
   await input.press("Enter");
@@ -65,7 +65,7 @@ export async function setColorOpacity(page: Page, label: string, value: string):
 /** 入力確定だけでサイドバーに反映する。ボタンは押さない。 */
 export async function setEditorProperty(page: Page, label: string, value: string): Promise<void> {
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-  const input = await revealProperty(page.getByLabel(label, { exact: true }));
+  const input = await panelField(page, label);
   if (await input.evaluate((node) => node.tagName === "SELECT")) {
     await input.selectOption(value);
   } else {
@@ -75,9 +75,9 @@ export async function setEditorProperty(page: Page, label: string, value: string
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 }
 
-/** 書式パネルの欄を、閉じたタブ・詳細を開いてから返す。 */
+/** A field of the format panel, in its open tab and fold. The bubble can have a field of the same name. */
 export async function panelField(page: Page, label: string): Promise<Locator> {
-  return revealProperty(page.getByLabel(label, { exact: true }));
+  return revealProperty(page.getByLabel(label, { exact: true }).and(page.locator(":not(.pg-bubble *)")));
 }
 
 /** サムネイルの操作を確かめるときは、マーカーから一覧を開いて固定する。 */

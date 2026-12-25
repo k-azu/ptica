@@ -32,13 +32,15 @@ interface Options {
   apply(operations: Operation[], images?: Record<string, Uint8Array>): boolean;
   insert?(layoutId: string, index: number): boolean;
   loadDocumentSource?: (() => Promise<DocumentData | undefined>) | undefined;
-  edit(root: HTMLElement, data: DocumentData): StandardEditor;
+  /** title names what the editor edits, in the format panel. */
+  edit(root: HTMLElement, data: DocumentData, title: string): StandardEditor;
 }
 type Source = SlideMaster | MasterLayout;
 
 /** The status text of a failure in the dialogs: the dialog's own text for a code it knows, or else the message. */
 function failureText(error: unknown): string {
-  if (error instanceof OperationError && error.code === "invalid-slide-count") return "原本は1ページで編集してください。";
+  if (error instanceof OperationError && error.code === "invalid-slide-count")
+    return "マスターとレイアウトは、スライド1枚で編集してください。";
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -184,11 +186,11 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   const rename = doc.createElement("form");
   rename.hidden = true;
   const nameLabel = doc.createElement("label");
-  nameLabel.textContent = "選択した原本の名前";
   const name = doc.createElement("input");
   name.maxLength = 120;
   name.required = true;
-  nameLabel.append(name);
+  const nameText = doc.createElement("span");
+  nameLabel.append(nameText, name);
   rename.append(nameLabel);
   const manage = doc.createElement("details");
   manage.className = "pg-master-manage";
@@ -305,12 +307,15 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
       return;
     }
     const master = "masterId" in source ? draft.deck.masters!.find((m) => m.id === source.masterId)! : source;
+    const kind = "masterId" in source ? "レイアウト" : "マスター";
+    sourceActions.textContent = `${kind}の操作`;
+    nameText.textContent = `${kind}の名前`;
     heading.textContent = "masterId" in source ? `${master.name} ／ ${source.name}` : `${source.name} ／ マスター`;
     hint.textContent =
       "masterId" in source
         ? "このレイアウトの入力枠と背景を編集します。親マスターの共通図形は左のマスターを選んで編集します。"
         : "共通の背景・図形・配色・フォントを編集します。変更はこのマスターに属するレイアウトとスライドに反映されます。";
-    child = options.edit(host, { deck: sourceDeck(draft.deck, source), images });
+    child = options.edit(host, { deck: sourceDeck(draft.deck, source), images }, kind);
     const header = host.querySelector<HTMLElement>(":scope > .pg-header")!;
     const history = header.querySelector<HTMLElement>(".pg-history")!;
     history.querySelector('[aria-label="文書を保存"]')?.remove();
@@ -455,14 +460,14 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
         return id;
       }),
     ),
-    button("選択した原本の操作", () => {
-      const item = tree.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-      if (!item) return;
-      const bounds = item.getBoundingClientRect();
-      openSourceMenu(selectedId, bounds.left, bounds.bottom);
-    }),
   );
-  nav.insertBefore(actions.lastElementChild!, tree);
+  const sourceActions = button("マスターの操作", () => {
+    const item = tree.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!item) return;
+    const bounds = item.getBoundingClientRect();
+    openSourceMenu(selectedId, bounds.left, bounds.bottom);
+  });
+  nav.insertBefore(sourceActions, tree);
   const saveName = () => {
     if (!name.value.trim()) return;
     editDraft(() => {
@@ -586,6 +591,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
     }),
     button("変更を破棄して終了", () => dialog.close()),
   );
+  finish.firstElementChild!.className = "pg-primary";
   bar.append(heading, tools, finish);
   dialog.addEventListener("keydown", (event) => {
     if (
@@ -668,7 +674,7 @@ export function openLayoutPicker(root: HTMLElement, options: Options, insertionI
   }
   if (!current.deck.masterLayouts?.length) {
     const empty = doc.createElement("p");
-    empty.textContent = "この文書にはレイアウトがありません。「マスター編集」で原本を作成してください。";
+    empty.textContent = "この文書にはレイアウトがありません。「マスター編集」で追加してください。";
     dialog.append(empty);
   }
   dialog.append(

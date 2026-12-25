@@ -38,8 +38,8 @@ test("バブルの塗りなしは均一な市松模様、線なしは枠で示�
     pg.canvas.select(["shape"]);
   }, deck);
   const bubble = page.locator(".pg-bubble");
-  const fill = bubble.getByLabel("塗りつぶし色", { exact: true });
-  const line = bubble.getByLabel("枠線の色", { exact: true });
+  const fill = bubble.getByLabel("塗りの色", { exact: true });
+  const line = bubble.getByLabel("線の色", { exact: true });
   mkdirSync("out", { recursive: true });
   for (const dark of [false, true]) {
     await page.evaluate((dark) => {

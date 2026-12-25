@@ -30,7 +30,7 @@ import {
   wholeTableRange,
 } from "@ptica/core/engine";
 import { colorEdit, enableColorAlpha, markColorMixed } from "./color-picker.ts";
-import { type PropertyIconName, propertyIcon } from "./icon-controls.ts";
+import { iconButton, type PropertyIconName } from "./icon-controls.ts";
 import { linePicker } from "./line-picker.ts";
 import { propertyNumber } from "./property-controls.ts";
 import { PropertyFields } from "./property-fields.ts";
@@ -64,7 +64,9 @@ export function tableStyleFields(parent: HTMLElement, canvas: SlideCanvas, table
   );
   const cells = new PropertyFields(parent, "セル");
   const { value: fill, mixed } = shownFill(canvas, table);
-  const input = cells.input("cellFill", "セル背景", fill.kind === "solid" ? hexColor(canvas, fill.color) : "#ffffff", "color");
+  const input = cells.input("cellFill", "セルの塗りの色", fill.kind === "solid" ? hexColor(canvas, fill.color) : "#ffffff", "color", {
+    caption: "塗りの色",
+  });
   input.dataset.colorNone = "塗りなし";
   if (fill.kind === "none") input.dataset.empty = "true";
   enableColorAlpha(input, fill.kind === "solid" ? fill.color : undefined);
@@ -160,13 +162,13 @@ function tableBorderFields(
   const line = pen.line(table, range);
   let color: HTMLInputElement | undefined;
   if (withColor) {
-    color = fields.input("borderColor", "罫線色", hexColor(canvas, line.color), "color");
+    color = fields.input("borderColor", "罫線の色", hexColor(canvas, line.color), "color", { caption: "色" });
     enableColorAlpha(color, line.color);
   }
-  const width = fields.input("borderWidth", "罫線(pt)", line.width / EMU_PER_POINT, "number");
+  const width = fields.input("borderWidth", "罫線の太さ(pt)", line.width / EMU_PER_POINT, "number", { caption: "太さ(pt)" });
   width.min = "0.25";
   width.max = String(MAX_BORDER_POINTS);
-  const dash = fields.select("borderDash", "罫線の線種", TABLE_DASHES, line.dash);
+  const dash = fields.select("borderDash", "罫線の種類", TABLE_DASHES, line.dash, { caption: "種類" });
   dash.closest("label")!.classList.add("pg-field-wide");
   linePicker(dash, "dash");
 
@@ -176,17 +178,13 @@ function tableBorderFields(
   const row = doc.createElement("div");
   row.className = "pg-field pg-field-wide pg-border-draw";
   const caption = doc.createElement("span");
-  caption.textContent = "罫線の位置";
+  caption.textContent = "位置";
   const grid = doc.createElement("div");
   grid.className = "pg-border-targets";
   grid.setAttribute("role", "group");
   grid.setAttribute("aria-label", "罫線の位置");
   for (const { target, icon, label } of TABLE_BORDER_BUTTONS) {
-    const button = doc.createElement("button");
-    button.type = "button";
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    button.append(propertyIcon(doc, icon));
+    const button = iconButton(doc, label, icon);
     if (target === "none") {
       // Pressed when the cells have no line at all.
       button.setAttribute("aria-pressed", String(bordersOn("all").every((border) => border.kind === "none")));
@@ -263,13 +261,8 @@ export function tablePropertyFields(parent: HTMLElement, canvas: SlideCanvas, ta
     row.setAttribute("role", "group");
     row.setAttribute("aria-label", "表の操作");
     for (const action of tableActions(canvas, table)) {
-      const node = doc.createElement("button");
+      const node = iconButton(doc, action.label, action.icon, action.run);
       node.className = "pg-icon-action";
-      node.type = "button";
-      node.setAttribute("aria-label", action.label);
-      node.title = action.label;
-      node.append(propertyIcon(doc, action.icon));
-      node.onclick = action.run;
       row.append(node);
     }
     fields.parent.append(row);

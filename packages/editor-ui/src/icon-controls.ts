@@ -1,3 +1,5 @@
+import { type ShortcutName, shortcutLabel } from "@ptica/canvas";
+
 type BorderEdge = "top" | "bottom" | "left" | "right" | "horizontal" | "vertical";
 /** A 2×2 cell grid with the chosen edges as lines and the rest as dots, as in PowerPoint's Borders menu. */
 function borderTargetIcon(edges: readonly BorderEdge[]): string {
@@ -112,6 +114,37 @@ export function propertyIcon(doc: Document, name: PropertyIconName): SVGSVGEleme
   return strokeIcon(doc, paths[name], 16);
 }
 
+/** The keys that do what a control does: a shortcut of the canvas, or the text to show for a key of another part. */
+export type ControlKeys = ShortcutName | { readonly text: string };
+
+/** What a tooltip says of a control: its name, then the keys that do the same. */
+export function tooltip(doc: Document, name: string, keys?: ControlKeys): string {
+  if (!keys) return name;
+  return `${name}　${typeof keys === "string" ? shortcutLabel(keys, doc.defaultView!.navigator.platform) : keys.text}`;
+}
+
+/** Names a control that shows an icon in place of words: for a screen reader, and in a tooltip with the keys it has. */
+export function nameIcon(control: HTMLElement, name: string, keys?: ControlKeys): void {
+  control.setAttribute("aria-label", name);
+  control.title = tooltip(control.ownerDocument, name, keys);
+}
+
+/** A button that shows icons alone. Every one is made here or named by {@link nameIcon}, so none goes without a name. */
+export function iconButton(
+  doc: Document,
+  name: string,
+  icons: PropertyIconName | readonly Node[],
+  run?: () => void,
+  keys?: ControlKeys,
+): HTMLButtonElement {
+  const button = doc.createElement("button");
+  button.type = "button";
+  nameIcon(button, name, keys);
+  button.append(...(typeof icons === "string" ? [propertyIcon(doc, icons)] : icons));
+  if (run) button.addEventListener("click", run);
+  return button;
+}
+
 /** 文字のアイコン（B・I・U・S）。字形そのものが意味を表すので、SVGではなく文字で描く。 */
 export function glyph(doc: Document, text: string, style: Partial<CSSStyleDeclaration> = {}): HTMLElement {
   const span = doc.createElement("span");
@@ -159,14 +192,9 @@ export function iconSegments(
   for (const option of select.options) {
     const item = items[option.value];
     if (!item) continue;
-    const button = doc.createElement("button");
-    button.type = "button";
+    const button = iconButton(doc, item.label, typeof item.icon === "string" ? item.icon : [item.icon()], () => choose(option.value));
     button.setAttribute("role", "radio");
-    button.setAttribute("aria-label", item.label);
-    button.title = item.label;
     button.dataset.value = option.value;
-    button.append(typeof item.icon === "string" ? propertyIcon(doc, item.icon) : item.icon());
-    button.addEventListener("click", () => choose(option.value));
     buttons.push(button);
     group.append(button);
   }
@@ -184,8 +212,15 @@ export function iconSegments(
   return group;
 }
 
-/** チェックボックスを、文字やアイコンだけのトグルボタンとして見せる。入力要素と変更イベントはそのまま残す。 */
-export function iconToggle(input: HTMLInputElement, content: Node): HTMLElement {
+/**
+ * Shows a check box as a toggle button that has an icon or a letter alone. The input and its change event stay. With
+ * mixed, the values of the selection differ: the button shows a dash, and a press turns all of them on.
+ */
+export function iconToggle(
+  input: HTMLInputElement,
+  content: Node,
+  { keys, mixed = false }: { keys?: ControlKeys | undefined; mixed?: boolean } = {},
+): HTMLElement {
   const label = input.closest("label") ?? input.ownerDocument.createElement("label");
   if (!input.closest("label")) {
     input.replaceWith(label);
@@ -193,8 +228,17 @@ export function iconToggle(input: HTMLInputElement, content: Node): HTMLElement 
   }
   for (const node of [...label.childNodes]) if (node.nodeType === 3) node.remove();
   label.className = "pg-toggle";
-  label.title = input.getAttribute("aria-label") ?? "";
+  const name = input.getAttribute("aria-label") ?? "";
+  label.title = tooltip(input.ownerDocument, mixed ? `${name}（混在）` : name, keys);
   label.append(content);
+  if (mixed) {
+    input.checked = false;
+    input.indeterminate = true;
+  }
+  input.setAttribute("role", "button");
+  const show = () => input.setAttribute("aria-pressed", input.indeterminate ? "mixed" : String(input.checked));
+  show();
+  input.addEventListener("change", show);
   return label;
 }
 

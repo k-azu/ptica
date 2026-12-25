@@ -151,8 +151,14 @@ export class PropertyFields {
     const edit = colorEdit(event, this.fields.get(key) as HTMLInputElement);
     return edit && edit.kind !== "none" ? applyColorEdit(previous, edit) : undefined;
   }
-  line(key: "dash" | "headEnd" | "tailEnd", label: string, options: readonly (readonly [string, string])[], value: string): void {
-    linePicker(this.select(key, label, options, value), key);
+  line(
+    key: "dash" | "headEnd" | "tailEnd",
+    label: string,
+    options: readonly (readonly [string, string])[],
+    value: string,
+    fieldOptions: FieldOptions = {},
+  ): void {
+    linePicker(this.select(key, label, options, value, fieldOptions), key);
   }
   font(key: string, label: string, value: string): HTMLSelectElement {
     const node = fontPicker(this.parent.ownerDocument, value, this.fonts);

@@ -22,6 +22,7 @@ import { addSlide, type Deck, type Operation } from "@ptica/core/app-api";
 import { createSlideView, type SlideView } from "@ptica/renderer";
 import { onFontsChange } from "@ptica/renderer/engine";
 import { type EditorShell, slideName } from "./editor-shell.ts";
+import { nameIcon } from "./icon-controls.ts";
 import { SlideReorder } from "./slide-reorder.ts";
 
 import type { StandardEditorOptions } from "./standard-editor.ts";
@@ -299,7 +300,7 @@ export class SlideListPanel {
       ...(!this._options.designMode
         ? [
             action(
-              hidden ? "スライドを再表示" : "スライドを非表示",
+              hidden ? "発表で飛ばさない" : "発表で飛ばす",
               () => (allSlidesHidden(this.canvas.editor.deck, ids) === hidden ? toggleSlidesHidden(this.canvas.editor.deck, ids) : []),
               !ids.length,
             ),
@@ -327,7 +328,11 @@ export class SlideListPanel {
             },
           ]
         : []),
-      action("スライドを削除", () => ids.map((slideId) => ({ type: "deleteSlide", slideId })), !ids.length),
+      action(
+        ids.length > 1 ? `スライド${ids.length}枚を削除` : "スライドを削除",
+        () => ids.map((slideId) => ({ type: "deleteSlide", slideId })),
+        !ids.length,
+      ),
       null,
       { label: "スライドの設定", run: () => this._host.showSlideSettings() },
       { label: "ページ番号", run: () => this._host.showSlideSettings("page-numbering") },
@@ -415,7 +420,7 @@ export class SlideListPanel {
         title = node.querySelector<HTMLButtonElement>(".pg-section-title")!;
       toggle.textContent = collapsed ? "▸" : "▾";
       toggle.setAttribute("aria-expanded", String(!collapsed));
-      toggle.setAttribute("aria-label", `${collapsed ? "展開" : "折りたたむ"}: ${section.name}`);
+      nameIcon(toggle, `${collapsed ? "展開" : "折りたたむ"}: ${section.name}`);
       title.textContent = `${section.name}（${section.slideIds.length}）`;
       // The dots of the slides that a collapsed section hides show on its header.
       const marked = collapsed && section.slideIds.some((id) => unseen?.has(id));

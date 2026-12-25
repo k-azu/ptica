@@ -1,9 +1,293 @@
+/*
+ * The design tokens, for the canvas alone and for @ptica/editor-ui/style.css. No other rule names a color, a shadow or
+ * a text size of its own, except for what stands for the content of a slide. A color follows VS Code where VS Code has
+ * one for the purpose. The fallback is its value in the themes that VS Code ships, for a host without the variables.
+ * VS Code marks its theme with a class on the body, and another host shows a theme with the same class: vscode-dark,
+ * vscode-high-contrast, or vscode-high-contrast together with vscode-high-contrast-light.
+ *
+ * pg-theme marks an element whose inside reads the tokens and has the controls below. The canvas, the editor and a
+ * presentation put it on their roots.
+ */
+.pg-theme {
+  /* Grounds */
+  --pg-bg: var(--vscode-editor-background, #ffffff);
+  --pg-canvas: color-mix(in srgb, var(--vscode-sideBar-background, #fafafd) 94%, var(--vscode-foreground, #202020));
+  --pg-surface: var(--vscode-sideBar-background, #fafafd);
+  --pg-raised: var(--vscode-editorWidget-background, #fafafd);
+  --pg-field: var(--vscode-input-background, #ffffff);
+  --pg-hover: var(--vscode-list-hoverBackground, #00000014);
+  --pg-selected: #7861e91f;
+  --pg-warning-soft: #f59e0b2e;
+  /* Text and icons */
+  --pg-text: var(--vscode-foreground, #202020);
+  --pg-muted: var(--vscode-descriptionForeground, #606060);
+  --pg-disabled: var(--vscode-disabledForeground, #bbbbbb);
+  --pg-accent-text: #5b45cf;
+  --pg-danger: var(--vscode-errorForeground, #ad0707);
+  --pg-warning: #8a4b00;
+  /* The one main button of a screen */
+  --pg-primary: #6a52dc;
+  --pg-on-primary: #ffffff;
+  /* Lines */
+  --pg-border: var(--vscode-widget-border, var(--vscode-panel-border, #e2e2e5));
+  --pg-border-control: var(--vscode-dropdown-border, #d8d8d8);
+  --pg-focus: #5b45cf;
+  /* The marks on a slide, which no theme changes. MARKS in @ptica/interaction holds the same colors for its handles. */
+  --pg-accent: #7861e9;
+  --pg-mark-halo: #ffffff;
+  /* Type */
+  --pg-font-ui: var(--vscode-font-family, "Segoe UI", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif);
+  --pg-font-title: 600 13px / 20px var(--pg-font-ui);
+  --pg-font-body: 400 13px / 20px var(--pg-font-ui);
+  --pg-font-label: 400 12px / 16px var(--pg-font-ui);
+  --pg-font-timer: 600 26px / 32px var(--pg-font-ui);
+  /* Space, corners, sizes */
+  --pg-space-4: 4px;
+  --pg-space-8: 8px;
+  --pg-space-12: 12px;
+  --pg-space-16: 16px;
+  --pg-space-24: 24px;
+  --pg-radius-control: 6px;
+  --pg-radius-card: 8px;
+  --pg-radius-float: 10px;
+  /* A color sample, a check box and a thumbnail, which are too small for the corners of a control. */
+  --pg-radius-sample: 4px;
+  --pg-size-control: 28px;
+  --pg-size-control-header: 32px;
+  --pg-size-icon: 16px;
+  --pg-shadow-float: 0 4px 16px #00000024;
+  /* The only motion is a change of color or opacity, and none for a person who asked for less motion. */
+  --pg-motion: 0.12s;
+  /* The mark of a failure and of a problem, which takes the color of its text. */
+  --pg-icon-warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 3 20h18zM12 10v4M12 17h.01'/%3E%3C/svg%3E");
+  color-scheme: light;
+}
+/* A presentation is dark in every theme. */
+body.vscode-dark .pg-theme,
+.pg-presentation {
+  --pg-bg: var(--vscode-editor-background, #121314);
+  --pg-canvas: color-mix(in srgb, var(--vscode-editor-background, #121314) 60%, #000000);
+  --pg-surface: var(--vscode-sideBar-background, #191a1b);
+  --pg-raised: var(--vscode-editorWidget-background, #202122);
+  --pg-field: var(--vscode-input-background, #191a1b);
+  --pg-hover: var(--vscode-list-hoverBackground, #ffffff14);
+  --pg-selected: #7861e947;
+  --pg-text: var(--vscode-foreground, #bfbfbf);
+  --pg-muted: var(--vscode-descriptionForeground, #8c8c8c);
+  --pg-disabled: var(--vscode-disabledForeground, #555555);
+  --pg-accent-text: #aea0f2;
+  --pg-danger: var(--vscode-errorForeground, #f48771);
+  --pg-warning: #f4b860;
+  --pg-border: var(--vscode-widget-border, var(--vscode-panel-border, #2a2b2c));
+  --pg-border-control: var(--vscode-dropdown-border, #333536);
+  --pg-focus: #aea0f2;
+  --pg-shadow-float: 0 4px 16px #00000080;
+  color-scheme: dark;
+}
+/*
+ * High contrast takes the borders and the focus color of VS Code and needs no shadow. In the light one, muted text and
+ * errors have a fixed color, because the ones of VS Code stay below 7:1.
+ */
+body.vscode-high-contrast .pg-theme {
+  --pg-bg: var(--vscode-editor-background, #000000);
+  --pg-canvas: var(--pg-bg);
+  --pg-surface: var(--vscode-sideBar-background, #000000);
+  --pg-raised: var(--vscode-editorWidget-background, #000000);
+  --pg-field: var(--vscode-input-background, #000000);
+  --pg-hover: var(--vscode-list-hoverBackground, #ffffff1a);
+  --pg-selected: #c9bffa33;
+  --pg-warning-soft: var(--pg-bg);
+  --pg-text: var(--vscode-foreground, #ffffff);
+  --pg-muted: var(--vscode-descriptionForeground, #d9d9d9);
+  --pg-disabled: var(--vscode-disabledForeground, #a5a5a5);
+  --pg-accent-text: #c9bffa;
+  --pg-danger: var(--vscode-errorForeground, #f48771);
+  --pg-warning: #ffd370;
+  --pg-primary: #c9bffa;
+  --pg-on-primary: #000000;
+  --pg-border: var(--vscode-contrastBorder, #6fc3df);
+  --pg-border-control: var(--vscode-contrastBorder, #6fc3df);
+  --pg-focus: var(--vscode-focusBorder, #f38518);
+  --pg-shadow-float: none;
+  color-scheme: dark;
+}
+body.vscode-high-contrast-light .pg-theme:not(.pg-presentation) {
+  --pg-bg: var(--vscode-editor-background, #ffffff);
+  --pg-surface: var(--vscode-sideBar-background, #ffffff);
+  --pg-raised: var(--vscode-editorWidget-background, #ffffff);
+  --pg-field: var(--vscode-input-background, #ffffff);
+  --pg-hover: var(--vscode-list-hoverBackground, #0f4a851a);
+  --pg-selected: #4a35b01f;
+  --pg-text: var(--vscode-foreground, #292929);
+  --pg-muted: #494949;
+  --pg-disabled: var(--vscode-disabledForeground, #7f7f7f);
+  --pg-accent-text: #4a35b0;
+  --pg-danger: #8f1a0a;
+  --pg-warning: #6b3a00;
+  --pg-primary: #4a35b0;
+  --pg-on-primary: #ffffff;
+  --pg-border: var(--vscode-contrastBorder, #0f4a85);
+  --pg-border-control: var(--vscode-contrastBorder, #0f4a85);
+  --pg-focus: var(--vscode-focusBorder, #006bbd);
+  color-scheme: light;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pg-theme {
+    --pg-motion: 0s;
+  }
+}
+/* The setting of VS Code itself, which the media query does not know. */
+body.vscode-reduce-motion .pg-theme {
+  --pg-motion: 0s;
+}
+
+/* The controls. What lies on a slide keeps its own look: the handles, and the controls that a custom element draws. */
+.pg-theme :is(button, input, select, textarea, summary):not(:where(.cx-slide *, .pg-overlay *)) {
+  color: inherit;
+  font: inherit;
+}
+.pg-theme :is(button, :where(.pg-menu) > summary):not(:where(.cx-slide *, .pg-overlay *)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pg-space-4);
+  min-width: var(--pg-size-control);
+  min-height: var(--pg-size-control);
+  padding: 0 var(--pg-space-8);
+  border: 1px solid transparent;
+  border-radius: var(--pg-radius-control);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--pg-motion);
+}
+.pg-theme :is(button, summary, select):not(:where(.cx-slide *, .pg-overlay *)):hover:not(:disabled) {
+  background-image: linear-gradient(var(--pg-hover), var(--pg-hover));
+}
+/* What is on, chosen or open looks the same everywhere: a tab, a toggle, an item of a list and the button of a menu. */
+.pg-theme
+  button:not(:where(.cx-slide *, .pg-overlay *)):is(
+    [aria-pressed="true"],
+    [aria-checked="true"],
+    [aria-selected="true"],
+    [aria-expanded="true"]:where(:not([aria-pressed="false"]))
+  ),
+.pg-theme .pg-menu[open] > summary {
+  /* Under the pointer too: the hover would take contrast from the text. */
+  --pg-hover: transparent;
+  background-color: var(--pg-selected);
+  color: var(--pg-accent-text);
+}
+/* A button with a frame, for the action that completes a dialog, a popover or a notice. */
+.pg-theme .pg-outline {
+  border-color: var(--pg-border-control);
+  background-color: var(--pg-field);
+}
+.pg-theme button:not(:where(.cx-slide *, .pg-overlay *)):disabled {
+  color: var(--pg-disabled);
+  cursor: default;
+}
+.pg-theme :is(input, select, textarea):not(:where(.cx-slide *, .pg-overlay *)) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--pg-size-control);
+  margin: 0;
+  padding: 0 var(--pg-space-8);
+  border: 1px solid var(--pg-border-control);
+  border-radius: var(--pg-radius-control);
+  background-color: var(--pg-field);
+  color: var(--pg-text);
+}
+.pg-theme :is(input, select, textarea):not(:where(.cx-slide *, .pg-overlay *)):disabled {
+  color: var(--pg-disabled);
+}
+.pg-theme :is(input, textarea):not(:where(.cx-slide *, .pg-overlay *))::placeholder {
+  color: var(--pg-muted);
+  opacity: 1;
+}
+.pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *)) {
+  position: relative;
+  flex: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  border-color: var(--pg-muted);
+  border-radius: var(--pg-radius-sample);
+  cursor: inherit;
+}
+.pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *)):is(:checked, :indeterminate) {
+  border-color: var(--pg-primary);
+  background-color: var(--pg-primary);
+}
+.pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *))::after {
+  position: absolute;
+}
+.pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *)):checked::after {
+  content: "";
+  left: 4px;
+  top: 1px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--pg-on-primary);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *)):indeterminate::after {
+  content: "";
+  left: 3px;
+  top: 6px;
+  width: 8px;
+  height: 2px;
+  background: var(--pg-on-primary);
+}
+.pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *)):disabled {
+  border-color: var(--pg-disabled);
+}
+.pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *)):disabled:is(:checked, :indeterminate) {
+  background-color: var(--pg-disabled);
+}
+
+/* The colors that the person chose for the system replace the grounds, so the system draws the check boxes too. */
+@media (forced-colors: active) {
+  .pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *)) {
+    appearance: auto;
+  }
+  .pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *))::after {
+    content: none;
+  }
+}
+
+/* High contrast shows what is on and what the pointer is over with an outline too, since a ground is hard to tell apart. */
+:where(body.vscode-high-contrast) .pg-theme :is(button, :where(.pg-menu) > summary):where(:hover:not(:disabled)) {
+  outline: 1px dashed var(--pg-focus);
+  outline-offset: -1px;
+}
+:where(body.vscode-high-contrast)
+  .pg-theme
+  :where(
+    [aria-pressed="true"],
+    [aria-checked="true"],
+    [aria-selected="true"],
+    button[aria-expanded="true"]:not([aria-pressed="false"]),
+    .pg-menu[open] > summary
+  ) {
+  outline: 1px solid var(--pg-accent-text);
+  outline-offset: -1px;
+}
+/* The colors of the system replace the grounds, so only an outline is left to show what is on. */
+@media (forced-colors: active) {
+  .pg-theme :where([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+.pg-theme :focus-visible:not(:where(.cx-slide *)) {
+  outline: 2px solid var(--pg-focus);
+  outline-offset: 1px;
+}
+
 .pg-canvas-host {
-  --pg-accent: #1677ff;
-  --pg-bg: #ffffff;
-  --pg-border: #d0d4da;
-  --pg-selected: #e6efff;
-  --pg-muted: #657080;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   position: relative;
@@ -22,7 +306,7 @@
   overflow: auto;
   min-width: 0;
   min-height: 0;
-  padding: 24px;
+  padding: var(--pg-space-24);
   display: flex;
   align-items: safe center;
   justify-content: safe center;
@@ -40,9 +324,7 @@
 }
 .pg-canvas {
   position: relative;
-  box-shadow:
-    0 8px 28px #00000016,
-    0 0 0 1px #00000006;
+  box-shadow: 0 0 0 1px var(--pg-border-control);
   user-select: none;
   touch-action: none;
 }
@@ -51,10 +333,12 @@
   inset: 0;
   pointer-events: none;
 }
+/* The frame of what is selected, with a halo on both sides that shows it on a shape of any color. */
 .pg-selection {
   position: absolute;
   outline: 2px solid var(--pg-accent);
   outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--pg-mark-halo);
 }
 .pg-canvas [contenteditable="true"] {
   user-select: text;
@@ -62,7 +346,27 @@
   outline: none;
 }
 
-/* ルーラー・グリッド線・検索 */
+/* The status line, which a host shows where it wants. The mark says that it is a failure without its color. */
+.pg-status[data-error] {
+  color: var(--pg-danger);
+}
+.pg-status[data-error]::before {
+  content: "";
+  display: inline-block;
+  width: var(--pg-size-icon);
+  height: var(--pg-size-icon);
+  margin-right: var(--pg-space-4);
+  vertical-align: text-bottom;
+  background: currentColor;
+  mask: var(--pg-icon-warning) center / contain;
+  forced-color-adjust: none;
+}
+@media (forced-colors: active) {
+  .pg-status[data-error]::before {
+    background: CanvasText;
+  }
+}
+
 .pg-grid,
 .pg-find-hits {
   position: absolute;
@@ -99,14 +403,14 @@
   top: 0;
   width: 20px;
   height: 20px;
-  background: var(--pg-field, #d4d4d8);
+  background: var(--pg-canvas);
 }
 .pg-ruler-marker {
   position: absolute;
   width: 10px;
   height: 9px;
   margin-left: -5px;
-  background: var(--pg-accent, #2563eb);
+  background: var(--pg-accent-text);
   pointer-events: auto;
   cursor: ew-resize;
   touch-action: none;
@@ -119,22 +423,29 @@
   top: 11px;
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
+
+/* What floats over the canvas: the search box and the context menu here, and more in the editor. */
+.pg-find,
+.pg-context-menu {
+  border: 1px solid var(--pg-border-control);
+  border-radius: var(--pg-radius-float);
+  background: var(--pg-raised);
+  color: var(--pg-text);
+  font: var(--pg-font-body);
+  box-shadow: var(--pg-shadow-float);
+}
 .pg-find {
   position: absolute;
   top: 24px;
   right: 12px;
   z-index: 5;
   display: grid;
-  gap: 6px;
+  /* The fields give way in a narrow window, so that every button stays inside. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--pg-space-8);
   width: 340px;
   max-width: calc(100% - 24px);
-  padding: 8px;
-  border: 1px solid var(--pg-border, #c8c8cc);
-  border-radius: 10px;
-  background: var(--pg-bg, #fff);
-  color: var(--pg-text, #222);
-  font-size: 12px;
-  box-shadow: 0 8px 24px #0002;
+  padding: var(--pg-space-12);
   pointer-events: auto;
 }
 .pg-find[hidden],
@@ -148,140 +459,24 @@
 .pg-find-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--pg-space-4);
 }
 .pg-find-row input[type="text"] {
   flex: 1;
-  min-width: 0;
-}
-.pg-find-row input[type="text"] {
-  border: 1px solid var(--pg-border, #c8c8cc);
-  border-radius: 6px;
-  background: var(--pg-field, #f2f3f6);
-  color: var(--pg-text, #222);
-}
-.pg-find-row input[type="text"]::placeholder {
-  color: var(--pg-muted, #666);
 }
 .pg-find-row label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  color: var(--pg-muted, #666);
-}
-.pg-find-row input[type="checkbox"] {
-  accent-color: var(--pg-accent, #2563eb);
+  gap: var(--pg-space-4);
+  margin-right: var(--pg-space-8);
 }
 .pg-find-row button {
   flex-shrink: 0;
-  min-width: 0;
-  padding: 2px 6px;
 }
 .pg-find-count {
   flex-shrink: 0;
-  color: var(--pg-muted, #666);
-  font-size: 12px;
-}
-
-/* 発表者ビュー */
-.pg-presenter {
-  display: grid;
-  grid-template: auto 1fr / 3fr 2fr;
-  gap: 12px;
-  padding: 12px;
-  color: #eee;
-}
-.pg-presenter-bar {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 15px;
-}
-.pg-presenter-timer {
-  font-size: 26px;
-  font-variant-numeric: tabular-nums;
-}
-.pg-presenter-current {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-  min-width: 0;
-}
-.pg-presenter-slide {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.pg-presenter-side {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-  min-width: 0;
-}
-.pg-presenter-side h2 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: normal;
-  color: #bbb;
-}
-.pg-presenter-next {
-  flex: 0 0 34%;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.pg-presenter-notes {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  white-space: pre-wrap;
-  padding: 8px;
-  background: #1d1d20;
-  font-size: 18px;
-  line-height: 1.5;
-}
-.pg-presenter-sizes {
-  display: flex;
-  gap: 6px;
-}
-
-/* 発表の画面は編集画面の配色と関係なく常に暗い。編集画面の外に置くので --pg-* は使えない。 */
-.pg-presentation {
-  color-scheme: dark;
-  font: 13px / 1.5 var(--vscode-font-family, system-ui, sans-serif);
-}
-.pg-presentation button {
-  padding: 4px 10px;
-  border: 1px solid #55555a;
-  border-radius: 6px;
-  background: #2a2a2e;
-  color: #eee;
-  font: inherit;
-  cursor: pointer;
-}
-.pg-presentation button:hover {
-  background: #3a3a40;
-}
-.pg-presentation-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #eee;
-}
-.pg-presentation-bar {
-  position: absolute;
-  bottom: 8px;
-  padding: 6px;
-  border-radius: 10px;
-  background: rgb(30 30 34 / 0.9);
-  transition: opacity 0.2s;
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
 }
 .pg-context-menu {
   position: fixed;
@@ -290,31 +485,60 @@
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
-  padding: 5px;
-  border: 1px solid var(--pg-border);
-  border-radius: 8px;
-  background: var(--pg-bg);
-  box-shadow: 0 8px 32px #0003;
+  padding: var(--pg-space-4);
 }
-.pg-canvas-host .pg-context-menu > button {
+.pg-theme .pg-context-menu > button {
   display: flex;
   justify-content: space-between;
-  gap: 24px;
+  gap: var(--pg-space-24);
   width: 100%;
-  padding: 6px 10px;
   text-align: left;
-  border: 0;
-  background: transparent;
   white-space: nowrap;
-}
-.pg-canvas-host .pg-context-menu > button:is(:hover, :focus-visible):not(:disabled) {
-  background: var(--pg-selected);
-  outline: none;
 }
 .pg-context-menu [role="separator"] {
   border-top: 1px solid var(--pg-border);
-  margin: 4px;
+  margin: var(--pg-space-4) 0;
 }
 .pg-menu-hint {
   color: var(--pg-muted);
+  font: var(--pg-font-label);
+}
+.pg-context-menu > button:is(:hover, :disabled) > .pg-menu-hint {
+  color: inherit;
+}
+
+/* The freeform that the Office extension draws on the slide, and its tools */
+.pg-freeform-drawing {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  color: var(--pg-accent);
+}
+.pg-freeform-preview {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 1px var(--pg-mark-halo));
+}
+.pg-freeform-tools {
+  position: fixed;
+  z-index: 50;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pg-space-8);
+  padding: var(--pg-space-8);
+  border: 1px solid var(--pg-border-control);
+  border-radius: var(--pg-radius-float);
+  color: var(--pg-text);
+  background: var(--pg-raised);
+  box-shadow: var(--pg-shadow-float);
+  font: var(--pg-font-body);
+  pointer-events: auto;
+}
+.pg-freeform-help {
+  flex: 1 1 200px;
 }

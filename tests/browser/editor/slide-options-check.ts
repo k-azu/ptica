@@ -137,7 +137,7 @@ test("slide-options-check", async ({ context }) => {
   const middle = slides.length - 2;
   const thumb = page.locator(`.pg-thumb[data-slide-id="${slides[middle]!.id}"]`);
   await thumb.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "スライドを非表示", exact: true }).click();
+  await page.getByRole("menuitem", { name: "発表で飛ばす", exact: true }).click();
   await page.waitForFunction((i) => window.playground.canvas.editor.deck.slides[i]!.hidden === true, middle);
   await page.locator(`.pg-thumb[data-slide-id="${slides[middle]!.id}"][data-hidden]`).waitFor({ state: "attached" });
   await page.evaluate((i) => window.playground.canvas.selectSlide(i), middle - 1);
@@ -327,10 +327,10 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
 
-  // 暗い配色: 検索の窓とOS標準の部品がテーマの色になる。
+  // The find panel and the parts that the system draws take the colors of a dark theme.
   await page.addStyleTag({
     content:
-      "html{--vscode-editor-background:#1e1e1e;--vscode-input-background:#3c3c3c;--vscode-foreground:#cccccc;--vscode-panel-border:#454545}",
+      "html{--vscode-editorWidget-background:#1e1e1e;--vscode-input-background:#3c3c3c;--vscode-foreground:#cccccc;--vscode-panel-border:#454545}",
   });
   await page.evaluate(() => {
     document.body.classList.add("vscode-dark");
@@ -443,7 +443,7 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
       .evaluate((node) => [...(node as HTMLCanvasElement).getContext("2d")!.getImageData(1, 1, 1, 1).data].slice(0, 3));
   const light = await rulerPixel();
   await page.evaluate(() => {
-    document.querySelector<HTMLElement>("[data-slide-editor]")!.style.setProperty("--pg-field", "rgb(10, 20, 30)");
+    document.querySelector<HTMLElement>("[data-slide-editor]")!.style.setProperty("--pg-canvas", "rgb(10, 20, 30)");
     document.body.classList.add("vscode-dark");
   });
   await page.waitForFunction(() => {
@@ -453,7 +453,7 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   assert.notDeepEqual(await rulerPixel(), light);
   assert.deepEqual(await rulerPixel(), [10, 20, 30]);
   await page.evaluate(() => {
-    document.querySelector<HTMLElement>("[data-slide-editor]")!.style.removeProperty("--pg-field");
+    document.querySelector<HTMLElement>("[data-slide-editor]")!.style.removeProperty("--pg-canvas");
     document.body.classList.remove("vscode-dark");
   });
   await page.locator(".pg-stage").click({ position: { x: 4, y: 40 } });
@@ -502,11 +502,11 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   const next = () => page.locator(".pg-presenter-next .cx-slide").getAttribute("data-slide-id");
   assert.equal(await next(), "three", "非表示スライドを次に出さない");
   assert.match((await page.locator(".pg-presenter-timer").textContent())!, /^\d\d:\d\d$/);
-  assert.equal(
-    await page.getByRole("button", { name: "全画面", exact: true }).evaluate((node) => getComputedStyle(node).backgroundColor),
-    "rgb(42, 42, 46)",
-    "発表の操作は常に暗い配色",
-  );
+  // The document is open in the light theme here.
+  const presenterGround = await page
+    .getByRole("button", { name: "全画面", exact: true })
+    .evaluate((node) => getComputedStyle(node).backgroundColor.match(/\d+/g)!.map(Number));
+  assert.ok(Math.max(...presenterGround.slice(0, 3)) < 64, `the presenter's controls stay dark in every theme: ${presenterGround}`);
   const popup = page.waitForEvent("popup");
   await page.getByRole("button", { name: "聴衆用ウィンドウ", exact: true }).click();
   const audience = await popup;

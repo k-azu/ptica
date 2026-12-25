@@ -11,7 +11,7 @@ import {
   type Theme,
 } from "@ptica/core/engine";
 import { colorValue } from "./color-picker.ts";
-import { glyph, iconSegments, propertyIcon } from "./icon-controls.ts";
+import { glyph, iconButton, iconSegments } from "./icon-controls.ts";
 import { detailsBlock, PropertyFields } from "./property-fields.ts";
 import { SPACING_UNITS } from "./units.ts";
 
@@ -63,7 +63,7 @@ export function bulletProperties(
   const kindLabel = fields.fields.get("bullet")!.closest("label")!;
   row.append(
     iconSegments(fields.fields.get("bullet") as HTMLSelectElement, {
-      none: { icon: () => glyph(doc, "なし", { fontSize: "11px" }), label: "箇条書きなし" },
+      none: { icon: () => glyph(doc, "なし", { fontSize: "12px" }), label: "箇条書きなし" },
       char: { icon: () => glyph(doc, "•", { fontSize: "20px" }), label: "記号の箇条書き" },
       number: { icon: () => glyph(doc, "1.", { fontSize: "12px", fontWeight: "600" }), label: "番号の箇条書き" },
       image: { icon: "image", label: "画像の箇条書き" },
@@ -75,13 +75,8 @@ export function bulletProperties(
       [-1, "箇条書きの階層を上げる", "outdent"],
       [1, "箇条書きの階層を下げる", "indent"],
     ] as const) {
-      const button = doc.createElement("button");
-      button.type = "button";
+      const button = iconButton(doc, label, icon, () => changeLevel(direction));
       button.className = "pg-icon-action";
-      button.setAttribute("aria-label", label);
-      button.title = label;
-      button.append(propertyIcon(doc, icon));
-      button.addEventListener("click", () => changeLevel(direction));
       row.append(button);
     }
   fields.parent.append(row);
@@ -145,16 +140,16 @@ export function bulletProperties(
   if (b.kind !== "none") {
     fields.select(
       "sizeKind",
-      "記号・番号のサイズ単位",
+      "記号・番号の大きさの単位",
       [
         ["percent", "本文に対する割合 (%)"],
-        ["points", "固定サイズ (pt)"],
+        ["points", "固定の大きさ (pt)"],
       ],
       b.sizePoints ? "points" : "percent",
     );
     numeric(
       "bulletSize",
-      "記号・番号のサイズ",
+      "記号・番号の大きさ",
       b.sizePoints ? b.sizePoints / 100 : (b.size ?? 100000) / 1000,
       b.sizePoints ? 1 : 25,
       b.sizePoints ? 4000 : 400,

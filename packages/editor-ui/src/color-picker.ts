@@ -315,7 +315,11 @@ export class ColorPicker {
     number.setAttribute("aria-label", "不透明度(%)");
     // 色なしのときは透かす色がない。色を選ぶと開き直して調整できる。
     range.disabled = number.disabled = target.dataset.empty === "true";
+    // The style sheet fills the track up to here.
+    const fill = () => range.style.setProperty("--pg-range", `${range.value}%`);
+    fill();
     const commit = (value: number) => {
+      fill();
       if (!target.isConnected) {
         this.close();
         return;

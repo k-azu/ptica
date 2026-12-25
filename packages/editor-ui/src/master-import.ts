@@ -145,6 +145,7 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
         close();
       }),
   );
+  accept.className = "pg-outline";
   accept.disabled = true;
   panel.append(title, hint, browse, file, gallery, accept, button("マスター編集に戻る", close), status);
   return panel;

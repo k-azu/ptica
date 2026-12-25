@@ -310,13 +310,13 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   await vscode.commands.executeCommand("undo");
   await waitCount(initialCount + 1);
   await element.click({ button: "right" });
-  await frame.getByRole("menuitem", { name: "要素をコピー", exact: true }).click();
+  await frame.getByRole("menuitem", { name: "コピー", exact: true }).click();
   await clipboard("v");
   await waitCount(initialCount + 2);
   await vscode.commands.executeCommand("undo");
   await waitCount(initialCount + 1);
   await element.click({ button: "right" });
-  await frame.getByRole("menuitem", { name: "要素を貼り付け", exact: true }).click();
+  await frame.getByRole("menuitem", { name: "貼り付け", exact: true }).click();
   await waitCount(initialCount + 2);
   await vscode.commands.executeCommand("undo");
   await waitCount(initialCount + 1);
@@ -807,8 +807,8 @@ export async function run(): Promise<void> {
     assert.equal(await frame.getByLabel("表示倍率", { exact: true }).inputValue(), "fit");
     const uiBefore = doc.getText();
     await frame.locator('summary[aria-label="メインメニュー"]').click();
-    await frame.getByRole("button", { name: "別の資料からスライドを追加", exact: true }).click();
-    const slideImport = frame.getByRole("dialog", { name: "別の資料からスライドを追加", exact: true });
+    await frame.getByRole("button", { name: "別の文書からスライドを追加", exact: true }).click();
+    const slideImport = frame.getByRole("dialog", { name: "別の文書からスライドを追加", exact: true });
     await slideImport.locator('input[type="file"]').setInputFiles({
       name: "source.ptica",
       mimeType: "application/zip",
@@ -900,7 +900,7 @@ export async function run(): Promise<void> {
     }
     const contextBefore = doc.getText();
     await frame.locator(`.pg-canvas [data-element-id="${humanText.id}"]`).first().click({ button: "right" });
-    await frame.getByRole("menuitem", { name: "要素を複製", exact: true }).click();
+    await frame.getByRole("menuitem", { name: "複製", exact: true }).click();
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides[0]!.elements.length, 2, "右クリックの複製をホスト文書へ反映する");
     await vscode.commands.executeCommand("undo");

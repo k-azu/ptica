@@ -97,7 +97,7 @@ test("context-check", async ({ context }) => {
   await thumb("s2").click({ modifiers: ["Control"] });
   await thumb("s0").click({ button: "right" });
   assert.deepEqual(await selectedSlides(), ["s0", "s2"]);
-  await item("スライドを削除").click();
+  await item("スライド2枚を削除").click();
   assert.deepEqual(
     (await state()).deck.slides.slice(0, 3).map((slide) => slide.id),
     ["s1", "s3", "s4"],
@@ -150,7 +150,7 @@ test("context-check", async ({ context }) => {
   await object("a").click({ button: "right" });
   assert.deepEqual((await state()).selection, ["a"]);
   assert.equal(await item("グループ化").isDisabled(), true);
-  await item("要素を複製").click();
+  await item("複製").click();
   assert.equal((await state()).deck.slides[0]!.elements.length, 4);
   await undo();
   await page.evaluate(() => window.playground.canvas.select(["a", "b"]));
@@ -172,10 +172,10 @@ test("context-check", async ({ context }) => {
   );
   await undo();
   await object("a").click({ button: "right" });
-  await item("要素をコピー").click();
+  await item("コピー").click();
   await thumb("s1").click();
   await page.locator(".pg-canvas").click({ button: "right", position: { x: 20, y: 20 } });
-  await item("要素を貼り付け").click();
+  await item("貼り付け").click();
   assert.equal((await state()).deck.slides[1]!.elements.length, 1);
   await undo();
   await thumb("s0").click();

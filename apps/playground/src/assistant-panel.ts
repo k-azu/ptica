@@ -32,7 +32,7 @@ export class AssistantPanel {
     this.#prompt.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void this.ask();
     });
-    this.#sendButton = el("button", "", "送信");
+    this.#sendButton = el("button", "pg-outline", "送信");
     this.#sendButton.addEventListener("click", () => void this.ask());
     // The request that is running ends by setting the history, so a reset waits for the reply.
     this.#resetButton = el("button", "", "会話をリセット");
@@ -49,7 +49,7 @@ export class AssistantPanel {
     const manual = el("details", "pg-manual");
     this.#json = el("textarea", "pg-json");
     this.#json.placeholder = '{"baseVersion": 0, "title": "…", "edits": [{"type": "setPlainText", "elementId": "…", "text": "…"}]}';
-    const editButton = el("button", "", "編集する");
+    const editButton = el("button", "pg-outline", "編集する");
     editButton.addEventListener("click", () => void this.editJson());
     manual.append(el("summary", "", "JSON で編集する（API を使わずに試す）"), this.#json, editButton);
 

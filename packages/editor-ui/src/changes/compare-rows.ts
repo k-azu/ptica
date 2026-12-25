@@ -299,8 +299,8 @@ function fontName(font: FontRef): string {
 
 /** The text format values a line names, in the words of the format panel. */
 const STYLE_NAMES: { [K in keyof TextStyle]-?: ValueName<NonNullable<TextStyle[K]>> } = {
-  size: { name: "文字サイズ", write: (size) => `${size / 100}pt` },
-  color: { name: "文字色", write: colorName },
+  size: { name: "文字の大きさ", write: (size) => `${size / 100}pt` },
+  color: { name: "文字の色", write: colorName },
   bold: { name: "太字", write: SHOWN },
   italic: { name: "斜体", write: SHOWN },
   underline: { name: "下線", write: (line) => ({ none: "なし", single: "一重", double: "二重" })[line] },
@@ -344,7 +344,7 @@ const BODY_NAMES: { [K in keyof Omit<TextBody, "paragraphs">]-?: ValueName<NonNu
 /** The values the element itself has that a line names with its values. The rest is named as 書式や位置. */
 const ELEMENT_NAMES: Record<string, ValueName<never>> = {
   fill: {
-    name: "塗りつぶし",
+    name: "塗り",
     write: (fill: Fill) => (fill.kind === "none" ? "なし" : fill.kind === "solid" ? colorName(fill.color) : undefined),
   },
 };
@@ -440,10 +440,10 @@ function slideChanges(before: Deck, after: Deck, source: Slide, target: Slide): 
       from: layoutName(before, source.masterLayoutId),
       to: layoutName(after, target.masterLayoutId),
     });
-  const shown = (hidden: boolean | undefined) => (hidden ? "非表示" : "表示");
-  if (!!source.hidden !== !!target.hidden) changes.push({ what: "スライドの表示", from: shown(source.hidden), to: shown(target.hidden) });
+  const chosen = (on: boolean | undefined) => (on ? "する" : "しない");
+  if (!!source.hidden !== !!target.hidden) changes.push({ what: "発表で飛ばす", from: chosen(source.hidden), to: chosen(target.hidden) });
   if (!!source.hideMasterGraphics !== !!target.hideMasterGraphics)
-    changes.push({ what: "マスターの図形", from: shown(source.hideMasterGraphics), to: shown(target.hideMasterGraphics) });
+    changes.push({ what: "マスターの共通図形を隠す", from: chosen(source.hideMasterGraphics), to: chosen(target.hideMasterGraphics) });
   const rest = (slide: Slide) => Object.fromEntries(Object.entries(slide).filter(([key]) => !SLIDE_PARTS.has(key)));
   if (!sameJson(rest(source), rest(target))) changes.push({ what: "スライドの設定", to: "変更" });
   return changes;
@@ -458,7 +458,7 @@ function deckChanges(before: Deck, after: Deck): CompareRow[] {
   const themes = ({ theme, masters = [] }: Deck) => [theme, masters.flatMap((master) => (master.theme ? [[master.id, master.theme]] : []))];
   const designs = ({ masters = [], masterLayouts = [] }: Deck) => [masters.map(({ theme: _, ...master }) => master), masterLayouts];
   if (!sameJson(themes(before), themes(after))) changes.push({ what: "テーマ", to: "配色や書体の変更" });
-  if (!sameJson(designs(before), designs(after))) changes.push({ what: "レイアウト", to: "原本の変更" });
+  if (!sameJson(designs(before), designs(after))) changes.push({ what: "マスターとレイアウト", to: "変更" });
   if (!sameJson(before.slideSize, after.slideSize)) changes.push({ what: "スライドのサイズ", to: "変更" });
   // A slide that is new or gone joins or leaves a section, which its own line tells.
   const sections = (deck: Deck) =>

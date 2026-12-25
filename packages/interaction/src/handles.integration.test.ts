@@ -22,6 +22,7 @@ import {
 import { expect, it } from "vitest";
 import { formatHandle, parseHandle } from "./handle-id.ts";
 import { createHandles, type HandleLabels } from "./handles.ts";
+import { MARKS } from "./marks.ts";
 
 const labels: HandleLabels = {
   handle: (handle) => `Drag ${formatHandle(handle)}`,
@@ -129,4 +130,29 @@ it("takes the names and tooltips of the handles from its labels", () => {
     "Move the text box",
     "Move the text box",
   ]);
+});
+
+it("gives every handle a halo, and fills the handles that crop and the end of a line that is connected", () => {
+  const frame = createFrame(0, 0, 3000, 2000);
+  const handles = (element: Parameters<typeof createHandles>[1], mode: "normal" | "crop" = "normal") => [
+    ...createHandles(document, element, {
+      labels,
+      scale: 10,
+      mode,
+      adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment },
+    }).querySelectorAll<HTMLElement>("[data-handle]:not([data-table-border])"),
+  ];
+  const image = createImage("i", "asset", frame);
+  const line = {
+    ...createLine("l", { x: 0, y: 0 }, { x: 3000, y: 2000 }),
+    connections: { end: { elementId: "s", side: "left" as const } },
+  };
+  const all = [handles(createShape("s", "roundRect", frame)), handles(image), handles(image, "crop"), handles(line)].flat();
+  expect(all.length).toBeGreaterThan(15);
+  for (const handle of all) expect(handle.style.boxShadow, handle.dataset.handle).toContain(MARKS.halo);
+  const filled = (nodes: HTMLElement[]) =>
+    nodes.filter((node) => node.style.background === MARKS.accent).map((node) => node.dataset.handle);
+  expect(filled(handles(image))).toEqual([]);
+  expect(filled(handles(image, "crop"))).toHaveLength(5);
+  expect(filled(handles(line))).toEqual([formatHandle({ kind: "line", end: "end" })]);
 });

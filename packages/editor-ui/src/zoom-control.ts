@@ -1,6 +1,8 @@
 // The zoom of a slide on screen: its levels, its keys and the control at the right end of the footer. The editor and the
 // one-slide view of a comparison show the same control in the same place.
 
+import { iconButton } from "./icon-controls.ts";
+
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
 /** The zoom levels that the control and the keys step through. */
@@ -49,8 +51,8 @@ export class ZoomControl {
     this.element.className = "pg-zoom";
     this.element.setAttribute("role", "group");
     this.element.setAttribute("aria-label", "ズーム");
-    this.#out = this.#button("−", "縮小", "縮小 (−)", () => set(stepZoom(this.#zoom, -1)));
-    this.#in = this.#button("+", "拡大", "拡大 (+)", () => set(stepZoom(this.#zoom, 1)));
+    this.#out = iconButton(doc, "縮小", [doc.createTextNode("−")], () => set(stepZoom(this.#zoom, -1)), { text: "−" });
+    this.#in = iconButton(doc, "拡大", [doc.createTextNode("+")], () => set(stepZoom(this.#zoom, 1)), { text: "+" });
     this.#select = doc.createElement("select");
     this.#select.setAttribute("aria-label", "表示倍率");
     this.#select.title = "表示倍率（0: 画面に合わせる、1: 100%）";
@@ -88,15 +90,5 @@ export class ZoomControl {
     option.value = value;
     option.textContent = text;
     return option;
-  }
-
-  #button(text: string, label: string, title: string, run: () => void): HTMLButtonElement {
-    const button = this.#doc.createElement("button");
-    button.type = "button";
-    button.textContent = text;
-    button.title = title;
-    button.setAttribute("aria-label", label);
-    button.onclick = run;
-    return button;
   }
 }

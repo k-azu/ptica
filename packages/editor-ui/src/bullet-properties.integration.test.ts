@@ -54,7 +54,7 @@ it("サイズ単位の変更は本文に対する実サイズを保つ", () => {
       props = patch;
     },
   );
-  const field = root.querySelector<HTMLSelectElement>('[aria-label="記号・番号のサイズ単位"]')!;
+  const field = root.querySelector<HTMLSelectElement>('[aria-label="記号・番号の大きさの単位"]')!;
   field.value = "points";
   field.dispatchEvent(new Event("change", { bubbles: true }));
   expect(props.bullet).toMatchObject({ sizePoints: 1500 });
@@ -135,7 +135,7 @@ it("既存のUnicode黒丸を読み込むだけではPowerPoint用の設定へ�
     },
   );
   expect(root.querySelector<HTMLSelectElement>('[aria-label="記号の候補"]')!.value).toBe("custom");
-  const field = root.querySelector<HTMLInputElement>('[aria-label="記号・番号のサイズ"]')!;
+  const field = root.querySelector<HTMLInputElement>('[aria-label="記号・番号の大きさ"]')!;
   field.value = "150";
   field.dispatchEvent(new Event("change", { bubbles: true }));
   expect(props.bullet).toEqual({ kind: "char", char: "●", size: 150000 });

@@ -63,14 +63,14 @@ test("smartart-check", async ({ page }) => {
   const first = readSmartArt(group(changed))!.nodes[0]!;
   await click("項目1の図形の書式");
   await expect(page.getByLabel("塗りの種類", { exact: true })).toBeFocused();
-  await setEditorProperty(page, "図形の塗り", "#336699");
+  await setEditorProperty(page, "塗りの色", "#336699");
   await click("SmartArtの項目に戻る");
   await expect(page.getByRole("tab", { name: "データ", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("SmartArtの項目1", { exact: true })).toBeFocused();
   await click("項目1の文字の書式");
   await expect(page.getByLabel("日本語フォント", { exact: true })).toBeFocused();
-  await setEditorProperty(page, "文字サイズ(pt)", "20");
+  await setEditorProperty(page, "文字の大きさ(pt)", "20");
   assert.equal(
     await page.getByRole("tab", { name: "スタイル", exact: true }).count(),
     0,

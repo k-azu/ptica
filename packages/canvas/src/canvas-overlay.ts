@@ -2,7 +2,7 @@
 // It is built as a list of nodes from the state and applied only where it differs from what is shown: typing redraws
 // the edited text box, and laying out the overlay in the same pass would relay out every element on the slide.
 import { isLineGeometry, type SlideElement, visualBounds } from "@ptica/core/engine";
-import { createHandles, type HandleLabels, type ShapeAdjustments } from "@ptica/interaction";
+import { createHandles, type HandleLabels, MARKS, type ShapeAdjustments } from "@ptica/interaction";
 import { drawnCell, drawnElement } from "@ptica/renderer/engine";
 import type { ModeState } from "./canvas-state.ts";
 
@@ -89,6 +89,7 @@ export class CellHighlight {
       node.removeAttribute("data-cell-selected");
       node.style.outline = "";
       node.style.outlineOffset = "";
+      node.style.boxShadow = "";
     }
     this.#nodes.clear();
     if (!tableId || !cellIds.size) return;
@@ -97,8 +98,9 @@ export class CellHighlight {
       const node = table && drawnCell(table, cellId);
       if (!node) continue;
       node.setAttribute("data-cell-selected", "");
-      node.style.outline = "2px solid #1677ff";
+      node.style.outline = `2px solid ${MARKS.accent}`;
       node.style.outlineOffset = "-2px";
+      node.style.boxShadow = `0 0 0 1px ${MARKS.halo}, inset 0 0 0 3px ${MARKS.halo}`;
       this.#nodes.add(node);
     }
   }

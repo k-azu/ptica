@@ -3,6 +3,7 @@ import type { SlideCanvas } from "@ptica/canvas";
 /** SDKの公開APIだけで組み立てる最小UI。標準StandardEditorのDOMには依存しない。 */
 export function mountCanvasToolbar(root: HTMLElement, canvas: SlideCanvas, save: () => void): void {
   const toolbar = root.ownerDocument.createElement("div");
+  toolbar.className = "pg-theme";
   toolbar.dataset.canvasToolbar = "true";
   toolbar.setAttribute("role", "toolbar");
   toolbar.setAttribute("aria-label", "利用側の編集ツールバー");

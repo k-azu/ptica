@@ -36,7 +36,7 @@ import {
   patternFields,
 } from "./fill-kinds.ts";
 import { type GradientEdit, type GradientStopState, gradientFields } from "./gradient-fields.ts";
-import { iconToggle, propertyIcon, shortLabel } from "./icon-controls.ts";
+import { iconButton, iconToggle, propertyIcon, shortLabel } from "./icon-controls.ts";
 import { lineEndSizes, linePicker } from "./line-picker.ts";
 import { type ApplyEdit, elementEdit } from "./property-edit.ts";
 import { detailsBlock, PropertyFields } from "./property-fields.ts";
@@ -57,14 +57,8 @@ function sectionToggle(fields: PropertyFields, label: string, present: boolean, 
     fields.parent.prepend(heading);
   }
   heading.classList.add("pg-section-head");
-  const button = doc.createElement("button");
-  button.type = "button";
+  const button = iconButton(doc, `${label}を${present ? "削除" : "追加"}`, present ? "minus" : "plus", run);
   button.className = "pg-section-toggle";
-  const action = `${label}を${present ? "削除" : "追加"}`;
-  button.setAttribute("aria-label", action);
-  button.title = action;
-  button.append(propertyIcon(doc, present ? "minus" : "plus"));
-  button.onclick = run;
   heading.append(button);
   if (!present) fields.parent.classList.add("pg-fields-empty");
   return button;
@@ -114,7 +108,6 @@ export function fillFields(
   fields: PropertyFields,
   fill: Fill,
   deck: Deck,
-  label: string,
   gradients: DrawingCapabilities["gradients"],
   set: {
     /** Applies an edit of the buttons and the gradient bar. Changes in a row with the same mergeKey are one step of undo. */
@@ -232,7 +225,7 @@ export function fillFields(
       return (own) => (own.kind === "pattern" ? edit(own) : own);
     });
   }
-  const color = fields.input("fill", label, rgb(fill.color, deck), "color");
+  const color = fields.input("fill", `${set.heading}の色`, rgb(fill.color, deck), "color", { caption: "色" });
   enableColorAlpha(color, fill.color);
   return orConvert((event) => {
     const edit = colorEdit(event, color);
@@ -270,7 +263,7 @@ export function frameProperties(parent: HTMLElement, el: SlideElement, apply: Ap
     );
     return;
   }
-  const fields = new PropertyFields(parent, "位置とサイズ");
+  const fields = new PropertyFields(parent, "位置と大きさ");
   for (const [key, label] of [
     ["x", "位置X(cm)"],
     ["y", "位置Y(cm)"],
@@ -324,7 +317,7 @@ export function styleProperties(
   const line = el.type === "shape" && isLineGeometry(el.geometry);
   if (el.type === "shape" && !line) {
     const fillSection = new PropertyFields(parent, "塗り");
-    const fill = fillFields(fillSection, el.fill, deck, "図形の塗り", gradients, {
+    const fill = fillFields(fillSection, el.fill, deck, gradients, {
       heading: "塗り",
       initial: DEFAULT_SHAPE_FILL,
       ...(stop ? { stop } : {}),
@@ -340,13 +333,7 @@ export function styleProperties(
     el.line,
     deck,
     true,
-    undefined,
-    line ? undefined : "線種と矢印",
-    line
-      ? undefined
-      : {
-          apply: (edit) => apply(lineEdit([el.id], edit), "線の変更"),
-        },
+    line ? {} : { fold: "種類と矢印", set: (edit) => apply(lineEdit([el.id], edit), "線の変更") },
   );
   if (el.type === "shape" && el.geometry === "line") {
     lineSection.select(
@@ -461,47 +448,50 @@ export function lineFields(
   line: Line,
   deck: Deck,
   arrows: boolean,
-  labels: { color: string | null; width: string; none: string; dash: string; headEnd: string; tailEnd: string } = {
-    color: "枠線色",
-    width: "枠線幅(pt)",
-    none: "枠線なし",
-    dash: "線種",
-    headEnd: "始点の矢印",
-    tailEnd: "終点の矢印",
-  },
-  /** 指定すると、線種と線端をこの名前の折りたたみに入れる。 */
-  detailsLabel?: string,
-  /** 指定すると「なし」のチェックボックスの代わりに、節の見出しに追加・削除のボタンを置く。 */
-  set?: { apply(edit: LineEdit): void },
+  {
+    color = true,
+    fold,
+    set,
+  }: {
+    color?: boolean;
+    /** Puts the dash and the ends into a fold of this name. */
+    fold?: string;
+    /** Puts a button that adds or removes the line into the heading, instead of the check box. */
+    set?: (edit: LineEdit) => void;
+  } = {},
 ): (event?: Event) => LineEdit {
   if (set) {
     sectionToggle(fields, "線", line.kind !== "none", () =>
-      set.apply((own) => (line.kind !== "none" ? NONE : own.kind === "none" ? DEFAULT_LINE : own)),
+      set((own) => (line.kind !== "none" ? NONE : own.kind === "none" ? DEFAULT_LINE : own)),
     );
     if (line.kind === "none") return () => (own) => own;
   }
-  if (labels.color !== null)
+  if (color)
     enableColorAlpha(
-      fields.input("line", labels.color, line.kind === "solid" ? rgb(line.color, deck) : "#000000", "color"),
+      fields.input("line", "線の色", line.kind === "solid" ? rgb(line.color, deck) : "#000000", "color", { caption: "色" }),
       line.kind === "solid" ? line.color : undefined,
     );
-  fields.input("lineWidth", labels.width, line.kind === "solid" ? line.width / EMU_PER_POINT : 1, "number").min = "0";
+  const width = line.kind === "solid" ? line.width / EMU_PER_POINT : 1;
+  fields.input("lineWidth", "線の太さ(pt)", width, "number", { caption: "太さ(pt)" }).min = "0";
   if (!set)
     fields
-      .input("lineNone", labels.none, line.kind === "none", "checkbox")
+      .input("lineNone", "線なし", line.kind === "none", "checkbox")
       .closest("label")!
       .classList.add("pg-field-wide");
-  if (detailsLabel) fields.details(detailsLabel, "lineDetails");
-  fields.line("dash", labels.dash, LINE_DASHES, line.kind === "solid" ? line.dash : "solid");
+  if (fold) fields.details(fold, "lineDetails");
+  fields.line("dash", "線の種類", LINE_DASHES, line.kind === "solid" ? line.dash : "solid", { caption: "種類" });
   fields.fields.get("dash")!.closest("label")!.classList.add("pg-field-wide");
   if (arrows)
-    for (const key of ["headEnd", "tailEnd"] as const) {
+    for (const [key, label] of [
+      ["headEnd", "始点の矢印"],
+      ["tailEnd", "終点の矢印"],
+    ] as const) {
       const end = line.kind === "solid" ? line[key] : undefined;
-      fields.line(key, labels[key], LINE_ENDS, end?.type ?? "none");
+      fields.line(key, label, LINE_ENDS, end?.type ?? "none");
       if (end && end.type !== "none") {
         const select = fields.select(
           `${key}Size`,
-          `${labels[key]}のサイズ`,
+          `${label}の大きさ`,
           lineEndSizes.map((s) => [s.value, s.label] as const),
           `${end.width}-${end.length}`,
         );

@@ -19,7 +19,7 @@ test("editing-check", async ({ context }) => {
   await clickEditorButton(page, "スライドを追加");
   await page.locator('summary[aria-label="図形"]').click();
   await clickEditorButton(page, "四角形を挿入");
-  await clickEditorButton(page, "要素を複製");
+  await clickEditorButton(page, "複製");
   const snapshot = () =>
     page.evaluate(() => {
       const pg = window.playground;
@@ -132,8 +132,8 @@ test("editing-check", async ({ context }) => {
       return Array.from(pg.save());
     })
     .then(async (bytes) => {
-      await clickEditorButton(page, "別の資料からスライドを追加");
-      const dialog = page.getByRole("dialog", { name: "別の資料からスライドを追加", exact: true });
+      await clickEditorButton(page, "別の文書からスライドを追加");
+      const dialog = page.getByRole("dialog", { name: "別の文書からスライドを追加", exact: true });
       await dialog
         .locator('input[type="file"]')
         .setInputFiles({ name: "source.ptica", mimeType: "application/zip", buffer: Buffer.from(bytes) });

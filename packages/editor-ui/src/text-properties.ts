@@ -43,9 +43,9 @@ export function textProperties(
   parent = section;
   const fields = new Map<string, HTMLInputElement | HTMLSelectElement>();
   const dirty = new Set<string>();
-  const input = (key: string, label: string, value: string, type = "text") => {
+  const input = (key: string, label: string, value: string, type = "text", caption = label) => {
     const wrap = doc.createElement("label");
-    wrap.textContent = label;
+    wrap.textContent = caption;
     const field = doc.createElement("input");
     field.type = type;
     field.setAttribute("aria-label", label);
@@ -115,8 +115,8 @@ export function textProperties(
     toggle.onclick = () => options.onSplitFonts!(!split);
     fontRow.append(toggle);
   }
-  input("size", "文字サイズ(pt)", String(style.size / 100), "number");
-  input("color", "文字色", `#${resolveColor(style.color, theme)}`, "color");
+  input("size", "文字の大きさ(pt)", String(style.size / 100), "number", "大きさ(pt)");
+  input("color", "文字の色", `#${resolveColor(style.color, theme)}`, "color", "色");
   enableColorAlpha(fields.get("color") as HTMLInputElement, style.color);
   input("bold", "太字", String(style.bold), "checkbox");
   input("italic", "斜体", String(style.italic), "checkbox");
@@ -124,13 +124,18 @@ export function textProperties(
   input("strike", "取り消し線", String(style.strike), "checkbox");
   const toggles = doc.createElement("div");
   toggles.className = "pg-icon-row";
-  for (const [key, text, css] of [
-    ["bold", "B", { fontWeight: "700" }],
-    ["italic", "I", { fontStyle: "italic", fontFamily: "Georgia, serif" }],
-    ["underlineOn", "U", { textDecoration: "underline" }],
+  for (const [key, text, css, keys] of [
+    ["bold", "B", { fontWeight: "700" }, "bold"],
+    ["italic", "I", { fontStyle: "italic", fontFamily: "Georgia, serif" }, "italic"],
+    ["underlineOn", "U", { textDecoration: "underline" }, "underline"],
     ["strike", "S", { textDecoration: "line-through" }],
   ] as const)
-    toggles.append(iconToggle(fields.get(key) as HTMLInputElement, glyph(doc, text, css)));
+    toggles.append(
+      iconToggle(fields.get(key) as HTMLInputElement, glyph(doc, text, css), {
+        keys,
+        mixed: options.mixed?.has(key) === true,
+      }),
+    );
   parent.append(toggles);
   select(
     "align",
@@ -249,7 +254,6 @@ export function textProperties(
       field.value = "";
       field.placeholder = "混在";
     }
-    if (field instanceof doc.defaultView!.HTMLInputElement && field.type === "checkbox") field.checked = false;
     if (field instanceof doc.defaultView!.HTMLSelectElement) {
       const mixed = doc.createElement("option");
       mixed.value = "";
