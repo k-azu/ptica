@@ -74,7 +74,7 @@ describe("Playground", () => {
     // A thumbnail is drawn at the main slide's width and scaled down, since a narrower drawing wraps text differently.
     const thumb = root.querySelector<HTMLElement>(".pg-thumb .cx-slide")!;
     expect(thumb.style.width).toBe("960px");
-    expect(thumb.style.transform).toBe(`scale(${160 / 960})`);
+    expect(thumb.style.transform).toBe(`scale(${152 / 960})`);
     expect(root.querySelector(".pg-canvas .cx-slide")?.getAttribute("data-slide-id")).toBe("s1");
     root.querySelectorAll<HTMLButtonElement>(".pg-thumb")[1]!.click();
     expect(root.querySelector(".pg-canvas .cx-slide")?.getAttribute("data-slide-id")).toBe("s2");
