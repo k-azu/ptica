@@ -65,9 +65,34 @@ test("vertical-cell-check", async ({ page }) => {
     const { x, y, width, height } = range.getBoundingClientRect();
     return { x: x + width / 2, y: y + height * 0.1, width, height };
   });
+  const seen = () =>
+    node.evaluate((cell, { x, y }) => {
+      const at = (caret: { node: Node | null; offset: number }) => `${caret.node?.textContent}@${caret.offset}`;
+      const hit = document.caretPositionFromPoint(x, y);
+      const selection = getSelection()!;
+      const letters: string[] = [];
+      const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      for (let node = texts.nextNode(); node; node = texts.nextNode())
+        for (let i = 0; i < node.textContent!.length; i++) {
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const r = range.getBoundingClientRect();
+          letters.push(`${node.textContent![i]} ${[r.x, r.y, r.width, r.height].map((v) => v.toFixed(1)).join()}`);
+        }
+      return JSON.stringify({
+        point: [x, y],
+        element: document.elementFromPoint(x, y)?.className,
+        hit: hit && at({ node: hit.offsetNode, offset: hit.offset }),
+        caret: at({ node: selection.focusNode, offset: selection.focusOffset }),
+        letters,
+      });
+    }, glyph);
+  const pressing = await seen();
   await page.mouse.click(glyph.x, glyph.y);
+  const pressed = await seen();
   await page.keyboard.insertText("C");
-  assert.deepEqual(await text(), ["甲C乙丙B", "丁戊A己"]);
+  assert.deepEqual(await text(), ["甲C乙丙B", "丁戊A己"], `The press between two letters:\n${pressing}\n${pressed}`);
   for (let undone = 0; undone < 20 && (await text()).join("") !== ""; undone++) await page.keyboard.press("Control+z");
   assert.deepEqual(await text(), [""]);
   assert.equal((await cell()).text.vertical, "eaVert");
