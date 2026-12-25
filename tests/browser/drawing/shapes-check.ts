@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createEmptyDeck, createSlide, type ShapeElement } from "@ptica/extension-office/model";
+import { expect } from "playwright/test";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 import { deck as shapes } from "../../visual/shapes-deck.ts";
@@ -26,9 +27,12 @@ test("shapes-check", async ({ context }) => {
   // The list fits the window, whatever its height, and scrolls.
   for (const height of [960, 420]) {
     await page.setViewportSize({ width: 1400, height });
-    const list = (await page.locator(".pg-shape-popover").boundingBox())!;
-    const dock = (await page.locator(".pg-toolbar").boundingBox())!;
-    assert.ok(list.y >= 0 && list.y + list.height <= dock.y, `${height}: ${JSON.stringify(list)}`);
+    // The page hears of its new size only in the next frame.
+    await expect(async () => {
+      const list = (await page.locator(".pg-shape-popover").boundingBox())!;
+      const dock = (await page.locator(".pg-toolbar").boundingBox())!;
+      assert.ok(list.y >= 0 && list.y + list.height <= dock.y, `${height}: ${JSON.stringify(list)}`);
+    }).toPass({ timeout: 2000 });
     assert.ok(await page.locator(".pg-shape-gallery").evaluate((node) => node.scrollHeight > node.clientHeight));
   }
   await page.setViewportSize({ width: 1400, height: 960 });
