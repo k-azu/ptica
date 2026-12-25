@@ -36,6 +36,8 @@ export class Notices {
   readonly #doc: Document;
   /** The notice that had the keyboard is gone, and no other took its place. */
   readonly #leave: () => void;
+  /** What shows changed, and with it the part of the canvas that it covers. */
+  readonly #changed: () => void;
   #state: NoticeState<Entry> = NO_NOTICES;
   #timer: number | undefined;
   #since = 0;
@@ -44,9 +46,10 @@ export class Notices {
   #focused = false;
   #disposed = false;
 
-  constructor(doc: Document, leave: () => void) {
+  constructor(doc: Document, leave: () => void, changed: () => void) {
     this.#doc = doc;
     this.#leave = leave;
+    this.#changed = changed;
     this.element = doc.createElement("div");
     this.element.className = "pg-notices";
     // A screen reader reads what comes into a region that was there before, so the region has the role, not the notice.
@@ -104,7 +107,10 @@ export class Notices {
     this.#stop();
     if (shown && !again) next.left = entry.left;
     this.#state = { failures: put(this.#state.failures), waiting: put(this.#state.waiting) };
-    if (shown) this.#rewrite(entry, next);
+    if (shown) {
+      this.#rewrite(entry, next);
+      this.#changed();
+    }
     this.#run();
     return true;
   }
@@ -125,7 +131,10 @@ export class Notices {
     const entry = shownNotice(state);
     this.#stop();
     this.#state = state;
-    if (entry !== before) this.#draw(entry);
+    if (entry !== before) {
+      this.#draw(entry);
+      this.#changed();
+    }
     this.#run();
   }
 

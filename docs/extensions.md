@@ -292,6 +292,7 @@ const progressUi: EditorUiExtension = {
       canvas.insertCustomElement(PROGRESS_ID, input);
     },
   },
+  bubble: ({ id }, { selectTab }) => [{ id: "values", label: "Edit values", icon: "edit", run: () => selectTab(id, "style") }],
   customElement: {
     version: 1,
     properties(host, element: CustomElement<ProgressData>, { canvas }) {
@@ -315,6 +316,7 @@ const progressUi: EditorUiExtension = {
 - `customElement.version` is the data version that the panel edits. `createEditorSdk` throws when no registered extension has the element at this version.
 - `properties` fills the format panel when one of your elements is selected. `PropertyFields` builds fields that look like the rest of the panel. Its `onChange` runs after a field changes, unless that field fails its HTML validation or is a number field without a number. The format panel then says why below the field and keeps what the person typed. For a check of your own, call `showFieldProblem(field, reason)`, and call it with `undefined` once the value is good. When something else fails, call `canvas.showFailure(what, error)`, which shows a notice.
 - `insert` adds a button to the toolbar.
+- `bubble` returns the one to three controls that come first in the bubble beside a selected element, the most used first. A control runs something, or opens a list of `options`. Give a `reason` while it cannot be used: the bubble then shows it as disabled with the reason. The bubble adds its own controls for the text, when every text slot of the element has text, and the menu of the element after yours. `selectTab` opens the format panel at a tab.
 - `keys` adds the keys of your own tool to the key list. Let the tool match its key presses with a `KeyTable`, and give the list the keys of that table, so that both stay the same.
 
 A canvas plugin (`CanvasPlugin` from `@ptica/canvas`) handles input on the canvas and can draw on a layer above the slide. This plugin changes the selected progress bar with the keyboard:

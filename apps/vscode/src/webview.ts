@@ -42,7 +42,7 @@ import {
   viewReceives,
 } from "./protocol.ts";
 import { RenderCache } from "./render-cache.ts";
-import { focusOnlyInUse } from "./view-focus.ts";
+import { focusOnlyInUse, takeFocusOfTab } from "./view-focus.ts";
 
 declare function acquireVsCodeApi(): {
   postMessage(message: unknown): void;
@@ -51,7 +51,8 @@ declare function acquireVsCodeApi(): {
   setState(state: Choices): void;
 };
 const vscode = acquireVsCodeApi();
-focusOnlyInUse(window);
+focusOnlyInUse(window, focusSlide);
+takeFocusOfTab(window);
 const editorUi = vscodeEditorUi();
 const { sdk } = editorUi;
 const extensions = sdk.extensions;
@@ -618,11 +619,6 @@ window.addEventListener("message", (event) => {
     ui?.showExport(message.made);
   } else if (message.kind === "toggle_key_list") {
     ui?.toggleKeyList();
-  } else if (message.kind === "focus_canvas") {
-    // When the tab is chosen and no control has the focus, the canvas takes the keyboard, or the text that is being edited.
-    if (!ui || root.inert || document.activeElement !== document.body) return;
-    if (ui.canvas.state.mode.kind === "text") ui.canvas.text.focus();
-    else ui.canvas.focus();
   } else if (message.kind === "release_image") delete receivedImages[message.id];
   else if (message.kind === "reply") {
     const p = calls.pending.get(message.id);
@@ -641,14 +637,23 @@ window.addEventListener("message", (event) => {
       );
   }
 });
-async function load(): Promise<void> {
+/** Gives the keyboard to the slide, or to the text that is being edited, when no control has it. */
+function focusSlide(): void {
+  if (!ui || root.inert || document.activeElement !== document.body) return;
+  if (ui.canvas.state.mode.kind === "text") ui.canvas.text.focus();
+  else ui.canvas.focus();
+}
+async function load({ first = false } = {}): Promise<void> {
   try {
     install(await call("state"));
     if (chosen === "git") ui?.notify({ text: "Git の前の版を開きました。保存すると、ファイルがこの内容に置き換わります。" });
     chosen = undefined;
-    await call("ready");
+    const inTab = await call("ready");
+    // VS Code focuses a tab that the person opens, but the start of the page can take the focus away again.
+    if (first && inTab) window.focus();
+    focusSlide();
   } catch (error) {
     showUnopened(error);
   }
 }
-void load();
+void load({ first: true });

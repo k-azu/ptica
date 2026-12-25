@@ -31,16 +31,17 @@ export * from "./font-catalog.ts";
 export { fontFamilyNames } from "./font-names.ts";
 export * from "./format-copy.ts";
 export {
+  childFrameToParent,
+  childrenBounds,
+  contentFrame,
   framePointToParent,
   frameVectorToParent,
-  groupFrame,
   localBounds,
   normalizeAngle,
   parentPointToFrame,
   parentVectorToFrame,
   visualBounds,
 } from "./geometry.ts";
-export * from "./group-resize.ts";
 export * from "./header-footer.ts";
 export * from "./image.ts";
 export * from "./image-attachments.ts";
@@ -54,11 +55,15 @@ export * from "./preset-geometry.ts";
 export * from "./quality.ts";
 export * from "./rebase.ts";
 export * from "./rebase-over.ts";
+export { type ResizeDirection, resizeFrame, resizeHandlePoint } from "./resize-frame.ts";
 export * from "./resize-snapping.ts";
 export * from "./sections.ts";
 export * from "./selection-format.ts";
+export * from "./selection-transform.ts";
+export * from "./sibling-commands.ts";
 export * from "./slide-issues.ts";
 export * from "./slide-list.ts";
+export { slideSpace } from "./slide-space.ts";
 export * from "./snapping.ts";
 export { freezeSnapshot, memoizeOnSnapshot, sameJson } from "./snapshot.ts";
 export {

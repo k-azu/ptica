@@ -35,6 +35,7 @@ import { checkDocuments } from "./documents.ts";
 import { checkExtensions } from "./extensions.ts";
 import { checkFileChanges } from "./file-changes.ts";
 import { checkImages } from "./images.ts";
+import { checkKeyboard } from "./keyboard.ts";
 import { checkMoves } from "./moves.ts";
 import { checkOpening, checkPlace } from "./opening.ts";
 import { checkRelease } from "./release.ts";
@@ -42,7 +43,7 @@ import { checkSavePoint } from "./save-point.ts";
 import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkSideBySide } from "./side-by-side.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
-import { editorFrame, enterFileDialogPath, sleep, until, untilEqual } from "./wait.ts";
+import { chooseInMenu, editorFrame, enterFileDialogPath, keyboardOn, SLIDE, sleep, until, untilEqual } from "./wait.ts";
 
 async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promise<void> {
   const original = doc.getText();
@@ -316,14 +317,12 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   await waitCount(initialCount);
   await vscode.commands.executeCommand("undo");
   await waitCount(initialCount + 1);
-  await element.click({ button: "right" });
-  await frame.getByRole("menuitem", { name: "コピー", exact: true }).click();
+  await chooseInMenu(frame, element, "コピー");
   await clipboard("v");
   await waitCount(initialCount + 2);
   await vscode.commands.executeCommand("undo");
   await waitCount(initialCount + 1);
-  await element.click({ button: "right" });
-  await frame.getByRole("menuitem", { name: "貼り付け", exact: true }).click();
+  await chooseInMenu(frame, element, "貼り付け");
   await waitCount(initialCount + 2);
   await vscode.commands.executeCommand("undo");
   await waitCount(initialCount + 1);
@@ -531,6 +530,10 @@ export async function run(): Promise<void> {
       await checkSavePoint(root, browser);
       return;
     }
+    if (process.env.PTICA_TEST_ONLY === "keyboard") {
+      await checkKeyboard(root, browser);
+      return;
+    }
     if (process.env.PTICA_TEST_ONLY === "file-changes") {
       await checkFileChanges(root, browser);
       return;
@@ -645,8 +648,7 @@ export async function run(): Promise<void> {
     await layouts.getByRole("button", { name: "追加: 標準マスター / 白紙", exact: true }).click();
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides.length, 2);
-    await frame.locator('.pg-thumb[aria-pressed="true"]').click({ button: "right" });
-    await frame.getByRole("menuitem", { name: "レイアウトを変更", exact: true }).click();
+    await chooseInMenu(frame, frame.locator('.pg-thumb[aria-pressed="true"]'), "レイアウトを変更");
     layouts = frame.getByRole("dialog", { name: "レイアウトを変更", exact: true });
     await layouts.getByRole("button", { name: "適用: 標準マスター / 左右比較", exact: true }).click();
     await tool("read_deck");
@@ -698,8 +700,7 @@ export async function run(): Promise<void> {
     await tool("read_deck");
     console.log("VSCode実機: 別文書の画像付きマスター取り込み・画像複製・保存・Undo/Redoが合格");
     const sectionsBefore = doc.getText();
-    await frame.getByRole("button", { name: "スライド 2", exact: true }).click({ button: "right" });
-    await frame.getByRole("menuitem", { name: "このスライドからセクションを追加", exact: true }).click();
+    await chooseInMenu(frame, frame.getByRole("button", { name: "スライド 2", exact: true }), "このスライドからセクションを追加");
     const sectionName = frame.getByRole("dialog", { name: "セクションを追加", exact: true });
     await sectionName.getByLabel("セクション名", { exact: true }).fill("後半");
     await sectionName.getByRole("button", { name: "確定", exact: true }).click();
@@ -722,8 +723,7 @@ export async function run(): Promise<void> {
         .slides.map((s) => s.id)
         .toReversed(),
     );
-    await frame.getByRole("button", { name: "セクション: 後半", exact: true }).click({ button: "right" });
-    await frame.getByRole("menuitem", { name: "セクションとスライドを削除", exact: true }).click();
+    await chooseInMenu(frame, frame.getByRole("button", { name: "セクション: 後半", exact: true }), "セクションとスライドを削除");
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides.length, 1);
     await vscode.commands.executeCommand("undo");
@@ -731,8 +731,7 @@ export async function run(): Promise<void> {
     await vscode.commands.executeCommand("undo");
     assert.equal(doc.getText(), sectionsAdded);
     await tool("read_deck");
-    await frame.getByRole("button", { name: "セクション: 後半", exact: true }).click({ button: "right" });
-    await frame.getByRole("menuitem", { name: "セクションを解除（スライドは残す）", exact: true }).click();
+    await chooseInMenu(frame, frame.getByRole("button", { name: "セクション: 後半", exact: true }), "セクションを解除（スライドは残す）");
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides.length, 2);
     await vscode.commands.executeCommand("undo");
@@ -779,8 +778,7 @@ export async function run(): Promise<void> {
     );
     assert.equal(await frame.getByLabel("表示倍率", { exact: true }).inputValue(), "fit");
     const uiBefore = doc.getText();
-    await frame.locator('.pg-thumb[aria-current="true"]').click({ button: "right" });
-    await frame.getByRole("menuitem", { name: "別の文書からスライドを追加", exact: true }).click();
+    await chooseInMenu(frame, frame.locator('.pg-thumb[aria-current="true"]'), "別の文書からスライドを追加");
     const slideImport = frame.getByRole("dialog", { name: "別の文書からスライドを追加", exact: true });
     await slideImport.locator('input[type="file"]').setInputFiles({
       name: "source.ptica",
@@ -812,10 +810,8 @@ export async function run(): Promise<void> {
     // The editor does not offer to read the fonts of the machine, and the menu picks from the supported fonts.
     await frame.locator('.pg-master-editor [aria-label="本文 日本語フォント"][aria-busy="false"]').waitFor();
     assert.equal(await frame.getByRole("button", { name: "端末のフォント一覧を取得", exact: true }).count(), 0);
-    await frame.locator('.pg-master-item[aria-pressed="true"]').click({ button: "right" });
-    await frame.getByRole("menuitem", { name: "レイアウトを追加", exact: true }).click();
-    await frame.locator('.pg-master-item[aria-pressed="true"]').click({ button: "right" });
-    await frame.getByRole("menuitem", { name: "追加時の既定に設定", exact: true }).click();
+    await chooseInMenu(frame, frame.locator('.pg-master-item[aria-pressed="true"]'), "レイアウトを追加");
+    await chooseInMenu(frame, frame.locator('.pg-master-item[aria-pressed="true"]'), "追加時の既定に設定");
     await frame.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
     await until(() => parseDeck(doc.getText()).masters?.length, "The saved masters reach the document");
     // The dialog closes at once, but goes with its own editor on the close event, which can come after the document.
@@ -861,13 +857,11 @@ export async function run(): Promise<void> {
     await checkClipboard(frame, doc);
     await pinSlides(frame);
     const contextBefore = doc.getText();
-    await frame.locator(`.pg-canvas [data-element-id="${humanText.id}"]`).first().click({ button: "right" });
-    await frame.getByRole("menuitem", { name: "複製", exact: true }).click();
+    await chooseInMenu(frame, frame.locator(`.pg-canvas [data-element-id="${humanText.id}"]`).first(), "複製");
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides[0]!.elements.length, 2, "右クリックの複製をホスト文書へ反映する");
     await vscode.commands.executeCommand("undo");
-    await frame.locator(".pg-thumb").first().click({ button: "right" });
-    await frame.getByRole("menuitem", { name: "スライドを追加", exact: true }).click();
+    await chooseInMenu(frame, frame.locator(".pg-thumb").first(), "スライドを追加");
     await tool("read_deck");
     const slideOrder = parseDeck(doc.getText()).slides.map((s) => s.id);
     assert.equal(slideOrder.length, 2);
@@ -888,8 +882,7 @@ export async function run(): Promise<void> {
       .last()
       .click({ modifiers: ["Shift"] });
     assert.equal(await frame.locator('.pg-thumb[aria-pressed="true"]').count(), 2);
-    await frame.locator(".pg-thumb").first().click({ button: "right" });
-    await frame.getByRole("menuitem", { name: "スライドを複製", exact: true }).click();
+    await chooseInMenu(frame, frame.locator(".pg-thumb").first(), "スライドを複製");
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides.length, 4, "複数スライドの複製を一括でホストへ反映する");
     assert.equal(await frame.locator('.pg-thumb[aria-pressed="true"]').count(), 2);
@@ -1127,12 +1120,14 @@ export async function run(): Promise<void> {
 
     await pinSlides(frame);
     const waitForSlide = (id: string) =>
-      frame.waitForFunction(
-        (id) =>
-          document.querySelector(".pg-canvas .cx-slide")?.getAttribute("data-slide-id") === id &&
-          document.querySelector('.pg-thumb[aria-current="true"]')?.getAttribute("data-slide-id") === id,
-        id,
-        { timeout: 5000 },
+      untilEqual(
+        async () => ({
+          canvas: await frame.evaluate(() => document.querySelector(".pg-canvas .cx-slide")?.getAttribute("data-slide-id")),
+          list: await frame.evaluate(() => document.querySelector('.pg-thumb[aria-current="true"]')?.getAttribute("data-slide-id")),
+          keyboard: await keyboardOn(frame),
+        }),
+        { canvas: id, list: id, keyboard: SLIDE },
+        `The slide ${id} shows`,
       );
     const canvas = frame.getByLabel("スライド編集領域", { exact: true });
     await frame.getByRole("button", { name: "スライド 1", exact: true }).click();
@@ -1152,7 +1147,7 @@ export async function run(): Promise<void> {
     await frame.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await vscode.window.showTextDocument(other, { preview: false });
     await slideTab.click();
-    await frame.waitForFunction(() => document.hasFocus() && document.activeElement?.matches(".pg-canvas"), undefined, { timeout: 5000 });
+    await untilEqual(() => keyboardOn(frame), SLIDE, "The canvas has the keyboard once the tab is chosen");
     await frame.page().keyboard.press("ArrowUp");
     await waitForSlide("slide-1");
     await frame.page().keyboard.press("ArrowDown");
@@ -1163,13 +1158,9 @@ export async function run(): Promise<void> {
     await syncShape.click();
     const top = await syncShape.evaluate((node) => (node as HTMLElement).style.top);
     await frame.page().keyboard.press("ArrowUp");
-    await frame.waitForFunction(
-      (top) => {
-        const shape = document.querySelector<HTMLElement>('.pg-canvas .cx-element[data-element-id="sync-shape"]');
-        return shape && Number.parseFloat(shape.style.top) < Number.parseFloat(top);
-      },
-      top,
-      { timeout: 5000 },
+    await until(
+      async () => Number.parseFloat(await syncShape.evaluate((node) => (node as HTMLElement).style.top)) < Number.parseFloat(top),
+      "The arrow key moves the selected shape up",
     );
     await waitForSlide("sync-slide");
     await tool("read_deck");
@@ -1765,6 +1756,7 @@ export async function run(): Promise<void> {
     await checkFileChanges(root, browser);
     await checkSideBySide(root, browser);
     await checkPlace(root, browser);
+    await checkKeyboard(root, browser);
     await checkOpening(root, browser);
     await checkRelease(root, browser);
     await checkCommands(root, browser);

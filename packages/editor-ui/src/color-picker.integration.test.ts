@@ -95,7 +95,7 @@ it("パネルの不透明度はテーマ参照を保ったまま即時に反映�
   expect(ui!.canvas.editor.deck).toEqual(deck);
 });
 
-it("不透明度を100%に戻すとalphaを持たず、色を選んでも不透明度を保つ", async () => {
+it("keeps the opacity with another color, and has no alpha at 100%", async () => {
   open(createShape("shape", "rect", createFrame(0, 0, 1000000, 1000000)));
   ui!.canvas.select(["shape"]);
   await frame();
@@ -104,21 +104,22 @@ it("不透明度を100%に戻すとalphaを持たず、色を選んでも不透�
   slide(30);
   button("テーマ色 アクセント 2").click();
   await frame();
-  expect(document.querySelector(".pg-color-picker")).toBeNull();
   expect(color()).toEqual({ kind: "theme", value: "accent2", alpha: 30000 });
-  field("塗りの色").click();
+  // The picker stays open for the field that the panel drew again.
+  expect(document.querySelector(".pg-color-picker")).not.toBeNull();
+  expect(field("塗りの色").getAttribute("aria-expanded")).toBe("true");
   expect(field("不透明度(%)").value).toBe("30");
   slide(100);
   await closePanel();
   expect(color()).toEqual({ kind: "theme", value: "accent2" });
 });
 
-it("選択バブルの塗りでも不透明度を変えられ、1回のUndoで戻す", async () => {
+it("changes the opacity of the fill from the bubble as one step of Undo", async () => {
   const { deck } = open(createShape("shape", "rect", createFrame(0, 0, 1000000, 1000000)));
   ui!.canvas.select(["shape"]);
   await frame();
   const before = ui!.canvas.editor.deck;
-  document.querySelector<HTMLInputElement>('.pg-bubble input[aria-label="塗りの色"]')!.click();
+  document.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="塗り"]')!.click();
   slide(80);
   slide(35);
   await closePanel();
@@ -483,7 +484,7 @@ it("keeps a theme color chosen for table borders as a reference when a border bu
   expect(borders()).toEqual({ left: drawn, right: drawn, top: drawn, bottom: drawn });
 });
 
-it("バブルで不透明度だけを変えてもグラデーションを単色にしない", async () => {
+it("does not make a gradient one color when only the opacity changes in the bubble", async () => {
   const fill: Fill = {
     kind: "gradient",
     angle: 0,
@@ -496,7 +497,7 @@ it("バブルで不透明度だけを変えてもグラデーションを単色�
   open(createShape("shape", "rect", createFrame(0, 0, 1000000, 1000000), { fill }));
   ui!.canvas.select(["shape"]);
   await frame();
-  document.querySelector<HTMLInputElement>('.pg-bubble input[aria-label="塗りの色"]')!.click();
+  document.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="塗り"]')!.click();
   slide(50);
   await closePanel();
   expect((ui!.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).fill).toEqual(fill);

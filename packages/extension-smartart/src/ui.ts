@@ -8,6 +8,10 @@ const smartArtUi: EditorUiExtension = {
   id: SMART_ART_ID,
   label: "SmartArt",
   elementLabel: (element) => (element.type === "group" && readSmartArt(element) ? "SmartArt" : undefined),
+  bubble: (element, ui) =>
+    element.type === "group" && readSmartArt(element)
+      ? [{ id: "items", label: "項目を編集", icon: "edit", run: () => ui.selectTab(element.id, "data") }]
+      : undefined,
   elementTabs: [
     {
       tab: { id: "data", label: "データ" },

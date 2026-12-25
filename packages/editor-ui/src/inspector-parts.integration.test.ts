@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+import { locateElement } from "@ptica/core/engine";
 import {
   createEmptyDeck,
   createFrame,
+  createGroup,
   createParagraph,
   createShape,
   createSlide,
@@ -345,13 +347,13 @@ it("keeps the focus in a field whose change draws the edited text again", async 
   await frame();
 });
 
-it("表の構造の操作は書式バブルに置き、バブルを出さないホストでは書式パネルに置く", () => {
+it("has the rows and columns of a table in the bubble, and in the panel where the host shows no bubble", () => {
   const root = editor();
   ui!.canvas.select(["table"]);
-  const bubble = root.querySelector<HTMLElement>(".pg-bubble")!;
-  expect(bubble.querySelector('[aria-label="内容に合わせて行高を調整"]')).not.toBeNull();
+  root.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="行と列"]')!.click();
+  expect(root.querySelector(".pg-bubble-popover")!.textContent).toContain("内容に合わせて行高を調整");
   expect(root.querySelector('.pg-properties [aria-label="内容に合わせて行高を調整"]')).toBeNull();
-  // 操作方法の長い説明は書式パネルに置かない。
+  // The panel holds no long instructions.
   expect(root.querySelector(".pg-properties")!.textContent).not.toContain("セルをドラッグして");
   ui!.dispose();
   const plain = editor({ selectionBubble: false });
@@ -462,4 +464,46 @@ it("文字の編集中は、ボタン・ラジオ・タブを押してもフォ�
   ui!.canvas.exitMode("text");
   ui!.canvas.select(["a"]);
   expect(mousedown(root.querySelector('.pg-properties [role="radio"][aria-label="記号の箇条書き"]')!)).toBe(false);
+});
+
+it("shows and changes where a child of a turned group is on the slide, and joins children in their group", async () => {
+  const root = editor();
+  const { canvas } = ui!;
+  const { deck } = canvas.editor;
+  const group = createGroup("g", [
+    createShape("c1", "rect", createFrame(0, 0, 720000, 360000)),
+    createShape("c2", "rect", createFrame(1440000, 0, 720000, 360000)),
+    createShape("c3", "rect", createFrame(2880000, 0, 720000, 360000)),
+  ]);
+  canvas.execute(
+    [
+      {
+        type: "insertElement",
+        slideId: deck.slides[0]!.id,
+        parentId: null,
+        index: 0,
+        element: { ...group, frame: { ...group.frame, rot: 5400000 } },
+      },
+    ],
+    "Insert",
+  );
+  canvas.select(["c1"]);
+  const field = (label: string) => root.querySelector<HTMLInputElement>(`.pg-properties [aria-label="${label}"]`)!;
+  // The group is 10 by 1 cm and stands upright around its center, so that its first child is at the top.
+  expect(["位置X(cm)", "位置Y(cm)", "回転(度)"].map((label) => Number(field(label).value))).toEqual([4, -4, 90]);
+  field("位置X(cm)").value = "6";
+  field("位置X(cm)").dispatchEvent(new Event("input", { bubbles: true }));
+  field("位置X(cm)").dispatchEvent(new Event("change", { bubbles: true }));
+  await frame();
+  expect(["位置X(cm)", "位置Y(cm)", "回転(度)"].map((label) => Number(field(label).value))).toEqual([6, -4, 90]);
+  // To the right on the slide is up in the coordinates of the group.
+  expect(locateElement(canvas.editor.deck, "c1")!.element.frame).toMatchObject({ x: 0, y: -720000 });
+  // The fields of the group tell the frame that a person sees.
+  canvas.select(["g"]);
+  expect(["位置X(cm)", "横幅(cm)", "高さ(cm)"].map((label) => Number(field(label).value))).toEqual([1, 10, 3]);
+  canvas.select(["c1", "c2"]);
+  field("グループ化").click();
+  await frame();
+  const [joined] = canvas.state.selection;
+  expect(locateElement(canvas.editor.deck, joined!)).toMatchObject({ parentId: "g", element: { type: "group" } });
 });

@@ -1,4 +1,5 @@
 import {
+  contentFrame,
   createEmptyDeck,
   createFrame,
   createGroup,
@@ -14,11 +15,13 @@ import {
   type Deck,
   Editor,
   type Fill,
+  type Frame,
   frameCapabilities,
   type GroupElement,
   type Line,
   locateElement,
   mixedTextKeys,
+  moveBy,
   patchCellBorders,
   patchLine,
   type ShapeElement,
@@ -100,7 +103,7 @@ it("表は行列の寸法も一緒に変える", () => {
   expect(table.columns.reduce((sum, column) => sum + column.width, 0)).toBe(2000);
 });
 
-it("グループの移動は子も動かし、回転は枠だけを変える", () => {
+it("moves the children of a group with it, and turns only the frame", () => {
   const deck = deckOf(createGroup("g", [shape("c")]));
   const before = element(deck, "g") as GroupElement;
   const moved = applied(deck, setElementFrame(deck, "g", { x: before.frame.x + 50 }));
@@ -110,21 +113,49 @@ it("グループの移動は子も動かし、回転は枠だけを変える", (
   expect(element(turned, "c").frame.rot).toBe(0);
 });
 
+it("places, turns and flips a group by the frame around its children, after they moved out of its own", () => {
+  const deck = deckOf(createGroup("g", [shape("a"), shape("b")], { rot: 5400000 }));
+  const changed = applied(deck, moveBy(deck, ["a"], -700, 300));
+  const group = contentFrame(element(changed, "g"));
+  expect(group).not.toEqual(element(changed, "g").frame);
+  const at = (patch: Partial<Frame>) => contentFrame(element(applied(changed, setElementFrame(changed, "g", patch)), "g"));
+  expect(at({ x: 500 })).toEqual({ ...group, x: 500 });
+  expect(at({ y: 40, rot: 0 })).toEqual({ ...group, y: 40, rot: 0 });
+  expect(at({ flipH: true })).toEqual({ ...group, flipH: true });
+});
+
 it("存在しない要素の変形はエラーにする", () => {
   expect(() => setElementFrame(deckOf(), "missing", { x: 0 })).toThrow("Element not found");
 });
 
-it("文字の書式の混在を項目ごとに返す", () => {
+it("tells which format of the text differs, between elements and within one", () => {
   const box = (id: string, style: Parameters<typeof createTextRun>[1]) =>
     createTextBox(id, frame, createTextBody([createParagraph([createTextRun("本文", style)])]));
+  const runs = createTextBox(
+    "runs",
+    frame,
+    createTextBody([
+      createParagraph([createTextRun("一", { size: 1800 }), createTextRun("二", { size: 2400 })]),
+      createParagraph([createTextRun("三", { size: 2400 })], { align: "right" }),
+    ]),
+  );
   const deck = deckOf(
     box("a", { size: 1800, bold: true }),
     box("b", { size: 2400, bold: true }),
     box("c", { size: 1800, underline: "double" }),
+    runs,
   );
-  expect([...mixedTextKeys(deck, [{ elementId: "a" }, { elementId: "b" }])]).toEqual(["size"]);
-  expect([...mixedTextKeys(deck, [{ elementId: "a" }, { elementId: "c" }])].sort()).toEqual(["bold", "underlineOn"]);
-  expect(mixedTextKeys(deck, [{ elementId: "a" }]).size).toBe(0);
+  const mixed = (...targets: Parameters<typeof mixedTextKeys>[1]) => [...mixedTextKeys(deck, targets)].sort();
+  expect(mixed({ elementId: "a" }, { elementId: "b" })).toEqual(["size"]);
+  expect(mixed({ elementId: "a" }, { elementId: "c" })).toEqual(["bold", "underlineOn"]);
+  expect(mixed({ elementId: "a" })).toEqual([]);
+  expect(mixed({ elementId: "runs" })).toEqual(["align", "size"]);
+  // Only the selected characters count, and a caret has one style.
+  expect(mixed({ elementId: "runs", from: 0, to: 2 })).toEqual(["size"]);
+  expect(mixed({ elementId: "runs", from: 1, to: 2 })).toEqual([]);
+  expect(mixed({ elementId: "runs", from: 1, to: 1 })).toEqual([]);
+  expect(mixed({ elementId: "runs", from: 1, to: 3 })).toEqual([]);
+  expect(mixed({ elementId: "runs", from: 1, to: 4 })).toEqual(["align"]);
 });
 
 it("線がないときは既定の線から始め、変更した項目だけを重ねる", () => {

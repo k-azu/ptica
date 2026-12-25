@@ -18,7 +18,7 @@ import {
   drawnCellAt,
   drawnElement,
   drawnElementId,
-  drawnSlideElementAt,
+  drawnElementPath,
   drawnText,
   textPositionFromDom,
 } from "@ptica/renderer/engine";
@@ -49,10 +49,11 @@ it("finds the text of an element and of a table cell, and maps its positions", (
   expect(drawnCellAt(cellText.firstChild)).toEqual({ tableId: "table", cellId });
 });
 
-it("gives the group for a point in one of its children, and nothing outside an element", () => {
+it("gives the elements that hold a point, from the one on the slide to the innermost child, and nothing outside an element", () => {
   const { slide } = drawn();
   const text = drawnText(drawnElement(slide, "box")!)!;
-  expect(drawnSlideElementAt(slide, text.firstChild)).toBe("group");
-  expect(drawnSlideElementAt(slide, slide)).toBeUndefined();
+  expect(drawnElementPath(slide, text.firstChild)).toEqual(["group", "box"]);
+  expect(drawnElementPath(slide, drawnElement(slide, "group"))).toEqual(["group"]);
+  expect(drawnElementPath(slide, slide)).toEqual([]);
   expect(drawnCellAt(text)).toBeUndefined();
 });

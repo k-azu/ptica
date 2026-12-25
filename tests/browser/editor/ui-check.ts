@@ -23,15 +23,12 @@ test.use({
   launchOptions: measurementFonts,
 });
 
-test("バブルの塗りなしは均一な市松模様、線なしは枠で示し、色を選び直せる", async ({ page }) => {
+test("the swatches of the bubble show a color, a gradient, an opacity of 0% and none apart", async ({ page }) => {
   await page.goto(serverURL("playground"));
   const deck = createEmptyDeck();
   deck.slides = [
     createSlide("swatches", [
-      createShape("shape", "rect", createFrame(3000000, 2500000, 3000000, 2000000), {
-        fill: { kind: "none" },
-        line: { kind: "none" },
-      }),
+      createShape("shape", "rect", createFrame(3000000, 2500000, 3000000, 2000000), { fill: { kind: "none" }, line: { kind: "none" } }),
     ]),
   ];
   await page.evaluate((deck) => {
@@ -39,55 +36,67 @@ test("バブルの塗りなしは均一な市松模様、線なしは枠で示�
     pg.replaceDocument(deck, {});
     pg.canvas.select(["shape"]);
   }, deck);
-  const bubble = page.locator(".pg-bubble");
-  const fill = bubble.getByLabel("塗りの色", { exact: true });
-  const line = bubble.getByLabel("線の色", { exact: true });
-  mkdirSync("out", { recursive: true });
-  for (const dark of [false, true]) {
-    await page.evaluate((dark) => {
-      document.body.style.setProperty("--vscode-editor-background", dark ? "#282830" : "#ffffff");
-      document.body.style.setProperty("--vscode-foreground", dark ? "#e7e5ee" : "#282733");
-      document.body.style.setProperty("--vscode-panel-border", dark ? "#46444f" : "#e4e3eb");
-    }, dark);
-    const pixels = PNG.sync.read(await fill.locator("..").locator("svg").screenshot());
-    const pixel = (x: number, y: number) => [...pixels.data.subarray((y * pixels.width + x) * 4, (y * pixels.width + x) * 4 + 4)];
-    assert.equal(pixels.width, 20);
-    assert.deepEqual(pixel(4, 4), pixel(8, 8), "斜めに隣り合うマスは同じ色");
-    assert.deepEqual(pixel(8, 4), pixel(4, 8), "逆側のマスも同じ色");
-    assert.notDeepEqual(pixel(4, 4), pixel(8, 4), "隣り合うマスを描き分ける");
-    assert.deepEqual(pixel(5, 4), pixel(4, 4), "マスの端に余計な罫線を描かない");
-    assert.deepEqual(pixel(6, 4), pixel(8, 4), "4pxの境界でぼかさず色を切り替える");
-    const strokePixels = PNG.sync.read(await line.locator("..").locator("svg").screenshot());
-    const strokePixel = (x: number, y: number) => [...strokePixels.data.subarray((y * 20 + x) * 4, (y * 20 + x) * 4 + 4)];
-    assert.notDeepEqual(strokePixel(4, 7), strokePixel(7, 7), "線なしは面を埋めず枠を描く");
-    assert.deepEqual(strokePixel(7, 7), strokePixel(0, 0), "線なしの内側にネイティブの色見本を残さない");
-    await bubble.screenshot({ path: `out/bubble-swatch-${dark ? "dark" : "light"}.png` });
-  }
-  for (const [input, none] of [
-    [fill, "塗りなし"],
-    [line, "線なし"],
-  ] as const) {
-    await input.focus();
-    await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "テーマ色 アクセント 2", exact: true }).click();
-    await page.waitForFunction(() => !document.querySelector('.pg-bubble input[aria-expanded="true"]'));
-    assert.equal(await input.getAttribute("data-empty"), null);
-    await input.click();
-    await page.getByRole("button", { name: none, exact: true }).click();
-    assert.equal(await input.getAttribute("data-empty"), "true");
-    await page.getByRole("button", { name: "元に戻す", exact: true }).click();
-    assert.equal(await input.getAttribute("data-empty"), null, "色なしをUndoすると色見本へ戻る");
-    await input.click();
-    const alpha = page.locator(".pg-color-picker").getByLabel("不透明度(%)", { exact: true });
-    await alpha.fill("0");
-    await alpha.press("Enter");
-    await page.keyboard.press("Escape");
+  const swatch = async (name: string) => {
     await page.mouse.move(0, 0);
-    const transparent = PNG.sync.read(await input.locator("..").locator("svg").screenshot());
-    const pixel = (x: number, y: number) => [...transparent.data.subarray((y * 20 + x) * 4, (y * 20 + x) * 4 + 4)];
-    assert.deepEqual(pixel(4, 7), pixel(0, 0), "不透明度0%では色見本も透ける");
-    assert.equal(await input.getAttribute("data-empty"), null, "透明な色と色なしを区別する");
-  }
+    const image = PNG.sync.read(await page.locator(`.pg-bubble [aria-label="${name}"] .pg-bubble-swatch`).screenshot());
+    const at = (x: number, y: number) => [...image.data.subarray((y * image.width + x) * 4, (y * image.width + x) * 4 + 3)];
+    // Two squares of the checks under the paint, and the hole of a ring.
+    return { size: image.width, light: at(5, 3), dark: at(3, 3), middle: at(8, 8) };
+  };
+  const setFill = (fill: object) =>
+    page.evaluate((fill) => {
+      if (!window.playground.canvas.execute([{ type: "setElementProps", elementId: "shape", props: { fill } } as never]))
+        throw new Error("The fill was refused");
+      return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }, fill);
+  const none = await swatch("塗り");
+  assert.equal(none.size, 16);
+  assert.deepEqual(none.light, none.dark, "none has no checks");
+  assert.notDeepEqual(none.middle, none.light, "a line through it says none");
+
+  const choose = async (name: string, color: string) => {
+    await page.locator(`.pg-bubble [aria-label="${name}"]`).click();
+    await page.getByRole("button", { name: color, exact: true }).click();
+    await page.keyboard.press("Escape");
+  };
+  await choose("塗り", "テーマ色 アクセント 2");
+  const accent = await swatch("塗り");
+  assert.deepEqual([accent.light, accent.dark], [accent.middle, accent.middle], "one color fills it");
+  await choose("塗り", "塗りなし");
+  assert.deepEqual(await swatch("塗り"), none);
+  await page.getByRole("button", { name: "元に戻す", exact: true }).click();
+  assert.deepEqual(await swatch("塗り"), accent, "undo brings the color back");
+
+  await page.locator('.pg-bubble [aria-label="塗り"]').click();
+  const alpha = page.locator(".pg-color-picker").getByLabel("不透明度(%)", { exact: true });
+  await alpha.fill("0");
+  await alpha.press("Enter");
+  await page.keyboard.press("Escape");
+  const clear = await swatch("塗り");
+  assert.notDeepEqual(clear.light, clear.dark, "the checks show through");
+
+  const rgb = (value: string) => ({ kind: "rgb", value });
+  await setFill({
+    kind: "gradient",
+    stops: [
+      { position: 0, color: rgb("FF0000") },
+      { position: 100000, color: rgb("0000FF") },
+    ],
+    angle: 0,
+    scaled: false,
+  });
+  const gradient = await swatch("塗り");
+  assert.ok(gradient.dark[0]! > gradient.middle[0]! && gradient.dark[2]! < gradient.middle[2]!, JSON.stringify(gradient));
+
+  // A line is a ring: the middle keeps the ground of the bubble.
+  const noLine = await swatch("線");
+  await page.locator('.pg-bubble [aria-label="線"]').click();
+  await page.locator('.pg-bubble-popover [aria-label="線の太さ(pt)"]').fill("2");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  const line = await swatch("線");
+  assert.deepEqual(line.dark, [0, 0, 0]);
+  assert.deepEqual(line.middle, noLine.light, "the hole shows no color");
 });
 
 test("the bubble takes a font size between whole points", async ({ page }) => {
@@ -103,7 +112,8 @@ test("the bubble takes a font size between whole points", async ({ page }) => {
     pg.replaceDocument(deck, {});
     pg.canvas.select(["text"]);
   }, deck);
-  const size = page.locator(".pg-bubble").getByLabel("文字の大きさ(pt)", { exact: true });
+  await page.locator('.pg-bubble [aria-label="大きさ"]').click();
+  const size = page.locator(".pg-bubble-popover").getByLabel("文字の大きさ(pt)", { exact: true });
   await size.fill("10.5");
   await size.press("Enter");
   await expect

@@ -385,7 +385,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
       ];
       const focus = [...tree.querySelectorAll<HTMLButtonElement>("[data-source-id]")].find((b) => b.dataset.sourceId === id)!;
       status.textContent = reason;
-      menu.open(items, x, y, focus, isLayout ? "レイアウトの操作" : "マスターの操作");
+      menu.open(items, { x, y }, focus, isLayout ? "レイアウトの操作" : "マスターの操作");
     })();
   actions.append(
     button("別のファイルから取り込む", () => {

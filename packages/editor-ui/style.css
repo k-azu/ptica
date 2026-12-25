@@ -38,12 +38,11 @@ body {
   color: var(--pg-disabled);
 }
 /* A field inside a frame of its own passes the focus ring on to the frame. */
-.ptica-editor
-  :is(.pg-number-control, .pg-color-control, .pg-toggle, .pg-bubble-swatch-wrap, .pg-bubble-text-color):has(input:focus-visible) {
+.ptica-editor :is(.pg-number-control, .pg-color-control, .pg-toggle):has(input:focus-visible) {
   outline: 2px solid var(--pg-focus);
   outline-offset: 1px;
 }
-.ptica-editor :is(.pg-number-control, .pg-color-control, .pg-toggle, .pg-bubble-swatch-wrap, .pg-bubble-text-color) input:focus-visible {
+.ptica-editor :is(.pg-number-control, .pg-color-control, .pg-toggle) input:focus-visible {
   outline: none;
 }
 
@@ -258,13 +257,13 @@ body {
 /* What floats over the editor has one look. A dialog and the notices take it as well. */
 :is(
   .pg-title-error,
-  .pg-bubble .pg-field-problem,
   .pg-menu-panel,
   .pg-toolbar,
   .pg-line-options,
   .pg-color-picker,
   .pg-popover,
   .pg-bubble,
+  .pg-bubble-tip,
   .pg-notice,
   .pg-export-report
 ) {
@@ -1510,17 +1509,6 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-number-control:has(input[aria-invalid="true"]) {
   border-color: var(--pg-danger);
 }
-.pg-bubble-group:has(.pg-field-problem) {
-  position: relative;
-}
-.pg-bubble .pg-field-problem {
-  position: absolute;
-  top: calc(100% + var(--pg-space-8));
-  left: 0;
-  padding: var(--pg-space-4) var(--pg-space-8);
-  color: var(--pg-danger);
-  white-space: nowrap;
-}
 
 /* アイコンの行・セグメント・トグル（サイドパネルとバブルで共通） */
 .pg-icon-row {
@@ -1700,146 +1688,115 @@ input[data-color-alpha]::-moz-color-swatch {
   font: var(--pg-font-label);
 }
 
-/* 選択要素の上に出すバブル */
+.pg-master-import .pg-template-gallery label > input {
+  align-self: center;
+}
+
+/* The bubble at the selection */
 .pg-bubble {
   position: absolute;
   z-index: 30;
   display: flex;
   align-items: center;
-  gap: var(--pg-space-4);
+  width: max-content;
   padding: var(--pg-space-4);
   white-space: nowrap;
-}
-.pg-bubble[hidden] {
-  display: none;
 }
 .pg-bubble-group {
   display: flex;
   align-items: center;
   gap: 2px;
 }
-.pg-bubble-group + .pg-bubble-group {
-  padding-left: var(--pg-space-4);
+.pg-bubble-group + .pg-bubble-group::before {
+  content: "";
+  height: 20px;
+  margin: 0 var(--pg-space-4);
   border-left: 1px solid var(--pg-border-control);
 }
-.ptica-editor input.pg-bubble-swatch {
-  width: var(--pg-size-control);
-  height: var(--pg-size-control);
-  padding: var(--pg-space-4);
+/* The format brush and そのほか close the bubble together. */
+.pg-bubble-group:not([hidden]):has(> [data-control="brush"]) + .pg-bubble-group::before {
+  height: 0;
+  margin: 0 1px;
   border: 0;
-  background: transparent;
 }
-:is(.pg-bubble-swatch-wrap, .pg-bubble-text-color):hover {
-  background-image: linear-gradient(var(--pg-hover), var(--pg-hover));
-}
-:is(.pg-bubble-swatch-wrap, .pg-bubble-text-color):has(input[aria-expanded="true"]) {
-  background-color: var(--pg-selected);
-}
-.ptica-editor input.pg-bubble-swatch::-webkit-color-swatch {
-  opacity: 0;
-}
-.ptica-editor input.pg-bubble-swatch::-moz-color-swatch {
-  opacity: 0;
-}
-.pg-bubble-swatch-wrap {
-  --pg-bubble-swatch-border: var(--pg-muted);
+.ptica-editor .pg-bubble-group > button {
   position: relative;
-  display: inline-grid;
-  place-items: center;
-  border-radius: var(--pg-radius-control);
+  padding: 0 6px;
 }
-.pg-bubble-swatch-preview {
+.ptica-editor .pg-bubble-group > button:has(.pg-bubble-text) {
+  padding: 0 var(--pg-space-8);
+}
+.ptica-editor .pg-bubble-group > button.pg-bubble-outlined {
+  border-color: var(--pg-border-control);
+}
+.pg-bubble-chevron {
+  width: 12px;
+  height: 12px;
+  color: var(--pg-muted);
+}
+/* A dash under the letter: the selection has it only in part. */
+.pg-bubble-group > button[aria-pressed="mixed"]::before {
+  content: "";
   position: absolute;
-  width: 20px;
-  height: 20px;
-  pointer-events: none;
-}
-.pg-bubble-none {
-  display: none;
-}
-.pg-bubble-swatch-wrap:has(.pg-bubble-swatch[data-empty]) .pg-bubble-none {
-  display: inline;
-}
-.pg-bubble-swatch-wrap:has(.pg-bubble-swatch[data-empty]) .pg-bubble-swatch-color {
-  display: none;
-}
-/* The mark of a value that differs between the selected cells, which has no color to show. */
-.pg-bubble-mixed {
-  display: none;
-  stroke: var(--pg-text);
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-.pg-bubble-swatch-wrap:has(.pg-bubble-swatch[data-mixed]) .pg-bubble-mixed {
-  display: inline;
-}
-.pg-bubble-swatch-wrap:has(.pg-bubble-swatch[data-mixed]) :is(.pg-bubble-swatch-color, .pg-bubble-none) {
-  display: none;
-}
-.pg-bubble-checker-light {
-  fill: var(--pg-bg);
-}
-.pg-bubble-checker-dark {
-  fill: var(--pg-border-control);
-}
-.pg-bubble-none-outline,
-.pg-bubble-swatch-edge {
-  stroke: var(--pg-bubble-swatch-border);
-}
-.pg-bubble-swatch-wrap:has(.pg-bubble-swatch:is([data-empty], [data-mixed])) .pg-bubble-swatch-edge {
-  display: none;
-}
-.pg-bubble-stroke .pg-bubble-none-outline {
-  stroke: var(--pg-text);
-}
-.pg-bubble-none-slash {
-  stroke: var(--pg-danger);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-}
-.ptica-editor .pg-bubble-button {
-  padding: 0 var(--pg-space-4);
-  gap: 0;
-}
-.pg-bubble .pg-number-control {
-  width: 64px;
-}
-.pg-bubble-text-color {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: var(--pg-size-control);
-  height: var(--pg-size-control);
-  border-radius: var(--pg-radius-control);
-  cursor: pointer;
-}
-.pg-bubble-text-color .pg-glyph {
-  margin-bottom: var(--pg-space-4);
-  font-weight: 600;
-}
-.ptica-editor .pg-bubble-text-color input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.pg-master-import .pg-template-gallery label > input {
-  align-self: center;
+  bottom: 3px;
+  width: 8px;
+  border-top: 2px solid;
 }
 .pg-bubble-color-bar {
   position: absolute;
-  left: 6px;
   right: 6px;
   bottom: 4px;
+  left: 6px;
   height: 4px;
   border: 1px solid var(--pg-muted);
+}
+.pg-bubble-group > button:has(.pg-bubble-color-bar) > .pg-glyph {
+  margin-bottom: var(--pg-space-4);
+  font-weight: 600;
+}
+.pg-bubble-color-bar[data-mixed] {
+  background: repeating-linear-gradient(90deg, var(--pg-text) 0 3px, transparent 0 6px);
+}
+/* The checks show through a paint that is not opaque. */
+.pg-bubble-swatch {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  overflow: hidden;
+  border: 1px solid var(--pg-muted);
+  border-radius: 4px;
+  background: repeating-conic-gradient(var(--pg-border-control) 0 25%, var(--pg-bg) 0 50%) 0 0 / 8px 8px;
+}
+.pg-bubble-swatch[data-none] {
+  background: linear-gradient(135deg, transparent calc(50% - 1px), var(--pg-danger) 0 calc(50% + 1px), transparent 0);
+}
+.pg-bubble-paint {
+  position: absolute;
+  inset: 0;
+}
+/* A line shows as a ring around a hole. */
+.pg-bubble-swatch[data-ring]::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px solid var(--pg-muted);
+  border-radius: 1px;
+  background: var(--pg-raised);
+}
+.pg-bubble-swatch[data-ring][data-none]::after {
+  background: none;
+}
+/* What a tooltip says, for a person who comes with the keyboard. */
+.pg-bubble-tip {
+  position: absolute;
+  top: calc(100% + var(--pg-space-4));
+  padding: 2px var(--pg-space-8);
+  font: var(--pg-font-label);
   pointer-events: none;
 }
-.pg-bubble-text-color[data-mixed] .pg-bubble-color-bar {
-  background: repeating-linear-gradient(90deg, var(--pg-text) 0 3px, transparent 0 6px);
+.pg-bubble[data-side="above"] > .pg-bubble-tip {
+  top: auto;
+  bottom: calc(100% + var(--pg-space-4));
 }
 .pg-popover {
   position: fixed;
@@ -1853,11 +1810,63 @@ input[data-color-alpha]::-moz-color-swatch {
   padding: 0;
   border: 0;
 }
-.pg-popover.pg-bubble-align:popover-open {
-  display: flex;
-  gap: var(--pg-space-8);
-  width: auto;
+.pg-bubble-popover:not([data-open]) {
+  display: none;
+}
+.pg-bubble-popover:not(:has(.pg-fields)) {
+  width: max-content;
   padding: var(--pg-space-4);
+}
+.pg-bubble-fields > .pg-segments {
+  align-self: start;
+}
+.pg-bubble-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pg-space-8);
+}
+.pg-bubble-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+}
+.ptica-editor .pg-bubble-list > button {
+  justify-content: flex-start;
+  flex: none;
+  gap: var(--pg-space-8);
+  white-space: nowrap;
+}
+/* The list clips what lies outside it. */
+.ptica-editor .pg-bubble-list > button:focus-visible {
+  outline-offset: -2px;
+}
+.pg-bubble-list > [role="option"] > svg {
+  flex: none;
+  width: 48px;
+  height: 18px;
+}
+.pg-bubble-list hr {
+  width: 100%;
+  margin: var(--pg-space-4) 0;
+  border: 0;
+  border-top: 1px solid var(--pg-border);
+}
+.pg-bubble-values {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+}
+.ptica-editor .pg-bubble-values > button {
+  padding: 0;
+}
+.pg-bubble-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.ptica-editor .pg-bubble-actions > button {
+  padding: 0;
 }
 .ptica-editor .pg-color-none {
   width: 100%;
@@ -2176,23 +2185,6 @@ input[data-color-alpha]::-moz-color-swatch {
   cursor: ew-resize;
   user-select: none;
   touch-action: none;
-}
-
-/* 書式バブルの表の操作 */
-.pg-popover.pg-bubble-menu:popover-open {
-  display: flex;
-  flex-direction: column;
-  padding: var(--pg-space-4);
-}
-.ptica-editor .pg-bubble-menu-item {
-  justify-content: flex-start;
-  white-space: nowrap;
-}
-.pg-bubble-menu hr {
-  width: 100%;
-  margin: var(--pg-space-4) 0;
-  border: 0;
-  border-top: 1px solid var(--pg-border);
 }
 
 /* 配色の見本（テーマ） */

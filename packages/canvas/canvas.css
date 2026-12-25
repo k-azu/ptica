@@ -160,7 +160,7 @@ body.vscode-reduce-motion .pg-theme {
   cursor: pointer;
   transition: background-color var(--pg-motion);
 }
-.pg-theme :is(button, summary, select):not(:where(.cx-slide *, .pg-overlay *)):hover:not(:disabled) {
+.pg-theme :is(button, summary, select):not(:where(.cx-slide *, .pg-overlay *)):hover:not(:disabled, [aria-disabled="true"]) {
   background-image: linear-gradient(var(--pg-hover), var(--pg-hover));
 }
 /* What is on, chosen or open looks the same everywhere: a tab, a toggle, an item of a list and the button of a menu. */
@@ -182,7 +182,7 @@ body.vscode-reduce-motion .pg-theme {
   border-color: var(--pg-border-control);
   background-color: var(--pg-field);
 }
-.pg-theme button:not(:where(.cx-slide *, .pg-overlay *)):disabled {
+.pg-theme button:not(:where(.cx-slide *, .pg-overlay *)):is(:disabled, [aria-disabled="true"]) {
   color: var(--pg-disabled);
   cursor: default;
 }
@@ -333,6 +333,20 @@ body.vscode-reduce-motion .pg-theme {
   overflow: hidden;
   pointer-events: none;
 }
+/* The position, size or angle that a drag gives, near the pointer. */
+.pg-drag-value {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: var(--pg-space-4) var(--pg-space-8);
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius-control);
+  background: var(--pg-raised);
+  color: var(--pg-text);
+  font: var(--pg-font-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .pg-canvas-space {
   flex-shrink: 0;
 }
@@ -342,17 +356,48 @@ body.vscode-reduce-motion .pg-theme {
   user-select: none;
   touch-action: none;
 }
-.pg-overlay {
+.pg-overlay,
+.pg-marks,
+.pg-pointed {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
-/* The frame of what is selected, with a halo on both sides that shows it on a shape of any color. */
+/* While the view moves, a press selects nothing. */
+.pg-stage[data-pan] .pg-pointed {
+  visibility: hidden;
+}
+/*
+ * The frame of what is selected, centered on its edge, with a halo on both sides that shows it on a shape of any color.
+ * --cx-handle-unit is one pixel of the screen on the zoomed slide. The marquee is not on the slide.
+ */
 .pg-selection {
+  --line: var(--cx-handle-unit, 1px);
   position: absolute;
-  outline: 2px solid var(--pg-accent);
-  outline-offset: 1px;
-  box-shadow: 0 0 0 4px var(--pg-mark-halo);
+  outline: calc(2 * var(--line)) solid var(--pg-accent);
+  outline-offset: calc(-1 * var(--line));
+  box-shadow:
+    0 0 0 calc(2 * var(--line)) var(--pg-mark-halo),
+    inset 0 0 0 calc(2 * var(--line)) var(--pg-mark-halo);
+}
+/* What a press would select, each of several elements that transform as one, and the group that the person is in. */
+.pg-selection[data-pointed],
+.pg-selection[data-part],
+.pg-selection[data-open-group] {
+  outline-width: var(--line);
+  outline-offset: 0;
+  box-shadow: 0 0 0 calc(2 * var(--line)) var(--pg-mark-halo);
+}
+.pg-selection[data-open-group] {
+  outline-style: dashed;
+}
+/* An adjustment handle that the arrow keys move. The mark shows the focus, since the area around it is not drawn. */
+.pg-overlay [data-handle]:focus-visible {
+  outline: none;
+}
+.pg-overlay [data-handle]:focus-visible > .cx-mark {
+  outline: calc(2 * var(--cx-handle-unit)) solid var(--pg-accent);
+  outline-offset: calc(2 * var(--cx-handle-unit));
 }
 .pg-canvas [contenteditable="true"] {
   user-select: text;

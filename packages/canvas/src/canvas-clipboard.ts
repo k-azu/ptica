@@ -6,10 +6,12 @@ import {
   createTextBody,
   createTextBox,
   createTextRun,
+  deleteElements,
   type Editor,
   type ImageAsset,
   pasteTableTsv,
   type SlideElement,
+  slideSpace,
   slideTheme,
   type TableElement,
 } from "@ptica/core/engine";
@@ -30,7 +32,7 @@ import {
 } from "./clipboard.ts";
 import { basicDocumentCodec, type CanvasDocumentCodec } from "./document-codec.ts";
 import { decodeElements, ELEMENT_CLIPBOARD, encodeElements } from "./element-clipboard.ts";
-import { editFailed, Refusal } from "./failure.ts";
+import { editFailed, Refusal, requireFreeChildren } from "./failure.ts";
 import { parseClipboardTable, pasteClipboardTable } from "./html-table-clipboard.ts";
 import { decodeSlides, encodeSlides, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } from "./slide-clipboard.ts";
 
@@ -176,20 +178,19 @@ export class CanvasClipboard {
       const text = this._copyElements(cut);
       this._elementClipboard = text;
       this._writeCopiedText(this._elementClipboardContent(text));
-      if (cut)
-        this._h.editStructure(() => this._h.model.elements.ids.map((elementId) => ({ type: "deleteElement", elementId })), {
-          label: "要素の切り取り",
-        });
+      if (cut) this._h.editStructure(() => deleteElements(this._h.editor.deck, this._h.model.elements.ids), { label: "要素の切り取り" });
     } catch (error) {
       this._h.showFailure(editFailed(cut ? "要素の切り取り" : "要素のコピー"), error);
     }
   }
   private _elementClipboardContent(internal: string) {
-    const slide = this._h.editor.deck.slides[this._h.model.slideIndex]!;
+    const ids = this._h.model.elements.ids,
+      { deck } = slideSpace(this._h.editor.deck, ids),
+      slide = deck.slides[this._h.model.slideIndex]!;
     return clipboardWithInternal(
       elementsClipboard(
-        slide.elements.filter((el) => this._h.model.elements.ids.includes(el.id)),
-        slideTheme(this._h.editor.deck, slide),
+        slide.elements.filter((el) => ids.includes(el.id)),
+        slideTheme(deck, slide),
       ),
       internal,
     );
@@ -248,6 +249,7 @@ export class CanvasClipboard {
     return id;
   }
   private _copyElements(cut: boolean): string {
+    if (cut) requireFreeChildren(this._h.editor.deck, this._h.model.elements.ids);
     const text = encodeElements(this._h.editor.deck, [...this._h.model.elements.ids], this._h.images, this.documentCodec);
     this._elementOrigins.set(this._h.editor, { text, slideId: this._slideId(), cut });
     return text;

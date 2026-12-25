@@ -3,6 +3,7 @@ import { type DescribedIssue, describeSlideIssues } from "@ptica/core";
 import {
   addConnector,
   align,
+  type CustomElement,
   type Deck,
   distribute,
   EMU_PER_POINT,
@@ -20,13 +21,13 @@ import {
   type SlideElement,
   setParagraphStyle,
   slideTheme,
-  type TableElement,
   type TextBody,
   type TextStylePatch,
   ungroupElements,
 } from "@ptica/core/app-api";
 import {
   changeListLevel,
+  inBoundGroup,
   isConnectionTarget,
   mixedTextKeys,
   resetMasterLayout,
@@ -34,14 +35,16 @@ import {
   selectionFormat,
   setSelectionFill,
   setTheme,
+  slideSpace,
   slideThemeOwner,
   themedDeck,
 } from "@ptica/core/engine";
 import { bulletProperties, type ParagraphProps } from "./bullet-properties.ts";
 import { type ColorPicker, markColorMixed } from "./color-picker.ts";
+import { controlPlaces, fieldKeys, placeOf } from "./control-places.ts";
 import type { EditorShell } from "./editor-shell.ts";
 import { elementInfoFields } from "./element-info.ts";
-import type { EditorUiContext, EditorUiExtension } from "./extensions.ts";
+import type { EditorUiBubbleControl, EditorUiContext, EditorUiElementScope, EditorUiExtension } from "./extensions.ts";
 import type { ShowFailure } from "./failure.ts";
 import { fillKindChoice } from "./fill-kinds.ts";
 import type { GradientStopState } from "./gradient-fields.ts";
@@ -60,7 +63,6 @@ import { documentPageNumberingFields, slidePageNumberFields } from "./page-numbe
 import { decoratePropertyControls, propertyNumber } from "./property-controls.ts";
 import type { ApplyEdit } from "./property-edit.ts";
 import { fieldProblem, keepsPanel, PropertyFields, showFieldProblem } from "./property-fields.ts";
-import type { BubbleAction, TableCellControls } from "./selection-bubble.ts";
 import {
   DEFAULT_BACKGROUND,
   DEFAULT_SHAPE_FILL,
@@ -70,11 +72,12 @@ import {
   frameProperties,
   lineEdit,
   lineFields,
+  mixedLine,
   styleProperties,
 } from "./shape-properties.ts";
 import { issueOptions, issueWords, type SlideCheck, selectableId } from "./slide-check.ts";
 import type { StandardEditorOptions } from "./standard-editor.ts";
-import { TableBorderPen, tableActions, tableCellControls, tablePropertyFields, tableStyleFields } from "./table-properties.ts";
+import { TableBorderPen, tablePropertyFields, tableStyleFields } from "./table-properties.ts";
 import { textProperties } from "./text-properties.ts";
 import { themeProperties } from "./theme-properties.ts";
 import { EMU_PER_CM } from "./units.ts";
@@ -107,10 +110,8 @@ interface FormatPanelHost {
   fonts(): StandardEditorOptions["fonts"];
   readonly shell: EditorShell;
   readonly check: SlideCheck;
-  bubble(): HTMLElement;
   colorPicker(): ColorPicker;
   propertyEditing(): boolean;
-  renderBubble(): void;
   openLayoutChange(): void;
   /** Edits the masters and layouts of the document. */
   openMasters(): void;
@@ -140,43 +141,6 @@ interface ElementPanel<T extends SlideElement> {
 type ElementPanels = {
   [K in Exclude<SlideElement["type"], "custom">]: ElementPanel<Extract<SlideElement, { type: K }>>;
 };
-
-/**
- * The key of each field of root, unique in root. A field is a control that its code marks with data-field-key, as
- * PropertyFields does, and its key is that code key, numbered from the second time root repeats it, as for the text of
- * each SmartArt item. The key does not depend on the wording, so two fields with the same label, such as those of two
- * chart series with the same name, stay apart.
- */
-function fieldKeys(root: HTMLElement): Map<Element, string> {
-  const seen = new Map<string, number>();
-  const keys = new Map<Element, string>();
-  for (const field of root.querySelectorAll<HTMLElement>("[data-field-key]")) {
-    const key = field.dataset.fieldKey!;
-    const count = seen.get(key) ?? 0;
-    seen.set(key, count + 1);
-    keys.set(field, count ? `${key}\n${count}` : key);
-  }
-  return keys;
-}
-
-/**
- * Each control of root by a place that a redraw keeps: the key of the last field at or before the control, and how many
- * controls after that field it comes. A field is at its own place. A control that stands in for a field, such as the
- * buttons that iconSegments puts after its select, or the buttons of a section, follows the field before it.
- */
-function controlPlaces(root: HTMLElement): Map<string, HTMLElement> {
-  const keys = fieldKeys(root);
-  const places = new Map<string, HTMLElement>();
-  let field = "";
-  let count = 0;
-  for (const control of root.querySelectorAll<HTMLElement>("input, select, textarea, button, summary, [tabindex]")) {
-    const key = keys.get(control);
-    if (key === undefined) count++;
-    else [field, count] = [key, 0];
-    places.set(`${field}\t${count}`, control);
-  }
-  return places;
-}
 
 /** The fields that say why their value cannot be taken, by their places, with what the person typed. */
 function wrongFields(root: HTMLElement): [string, string][] {
@@ -298,7 +262,7 @@ export class FormatPanel {
   #notes: { slideId: string; field: HTMLTextAreaElement } | undefined;
   /** The field whose value the person is typing and has not applied, and whether the panel owes a redraw since. */
   #typing: { field: HTMLElement; redraw: boolean } | undefined;
-  /** The panel owes a redraw that a drag or the open color picker held back. */
+  /** The panel owes a redraw that a drag held back. */
   #redrawAfterDrag = false;
   private _propertyContext = "";
   private _alignToSlide = false;
@@ -306,9 +270,10 @@ export class FormatPanel {
   private _openDetails = new Set<string>();
   private _gradientStop: GradientStopState = { index: 0 };
   /** The line that the table border buttons draw, shared by the panel and the bubble. */
-  private _borderPen = new TableBorderPen();
+  readonly borderPen = new TableBorderPen();
   /** 入力欄の変更で書式欄を作り直し、操作していた欄へフォーカスと入力中の値を戻す。 */
-  watchChanges(container: HTMLElement): void {
+  watchChanges(): void {
+    const container = this.element;
     container.addEventListener("input", (event) => {
       const field = event.target as HTMLInputElement;
       if (field.hasAttribute("aria-invalid") && !fieldProblem(field)) showFieldProblem(field, undefined);
@@ -377,11 +342,9 @@ export class FormatPanel {
           const keepEditing =
             this._textMode() !== null &&
             pointer &&
+            !this._host.colorPicker().target &&
             !(active instanceof this._doc.defaultView!.HTMLInputElement && active.type !== "checkbox");
-          const place =
-            container.contains(active) && !keepEditing
-              ? [...controlPlaces(container)].find(([, control]) => control === active)?.[0]
-              : undefined;
+          const place = keepEditing ? undefined : placeOf(container, active);
           const input = active instanceof this._doc.defaultView!.HTMLInputElement ? active : null;
           const selection = input ? [input.selectionStart, input.selectionEnd] : undefined;
           this.#fieldChange = undefined;
@@ -400,11 +363,7 @@ export class FormatPanel {
         });
         this.#fieldChange = {
           frame,
-          focus:
-            focused instanceof this._doc.defaultView!.HTMLElement &&
-            (this.element.contains(focused) || this._host.bubble()?.contains(focused))
-              ? focused
-              : undefined,
+          focus: focused instanceof this._doc.defaultView!.HTMLElement && this.element.contains(focused) ? focused : undefined,
         };
       },
       true,
@@ -464,12 +423,12 @@ export class FormatPanel {
       ] as const)
         button(icon, label, (deck) => distribute(deck, [...this.canvas.state.selection], axis), "等間隔配置");
     fields.parent.append(row);
+    const chosen = this.canvas.state.selection.map((id) => locateElement(this.canvas.editor.drawingDeck(), id));
     if (
-      this.canvas.state.selection.length === 2 &&
-      this.canvas.state.selection.every((id) => {
-        const found = locateElement(this.canvas.editor.drawingDeck(), id);
-        return found && found.parentId === null && isConnectionTarget(found.element);
-      })
+      chosen.length === 2 &&
+      chosen[0]?.parentId === chosen[1]?.parentId &&
+      !inBoundGroup(this.canvas.editor.deck, this.canvas.state.selection) &&
+      chosen.every((found) => found && isConnectionTarget(found.element))
     )
       for (const [routing, label] of [
         ["straight", "図形を矢印で接続"],
@@ -555,12 +514,7 @@ export class FormatPanel {
                   table: "表",
                   group: "グループ",
                   // 独自要素は、UI拡張の名前（例: Vega-Liteのグラフ）で示す。
-                  custom:
-                    selected.type === "custom"
-                      ? (this._host.uiExtensions.find(
-                          (extension) => extension.id === selected.extension && extension.customElement?.version === selected.dataVersion,
-                        )?.label ?? "独自要素")
-                      : "独自要素",
+                  custom: (selected.type === "custom" && this._customExtension(selected)?.label) || "独自要素",
                 }[selected.type])
               : "要素",
       });
@@ -571,10 +525,10 @@ export class FormatPanel {
   /**
    * Why the panel must not redraw now, if it must not:
    * - typing: text is being edited. The panel redraws 150 ms after the last change, with immediate.
-   * - drag: a control of the panel is being dragged, or the color picker is open. Their end redraws it.
+   * - drag: a control of the panel or the opacity of the color picker is being dragged. The end of the drag redraws it.
    * - notes: the notes are being written. The redraw is dropped, so that it does not break the input.
    * - field-change: a field changed. The frame that the change reserved redraws the panel.
-   * - focus: an immediate redraw while the focus is in the panel or the bubble. The redraw is dropped.
+   * - focus: an immediate redraw while the focus is in the panel. The redraw is dropped.
    */
   #blocked(immediate: boolean): "typing" | "drag" | "notes" | "field-change" | "focus" | undefined {
     if (this._textMode() && !immediate) return "typing";
@@ -582,11 +536,11 @@ export class FormatPanel {
     if (this._writingNotes) return "notes";
     if (this.#fieldChange) return "field-change";
     const focused = this._doc.activeElement;
-    if (immediate && (this.element.contains(focused) || this._host.bubble()?.contains(focused))) return "focus";
+    if (immediate && this.element.contains(focused)) return "focus";
     return undefined;
   }
 
-  /** The person let go of a control of the panel, or the color picker closed. */
+  /** The person let go of a control of the panel or of the opacity. */
   propertyEditEnded(): void {
     if (this.#redrawAfterDrag) this.renderPanels();
   }
@@ -624,10 +578,12 @@ export class FormatPanel {
     }
     const scroll = sameContext ? this._shell.design.scrollTop : 0;
     const wrong = sameContext ? wrongFields(this.element) : [];
+    const picker = this._host.colorPicker();
+    const coloring = picker.target && this.element.contains(picker.target);
+    const colored = sameContext ? placeOf(this.element, picker.target) : undefined;
     this._propertyContext = context;
     if (!sameContext) this._gradientStop.index = 0;
     try {
-      this._host.colorPicker().close();
       const editing = this._textMode();
       if (editing) {
         try {
@@ -675,7 +631,10 @@ export class FormatPanel {
         field.value = value;
         showFieldProblem(field, fieldProblem(field));
       }
-      this._host.renderBubble();
+      if (coloring) {
+        const next = colored === undefined ? undefined : controlPlaces(this.element).get(colored);
+        picker.follow(next instanceof this._doc.defaultView!.HTMLInputElement && next.type === "color" ? next : undefined);
+      }
       // The details start closed, and only the user opens or closes them, so the panel opens those the user left open.
       for (const [details, key] of detailsKeys(this.element)) if (this._openDetails.has(key)) details.open = true;
       this._shell.design.scrollTop = scroll;
@@ -797,6 +756,37 @@ export class FormatPanel {
   }
 
   /** 要素の範囲: スタイル・テキスト・配置（グラフはデータも）のタブ。 */
+  /** How an extension shows an element whose parent decides part of it, such as an item of a SmartArt group. */
+  private _extensionScope(element: SlideElement, owner: SlideElement | undefined): EditorUiElementScope | undefined {
+    for (const extension of this._host.uiExtensions) {
+      const scope = this._safeExtension(() => extension.elementScope?.(element, owner), undefined);
+      if (scope) return scope;
+    }
+    return undefined;
+  }
+  /** The extension that edits a custom element. Another version of its data has none. */
+  private _customExtension({ extension: id, dataVersion }: CustomElement): EditorUiExtension | undefined {
+    return this._host.uiExtensions.find((extension) => extension.id === id && extension.customElement?.version === dataVersion);
+  }
+
+  /** The controls that an extension declares for the bubble of an element, or undefined when it is of no extension. */
+  bubbleControls(element: SlideElement): readonly EditorUiBubbleControl[] | undefined {
+    // An extension with a custom element of its own reads the data of that element.
+    const custom = element.type === "custom" ? this._customExtension(element) : undefined;
+    for (const extension of this._host.uiExtensions) {
+      if (custom ? extension !== custom : element.type === "custom" || extension.customElement) continue;
+      const controls = this._safeExtension(() => extension.bubble?.(element, this._uiContext()), undefined);
+      if (controls) return controls;
+    }
+    return undefined;
+  }
+  /** Whether the element has a format of its own, and does not take it from its parent. */
+  styled(element: SlideElement): boolean {
+    const deck = this.canvas.editor.drawingDeck();
+    const { parentId } = locateElement(deck, element.id) ?? {};
+    return !this._extensionScope(element, parentId ? locateElement(deck, parentId)?.element : undefined)?.hideStyle;
+  }
+
   private _renderElementScope(parent: HTMLElement): void {
     const deck = this.canvas.editor.drawingDeck();
     const single = this.canvas.state.selection.length === 1;
@@ -805,10 +795,7 @@ export class FormatPanel {
     const owner = location?.parentId ? locateElement(deck, location.parentId)?.element : undefined;
     const extensions = this._host.uiExtensions;
     const ui = this._uiContext();
-    // Extensions can customize scope headers and visible tabs based on element and owner (e.g. SmartArt items).
-    const scope = el
-      ? extensions.map((extension) => this._safeExtension(() => extension.elementScope?.(el, owner), undefined)).find((found) => !!found)
-      : undefined;
+    const scope = el && this._extensionScope(el, owner);
     if (scope?.header) this._safeExtension(() => scope.header!(parent, ui), undefined);
     const elements = this.canvas.state.selection.map((id) => locateElement(deck, id)?.element).filter((e) => !!e);
     const hasText = this.canvas.text.targets().length > 0;
@@ -834,10 +821,7 @@ export class FormatPanel {
     ];
     const commonStyle = !el && elements.every((e) => e.type === "shape" || e.type === "image");
     // Custom elements render into the tabs declared by their UI extension (defaulting to the style tab).
-    const extension =
-      el?.type === "custom"
-        ? extensions.find((extension) => extension.id === el.extension && extension.customElement?.version === el.dataVersion)
-        : undefined;
+    const extension = el?.type === "custom" ? this._customExtension(el) : undefined;
     const extensionTabs: readonly InspectorTab[] =
       el?.type === "custom"
         ? extension?.customElement?.tabs?.length
@@ -867,11 +851,7 @@ export class FormatPanel {
         panel?.style?.(panels.style, el);
       } else this._renderCommonStyle(panels.style);
     }
-    if (panels.text)
-      this._renderTextProperties(
-        panels.text,
-        single ? undefined : mixedTextKeys(this.canvas.editor.drawingDeck(), this.canvas.text.targets()),
-      );
+    if (panels.text) this._renderTextProperties(panels.text, mixedTextKeys(this.canvas.editor.drawingDeck(), this.canvas.text.targets()));
     if (panels.text && el) {
       panel?.text?.(panels.text, el);
       for (const { tab, render } of extensionSections)
@@ -888,8 +868,9 @@ export class FormatPanel {
 
   /** 明示的なパネル移動では、描き直しの後も移動先からキーボード操作を続けられるようにする。 */
   selectElementTab(id: string, tab: string): void {
-    this._inspectorTab = tab;
     this.canvas.select([id]);
+    // The panel of an element that was selected already does not redraw.
+    this.showInspectorTab(tab);
     this._doc.defaultView!.requestAnimationFrame(() => {
       if (
         !this.element.isConnected ||
@@ -945,7 +926,7 @@ export class FormatPanel {
         },
       },
       table: {
-        style: (parent, el) => tableStyleFields(parent, this.canvas, el, this._borderPen),
+        style: (parent, el) => tableStyleFields(parent, this.canvas, el, this.borderPen),
         arrange: (parent, el) => tablePropertyFields(parent, this.canvas, el, this._options.selectionBubble !== false),
       },
       group: {},
@@ -992,11 +973,10 @@ export class FormatPanel {
           ? (elements.flatMap((el) => ("line" in el && el.line.kind === "solid" ? [el.line] : []))[0] ?? line.value)
           : line.value;
       const value = lineFields(section, shown, deck, false, {
+        mixed: mixedLine(elements),
         fold: "種類",
         set: (edit) => this._edit(lineEdit(ids, edit), "線の変更"),
       });
-      const input = section.fields.get("line") as HTMLInputElement | undefined;
-      if (line.mixed && input) markColorMixed(input);
       section.onChange((event) => this._edit(lineEdit(ids, value(event)), "線の変更"));
     }
   }
@@ -1135,7 +1115,19 @@ export class FormatPanel {
 
   private _renderArrange(parent: HTMLElement, el: SlideElement | undefined, panel?: ElementPanel<SlideElement>): void {
     this._renderArrangeFields(parent);
-    if (el) frameProperties(parent, el, this._edit);
+    if (el) {
+      // Show and change where the element is on the slide, also when a group around it is turned.
+      const placed = (deck: Deck) => slideSpace(deck, [el.id]);
+      frameProperties(parent, locateElement(placed(this.canvas.editor.drawingDeck()).deck, el.id)!.element, (run, ...rest) =>
+        this._edit(
+          (deck) => {
+            const space = placed(deck);
+            return space.operations(run(space.deck));
+          },
+          ...rest,
+        ),
+      );
+    }
     if (el) panel?.arrange?.(parent, el);
     const order = new PropertyFields(parent, "重なりとグループ");
     const row = this._el("div", "pg-icon-row");
@@ -1151,20 +1143,11 @@ export class FormatPanel {
     };
     button("bringFront", "最前面へ", (deck) => reorderElements(deck, [...this.canvas.state.selection], "front"));
     button("sendBack", "最背面へ", (deck) => reorderElements(deck, [...this.canvas.state.selection], "back"));
-    if (this.canvas.state.selection.length > 1)
+    const { selection } = this.canvas.state;
+    const parents = new Set(selection.map((id) => locateElement(this.canvas.editor.deck, id)?.parentId));
+    if (selection.length > 1 && parents.size === 1 && !inBoundGroup(this.canvas.editor.deck, selection))
       button("group", "グループ化", (deck) => groupElements(deck, [...this.canvas.state.selection], `group-${crypto.randomUUID()}`));
     if (el?.type === "group") button("ungroup", "グループ解除", (deck) => ungroupElements(deck, [...this.canvas.state.selection]));
-  }
-
-  /** 表の選択中のセルの列幅・行高。書式バブルを出さないホストでは、行と列の操作もここに並べる。 */
-  /** 表の構造の操作。書式バブル（表の操作）と、バブルを出さないときの書式パネルで共通に使う。 */
-  tableActions(table: TableElement): BubbleAction[] {
-    return tableActions(this.canvas, table);
-  }
-
-  /** Cell fill and borders for the format bubble. It shares the border pen with the panel. */
-  tableCellControls(table: TableElement): TableCellControls {
-    return tableCellControls(this.canvas, table, this._borderPen);
   }
 
   /** スライドの範囲: レイアウト・背景・このスライドの番号。原本編集では背景だけ。 */

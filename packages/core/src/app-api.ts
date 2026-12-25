@@ -52,7 +52,6 @@ export {
 } from "./font-catalog.ts";
 export * from "./format-copy.ts";
 export type { Rect } from "./geometry.ts";
-export * from "./group-resize.ts";
 export {
   type HeaderFooterInput,
   type HeaderFooterKind,
@@ -85,6 +84,7 @@ export * from "./quality.ts";
 export type { Conflict } from "./rebase.ts";
 export { addSection, deleteSection, moveSection, removeSection, renameSection } from "./sections.ts";
 export type { PaintEdit, TableBorderTarget, TextFormat } from "./selection-format.ts";
+export { resizeGroup } from "./selection-transform.ts";
 export * from "./shape-adjustments.ts";
 export { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";

@@ -81,17 +81,32 @@ interface ColorPickerOptions {
   mergeEdits?(key: string, run: () => void): void;
   /** What the colors are chosen for, such as the selected elements. The picker closes once it is something else. */
   subject?(): string;
+  /** Takes the focus from the picker when the person closes it, in place of what opened it. Returns whether it did. */
+  takeFocus?(opener: HTMLElement): boolean;
 }
 
-/** 既存のcolor入力に、共通のテーマ色・履歴・任意色の選択を接続する。 */
+/** The control that opens the picker for a field that does not show itself, and where the picker of a size goes. */
+interface ColorPickerOpener {
+  readonly control: HTMLElement;
+  place(size: { readonly width: number; readonly height: number }): { left: number; top: number };
+}
+
+/**
+ * Chooses a color for the color fields in root: from the theme, the last ones or any other, and its opacity. It stays open
+ * after a choice, until Escape or a press outside.
+ */
 export class ColorPicker {
   readonly #root: HTMLElement;
   readonly #theme: () => Theme;
   #panel: HTMLElement | undefined;
   #target: HTMLInputElement | undefined;
+  #opener: ColorPickerOpener | undefined;
   #choosing = false;
   #recent: Color[] = [];
-  #session: PropertyEditSession | undefined;
+  /** Holds the redraw of the panel back while the opacity is dragged. */
+  #dragging: PropertyEditSession | undefined;
+  /** Shows the parts of the picker that depend on the color of the field. */
+  #show: (() => void) | undefined;
   #subject: string | undefined;
   readonly #options: ColorPickerOptions;
   constructor(root: HTMLElement, theme: () => Theme, options: ColorPickerOptions = {}) {
@@ -120,6 +135,7 @@ export class ColorPicker {
     root.addEventListener("keydown", this.#key);
     root.addEventListener("input", this.#input, true);
     root.addEventListener("change", this.#input, true);
+    root.addEventListener(COLOR_DISPLAY_EVENT, this.#shown, true);
     root.ownerDocument.addEventListener("pointerdown", this.#outside, true);
     root.ownerDocument.addEventListener("scroll", this.#scroll, true);
     root.ownerDocument.defaultView?.addEventListener("resize", this.#scroll);
@@ -135,7 +151,8 @@ export class ColorPicker {
   #click = (event: MouseEvent): void => {
     if (!this.#isColor(event.target)) return;
     event.preventDefault();
-    this.open(event.target);
+    if (event.target === this.#target) this.close(true);
+    else this.open(event.target);
   };
   #key = (event: KeyboardEvent): void => {
     if (event.key === "Escape" && this.#panel) {
@@ -155,9 +172,16 @@ export class ColorPicker {
     delete event.target.dataset.empty;
     if (event.type === "change") this.#remember(color);
   };
-  #outside = (event: PointerEvent): void => {
-    if (event.target !== this.#target && !this.#panel?.contains(event.target as Node)) this.close();
+  #shown = (event: Event): void => {
+    if (event.target === this.#target) this.#show?.();
   };
+  #outside = (event: PointerEvent): void => {
+    if (!this.#control?.contains(event.target as Node) && !this.#panel?.contains(event.target as Node)) this.close();
+  };
+  /** What opened the picker, which gets the focus back. */
+  get #control(): HTMLElement | undefined {
+    return this.#opener?.control ?? this.#target;
+  }
   #scroll = (event: Event): void => {
     if (!(event.target instanceof this.#root.ownerDocument.defaultView!.Node) || !this.#panel?.contains(event.target)) this.#position();
   };
@@ -167,11 +191,12 @@ export class ColorPicker {
       this.close();
       return;
     }
-    const doc = this.#root.ownerDocument,
+    const view = this.#root.ownerDocument.defaultView!,
       bounds = this.#target.getBoundingClientRect(),
       box = this.#panel.getBoundingClientRect();
-    this.#panel.style.left = `${Math.max(8, Math.min(bounds.left, doc.defaultView!.innerWidth - box.width - 8))}px`;
-    this.#panel.style.top = `${Math.max(8, Math.min(bounds.bottom + 4, doc.defaultView!.innerHeight - box.height - 8))}px`;
+    const { left, top } = this.#opener?.place(box) ?? { left: bounds.left, top: bounds.bottom + 4 };
+    this.#panel.style.left = `${Math.max(8, Math.min(left, view.innerWidth - box.width - 8))}px`;
+    this.#panel.style.top = `${Math.max(8, Math.min(top, view.innerHeight - box.height - 8))}px`;
   }
   #remember(color: Color): void {
     this.#recent = [color, ...this.#recent.filter((c) => key(c) !== key(color))].slice(0, 12);
@@ -181,7 +206,26 @@ export class ColorPicker {
       /* 履歴の保存失敗で書式変更を妨げない。 */
     }
   }
-  open(target: HTMLInputElement): void {
+  /** The field that the picker is open for. */
+  get target(): HTMLInputElement | undefined {
+    return this.#target;
+  }
+  /** Goes on with the field that took the place of its own, as after the panel was drawn again, or closes without one. */
+  follow(target: HTMLInputElement | undefined): void {
+    if (!this.#panel || target === this.#target) return;
+    if (!target) {
+      this.close();
+      return;
+    }
+    this.#target = target;
+    this.#setExpanded(true);
+    this.#show?.();
+  }
+  #setExpanded(expanded: boolean): void {
+    this.#control?.setAttribute("aria-expanded", String(expanded));
+    if (expanded) this.#control?.setAttribute("aria-haspopup", "dialog");
+  }
+  open(target: HTMLInputElement, opener?: ColorPickerOpener): void {
     this.close();
     const doc = this.#root.ownerDocument,
       theme = this.#theme();
@@ -190,7 +234,8 @@ export class ColorPicker {
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", `${target.getAttribute("aria-label") ?? "色"}の選択`);
     panel.addEventListener("keydown", (event) => {
-      event.stopPropagation();
+      // Undo and the like go on to the editor.
+      if (!event.ctrlKey && !event.metaKey) event.stopPropagation();
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -206,22 +251,29 @@ export class ColorPicker {
       }
     });
     this.#target = target;
+    this.#opener = opener;
     this.#panel = panel;
     this.#subject = this.#options.subject?.();
-    const session = new PropertyEditSession(target);
-    this.#session = session;
-    target.setAttribute("aria-expanded", "true");
-    target.setAttribute("aria-haspopup", "dialog");
+    this.#setExpanded(true);
+    const shows: (() => void)[] = [];
+    this.#show = () => {
+      for (const show of shows) show();
+    };
+    /** The field, unless it is gone. Then the picker closes. */
+    const field = () => {
+      if (this.#target?.isConnected) return this.#target;
+      this.close();
+      return undefined;
+    };
     const choose = (color: Color) => {
-      if (!target.isConnected) {
-        this.close();
-        return;
-      }
+      const input = field();
+      if (!input) return;
       this.#remember(color);
-      selected.set(target, applyColorEdit(colorValue(target), { kind: "color", color }));
-      target.value = `#${hex(color, theme)}`;
-      delete target.dataset.empty;
-      this.#notify(target, { kind: "color", color });
+      selected.set(input, applyColorEdit(colorValue(input), { kind: "color", color }));
+      input.value = `#${hex(color, theme)}`;
+      delete input.dataset.empty;
+      this.#notify(input, { kind: "color", color });
+      this.#show?.();
     };
     // data-color-none を持つ入力では「色なし」も選べる。選んだ結果は data-empty で受け取る。
     if (target.dataset.colorNone) {
@@ -229,14 +281,13 @@ export class ColorPicker {
       none.type = "button";
       none.className = "pg-color-none";
       none.textContent = target.dataset.colorNone;
-      none.setAttribute("aria-pressed", String(target.dataset.empty === "true"));
+      shows.push(() => none.setAttribute("aria-pressed", String(this.#target?.dataset.empty === "true")));
       none.onclick = () => {
-        if (!target.isConnected) {
-          this.close();
-          return;
-        }
-        target.dataset.empty = "true";
-        this.#notify(target, { kind: "none" });
+        const input = field();
+        if (!input) return;
+        input.dataset.empty = "true";
+        this.#notify(input, { kind: "none" });
+        this.#show?.();
       };
       panel.append(none);
     }
@@ -285,16 +336,21 @@ export class ColorPicker {
     custom.addEventListener("change", () => choose({ kind: "rgb", value: custom.value.slice(1).toUpperCase() }));
     label.append(custom);
     panel.append(label);
-    if (target.dataset.colorAlpha !== undefined) panel.append(this.#alphaRow(target, session));
-    this.#root.append(panel);
+    if (target.dataset.colorAlpha !== undefined) {
+      const { row, show } = this.#alphaRow(field);
+      shows.push(show);
+      panel.append(row);
+    }
+    this.#show();
+    // Inside an open popover the picker lies above it, and a press in the picker is not one outside of the popover.
+    (target.closest("[popover]") ?? this.#root).append(panel);
     this.#position();
     panel.querySelector("button")?.focus({ preventScroll: true });
   }
-  /** 不透明度の欄。色の選択と違い、続けて調整できるよう変更してもパネルを閉じない。 */
-  #alphaRow(target: HTMLInputElement, session: PropertyEditSession): HTMLElement {
+  /** The fields of the opacity. Every change of it while the picker is open is one step of undo. */
+  #alphaRow(field: () => HTMLInputElement | undefined): { row: HTMLElement; show: () => void } {
     const doc = this.#root.ownerDocument,
-      view = doc.defaultView!,
-      percent = String(Number(target.dataset.colorAlpha) / 1000);
+      mergeKey = `opacity-${crypto.randomUUID()}`;
     const row = doc.createElement("div");
     row.className = "pg-color-alpha";
     const title = doc.createElement("span");
@@ -304,51 +360,43 @@ export class ColorPicker {
     range.min = "0";
     range.max = "100";
     range.step = "1";
-    range.value = percent;
     range.setAttribute("aria-label", "不透明度");
     const number = doc.createElement("input");
     number.type = "number";
     number.min = "0";
     number.max = "100";
     number.step = "any";
-    number.value = percent;
     number.setAttribute("aria-label", "不透明度(%)");
-    // 色なしのときは透かす色がない。色を選ぶと開き直して調整できる。
-    range.disabled = number.disabled = target.dataset.empty === "true";
     // The style sheet fills the track up to here.
     const fill = () => range.style.setProperty("--pg-range", `${range.value}%`);
-    fill();
+    const show = () => {
+      if (!this.#target || this.#dragging || doc.activeElement === number) return;
+      range.value = number.value = String(Number(this.#target.dataset.colorAlpha) / 1000);
+      // Without a color there is nothing to see through.
+      range.disabled = number.disabled = this.#target.dataset.empty === "true";
+      fill();
+    };
     const commit = (value: number) => {
       fill();
-      if (!target.isConnected) {
-        this.close();
-        return;
-      }
+      const target = field();
+      if (!target) return;
       const alpha = Math.round(value * 1000);
       selected.set(target, applyColorEdit(colorValue(target), { kind: "alpha", alpha }));
       showAlpha(target, alpha);
-      const notify = () => {
-        target.dispatchEvent(new view.CustomEvent("input", { bubbles: true, detail: { kind: "alpha", alpha } }));
-        target.dispatchEvent(new view.CustomEvent("change", { bubbles: true, detail: { kind: "alpha", alpha } }));
-      };
-      this.#choosing = true;
-      try {
-        session.update((key) => {
-          if (this.#options.mergeEdits) this.#options.mergeEdits(key, notify);
-          else notify();
-        });
-      } finally {
-        this.#choosing = false;
-      }
+      const notify = () => this.#notify(target, { kind: "alpha", alpha });
+      if (this.#options.mergeEdits) this.#options.mergeEdits(mergeKey, notify);
+      else notify();
     };
     range.addEventListener("input", () => {
       number.value = range.value;
+      if (this.#target) this.#dragging ??= new PropertyEditSession(this.#target);
       commit(Number(range.value));
     });
+    range.addEventListener("change", () => this.#endDrag());
     number.addEventListener("change", () => {
       const value = Number(number.value);
       if (!number.value.trim() || !Number.isFinite(value)) {
-        number.value = String(Number(target.dataset.colorAlpha) / 1000);
+        number.value = range.value;
         return;
       }
       const clamped = Math.max(0, Math.min(100, value));
@@ -356,11 +404,16 @@ export class ColorPicker {
       commit(clamped);
     });
     row.append(title, range, number);
-    return row;
+    return { row, show };
+  }
+  #endDrag(): void {
+    this.#dragging?.end();
+    this.#dragging = undefined;
   }
   #notify(target: HTMLInputElement, edit: PaintEdit): void {
-    const view = this.#root.ownerDocument.defaultView!;
-    this.close(true);
+    const doc = this.#root.ownerDocument,
+      view = doc.defaultView!,
+      active = doc.activeElement;
     this.#choosing = true;
     try {
       target.dispatchEvent(new view.CustomEvent("input", { bubbles: true, detail: edit }));
@@ -368,19 +421,21 @@ export class ColorPicker {
     } finally {
       this.#choosing = false;
     }
+    // Text that is edited takes the focus each time it is drawn.
+    if (this.#panel?.contains(active) && doc.activeElement !== active) (active as HTMLElement).focus({ preventScroll: true });
   }
   /** The view changed. The picker stays open through a change of the document, such as one that others made. */
   update(): void {
     if (this.#panel && this.#subject !== this.#options.subject?.()) this.close();
   }
   close(focus = false): void {
+    const control = this.#control;
     this.#panel?.remove();
-    this.#panel = undefined;
-    this.#target?.setAttribute("aria-expanded", "false");
-    if (focus && this.#target?.isConnected) this.#target.focus({ preventScroll: true });
-    this.#target = undefined;
-    this.#session?.end();
-    this.#session = undefined;
+    this.#panel = this.#show = undefined;
+    this.#setExpanded(false);
+    if (focus && control?.isConnected && !this.#options.takeFocus?.(control)) control.focus({ preventScroll: true });
+    this.#target = this.#opener = undefined;
+    this.#endDrag();
   }
   dispose(): void {
     this.close();
@@ -389,6 +444,7 @@ export class ColorPicker {
     this.#root.removeEventListener("keydown", this.#key);
     this.#root.removeEventListener("input", this.#input, true);
     this.#root.removeEventListener("change", this.#input, true);
+    this.#root.removeEventListener(COLOR_DISPLAY_EVENT, this.#shown, true);
     this.#root.ownerDocument.removeEventListener("pointerdown", this.#outside, true);
     this.#root.ownerDocument.removeEventListener("scroll", this.#scroll, true);
     this.#root.ownerDocument.defaultView?.removeEventListener("resize", this.#scroll);

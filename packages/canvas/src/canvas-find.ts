@@ -6,7 +6,7 @@ import { findTextHost } from "./canvas-text-host.ts";
 import { FindPanel } from "./find-panel.ts";
 
 /** 検索と置換の操作。 */
-export type CanvasFindApi = Pick<CanvasFind, "open" | "close" | "search" | "next" | "replaceCurrent" | "replaceAll">;
+export type CanvasFindApi = Pick<CanvasFind, "open" | "close" | "search" | "next" | "replaceCurrent" | "replaceAll" | "panel">;
 
 /** What find and replace use of the canvas. */
 type FindHost = Pick<
@@ -54,7 +54,7 @@ export class CanvasFind {
     );
   }
 
-  /** パネルの要素。標準の検索パネルを使わないときは配置しない。 */
+  /** The search box, hidden while it is closed. The canvas leaves it out of the page when the host has its own. */
   get panel(): HTMLElement {
     return this._panel.element;
   }
@@ -86,6 +86,7 @@ export class CanvasFind {
       body && from !== to ? extractText(body, from, to).map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "")).join("")) : [];
     this._h.exitMode("text");
     this._panel.open(replace, text.length === 1 ? text[0] : undefined);
+    this._h.notify({ kind: "layout" });
   }
 
   close(): void {
@@ -94,6 +95,7 @@ export class CanvasFind {
     this._find = { query: "", options: {}, matches: [], index: -1, source: null };
     this.layer.replaceChildren();
     this._h.slideElement.focus({ preventScroll: true });
+    this._h.notify({ kind: "layout" });
   }
 
   search(query: string, options: FindOptions): void {

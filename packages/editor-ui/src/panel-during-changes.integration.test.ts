@@ -340,13 +340,12 @@ it("adds a row beside the selected cell where that cell is by now", () => {
   const table = createTable("a", box, 2, 2);
   open([table]);
   ui.canvas.selectCells({ tableId: "a", anchor: table.cells[2]!.id, focus: table.cells[2]!.id });
-  const width = field("列幅(cm)");
-  width.focus();
-  width.dispatchEvent(new Event("input", { bubbles: true }));
+  root.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="行と列"]')!.click();
   const { frame: size, cells, rows } = cell()!;
   const kept = cells.filter((one) => one.row === 1).map((one) => ({ ...one, row: 0 }));
   agent.edit(setA({ rows: rows.slice(1), cells: kept, frame: { ...size, cy: rows[1]!.height } }));
-  root.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="行を前に追加"]')!.click();
+  const items = root.querySelectorAll<HTMLButtonElement>('.pg-bubble-popover [role="menuitem"]');
+  [...items].find((item) => item.textContent === "行を前に追加")!.click();
   expect(cell()!.rows).toHaveLength(2);
   expect(cell()!.cells.find((one) => one.id === kept[0]!.id)).toMatchObject({ row: 1 });
 });

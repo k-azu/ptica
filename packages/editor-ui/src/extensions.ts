@@ -68,6 +68,29 @@ export interface EditorUiCustomElement {
 }
 
 /**
+ * A control in the bubble beside a selected element. It runs something, or opens a list of options. The editor asks for the
+ * controls again after each change, and keeps the button of an ID while its text or its options change.
+ */
+export interface EditorUiBubbleControl {
+  /** Unique among the controls that the extension declares for the element. */
+  id: string;
+  /** Names the control. */
+  label: string;
+  icon?: IconName;
+  /** What the button shows in place of the label, such as the option that holds. */
+  text?: string;
+  /** Why the control cannot be used now, in the words of the person. */
+  reason?: string;
+  run?(): void;
+  options?: {
+    value: string;
+    /** The value and the name of each option. */
+    items: readonly (readonly [string, string])[];
+    choose(value: string): void;
+  };
+}
+
+/**
  * A part of the standard UI. An extension's ./ui entry carries its parts in its bundle for createEditorSdk, and the
  * parts edit the document only through the canvas.
  */
@@ -82,6 +105,12 @@ export interface EditorUiExtension {
   elementTabs?: readonly EditorUiElementTab[];
   /** Change how the format panel shows an element by its parent, or undefined when the extension does not. */
   elementScope?(element: SlideElement, parent: SlideElement | undefined): EditorUiElementScope | undefined;
+  /**
+   * The controls that come first in the bubble beside an element of the extension: one to three, the most used first. With
+   * customElement, the editor asks for those elements alone. Without it, it asks for every basic element: return undefined
+   * for one that is not of the extension.
+   */
+  bubble?(element: SlideElement, ui: EditorUiContext): readonly EditorUiBubbleControl[] | undefined;
   /** The name of an element in the scope bar, such as SmartArt, or undefined. A custom element uses label. */
   elementLabel?(element: SlideElement): string | undefined;
   /** Items of the shape menu, such as a drawing tool or a diagram to insert. */

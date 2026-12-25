@@ -1,6 +1,14 @@
-export { type DragLabels, DragSession } from "./drag.ts";
+export { type DragKeys, type DragLabels, type DragPreview, DragSession, type DragValue } from "./drag.ts";
 export { type CropEdge, formatHandle, type HandleId, parseHandle } from "./handle-id.ts";
-export { createHandles, type HandleLabels, type TransformHandle } from "./handles.ts";
+export {
+  createHandles,
+  createSelectionHandles,
+  fitHandles,
+  frameTransform,
+  HANDLE_UNIT,
+  type HandleLabels,
+  type TransformHandle,
+} from "./handles.ts";
 export { MARKS } from "./marks.ts";
-export { tableSelectionRange } from "./selection.ts";
+export { neighborCell, tableSelectionRange } from "./selection.ts";
 export type { ShapeAdjustments } from "./shape-adjustments.ts";

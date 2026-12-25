@@ -87,7 +87,9 @@ describe("Playground", () => {
     pointer("pointerdown", node("a"), 0, 0, { shiftKey: true });
     pointer("pointerup", node("a"), 0, 0, { shiftKey: true });
     expect(pg.canvas.state.selection).toEqual(["g", "a"]);
-    expect(root.querySelectorAll(".pg-selection")).toHaveLength(2);
+    // A thin line around each, and one frame around both.
+    expect(root.querySelectorAll(".pg-selection[data-part]")).toHaveLength(2);
+    expect(root.querySelectorAll(".pg-selection:not([data-part])")).toHaveLength(1);
     pointer("pointerdown", root.querySelector(".pg-canvas .cx-slide")!, 0, 0);
     expect(pg.canvas.state.selection).toEqual([]);
   });
@@ -131,7 +133,7 @@ describe("Playground", () => {
     pointer("pointermove", node("a"), 40, 30, { altKey: true });
     expect(node("a").style.left).toBe("0px");
     expect(node("a").style.translate).toBe("30px 20px");
-    expect(root.querySelector<HTMLElement>('.pg-selection[data-element-id="a"]')!.style.translate).toBe("30px 20px");
+    expect(root.querySelector<HTMLElement>(".pg-marks")!.style.translate).toBe("30px 20px");
     pointer("pointerup", node("a"), 40, 30, { altKey: true });
     expect(node("a").style.left).toBe("30px");
     expect(node("a").style.translate).toBe("");
@@ -242,17 +244,34 @@ describe("links", () => {
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
     const run = withLink("https://example.com/");
     pointer("pointerdown", run, 0, 0, { ctrlKey: true });
+    pointer("pointerup", run, 1, 0, { ctrlKey: true });
     expect(open).toHaveBeenCalledWith("https://example.com/", "_blank", "noopener,noreferrer");
     expect(pg.canvas.state.selection).toEqual([]);
     pointer("pointerdown", run, 0, 0);
+    pointer("pointerup", run, 0, 0);
     expect(pg.canvas.state.selection).toEqual(["t"]);
     expect(open).toHaveBeenCalledTimes(1);
     open.mockRestore();
   });
 
+  it("copies the text box, and opens nothing, when a drag with Ctrl starts on a link", () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const run = withLink("https://example.com/");
+    pointer("pointerdown", run, 0, 0, { ctrlKey: true });
+    for (const at of [30, 60]) pointer("pointermove", run, at, 0, { ctrlKey: true, altKey: true });
+    pointer("pointerup", run, 60, 0, { ctrlKey: true, altKey: true });
+    expect(open).not.toHaveBeenCalled();
+    const elements = pg.canvas.editor.deck.slides[0]!.elements;
+    expect(elements.map((element) => element.frame.x)).toEqual([0, 60 * PX]);
+    expect(pg.canvas.state.selection).toEqual([elements[1]!.id]);
+    open.mockRestore();
+  });
+
   it("does not open links with unsafe schemes", () => {
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    pointer("pointerdown", withLink("javascript:alert(1)"), 0, 0, { ctrlKey: true });
+    const run = withLink("javascript:alert(1)");
+    pointer("pointerdown", run, 0, 0, { ctrlKey: true });
+    pointer("pointerup", run, 0, 0, { ctrlKey: true });
     expect(open).not.toHaveBeenCalled();
     expect(pg.notice?.kind).toBe("error");
     open.mockRestore();

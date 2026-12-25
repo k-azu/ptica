@@ -85,10 +85,15 @@ const paths = {
   rowBelow: "M3 4h18v9H3zM3 8.5h18M12 15v6M9 18h6",
   columnLeft: "M11 3h9v18h-9zM15.5 3v18M3 12h6M6 9v6",
   columnRight: "M4 3h9v18H4zM8.5 3v18M15 12h6M18 9v6",
+  replace: "M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4",
+  crop: "M7 2v15h15M2 7h15v15",
+  bullets: "M9 6h11M9 12h11M9 18h11M4.5 5.6v.8M4.5 11.6v.8M4.5 17.6v.8",
+  more: "M5 11.5v1M12 11.5v1M19 11.5v1",
   deleteRow: "M3 8h18v8H3zM9 10l6 4M15 10l-6 4",
   deleteColumn: "M8 3h8v18H8zM10 9l4 6M14 9l-4 6",
 } as const;
 export type PropertyIconName = keyof typeof paths;
+export const isPropertyIcon = (name: string): name is PropertyIconName => name in paths;
 
 /** A line icon in the current color, size px square. Assistive technology skips it, so its control carries the name. */
 export function strokeIcon(doc: Document, d: string, size: number): SVGSVGElement {
@@ -297,40 +302,6 @@ function scrubbable(handle: HTMLElement, input: HTMLInputElement): void {
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", end);
     handle.addEventListener("pointercancel", end);
-  });
-}
-
-/** 共通の小さなポップオーバー。ボタンの下（入らなければ上）に出す。 */
-export function attachPopover(trigger: HTMLButtonElement, panel: HTMLElement, onOpen?: () => void): void {
-  const doc = trigger.ownerDocument;
-  panel.setAttribute("popover", "auto");
-  panel.classList.add("pg-popover");
-  panel.id ||= `pg-popover-${crypto.randomUUID()}`;
-  trigger.setAttribute("aria-haspopup", "dialog");
-  trigger.setAttribute("aria-expanded", "false");
-  trigger.setAttribute("aria-controls", panel.id);
-  trigger.addEventListener("click", () => {
-    if (panel.matches(":popover-open")) {
-      panel.hidePopover();
-      return;
-    }
-    onOpen?.();
-    panel.showPopover();
-    const bounds = trigger.getBoundingClientRect(),
-      rect = panel.getBoundingClientRect(),
-      win = doc.defaultView!;
-    const below = bounds.bottom + 6 + rect.height <= win.innerHeight - 8;
-    panel.style.left = `${Math.max(8, Math.min(bounds.left, win.innerWidth - rect.width - 8))}px`;
-    panel.style.top = `${below ? bounds.bottom + 6 : Math.max(8, bounds.top - 6 - rect.height)}px`;
-    panel.querySelector<HTMLElement>("input,select,button")?.focus({ preventScroll: true });
-  });
-  panel.addEventListener("toggle", () => trigger.setAttribute("aria-expanded", String(panel.matches(":popover-open"))));
-  panel.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
-    event.preventDefault();
-    event.stopPropagation();
-    panel.hidePopover();
-    trigger.focus({ preventScroll: true });
   });
 }
 

@@ -1,6 +1,7 @@
+import { normalizeAngle } from "@ptica/drawingml";
 import type { Frame, SlideElement } from "./drawing-view.ts";
 
-export { normalizeAngle } from "@ptica/drawingml";
+export { normalizeAngle };
 
 /** 回転を含まない、軸に平行な矩形。 */
 export interface Rect {
@@ -61,6 +62,23 @@ export function localRectFrame(f: Frame, r: Rect): Frame {
   return { ...f, x: Math.round(center.x - r.cx / 2), y: Math.round(center.y - r.cy / 2), cx: r.cx, cy: r.cy };
 }
 
+/**
+ * Places the frame of a group's child in the coordinates around the group, flipped and rotated as it looks there. The
+ * children of a group use the coordinates around the group from before the group flips and rotates. Does not round.
+ */
+export function childFrameToParent(group: Frame, child: Frame): Frame {
+  const center = framePointToParent(group, { x: child.x - group.x + child.cx / 2, y: child.y - group.y + child.cy / 2 });
+  return {
+    x: center.x - child.cx / 2,
+    y: center.y - child.cy / 2,
+    cx: child.cx,
+    cy: child.cy,
+    rot: normalizeAngle(group.rot + (group.flipH !== group.flipV ? -child.rot : child.rot)),
+    flipH: group.flipH !== child.flipH,
+    flipV: group.flipV !== child.flipV,
+  };
+}
+
 /** 回転・反転を適用する前の矩形（frame の位置と大きさ）。要素はこの矩形の中心を軸に回転する。 */
 export function localBounds(el: SlideElement): Rect {
   return { x: el.frame.x, y: el.frame.y, cx: el.frame.cx, cy: el.frame.cy };
@@ -82,9 +100,14 @@ export function childrenBounds(el: Extract<SlideElement, { type: "group" }>): Re
   return union(el.children.map(visualBounds));
 }
 
-/** グループの frame。 */
-export function groupFrame(el: Extract<SlideElement, { type: "group" }>): Frame {
-  return el.frame;
+/**
+ * The rectangle around what an element shows, turned like the element: its frame, or the box around the children of a
+ * group, which can move out of the frame of the group.
+ */
+export function contentFrame(el: SlideElement): Frame {
+  if (el.type !== "group") return el.frame;
+  const box = childrenBounds(el);
+  return localRectFrame(el.frame, { ...box, x: box.x - el.frame.x, y: box.y - el.frame.y });
 }
 
 function visualPoints(el: SlideElement): Point[] {

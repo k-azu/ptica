@@ -219,7 +219,7 @@ export class SlideListPanel {
       : this.canvas.state.slideIndex;
     // A document without slides has the menu too, to add the first one.
     if (this.canvas.editor.deck.slides[index]) this.canvas.selectSlide(index, { preserve: true });
-    this._menu.open(this._slideItems(index), event.clientX, event.clientY, thumbnail ?? this.element, "スライドの操作");
+    this._menu.open(this._slideItems(index), { x: event.clientX, y: event.clientY }, thumbnail ?? this.element, "スライドの操作");
   };
 
   handleKey(e: KeyboardEvent): boolean {
@@ -234,7 +234,7 @@ export class SlideListPanel {
       e.stopPropagation();
       const bounds = thumbnail.getBoundingClientRect();
       this.canvas.selectSlide(index, { preserve: true });
-      this._menu.open(this._slideItems(index), bounds.left + 16, bounds.top + 16, thumbnail, "スライドの操作");
+      this._menu.open(this._slideItems(index), { x: bounds.left + 16, y: bounds.top + 16 }, thumbnail, "スライドの操作");
       return true;
     }
     if (own === "add") {
@@ -698,8 +698,7 @@ export class SlideListPanel {
         { label: "すべて折りたたむ", run: () => collapse(true) },
         { label: "すべて展開", run: () => collapse(false) },
       ],
-      x,
-      y,
+      { x, y },
       focus,
       "セクションの操作",
     );

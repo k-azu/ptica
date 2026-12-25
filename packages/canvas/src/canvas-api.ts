@@ -201,8 +201,22 @@ export interface CanvasViewApi {
   renderOptions(): RenderOptions;
   /** The element on the screen that shows an element of the slide, to place host UI next to it. */
   elementAnchor(id: string): HTMLElement | null;
-  /** Where the move handle of the selection is on the screen. */
-  moveHandleRect(): DOMRect | undefined;
+  /** Where the selection is on the screen, for host UI that must not cover it. undefined while nothing is selected. */
+  selectionRects(): CanvasSelectionRects | undefined;
+}
+
+/** The selection in client coordinates: its frame, what it shows and the marks of its handles. */
+export interface CanvasSelectionRects {
+  readonly frame: DOMRect;
+  /** The frame together with the texts that run out of it, with the line of the caret in the text being edited. */
+  readonly shown: DOMRect;
+  /** Whether the selection can turn, also while it shows no rotate handle, as while an image is cropped. */
+  readonly turns: boolean;
+  readonly rotateHandle?: DOMRect;
+  /** The button under an empty text box that moves it. */
+  readonly moveHandle?: DOMRect;
+  /** The other handles. They can lie outside the frame, such as the one at the tip of a callout. */
+  readonly handles: readonly DOMRect[];
 }
 
 /** Space, in CSS px, that host UI covers at an edge of the canvas surface. */
@@ -315,7 +329,8 @@ export interface SlideCanvasOptions {
  *   change that ends it.
  * - text-selection: the selection in the text being edited changed.
  * - state: other state that a host may show changed, such as the format brush.
- * - layout: the zoom or the space around the slide changed, so the slide moved on the screen.
+ * - layout: the zoom or the space around the slide changed, so the slide moved on the screen, or the search box opened
+ *   or closed over it.
  * - replace: the canvas opened another document with setDocument. preserveView means that it kept the slide and the
  *   selection; imagesChanged means that image bytes changed. A view change follows.
  * - find-match: the find panel moved to a match. notes means that the match is in the speaker notes of the current

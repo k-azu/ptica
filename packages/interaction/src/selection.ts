@@ -28,3 +28,15 @@ export function tableSelectionRange(table: TableElement, anchorId: string, focus
   } while (expanded);
   return { row, column, rowSpan: bottom - row, columnSpan: right - column };
 }
+
+/**
+ * The cell next to a cell, counting merged cells as one: dx is 1 to the right, dy is 1 down, one of them 0. undefined at
+ * the edge of the table.
+ */
+export function neighborCell(table: TableElement, cellId: string, dx: number, dy: number): string | undefined {
+  const cell = table.cells.find((c) => c.id === cellId);
+  if (!cell) return undefined;
+  const row = dy > 0 ? cell.row + cell.rowSpan : cell.row + dy,
+    column = dx > 0 ? cell.column + cell.columnSpan : cell.column + dx;
+  return table.cells.find((c) => row >= c.row && row < c.row + c.rowSpan && column >= c.column && column < c.column + c.columnSpan)?.id;
+}

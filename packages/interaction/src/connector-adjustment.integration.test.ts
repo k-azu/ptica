@@ -16,6 +16,7 @@ import { type DragLabels, type DragOptions, DragSession } from "./drag.ts";
 
 const dragLabels: DragLabels = {
   move: "Move",
+  copy: "Copy",
   transform: "Transform",
   adjust: "Adjust the shape",
   detour: "Add a detour",
@@ -56,7 +57,7 @@ it.each([5000, 20000])("黄色いハンドルは他の辺へ画面6px以内で�
   expect(shape.frame.x + shapeAdjustmentHandles(shape)[0]!.x).toBe(target);
   expect(preview.guides).toContainEqual({ axis: "x", position: target });
   expect(lineEndpoints(shape)).toEqual(lineEndpoints(before.slides[0]!.elements[0] as ShapeElement));
-  const free = drag().preview(point, false)!.deck.slides[0]!.elements[0] as ShapeElement;
+  const free = drag().preview(point, { snap: false })!.deck.slides[0]!.elements[0] as ShapeElement;
   expect(free.frame.x + shapeAdjustmentHandles(free)[0]!.x).toBe(target + 5 * scale);
   expect(drag().commit(point)?.ok).toBe(true);
   const after = editor.deck;
@@ -215,7 +216,7 @@ it("向き変更後の横辺も図形の辺へ吸着し、Altで解除できる"
   const snapped = drag().preview({ x: 300, y: 254 })!;
   expect(connectorPathPoints(snapped.deck.slides[0]!.elements[0] as ShapeElement)[1]!.y).toBeCloseTo(2500000, 0);
   expect(snapped.guides).toContainEqual({ axis: "y", position: 2500000 });
-  const free = drag().preview({ x: 300, y: 254 }, false)!;
+  const free = drag().preview({ x: 300, y: 254 }, { snap: false })!;
   expect(connectorPathPoints(free.deck.slides[0]!.elements[0] as ShapeElement)[1]!.y).toBeCloseTo(2540000, 0);
 });
 it("反転・回転のある経路で操作を繰り返してもUndo/Redoが全文書を復元する", () => {
@@ -265,7 +266,7 @@ it.each(["vertical", "horizontal"])("%sに潰れた折れ線を引き出し、�
   const start = vertical ? { x: 100, y: 250 } : { x: 300, y: 100 };
   const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: { kind: "adjust", index: 0 }, start, emuPerPixel: 10000 });
   const point = { x: start.x + (vertical ? 60 : 0), y: start.y + (vertical ? 0 : 60) };
-  expect(drag.commit(point, false)?.ok).toBe(true);
+  expect(drag.commit(point, { snap: false })?.ok).toBe(true);
   const shape = editor.deck.slides[0]!.elements[0] as ShapeElement;
   expect(shape.connectorPath).toBeDefined();
   expect(lineEndpoints(shape)).toEqual(lineEndpoints(original));
@@ -274,7 +275,7 @@ it.each(["vertical", "horizontal"])("%sに潰れた折れ線を引き出し、�
   expect(ps[1]![normal]).toBeCloseTo(point[normal] * 10000, 0);
   const again = dragWithAdjustments({ editor, elementIds: ["c"], handle: { kind: "adjust", index: 0 }, start: point, emuPerPixel: 10000 });
   const opposite = { ...point, [normal]: start[normal] - 60 };
-  expect(again.commit(opposite, false)?.ok).toBe(true);
+  expect(again.commit(opposite, { snap: false })?.ok).toBe(true);
   const moved = editor.deck.slides[0]!.elements[0] as ShapeElement;
   expect(connectorPathPoints(moved)[1]![normal]).toBeCloseTo(opposite[normal] * 10000, 0);
   expect(lineEndpoints(moved)).toEqual(lineEndpoints(original));
@@ -289,10 +290,10 @@ it("Shiftで増やす迂回はプレビューと確定が一致し、端点を�
     start: { x: 300, y: 200 },
     emuPerPixel: 10000,
   });
-  const preview = drag.preview({ x: 360, y: 200 }, false, true)!;
+  const preview = drag.preview({ x: 360, y: 200 }, { snap: false, constrain: true })!;
   expect(editor.deck).toEqual(before);
   expect(connectorPathPoints(preview.deck.slides[0]!.elements[0] as ShapeElement)).toHaveLength(8);
-  expect(drag.commit({ x: 360, y: 200 }, false, true)?.ok).toBe(true);
+  expect(drag.commit({ x: 360, y: 200 }, { snap: false, constrain: true })?.ok).toBe(true);
   expect(editor.deck).toEqual(preview.deck);
   expect(lineEndpoints(editor.deck.slides[0]!.elements[0] as ShapeElement)).toEqual(
     lineEndpoints(before.slides[0]!.elements[0] as ShapeElement),
@@ -308,12 +309,12 @@ it("追加した迂回の向きも変更でき、端点と折れ点数を保つ"
     start: { x: 300, y: 200 },
     emuPerPixel: 10000,
   });
-  expect(first.commit({ x: 360, y: 200 }, false, true)?.ok).toBe(true);
+  expect(first.commit({ x: 360, y: 200 }, { snap: false, constrain: true })?.ok).toBe(true);
   const before = editor.deck.slides[0]!.elements[0] as ShapeElement,
     points = connectorPathPoints(before);
   const start = { x: (points[1]!.x + points[2]!.x) / 20000, y: (points[1]!.y + points[2]!.y) / 20000 };
   const drag = dragWithAdjustments({ editor, elementIds: ["c"], handle: { kind: "adjust", index: 0 }, start, emuPerPixel: 10000 });
-  const result = drag.commit({ x: start.x, y: start.y + 50 }, false);
+  const result = drag.commit({ x: start.x, y: start.y + 50 }, { snap: false });
   expect(result?.ok, JSON.stringify(result)).toBe(true);
   const after = editor.deck.slides[0]!.elements[0] as ShapeElement;
   expect(after.connectorPath!.axis).not.toBe(before.connectorPath!.axis);
@@ -360,9 +361,9 @@ it("グループ内のハンドルへのスライド座標の入力を逆変換�
   expect(changed.frame).toEqual(c.frame);
   expect(connectorPathPoints(changed)[1]!.x).toBe(3200000);
   expect(preview.guides).toContainEqual({ axis: "y", position: 3200000 });
-  expect(connectorPathPoints(locateElement(drag().preview({ x: 500, y: 324 }, false)!.deck, "c")!.element as ShapeElement)[1]!.x).toBe(
-    3240000,
-  );
+  expect(
+    connectorPathPoints(locateElement(drag().preview({ x: 500, y: 324 }, { snap: false })!.deck, "c")!.element as ShapeElement)[1]!.x,
+  ).toBe(3240000);
   expect(drag().commit({ x: 500, y: 324 })?.ok).toBe(true);
   const after = editor.deck;
   editor.undo();
@@ -395,7 +396,7 @@ it.each([5000, 20000])("入れ子の回転・反転でも画面上の距離で�
   const snapped = drag().preview(point)!;
   expect(connectorPathPoints(locateElement(snapped.deck, "c")!.element as ShapeElement)[1]!.x).toBe(3200000);
   expect(snapped.guides).toContainEqual({ axis: "y", position: 3800000 });
-  const free = drag().preview(point, false)!;
+  const free = drag().preview(point, { snap: false })!;
   expect(connectorPathPoints(locateElement(free.deck, "c")!.element as ShapeElement)[1]!.x).toBe(3200000 + 4 * scale);
 });
 

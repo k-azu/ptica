@@ -101,9 +101,11 @@ test("panel-focus-check", async ({ context }) => {
       async () => {
         await page.locator(".pg-inspector").getByLabel("文字の色", { exact: true }).click();
         await page.getByRole("button", { name: "テーマ色 アクセント 2", exact: true }).click();
+        // The picker stays open for another color until Escape.
+        await page.keyboard.press("Escape");
       },
     ],
-    ["バブルの太字", () => page.locator(".pg-bubble .pg-toggle").first().click()],
+    ["バブルの太字", () => page.locator('.pg-bubble [aria-label="太字"]').click()],
   ];
   for (const [name, run] of steps) {
     await run();

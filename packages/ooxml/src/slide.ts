@@ -25,7 +25,7 @@ import {
   type TextStyle,
   tableCellAt,
 } from "@ptica/core/app-api";
-import { groupFrame, isLineGeometry, presetConnection, shapeAdjustmentValues, shapeGeometry } from "@ptica/core/engine";
+import { childrenBounds, contentFrame, isLineGeometry, presetConnection, shapeAdjustmentValues, shapeGeometry } from "@ptica/core/engine";
 import { colorXml } from "./color.ts";
 import { connectorGeometryXml } from "./connector-geometry.ts";
 import { connectorExtension, isElbowPreset, nativeConnector, splitConnector } from "./connector-preset.ts";
@@ -190,14 +190,14 @@ function groupXml(el: GroupElement, ctx: SlideContext, path: (string | number)[]
       path,
     });
   const id = ctx.drawingId(el.id);
-  const frame = groupFrame(el);
   const children = el.children.map((c, i) => elementXml(c, ctx, [...path, "children", i])).join("");
-  // Use the parent coordinate system to avoid transforming child positions.
-  const ch = `<a:chOff${attrs({ x: frame.x, y: frame.y })}/><a:chExt${attrs({ cx: frame.cx, cy: frame.cy })}/>`;
+  // The children keep their coordinates, and the box is the one around them: PowerPoint shows it as the frame of the group.
+  const { x, y, cx, cy } = childrenBounds(el);
+  const ch = `<a:chOff${attrs({ x, y })}/><a:chExt${attrs({ cx, cy })}/>`;
   return (
     "<p:grpSp>" +
     `<p:nvGrpSpPr>${cNvPr(id, el)}<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
-    `<p:grpSpPr>${xfrmXml(frame, ch)}</p:grpSpPr>` +
+    `<p:grpSpPr>${xfrmXml(contentFrame(el), ch)}</p:grpSpPr>` +
     children +
     "</p:grpSp>"
   );

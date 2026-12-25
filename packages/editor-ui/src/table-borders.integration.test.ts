@@ -53,7 +53,7 @@ it("draws the pen on edges of the whole table and removes a line that is already
   await frame();
   // The header row has a fill and the other cells do not, so both swatches show mixed values.
   expect(control(panel(root), "セルの塗りの色").dataset.mixed).toBe("true");
-  expect(control(bubble(root), "セルの塗りの色").dataset.mixed).toBe("true");
+  expect(control(bubble(root), "セルの塗り").title).toBe("セルの塗り（混在）");
   // Without a cell selection, cell formatting covers the whole table.
   await change(control(panel(root), "セルの塗りの色"), "#112233");
   expect(table().cells.map((c) => c.fill)).toEqual(Array(4).fill({ kind: "solid", color: { kind: "rgb", value: "112233" } }));
@@ -107,16 +107,17 @@ it("shares the pen between the bubble and the panel and keeps it for other cells
   ui.canvas.startEditing("table", { cellId: "table.r0c0" });
   ui.canvas.exitMode("text");
   await frame();
-  for (const label of ["セルの塗りの色", "罫線の色", "罫線のオプション"]) expect(control(bubble(root), label), label).not.toBeNull();
+  control(bubble(root), "罫線").click();
+  const popover = root.querySelector<HTMLElement>(".pg-bubble-popover")!;
   // A single cell has no inside edges.
-  for (const label of ["内側", "横罫線（内側）", "縦罫線（内側）"]) expect(drawButton(bubble(root), label).disabled, label).toBe(true);
+  for (const label of ["内側", "横罫線（内側）", "縦罫線（内側）"]) expect(drawButton(popover, label).disabled, label).toBe(true);
 
   const before = table();
-  await change(control(bubble(root), "罫線の色"), "#445566");
+  await change(control(popover, "罫線の色"), "#445566");
   expect(table()).toEqual(before);
   expect(control(panel(root), "罫線の色").value).toBe("#445566");
 
-  await draw(bubble(root), "右罫線");
+  await draw(popover, "右罫線");
   const line = { kind: "solid", color: { kind: "rgb", value: "445566" }, width: 9525, dash: "solid" };
   expect([border("r0c0", "right"), border("r0c1", "left")]).toEqual([line, line]);
   expect(border("r0c0", "top")).toMatchObject({ color: { kind: "theme", value: "dk1" } });

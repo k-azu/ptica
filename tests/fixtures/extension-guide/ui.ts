@@ -15,6 +15,7 @@ const progressUi: EditorUiExtension = {
       canvas.insertCustomElement(PROGRESS_ID, input);
     },
   },
+  bubble: ({ id }, { selectTab }) => [{ id: "values", label: "Edit values", icon: "edit", run: () => selectTab(id, "style") }],
   customElement: {
     version: 1,
     properties(host, element: CustomElement<ProgressData>, { canvas }) {

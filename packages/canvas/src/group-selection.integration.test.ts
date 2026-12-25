@@ -17,7 +17,7 @@ import {
 import { expect, it } from "vitest";
 import { createDocumentEditor, SlideCanvas } from "./index.ts";
 
-it("グループ内の図形を選択して書式・Undoを行い、削除された選択だけを外す", () => {
+it("selects a shape in a group, formats it and undoes that, and drops only the selection of what is deleted", () => {
   const deck = createEmptyDeck();
   const frame = createFrame(100000, 100000, 2000000, 1000000);
   deck.slides.push(
@@ -37,10 +37,11 @@ it("グループ内の図形を選択して書式・Undoを行い、削除され
     expect(canvas.state.selection).toEqual(["shape"]);
     const bounds = host.querySelector<HTMLElement>('.pg-selection[data-element-id="shape"]')!;
     expect(bounds).not.toBeNull();
-    // 親を90度回転した外接矩形。子の未変換位置の枠を出さない。
+    // Where the shape is on the slide, turned with its group.
     const scale = deck.slideSize.cx / 960;
-    expect(Math.round(Number.parseFloat(bounds.style.left) * scale)).toBe(600000);
-    expect(Math.round(Number.parseFloat(bounds.style.top) * scale)).toBe(-400000);
+    expect(Math.round(Number.parseFloat(bounds.style.left) * scale)).toBe(100000);
+    expect(Math.round(Number.parseFloat(bounds.style.top) * scale)).toBe(100000);
+    expect(bounds.style.transform).toContain("rotate(90deg)");
     const fill = { kind: "solid", color: { kind: "rgb", value: "336699" } } as const;
     canvas.execute(setSelectionFill(canvas.editor.deck, canvas.state.selection, fill), "塗りの変更");
     expect(locateElement(canvas.editor.deck, "shape")!.element).toMatchObject({ fill });

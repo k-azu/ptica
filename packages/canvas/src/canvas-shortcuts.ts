@@ -1,6 +1,7 @@
 // Keyboard shortcuts of the slide editing area: starting to type, formats, selection, undo and redo, delete and moves.
 // The keys handle the state first, such as a drag or an adjustment handle.
-import { duplicateElements, getTextBody, locateElement, styleAt } from "@ptica/core/engine";
+import { duplicateElements, getTextBody, isElementVisible, locateElement, styleAt } from "@ptica/core/engine";
+import { neighborCell } from "@ptica/interaction";
 import type { CanvasHost } from "./canvas-host.ts";
 import { canvasKeys } from "./key-table.ts";
 
@@ -13,6 +14,9 @@ export type ShortcutHost = Pick<
   | "textTargets"
   | "formatText"
   | "select"
+  | "selectCells"
+  | "selectedTable"
+  | "stepOut"
   | "editStructure"
   | "undo"
   | "redo"
@@ -35,17 +39,24 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
     canvas.model.mode.kind !== "text" &&
     !control &&
     selection.length === 1 &&
-    (shortcut === "editText" ||
+    (shortcut === "edit" ||
       (plainKey && (e.key.length === 1 || e.key === "Dead" || e.key === "Process" || e.keyCode === 229)) ||
       (e.getModifierState("AltGraph") && e.key.length === 1))
   ) {
     const element = locateElement(canvas.editor.deck, selection[0]!)?.element;
-    if (element?.type === "shape" && element.textBox && element.text && !element.pageNumber) {
-      canvas.startEditing(element.id);
-      // 最初の文字もネイティブのbeforeinput/IMEへ渡し、既存の入力処理で末尾へ挿入する。
-      if (shortcut === "editText") e.preventDefault();
+    const cells = canvas.model.cells;
+    if (cells || (element?.type === "shape" && element.textBox && element.text && !element.pageNumber)) {
+      canvas.startEditing(selection[0]!, cells ? { cellId: cells.focus } : {});
+      // The native beforeinput or the IME gets the first character too, which text editing inserts at the end.
+      if (shortcut === "edit") e.preventDefault();
       e.stopPropagation();
       return false;
+    }
+    if (shortcut === "edit" && element?.type === "group") {
+      const first = element.children.find((child) => isElementVisible(canvas.editor.deck, child));
+      if (!first) return false;
+      canvas.select([first.id]);
+      return true;
     }
   }
   if (e.isComposing || e.keyCode === 229) return false;
@@ -73,10 +84,16 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
   else if (shortcut === "undo") canvas.undo();
   else if (shortcut === "redo") canvas.redo();
   else if (shortcut === "delete") canvas.deleteSelection();
-  else if (shortcut === "escape") canvas.select([]);
+  else if (shortcut === "escape") canvas.stepOut();
   else if (shortcut === "nextSlide") canvas.selectSlide(slideIndex + 1);
   else if (shortcut === "previousSlide") canvas.selectSlide(slideIndex - 1);
-  else if (shortcut === "nudge" && selection.length) canvas.nudge(...arrows[e.key]!);
+  else if (shortcut === "nudge" && canvas.model.cells) {
+    const [dx, dy] = arrows[e.key]!;
+    const { tableId, anchor, focus } = canvas.model.cells;
+    const next = neighborCell(canvas.selectedTable()!.table, focus, Math.sign(dx), Math.sign(dy));
+    // At the edge of the table the key does nothing. The table moves with it once the cell is no longer selected.
+    if (next) canvas.selectCells({ tableId, anchor: e.shiftKey ? anchor : next, focus: next });
+  } else if (shortcut === "nudge" && selection.length) canvas.nudge(...arrows[e.key]!);
   else return false;
   return true;
 }

@@ -4,6 +4,7 @@
 import type {
   Deck,
   Editor,
+  Frame,
   Operation,
   ShapeElement,
   TableCell,
@@ -79,8 +80,18 @@ export interface CanvasHost {
   /** EMU per CSS pixel of the slide at a zoom of 1. */
   emuPerPx(): number;
   renderOptions(): RenderOptions;
-  /** The element of the shown slide under target, or the group that holds it. */
-  hit(target: EventTarget | null): string | undefined;
+  /**
+   * The element that a press on target selects: one of the group that the person is in, or else one on the slide, with
+   * a group as a whole. With inside, it is one group deeper.
+   */
+  hit(target: EventTarget | null, inside?: boolean): string | undefined;
+  /** Outlines an element that a press would select, and nothing without an id. */
+  outline(id: string | undefined): void;
+  /**
+   * The frames and handles of the selection as a document of a preview shows them. frame is the one around several
+   * elements while they turn.
+   */
+  overlay(deck: Deck, frame?: Frame): HTMLElement[];
   /** The selected table and its range of cells, when the selection is one table with selected cells. */
   selectedTable(): { table: TableElement; range: TableRange } | undefined;
   selectedCells(table: TableElement): TableCell[];
@@ -109,6 +120,10 @@ export interface CanvasHost {
   select(ids: readonly string[]): void;
   selectCells(range: CellRange | null): void;
   selectSlide(index: number): void;
+  /** Takes the one step back that Escape takes. */
+  stepOut(): void;
+  /** Scrolls no further than it takes to show the elements. */
+  reveal(ids: readonly string[]): void;
   exitMode(kind?: ModeState["kind"]): void;
   startEditing(id: string, options?: { point?: { x: number; y: number }; cellId?: string; textSlot?: string }): void;
   startCropping(id: string): void;

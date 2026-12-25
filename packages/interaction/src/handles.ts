@@ -1,7 +1,14 @@
-import type { CustomElement } from "@ptica/core/app-api";
+import type { CustomElement, Frame } from "@ptica/core/app-api";
 import type { GroupElement, ImageElement, ShapeElement, TableCell, TableElement } from "@ptica/core/drawing";
-import { connectorLocalPoints, isLineGeometry, shapeGeometry, supportsTransform } from "@ptica/core/engine";
-import { formatHandle, type HandleId } from "./handle-id.ts";
+import {
+  connectorLocalPoints,
+  contentFrame,
+  isLineGeometry,
+  type ResizeDirection,
+  shapeGeometry,
+  supportsTransform,
+} from "@ptica/core/engine";
+import { type Corner, formatHandle, type HandleId } from "./handle-id.ts";
 import { MARKS } from "./marks.ts";
 import type { ShapeAdjustments } from "./shape-adjustments.ts";
 
@@ -10,8 +17,8 @@ export type TransformHandle = Exclude<HandleId, { kind: "row" | "column" | "adju
 
 /** The names and tooltips of the handles, in the language of the UI that shows them. */
 export interface HandleLabels {
-  /** The name of a transform handle, which is also its tooltip. */
-  handle(handle: TransformHandle): string;
+  /** The name of a transform handle, which is also its tooltip. several is true for the frame around several elements. */
+  handle(handle: TransformHandle, several?: boolean): string;
   /** The name of the adjustment handle at index of a shape, also its tooltip. vertex is true for a point of a freeform. */
   adjustment(index: number, vertex: boolean): string;
   /** The tooltip of an adjustment handle of a bent connector, which also reroutes the connector. */
@@ -26,6 +33,18 @@ export interface HandleLabels {
   readonly moveTextBox: string;
 }
 
+/**
+ * The size of one screen pixel in the pixels of the slide, which the overlay around the handles sets for the zoom. All
+ * marks are measured in it, so that they keep their size on the screen without being drawn again.
+ */
+export const HANDLE_UNIT = "--cx-handle-unit";
+const units = (n: number) => `calc(${n} * var(${HANDLE_UNIT}))`;
+/** Sizes on the screen: what a handle shows, the area that a press can hit, and the handle that turns an element. */
+const MARK = 10,
+  AREA = 24,
+  ROTATE_MARK = 16,
+  ROTATE_DISTANCE = 20;
+
 /** Where each resize handle sits on the frame, as fractions of its width and height. */
 const RESIZE_POINTS = [
   ["nw", 0, 0],
@@ -36,14 +55,232 @@ const RESIZE_POINTS = [
   ["sw", 0, 1],
   ["s", 0.5, 1],
   ["se", 1, 1],
-] as const;
+] as const satisfies readonly (readonly [ResizeDirection, number, number])[];
+
+/**
+ * The resize handles that a frame of this size on the screen has room for. The corners always stay. The handle in the
+ * middle of an edge goes when its area would cover those of the corners.
+ */
+export function fittingDirections(width: number, height: number): ReadonlySet<ResizeDirection> {
+  return new Set(
+    RESIZE_POINTS.filter(([, x, y]) => (x !== 0.5 || width >= 2 * AREA) && (y !== 0.5 || height >= 2 * AREA)).map(
+      ([direction]) => direction,
+    ),
+  );
+}
+
+/** Shows the handles that the frame has room for at the zoom. The other sizes follow HANDLE_UNIT. */
+export function fitHandles(host: HTMLElement, zoom: number): void {
+  const fitting = fittingDirections(Number.parseFloat(host.style.width) * zoom, Number.parseFloat(host.style.height) * zoom);
+  for (const node of host.querySelectorAll<HTMLElement>("[data-direction]"))
+    node.hidden = !fitting.has(node.dataset.direction as ResizeDirection);
+}
+
+const CORNER_POINTS = RESIZE_POINTS.filter(([, x, y]) => x !== 0.5 && y !== 0.5);
 
 const resizeCursor = (x: number, y: number) =>
   x === 0.5 ? "ns-resize" : y === 0.5 ? "ew-resize" : x === y ? "nwse-resize" : "nesw-resize";
 
+interface Point {
+  x: number;
+  y: number;
+}
+type Styles = Partial<CSSStyleDeclaration>;
+
+/** One handle: a transparent area to press, and in it a mark at a point of the slide. */
+interface HandleShape {
+  /** Without an id, a drag does not hold the handle. */
+  id?: HandleId;
+  label: string;
+  cursor: string;
+  /** The place of the mark in the local coordinates of the element, in slide pixels. */
+  at: Point;
+  /**
+   * The way out of the element for each axis, -1, 0 or 1. The area reaches at most a third of `size` inward and the rest
+   * outward, so that the middle of a small element can still be pressed.
+   */
+  out?: Point;
+  /** Half of the area, as a CSS length. Half of AREA when left out. */
+  half?: string;
+  mark?: Styles;
+  size?: number;
+  round?: boolean;
+}
+
+const center: Styles = { display: "grid", placeItems: "center" };
+
+function icon(doc: Document, size: number, path: string, strokeWidth: string): SVGElement {
+  const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [key, value] of Object.entries({
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": strokeWidth,
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+  }))
+    svg.setAttribute(key, value);
+  Object.assign(svg.style, { width: units(size), height: units(size) });
+  const line = doc.createElementNS(svg.namespaceURI, "path");
+  line.setAttribute("d", path);
+  svg.append(line);
+  return svg as SVGElement;
+}
+
+/** The handles over one frame, in its local coordinates. */
+class HandleHost {
+  readonly node: HTMLElement;
+  /** The size of the frame in slide pixels. */
+  readonly width: number;
+  readonly height: number;
+  readonly #doc: Document;
+  readonly #labels: HandleLabels;
+
+  /** Without an element id, the handles belong to all selected elements. */
+  constructor(doc: Document, frame: Frame, elementId: string | undefined, scale: number, labels: HandleLabels) {
+    this.#doc = doc;
+    this.#labels = labels;
+    this.width = frame.cx / scale;
+    this.height = frame.cy / scale;
+    this.node = doc.createElement("div");
+    if (elementId !== undefined) this.node.dataset.elementId = elementId;
+    this.node.className = "cx-handles";
+    Object.assign(this.node.style, {
+      position: "absolute",
+      left: `${frame.x / scale}px`,
+      top: `${frame.y / scale}px`,
+      width: `${this.width}px`,
+      height: `${this.height}px`,
+      transform: frameTransform(frame),
+    });
+  }
+
+  add({ id, label, cursor, at, out = { x: 0, y: 0 }, half = units(AREA / 2), mark, size = MARK, round = false }: HandleShape) {
+    const button = this.#doc.createElement("button");
+    button.type = "button";
+    // Tab goes from element to element, not through their handles.
+    button.tabIndex = -1;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    if (this.node.dataset.elementId !== undefined) button.dataset.elementId = this.node.dataset.elementId;
+    if (id) button.dataset.handle = formatHandle(id);
+    // How far the area reaches back from the point toward the start of the axis.
+    const back = (toward: number, length: number) => {
+      const inward = `min(${half}, ${length / 3}px)`;
+      return toward === 0 ? half : toward < 0 ? `(2 * ${half} - ${inward})` : inward;
+    };
+    const left = back(out.x, this.width),
+      top = back(out.y, this.height);
+    Object.assign(button.style, {
+      position: "absolute",
+      pointerEvents: "auto",
+      left: `calc(${at.x}px - ${left})`,
+      top: `calc(${at.y}px - ${top})`,
+      width: `calc(2 * ${half})`,
+      height: `calc(2 * ${half})`,
+      padding: "0",
+      border: "0",
+      background: "transparent",
+      cursor,
+    });
+    const shown = this.#doc.createElement("span");
+    shown.className = "cx-mark";
+    Object.assign(shown.style, {
+      position: "absolute",
+      pointerEvents: "none",
+      left: `calc(${left} - ${size / 2} * var(${HANDLE_UNIT}))`,
+      top: `calc(${top} - ${size / 2} * var(${HANDLE_UNIT}))`,
+      width: units(size),
+      height: units(size),
+      boxSizing: "border-box",
+      border: `${units(2)} solid ${MARKS.accent}`,
+      borderRadius: round ? "50%" : units(3),
+      background: MARKS.halo,
+      color: MARKS.accent,
+      boxShadow: `0 0 0 ${units(1)} ${MARKS.halo}`,
+      ...mark,
+    } satisfies Styles);
+    button.append(shown);
+    this.node.append(button);
+    return { button, mark: shown };
+  }
+
+  #name(handle: TransformHandle): string {
+    return this.#labels.handle(handle, this.node.dataset.elementId === undefined);
+  }
+
+  /** The handles that resize the frame, from the edges and corners in `points`. */
+  resize(points: readonly (typeof RESIZE_POINTS)[number][], id: (direction: ResizeDirection) => TransformHandle, round = false): void {
+    for (const [direction, x, y] of points) {
+      const { button } = this.add({
+        id: id(direction),
+        label: this.#name(id(direction)),
+        cursor: resizeCursor(x, y),
+        at: { x: x * this.width, y: y * this.height },
+        out: { x: 2 * x - 1, y: 2 * y - 1 },
+        round,
+      });
+      button.dataset.direction = direction;
+    }
+  }
+
+  /** The handle above the frame that turns it, on a stem from the top edge. */
+  rotate(): void {
+    const stem = this.#doc.createElement("div");
+    stem.className = "cx-rotate-stem";
+    Object.assign(stem.style, {
+      position: "absolute",
+      pointerEvents: "none",
+      left: `calc(${this.width / 2}px - ${units(0.5)})`,
+      top: units(ROTATE_MARK / 2 - ROTATE_DISTANCE),
+      width: units(1),
+      height: units(ROTATE_DISTANCE - ROTATE_MARK / 2),
+      background: MARKS.accent,
+      boxShadow: `0 0 0 ${units(1)} ${MARKS.halo}`,
+    } satisfies Styles);
+    this.node.prepend(stem);
+    const { button, mark } = this.add({
+      id: { kind: "rotate" },
+      label: this.#name({ kind: "rotate" }),
+      cursor: "grab",
+      at: { x: this.width / 2, y: 0 },
+      size: ROTATE_MARK,
+      round: true,
+      mark: center,
+    });
+    // The area ends where that of the handle in the middle of the top edge starts.
+    button.style.top = units(-AREA * 1.5);
+    mark.style.top = units(AREA * 1.5 - ROTATE_DISTANCE - ROTATE_MARK / 2);
+    mark.append(icon(this.#doc, 10, "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7", "2.6"));
+  }
+}
+
 /**
- * Places the handles of an element in its local coordinates, turned and flipped as it is drawn. scale is EMU per CSS
- * px. mode chooses the image's crop handles or the shape's vertex handles in place of the ordinary ones.
+ * Places the handles that change several elements as one on the frame around them: the corners, which keep the ratio, and
+ * the handle that turns them, unless one of them cannot turn.
+ */
+export function createSelectionHandles(
+  doc: Document,
+  frame: Frame,
+  options: { scale: number; zoom?: number; turns: boolean; labels: HandleLabels },
+): HTMLElement {
+  const host = new HandleHost(doc, frame, undefined, options.scale, options.labels);
+  host.resize(CORNER_POINTS, (direction) => ({ kind: "group", direction: direction as Corner }));
+  if (options.turns) host.rotate();
+  fitHandles(host.node, options.zoom ?? 1);
+  return host.node;
+}
+
+/** How a frame is turned and flipped where it is drawn, about its center. */
+export function frameTransform(frame: Pick<Frame, "rot" | "flipH" | "flipV">): string {
+  return `rotate(${frame.rot / 60000}deg) scale(${frame.flipH ? -1 : 1}, ${frame.flipV ? -1 : 1})`;
+}
+
+/**
+ * Places the handles of an element with its frame on the slide in its local coordinates, turned and flipped as it is
+ * drawn. scale is EMU per CSS px. mode chooses the image's crop handles or the shape's vertex handles in place of the
+ * ordinary ones. The element around the handles sets HANDLE_UNIT.
  */
 export function createHandles(
   doc: Document,
@@ -58,239 +295,158 @@ export function createHandles(
 ): HTMLElement {
   const { scale, zoom = 1, mode = "normal", adjustments, labels } = options;
   const crop = mode === "crop";
-  const f = element.frame;
-  const host = doc.createElement("div");
-  host.dataset.elementId = element.id;
-  host.className = "cx-handles";
-  host.style.setProperty("--cx-handle-unit", `${1 / zoom}px`);
-  Object.assign(host.style, {
-    position: "absolute",
-    left: `${f.x / scale}px`,
-    top: `${f.y / scale}px`,
-    width: `${f.cx / scale}px`,
-    height: `${f.cy / scale}px`,
-    transform: `rotate(${f.rot / 60000}deg) scale(${f.flipH ? -1 : 1}, ${f.flipV ? -1 : 1})`,
-    transformOrigin: "center",
-  });
-  /** A button over the element. With an id it is a handle that a drag holds. */
-  const button = (id: HandleId | undefined, label: string, x: number, y: number, cursor: string, width = 12, height = 12) => {
-    const node = doc.createElement("button");
-    node.type = "button";
-    node.setAttribute("aria-label", label);
-    node.title = label;
-    if (id) node.dataset.handle = formatHandle(id);
-    node.dataset.elementId = element.id;
-    Object.assign(node.style, {
-      position: "absolute",
-      pointerEvents: "auto",
-      left: `${x - width / 2}px`,
-      top: `${y - height / 2}px`,
-      width: `${width}px`,
-      height: `${height}px`,
-      padding: "0",
-      boxSizing: "border-box",
-      border: `2px solid ${MARKS.accent}`,
-      borderRadius: "3px",
-      // The handles that crop are filled, to tell them from the ones that resize the same image.
-      background: crop ? MARKS.accent : MARKS.halo,
-      boxShadow: `0 0 0 1px ${MARKS.halo}`,
-      cursor,
-    });
-    host.append(node);
-  };
-  const handle = (id: TransformHandle, x: number, y: number, cursor: string, width?: number, height?: number) =>
-    button(id, labels.handle(id), x, y, cursor, width, height);
+  const host = new HandleHost(doc, contentFrame(element), element.id, scale, labels);
+  const { width, height } = host;
+  const line = element.type === "shape" && isLineGeometry(element.geometry);
+  /** The marks so far, in slide pixels. The area of a handle inside a shape ends halfway to the nearest of them. */
+  const taken: Point[] = [];
   if (element.type === "table") {
-    appendTableBorders(host, element, scale, labels);
-    const width = f.cx / scale,
-      height = f.cy / scale;
-    for (const [edge, left, top, w, h] of [
-      ["top", 0, -6, width, 6],
-      ["bottom", 0, height, width, 6],
-      ["left", -6, 0, 6, height],
-      ["right", width, 0, 6, height],
+    appendTableBorders(host.node, element, scale, labels);
+    for (const [edge, styles] of [
+      ["top", { left: "0", bottom: "100%", width: "100%", height: units(TABLE_EDGE) }],
+      ["bottom", { left: "0", top: "100%", width: "100%", height: units(TABLE_EDGE) }],
+      ["left", { right: "100%", top: "0", width: units(TABLE_EDGE), height: "100%" }],
+      ["right", { left: "100%", top: "0", width: units(TABLE_EDGE), height: "100%" }],
     ] as const) {
       const border = doc.createElement("div");
       border.dataset.tableMove = element.id;
       border.dataset.tableEdge = edge;
       border.title = labels.moveTable;
-      Object.assign(border.style, {
-        position: "absolute",
-        pointerEvents: "auto",
-        cursor: "move",
-        left: `${left}px`,
-        top: `${top}px`,
-        width: `${w}px`,
-        height: `${h}px`,
-      });
-      host.append(border);
+      Object.assign(border.style, { position: "absolute", pointerEvents: "auto", cursor: "move", ...styles });
+      host.node.append(border);
     }
-    for (const [direction, x, y] of RESIZE_POINTS) {
-      handle({ kind: "table", direction }, x * width, y * height, resizeCursor(x, y));
-      (host.lastElementChild as HTMLElement).style.borderRadius = "50%";
-    }
-  } else if (element.type === "shape" && isLineGeometry(element.geometry)) {
-    const inverse = element.geometry === "lineInv";
+    host.resize(RESIZE_POINTS, (direction) => ({ kind: "table", direction }), true);
+  } else if (line) {
     const path = element.connectorPath ? connectorLocalPoints(element) : undefined;
-    for (const end of ["start", "end"] as const) {
-      handle(
-        { kind: "line", end },
-        path ? (end === "start" ? path[0]! : path.at(-1)!).x / scale : end === "start" ? 0 : f.cx / scale,
-        path ? (end === "start" ? path[0]! : path.at(-1)!).y / scale : (end === "start") === inverse ? f.cy / scale : 0,
-        "move",
-      );
-      const node = host.lastElementChild as HTMLElement;
-      node.style.borderRadius = "50%";
-      if (element.connections?.[end]) {
-        node.dataset.connected = "true";
-        node.style.background = MARKS.accent;
-      }
+    const inverse = element.geometry === "lineInv";
+    const start = path ? { x: path[0]!.x / scale, y: path[0]!.y / scale } : { x: 0, y: inverse ? height : 0 },
+      end = path ? { x: path.at(-1)!.x / scale, y: path.at(-1)!.y / scale } : { x: width, y: inverse ? 0 : height };
+    const flat = Math.abs(end.x - start.x) >= Math.abs(end.y - start.y);
+    for (const [name, at, other] of [
+      ["start", start, end],
+      ["end", end, start],
+    ] as const) {
+      const connected = Boolean(element.connections?.[name]);
+      const { button } = host.add({
+        id: { kind: "line", end: name },
+        label: labels.handle({ kind: "line", end: name }),
+        cursor: "move",
+        at,
+        out: flat ? { x: Math.sign(at.x - other.x), y: 0 } : { x: 0, y: Math.sign(at.y - other.y) },
+        round: true,
+        mark: connected ? { background: MARKS.accent } : {},
+      });
+      if (connected) button.dataset.connected = "true";
+      taken.push(at);
     }
-  } else if (element.type === "shape" || element.type === "custom") {
-    for (const [direction, x, y] of RESIZE_POINTS)
-      handle({ kind: "shape", direction }, (x * f.cx) / scale, (y * f.cy) / scale, resizeCursor(x, y));
   } else if (crop) {
-    handle({ kind: "pan" }, f.cx / scale / 2, f.cy / scale / 2, "move", 28, 28);
+    // The handles that crop are filled, to tell them from the ones that resize the same image.
+    const mark = { background: MARKS.accent };
+    host.add({
+      id: { kind: "pan" },
+      label: labels.handle({ kind: "pan" }),
+      cursor: "move",
+      at: { x: width / 2, y: height / 2 },
+      size: AREA,
+      mark,
+    });
     for (const [edge, x, y] of [
       ["left", 0, 0.5],
       ["right", 1, 0.5],
       ["top", 0.5, 0],
       ["bottom", 0.5, 1],
     ] as const)
-      handle({ kind: "crop", edge }, (x * f.cx) / scale, (y * f.cy) / scale, x === 0.5 ? "ns-resize" : "ew-resize");
-  } else
-    for (const [corner, x, y] of [
-      ["nw", 0, 0],
-      ["ne", 1, 0],
-      ["sw", 0, 1],
-      ["se", 1, 1],
-    ] as const)
-      handle(
-        { kind: element.type === "group" ? "group" : "image", direction: corner },
-        (x * f.cx) / scale,
-        (y * f.cy) / scale,
-        x === y ? "nwse-resize" : "nesw-resize",
-      );
-  if (supportsTransform(element) && !(element.type === "shape" && isLineGeometry(element.geometry)) && !crop) {
-    // 回転ハンドルは枠の上辺から線でつなぎ、回転の記号で示す。
-    const distance = 28,
-      size = 18;
-    const stem = doc.createElement("div");
-    stem.className = "cx-rotate-stem";
-    Object.assign(stem.style, {
-      position: "absolute",
-      pointerEvents: "none",
-      left: `${f.cx / scale / 2 - 0.5}px`,
-      top: `${-distance + size / 2}px`,
-      width: "1px",
-      height: `${distance - size / 2}px`,
-      background: MARKS.accent,
-      boxShadow: `0 0 0 1px ${MARKS.halo}`,
-    });
-    host.append(stem);
-    handle({ kind: "rotate" }, f.cx / scale / 2, -distance, "grab", size, size);
-    const node = host.lastElementChild as HTMLButtonElement;
-    Object.assign(node.style, { borderRadius: "50%", display: "grid", placeItems: "center", color: MARKS.accent });
-    const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
-    for (const [key, value] of Object.entries({
-      viewBox: "0 0 24 24",
-      width: "12",
-      height: "12",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": "2.4",
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "aria-hidden": "true",
-    }))
-      svg.setAttribute(key, value);
-    svg.style.pointerEvents = "none";
-    const path = doc.createElementNS(svg.namespaceURI, "path");
-    path.setAttribute("d", "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7");
-    svg.append(path);
-    node.append(svg);
-  }
-  if (element.type === "shape") {
-    if (
-      element.textBox &&
-      !element.placeholder &&
-      !element.pageNumber &&
-      element.text?.paragraphs.length === 1 &&
-      element.text.paragraphs[0]!.inlines.every((i) => i.type === "text" && !i.text)
-    ) {
-      const size = 24 / zoom;
-      button(undefined, labels.moveTextBox, f.cx / scale / 2, f.cy / scale + Math.max(28 / zoom, 6 + 16 / zoom), "move", size, size);
-      const node = host.lastElementChild as HTMLButtonElement;
-      node.dataset.elementMove = element.id;
-      Object.assign(node.style, {
-        borderRadius: "50%",
-        display: "grid",
-        placeItems: "center",
-        color: MARKS.accent,
-        left: "calc(50% - 12 * var(--cx-handle-unit))",
-        top: "calc(100% + max(16 * var(--cx-handle-unit), 6px + 4 * var(--cx-handle-unit)))",
-        width: "calc(24 * var(--cx-handle-unit))",
-        height: "calc(24 * var(--cx-handle-unit))",
-        borderWidth: "calc(2 * var(--cx-handle-unit))",
-        boxShadow: `0 0 0 var(--cx-handle-unit) ${MARKS.halo}`,
+      host.add({
+        id: { kind: "crop", edge },
+        label: labels.handle({ kind: "crop", edge }),
+        cursor: resizeCursor(x, y),
+        at: { x: x * width, y: y * height },
+        out: { x: 2 * x - 1, y: 2 * y - 1 },
+        mark,
       });
-      const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
-      for (const [key, value] of Object.entries({
-        viewBox: "0 0 24 24",
-        width: String(16 / zoom),
-        height: String(16 / zoom),
-        fill: "none",
-        stroke: "currentColor",
-        "stroke-width": "2",
-        "aria-hidden": "true",
-      }))
-        svg.setAttribute(key, value);
-      svg.style.pointerEvents = "none";
-      svg.style.width = "calc(16 * var(--cx-handle-unit))";
-      svg.style.height = "calc(16 * var(--cx-handle-unit))";
-      const path = doc.createElementNS(svg.namespaceURI, "path");
-      path.setAttribute("d", "M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3");
-      svg.append(path);
-      node.append(svg);
+  } else if (element.type === "shape" || element.type === "custom") {
+    host.resize(RESIZE_POINTS, (direction) => ({ kind: "shape", direction }));
+    for (const [, x, y] of RESIZE_POINTS) taken.push({ x: x * width, y: y * height });
+  } else
+    host.resize(CORNER_POINTS, (direction) => ({ kind: element.type === "group" ? "group" : "image", direction: direction as Corner }));
+  if (supportsTransform(element) && !line && !crop) host.rotate();
+  if (element.type === "shape") {
+    if (isEmptyTextBox(element)) {
+      const { button, mark } = host.add({
+        label: labels.moveTextBox,
+        cursor: "move",
+        at: { x: width / 2, y: height },
+        size: AREA,
+        round: true,
+        mark: center,
+      });
+      button.dataset.elementMove = element.id;
+      // Below the area of the handle in the middle of the bottom edge.
+      button.style.top = `calc(${height}px + ${units(AREA + 2)} - min(${units(AREA / 2)}, ${height / 3}px))`;
+      mark.append(icon(doc, 16, "M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3", "2"));
     }
-    if (shapeGeometry(element).startsWith("bentConnector")) {
-      const points = connectorLocalPoints(element);
-      // 内側の辺は既存の調整ハンドルを使い、両端の辺にも迂回の入口を置く。
-      for (const segment of new Set([0, points.length - 2])) {
-        const a = points[segment]!,
-          b = points[segment + 1]!;
-        if (a.x === b.x && a.y === b.y) continue;
-        button(
-          { kind: "segment", index: segment },
-          labels.connectorSegment,
-          (a.x + b.x) / (2 * scale),
-          (a.y + b.y) / (2 * scale),
-          "move",
-          10 / zoom,
-          10 / zoom,
-        );
-        const node = host.lastElementChild as HTMLElement;
-        node.dataset.connectorRoute = "";
-        node.style.borderRadius = "50%";
-      }
+    const bent = shapeGeometry(element).startsWith("bentConnector");
+    const points = bent ? connectorLocalPoints(element) : [];
+    // An inner segment has an adjustment handle. The end segments get one too, which adds a detour.
+    const segments = [...new Set(bent ? [0, points.length - 2] : [])].flatMap((index) => {
+      const a = points[index]!,
+        b = points[index + 1]!;
+      return a.x === b.x && a.y === b.y ? [] : [{ index, x: (a.x + b.x) / (2 * scale), y: (a.y + b.y) / (2 * scale) }];
+    });
+    const adjusts = (adjustments?.handles(element) ?? [])
+      .filter((h) => h.kind !== "vertex" || mode === "vertices")
+      .map((h) => ({ ...h, x: h.x / scale, y: h.y / scale }));
+    taken.push(...segments, ...adjusts);
+    const half = (at: Point) => {
+      const near = Math.min(...taken.map((p) => Math.max(Math.abs(p.x - at.x), Math.abs(p.y - at.y))).filter((d) => d > 0));
+      return `clamp(${units(MARK / 2)}, ${Math.min(near / 2, 1e6)}px, ${units(AREA / 2)})`;
+    };
+    for (const at of segments) {
+      const { button } = host.add({
+        id: { kind: "segment", index: at.index },
+        label: labels.connectorSegment,
+        cursor: "move",
+        at,
+        half: half(at),
+        round: true,
+      });
+      button.dataset.connectorRoute = "";
     }
-    for (const h of adjustments?.handles(element) ?? []) {
-      if (h.kind === "vertex" && mode !== "vertices") continue;
-      button({ kind: "adjust", index: h.index }, labels.adjustment(h.index, h.kind === "vertex"), h.x / scale, h.y / scale, "move");
-      const node = host.lastElementChild as HTMLButtonElement;
-      if (shapeGeometry(element).startsWith("bentConnector")) {
-        node.dataset.connectorRoute = "";
-        node.title = labels.connectorAdjustment;
+    for (const at of adjusts) {
+      const { button } = host.add({
+        id: { kind: "adjust", index: at.index },
+        label: labels.adjustment(at.index, at.kind === "vertex"),
+        cursor: "move",
+        at,
+        half: half(at),
+        round: true,
+        mark: { background: MARKS.adjust, border: `${units(1)} solid ${MARKS.adjustEdge}` },
+      });
+      if (bent) {
+        button.dataset.connectorRoute = "";
+        button.title = labels.connectorAdjustment;
       }
-      node.style.background = MARKS.adjust;
-      node.style.border = `1px solid ${MARKS.adjustEdge}`;
-      node.style.borderRadius = "50%";
     }
   }
-  return host;
+  fitHandles(host.node, zoom);
+  return host.node;
 }
 
-/** 罫線の書式によらずセル境界を操作できるようにし、結合で消えた境界だけを除く。 */
+/** Whether an element is a text box without text, which has nothing to press but its frame. */
+function isEmptyTextBox(element: ShapeElement): boolean {
+  return (
+    Boolean(element.textBox) &&
+    !element.placeholder &&
+    !element.pageNumber &&
+    element.text?.paragraphs.length === 1 &&
+    element.text.paragraphs[0]!.inlines.every((i) => i.type === "text" && !i.text)
+  );
+}
+
+/** The width of what a press can hit at the edges and between the cells of a table, on the screen. */
+const TABLE_EDGE = 6;
+
+/** Makes the borders between cells draggable whatever their format, except where merged cells have none. */
 function appendTableBorders(host: HTMLElement, table: TableElement, scale: number, labels: HandleLabels): void {
   const rows = table.rows.map((r) => r.height).length,
     columns = table.columns.map((c) => c.width).length;
@@ -311,6 +467,8 @@ function appendTableBorders(host: HTMLElement, table: TableElement, scale: numbe
       across = vertical ? xs : ys;
     for (let index = 0; index < across.length - 1; index++) {
       const last = index === across.length - 2;
+      // A press outside the table moves it, so the last border is inside.
+      const near = `calc(${across[index + 1]!}px - ${units(last ? TABLE_EDGE : TABLE_EDGE / 2)})`;
       let start: number | null = null;
       for (let segment = 0; segment < along.length; segment++) {
         const a = segment < along.length - 1 ? (vertical ? grid[segment]![index]! : grid[index]![segment]!) : undefined;
@@ -318,40 +476,37 @@ function appendTableBorders(host: HTMLElement, table: TableElement, scale: numbe
         const boundary = a && (last || (b && a !== b));
         if (boundary && start === null) start = segment;
         if (!boundary && start !== null) {
-          // 外枠と端のハンドルを優先し、端点の4pxには内側の操作領域を置かない。
-          const from = along[start]! + 4,
-            length = along[segment]! - 4 - from;
-          if (length > 0) {
-            const border = host.ownerDocument.createElement("button");
-            border.type = "button";
-            border.tabIndex = -1;
-            border.dataset.handle = formatHandle({ kind: axis, index });
-            border.dataset.tableBorder = border.dataset.handle;
-            border.dataset.elementId = table.id;
-            const { name, title } = labels.tableBorder(axis, index);
-            border.title = title;
-            border.setAttribute("aria-label", name);
-            Object.assign(border.style, {
-              position: "absolute",
-              pointerEvents: "auto",
-              cursor: vertical ? "col-resize" : "row-resize",
-              border: "0",
-              padding: "0",
-              background: "transparent",
-              // 外枠の外側は移動に使うため、右端・下端のサイズ変更は内側で受ける。
-              left: `${vertical ? across[index + 1]! - (last ? 6 : 3) : from}px`,
-              top: `${vertical ? from : across[index + 1]! - (last ? 6 : 3)}px`,
-              width: `${vertical ? 6 : length}px`,
-              height: `${vertical ? length : 6}px`,
-            });
-            border.addEventListener("pointerenter", () => {
-              border.style.background = `${MARKS.accent}33`;
-            });
-            border.addEventListener("pointerleave", () => {
-              border.style.background = "transparent";
-            });
-            host.append(border);
-          }
+          // The outer edges and the handles there win, so a border between cells keeps away from its ends.
+          const from = `calc(${along[start]!}px + ${units(4)})`,
+            length = `max(0px, ${along[segment]! - along[start]!}px - ${units(8)})`;
+          const border = host.ownerDocument.createElement("button");
+          border.type = "button";
+          border.tabIndex = -1;
+          border.dataset.handle = formatHandle({ kind: axis, index });
+          border.dataset.tableBorder = border.dataset.handle;
+          border.dataset.elementId = table.id;
+          const { name, title } = labels.tableBorder(axis, index);
+          border.title = title;
+          border.setAttribute("aria-label", name);
+          Object.assign(border.style, {
+            position: "absolute",
+            pointerEvents: "auto",
+            cursor: vertical ? "col-resize" : "row-resize",
+            border: "0",
+            padding: "0",
+            background: "transparent",
+            left: vertical ? near : from,
+            top: vertical ? from : near,
+            width: vertical ? units(TABLE_EDGE) : length,
+            height: vertical ? length : units(TABLE_EDGE),
+          });
+          border.addEventListener("pointerenter", () => {
+            border.style.background = `${MARKS.accent}33`;
+          });
+          border.addEventListener("pointerleave", () => {
+            border.style.background = "transparent";
+          });
+          host.append(border);
           start = null;
         }
       }

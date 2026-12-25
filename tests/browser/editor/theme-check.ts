@@ -71,21 +71,33 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
     await expect(page.locator(".pg-field-problem")).toHaveCount(2);
     await look();
     await select(page, "text");
-    const size = page.locator('.pg-bubble [aria-label="文字の大きさ(pt)"]');
+    await page.locator('.pg-bubble [aria-label="大きさ"]').click();
+    const size = page.locator('.pg-bubble-popover [aria-label="文字の大きさ(pt)"]');
     await size.fill("9999");
     await size.press("Tab");
-    await expect(page.locator(".pg-bubble .pg-field-problem")).toBeVisible();
+    await expect(page.locator(".pg-bubble-popover .pg-field-problem")).toBeVisible();
     await look();
+    await closeWithEscape(page);
   },
   "the panel and the bubble of table cells whose values differ": async (page, look) => {
     await page.locator(".pg-canvas .cx-cell").first().click();
-    await page.locator('.pg-bubble [aria-label="文字を斜体"]').click();
+    await page.locator('.pg-bubble [aria-label="斜体"]').click();
     await page
       .locator(".pg-canvas .cx-cell")
       .nth(4)
       .click({ modifiers: ["Shift"] });
     await look();
-    await page.locator('.pg-bubble button[aria-label="罫線のオプション"]').click();
+    for (const name of ["罫線", "行と列", "揃え"]) {
+      await page.locator(`.pg-bubble [aria-label="${name}"]`).click();
+      await look();
+      await closeWithEscape(page);
+    }
+  },
+  "the bubble under the keyboard": async (page, look) => {
+    await select(page, "shape");
+    await page.locator(".pg-canvas").focus();
+    await page.keyboard.press("Alt+F10");
+    await expect(page.locator(".pg-bubble-tip")).toBeVisible();
     await look();
     await closeWithEscape(page);
   },
@@ -104,7 +116,7 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
   },
   "the color picker": async (page, look) => {
     await select(page, "shape");
-    await page.locator('.pg-bubble [aria-label="塗りの色"]').click();
+    await page.locator('.pg-bubble [aria-label="塗り"]').click();
     await look();
     await closeWithEscape(page);
   },
@@ -293,7 +305,8 @@ for (const theme of Object.keys(THEMES))
           if (element.closest(".cx-slide, .cx-handles")) return;
           const seen = window as unknown as { seenFocus?: Set<Element> };
           seen.seenFocus ??= new Set();
-          if (seen.seenFocus.has(element)) return "end";
+          // Tab goes over the elements of the slide while the focus stays on the slide.
+          if (seen.seenFocus.has(element)) return element.matches(".pg-canvas") ? undefined : "end";
           seen.seenFocus.add(element);
           const kind = [element.localName, element.getAttribute("type"), element.getAttribute("role"), element.getAttribute("aria-pressed")]
             .filter(Boolean)
@@ -313,8 +326,10 @@ for (const theme of Object.keys(THEMES))
     };
     await walk();
     await select(page, "shape");
-    await page.getByRole("tab", { name: "スタイル", exact: true }).click();
-    await walk();
+    for (const tab of ["スタイル", "テキスト"]) {
+      await page.getByRole("tab", { name: tab, exact: true }).click();
+      await walk();
+    }
     const seen = [...rings].map(([ring, names]) => `${ring}: ${names.slice(0, 8).join(", ")}`);
     assert.equal(rings.size, 1, seen.join("\n"));
     const kinds = new Set([...rings.values()].flat().map((name) => name.split(":")[0]));

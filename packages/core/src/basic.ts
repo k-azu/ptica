@@ -95,7 +95,6 @@ export {
 export * from "./find-replace.ts";
 export * from "./format-copy.ts";
 export type { Rect } from "./geometry.ts";
-export * from "./group-resize.ts";
 export {
   type HeaderFooterInput,
   type HeaderFooterKind,
@@ -142,6 +141,7 @@ export {
   TextBody,
 } from "./schema.ts";
 export { addSection, deleteSection, moveSection, removeSection, renameSection } from "./sections.ts";
+export { resizeGroup } from "./selection-transform.ts";
 export { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";
 export {

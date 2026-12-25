@@ -86,6 +86,8 @@ it("inserts a progress bar with the toolbar button and edits it in the format pa
   expect(elements()[1]!.frame).toEqual(createFrame(points(320), points(230), points(320), points(80)));
 
   editor.canvas.select(["p1"]);
+  root.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="Edit values"]')!.click();
+  expect(root.querySelector('.pg-inspector-tab[aria-selected="true"]')!.getAttribute("data-tab")).toBe("style");
   const percent = root.querySelector<HTMLInputElement>('input[aria-label="Percent"]')!;
   const change = (value: string) => {
     percent.value = value;

@@ -13,7 +13,7 @@ const NS = "http://www.w3.org/2000/svg";
 let nextId = 0;
 
 /** 線種と線端を、選択前にも向きが分かる見本で表示する。 */
-function linePreview(doc: Document, value: string, kind: "dash" | "headEnd" | "tailEnd", scaleX = 1, scaleY = 1): SVGSVGElement {
+export function linePreview(doc: Document, value: string, kind: "dash" | "headEnd" | "tailEnd", scaleX = 1, scaleY = 1): SVGSVGElement {
   const svg = doc.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 -2 64 24");
   svg.setAttribute("aria-hidden", "true");
@@ -99,7 +99,7 @@ export function linePicker(select: HTMLSelectElement, kind: "dash" | "headEnd" |
   };
   const update = () => {
     const text = doc.createElement("span");
-    text.textContent = select.selectedOptions[0]?.textContent ?? "";
+    text.textContent = select.selectedOptions[0]?.textContent ?? "混在";
     trigger.replaceChildren(preview(select.value), text);
     trigger.title = text.textContent;
     for (const button of panel.querySelectorAll<HTMLButtonElement>("button"))

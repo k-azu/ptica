@@ -181,5 +181,10 @@ it("colors text with the colors for text, not with the accent of the marks on a 
   const accent = [...rules(canvasCss), ...rules(editorCss)]
     .filter(({ declarations }) => declarations.some(([, value]) => value.includes("var(--pg-accent)")))
     .map(({ selector }) => selector);
-  expect(accent).toEqual([".pg-selection", ".pg-freeform-drawing", ".pg-compare-changed"]);
+  expect(accent).toEqual([
+    ".pg-selection",
+    ".pg-overlay [data-handle]:focus-visible > .cx-mark",
+    ".pg-freeform-drawing",
+    ".pg-compare-changed",
+  ]);
 });

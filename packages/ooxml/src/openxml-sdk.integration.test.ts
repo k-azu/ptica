@@ -21,6 +21,7 @@ import {
 } from "@ptica/extension-office/model";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { groupEditsDeck } from "../../../tests/fixtures/group-edits-deck.ts";
 import { exportPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { authoringDeck, authoringImages } from "../examples/authoring-deck.ts";
 import { bulletDeck } from "../examples/bullet-deck.ts";
@@ -199,6 +200,7 @@ describe("Open XML SDK validation", () => {
     ["複数マスターとノート", notesMasters],
     ["既定・独自マスターの混在とノート", notesMixed],
     ["結合表", tableDeck()],
+    ["groups changed inside and as one", groupEditsDeck()],
     ["グラフと折れ線", chartDeck()],
     ["系列別ラベルと非表示の上書き", seriesLabelsDeck],
     ["複合・横棒・積み上げ・面・ドーナツ・レーダー・散布図", chartKindsDeck()],

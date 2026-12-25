@@ -9,12 +9,6 @@ export async function pressOnSlide(page: Page, key: string): Promise<void> {
 export async function revealEditorControl(page: Page, control: Locator): Promise<Locator> {
   if (await control.evaluate((node) => Boolean(node.closest(".pg-slide-panel")))) await pinSlideSidebar(page);
   await revealProperty(control);
-  // 書式バブルのメニュー（表の操作など）の中のボタンは、利用者と同じくメニューのボタンで開く。
-  const popover = await control.evaluate((node) => {
-    const panel = node.closest<HTMLElement>("[popover]");
-    return panel && !panel.matches(":popover-open") ? panel.id : undefined;
-  });
-  if (popover) await page.locator(`[aria-controls="${popover}"]`).click();
   const menu = await control.evaluate((node) => node.closest<HTMLDetailsElement>("details.pg-menu")?.dataset.commandMenu);
   if (menu) {
     const details = page.locator("details.pg-menu").filter({ has: page.locator(`summary[aria-label="${menu}"]`) });
@@ -26,6 +20,12 @@ export async function clickEditorButton(page: Page, name: string): Promise<void>
   // 同じ操作がメニューと書式パネル（重なりとグループ）の両方にあるときは、先にあるメニューの操作を使う。
   const control = page.getByRole("button", { name, exact: true, includeHidden: true }).first();
   await (await revealEditorControl(page, control)).click();
+}
+
+/** Chooses an operation on the rows and the columns of the selected table from its menu in the bubble. */
+export async function clickTableAction(page: Page, name: string): Promise<void> {
+  await page.locator('.pg-bubble [aria-label="行と列"]').click();
+  await page.locator(".pg-bubble-popover").getByRole("menuitem", { name, exact: true }).click();
 }
 
 /** 書式欄の詳細設定（折りたたみ）を、利用者と同じく要約を押して開く。開いた状態は編集画面が覚える。 */
@@ -82,7 +82,7 @@ export async function setEditorProperty(page: Page, label: string, value: string
 
 /** A field of the format panel, in its open tab and fold. The bubble can have a field of the same name. */
 export async function panelField(page: Page, label: string): Promise<Locator> {
-  return revealProperty(page.getByLabel(label, { exact: true }).and(page.locator(":not(.pg-bubble *)")));
+  return revealProperty(page.getByLabel(label, { exact: true }).and(page.locator(":not(.pg-bubble *, .pg-bubble-popover *)")));
 }
 
 /** Resizes the window, and waits until the editor has the layout for the width. */

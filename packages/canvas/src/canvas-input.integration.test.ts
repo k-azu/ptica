@@ -126,6 +126,7 @@ const escapeKey = (held: KeyboardEventInit = {}) =>
   new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...held });
 const overlayHandles = (canvas: SlideCanvas) =>
   [...surfaceOf(canvas).querySelectorAll<HTMLElement>(".pg-overlay [data-handle]")].map((node) => node.dataset.handle).sort();
+const overlayHandle = (canvas: SlideCanvas, id: string) => surfaceOf(canvas).querySelector(`.pg-overlay [data-handle="${id}"]`)!;
 const elementNode = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`.cx-element[data-element-id="${id}"]`)!;
 
 /** Starts a gesture of this kind with the pointer and leaves it in progress. */
@@ -749,5 +750,180 @@ describe("what an undo or a redo shows", () => {
     canvas.startEditing("t");
     canvas.undo();
     expect(canvas.state).toMatchObject({ mode: { kind: "text", elementId: "t" }, selection: ["t"] });
+  });
+});
+
+describe("keys on what is selected", () => {
+  const down = (target: Element, name: string, held: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...held });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const tableCells = (canvas: SlideCanvas) => (locateElement(canvas.editor.deck, "tbl")!.element as TableElement).cells;
+
+  it("selects the next and the previous element with Tab, and leaves the slide past the last one", () => {
+    const { canvas, slide } = mount();
+    const seen = [];
+    while (down(slide, "Tab")) seen.push(canvas.state.selection.join());
+    expect(seen).toEqual(["img", "t", "s", "tbl", "c"]);
+    expect(canvas.state.selection).toEqual(["c"]);
+    expect(down(slide, "Tab", { shiftKey: true })).toBe(true);
+    expect(canvas.state.selection).toEqual(["tbl"]);
+    canvas.select(["img"]);
+    expect(down(slide, "Tab", { shiftKey: true })).toBe(false);
+    // No handle is between the elements.
+    expect([...slide.querySelectorAll("[data-handle]")].every((node) => (node as HTMLElement).tabIndex === -1)).toBe(true);
+  });
+
+  it("goes from cell to cell with the arrows, extends with Shift, and never moves the table", () => {
+    const { canvas, slide, editor } = mount();
+    const [a, b, , d] = tableCells(canvas).map((cell) => cell.id);
+    canvas.selectCells({ tableId: "tbl", anchor: a!, focus: a! });
+    const before = editor.deck;
+    expect(down(slide, "ArrowRight")).toBe(true);
+    expect(canvas.state.cells).toMatchObject({ anchor: b, focus: b });
+    down(slide, "ArrowRight");
+    expect(canvas.state.cells).toMatchObject({ anchor: b, focus: b });
+    down(slide, "ArrowDown", { shiftKey: true });
+    expect(canvas.state.cells).toMatchObject({ anchor: b, focus: d });
+    down(slide, "ArrowLeft", { shiftKey: true });
+    expect(canvas.state.cells!.anchor).toBe(b);
+    expect(editor.deck).toBe(before);
+    // Without a selected cell the arrows move the table.
+    canvas.select(["tbl"]);
+    down(slide, "ArrowRight");
+    expect(locateElement(editor.deck, "tbl")!.element.frame.x).toBeGreaterThan(2000000);
+  });
+
+  it("edits a cell with Enter or by typing, and goes back one step with each Escape", () => {
+    const { canvas, slide } = mount();
+    const cell = tableCells(canvas)[1]!.id;
+    for (const name of ["Enter", "x"]) {
+      canvas.selectCells({ tableId: "tbl", anchor: cell, focus: cell });
+      // The key of a character goes on to the text, and Enter does not.
+      expect(down(slide, name)).toBe(name === "Enter");
+      expect(canvas.state.mode).toMatchObject({ kind: "text", elementId: "tbl", cellId: cell });
+      down(slide.querySelector('[contenteditable="true"]')!, "Escape");
+      expect([canvas.state.mode.kind, canvas.state.cells?.focus]).toEqual(["select", cell]);
+      down(slide, "Escape");
+      expect([canvas.state.cells, canvas.state.selection]).toEqual([null, ["tbl"]]);
+      down(slide, "Escape");
+      expect(canvas.state.selection).toEqual([]);
+    }
+  });
+
+  it("goes to the adjustment handles with Shift+F2, and back to the slide", () => {
+    const { canvas, slide, editor } = mount();
+    canvas.select(["s"]);
+    slide.focus();
+    expect(down(slide, "F2", { shiftKey: true })).toBe(true);
+    const handle = () => document.activeElement as HTMLElement;
+    expect(handle().dataset.handle).toBe("adjust:1");
+    const x = locateElement(editor.deck, "s")!.element.frame.x;
+    down(handle(), "ArrowRight");
+    expect(locateElement(editor.deck, "s")!.element.frame.x).not.toBe(x);
+    expect(handle().dataset.handle).toBe("adjust:1");
+    down(handle(), "Escape");
+    expect([document.activeElement === slide, canvas.state.selection]).toEqual([true, ["s"]]);
+    down(slide, "F2", { shiftKey: true });
+    expect(down(handle(), "Tab")).toBe(true);
+    expect(document.activeElement).toBe(slide);
+    // An element without such a handle leaves the key alone.
+    canvas.select(["img"]);
+    expect(down(slide, "F2", { shiftKey: true })).toBe(false);
+  });
+});
+
+describe("the keys and numbers of a drag", () => {
+  const held = (type: string, name: string, init: KeyboardEventInit = {}) =>
+    new KeyboardEvent(type, { key: name, bubbles: true, cancelable: true, ...init });
+  const press = (type: string, target: Element, x: number, y: number, init: PointerEventInit = {}) =>
+    target.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y, ...init }),
+    );
+  const value = (root: Element) => root.querySelector(".pg-drag-value")?.textContent ?? null;
+  const frameOf = (editor: Editor, id: string) => locateElement(editor.deck, id)!.element.frame;
+
+  it("tells the position, the size and the angle near the pointer, and nothing after the drag", () => {
+    const { canvas, root, slide, editor } = mount();
+    press("pointerdown", elementNode(root, "s"), 10, 200, { altKey: true });
+    press("pointermove", slide, 10 + 360 / 12.7, 200, { altKey: true });
+    expect(value(root)).toBe("X 1.0 cm\u3000Y 5.6 cm");
+    canvas.handleStateKey(held("keydown", "Escape"));
+    expect(value(root)).toBeNull();
+    canvas.select(["s"]);
+    press("pointerdown", overlayHandle(canvas, "shape:e"), 80, 200);
+    press("pointermove", slide, 80 + 360 / 12.7, 200, { altKey: true });
+    expect(value(root)).toBe("W 3.8 cm\u3000H 2.8 cm");
+    press("pointerup", slide, 80 + 360 / 12.7, 200, { altKey: true });
+    expect(value(root)).toBeNull();
+    canvas.undo();
+    press("pointerdown", overlayHandle(canvas, "rotate"), 39.37, 140);
+    press("pointermove", slide, 60, 196.85);
+    press("pointermove", slide, 60, 180, { shiftKey: true });
+    expect(value(root)).toMatch(/^(45|60|75|90)°$/);
+    press("pointerup", slide, 60, 180, { shiftKey: true });
+    expect(frameOf(editor, "s").rot % (15 * 60000)).toBe(0);
+  });
+
+  it("keeps the number in place while a snap holds the elements, until the pointer goes away from it", () => {
+    const { root, slide } = mount();
+    const place = () => root.querySelector<HTMLElement>(".pg-drag-value")!.style.transform;
+    press("pointerdown", elementNode(root, "s"), 10, 200);
+    // The left edge stays on the edge of the slide, and Shift holds the other direction.
+    press("pointermove", slide, 13, 200, { shiftKey: true });
+    const first = place();
+    press("pointermove", slide, 14, 206, { shiftKey: true });
+    expect(place()).toBe(first);
+    press("pointermove", slide, 14, 240, { shiftKey: true, altKey: true });
+    expect(place()).not.toBe(first);
+  });
+
+  it("switches between moving and copying with Ctrl during the drag, and selects the copies at the end", () => {
+    const { canvas, root, slide, editor } = mount();
+    const count = () => slide.querySelectorAll(".cx-slide > .cx-element").length;
+    const before = [count(), editor.deck.slides[0]!.elements.length];
+    press("pointerdown", elementNode(root, "s"), 10, 200);
+    press("pointermove", slide, 60, 200, { altKey: true });
+    canvas.handleStateKey(held("keydown", "Control", { ctrlKey: true, altKey: true }));
+    expect(count()).toBe(before[0]! + 1);
+    slide.dispatchEvent(held("keyup", "Control", { altKey: true }));
+    expect(count()).toBe(before[0]);
+    press("pointerup", slide, 60, 200, { altKey: true, metaKey: true });
+    const elements = editor.deck.slides[0]!.elements;
+    expect(elements).toHaveLength(before[1]! + 1);
+    expect(canvas.state.selection).toEqual([elements.at(-1)!.id]);
+    expect([frameOf(editor, "s").x, elements.at(-1)!.frame.x]).toEqual([0, Math.round(50 * 12700)]);
+    canvas.undo();
+    expect(editor.deck.slides[0]!.elements).toHaveLength(before[1]!);
+  });
+
+  it("changes nothing with Ctrl and a click, also with several elements selected", () => {
+    const { canvas, root, editor } = mount();
+    canvas.select(["img", "s"]);
+    press("pointerdown", elementNode(root, "s"), 10, 200, { ctrlKey: true });
+    press("pointerup", elementNode(root, "s"), 11, 200, { ctrlKey: true });
+    expect(canvas.state.selection).toEqual(["img", "s"]);
+    expect(editor.version).toBe(0);
+  });
+
+  it("draws the equal distances between neighbors with their numbers", () => {
+    const { canvas, root, slide, editor } = mount();
+    // The rectangle comes into the row of the image and the text box, halfway between them.
+    editor.transact({
+      operations: [
+        { type: "setElementProps", elementId: "t", props: { frame: createFrame(4000000, 0, 3000000, 1000000) } },
+        { type: "deleteElement", elementId: "c" },
+      ],
+    });
+    const px = 12700;
+    press("pointerdown", elementNode(root, "s"), 10, 200);
+    press("pointermove", slide, 10 + 2000000 / px + 2, 200 - 1700000 / px);
+    expect(canvas.state.gesture).toBe("move");
+    const gaps = [...root.querySelectorAll('[data-gap="x"]')].map((node) => node.textContent);
+    expect(gaps).toEqual(["2.8 cm", "2.8 cm"]);
+    press("pointerup", slide, 10 + 2000000 / px + 2, 200 - 1700000 / px);
+    expect(root.querySelector("[data-gap]")).toBeNull();
+    expect(frameOf(editor, "s").x).toBe(2000000);
   });
 });

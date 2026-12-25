@@ -7,6 +7,7 @@ import { kpiRenderExtension } from "./renderer.ts";
 const kpiUi: EditorUiExtension = {
   id: KPI_ID,
   label: "KPIカード",
+  bubble: (element, ui) => [{ id: "values", label: "値を編集", icon: "edit", run: () => ui.selectTab(element.id, "style") }],
   customElement: {
     version: 1,
     properties(host, element: CustomElement<KpiData>, { canvas }) {

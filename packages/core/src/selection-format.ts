@@ -22,11 +22,11 @@ import type {
   Theme,
 } from "./drawing-view.ts";
 import { supportsTransform } from "./element-traits.ts";
-import { normalizeAngle } from "./geometry.ts";
+import { contentFrame, normalizeAngle } from "./geometry.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
 import { sameJson } from "./snapshot.ts";
 import { resizeTable, type TableRange } from "./table.ts";
-import { resolvePosition, styleAt } from "./text.ts";
+import { inlineLength, paragraphLength, resolvePosition, styleAt, textLength } from "./text.ts";
 import type { TextTarget } from "./text-format.ts";
 
 /** 複数の要素に共通の値。揃っていないときはmixedがtrueで、valueは先頭の要素の値。 */
@@ -64,7 +64,8 @@ export interface TextFormat {
   mixed: Set<MixedTextKey>;
 }
 
-type MixedTextKey = "size" | "color" | "bold" | "italic" | "underlineOn" | "strike" | "caps";
+type MixedTextKey = MixedStyleKey | "align" | "bullet" | "anchor";
+type MixedStyleKey = "size" | "color" | "bold" | "italic" | "underlineOn" | "strike" | "caps";
 
 const hasFill = (el: SlideElement): el is ShapeElement => el.type === "shape" && !isLineGeometry(el.geometry);
 const hasLine = (el: SlideElement): el is ShapeElement | ImageElement => el.type === "shape" || el.type === "image";
@@ -245,38 +246,80 @@ export function setTableBorders(
   return changed ? [{ type: "setElementProps", elementId: table.id, props: { cells } }] : [];
 }
 
-/** 要素の位置・寸法・回転を変える。指定しなかった項目は保つ。表は行列、グループは子も一緒に変わる。 */
+/**
+ * Changes the place, the size and the rotation of an element, and keeps what the patch leaves out. A table changes its
+ * rows and columns. For a group these are the values of its contentFrame, and its children come along.
+ */
 export function setElementFrame(deck: Deck, id: string, patch: Partial<Frame>): Operation[] {
   const el = locateElement(deck, id)?.element;
   if (!el) throw new OperationError("not-found", `Element not found: ${id}`);
-  const frame = { ...el.frame, ...patch };
+  const frame = { ...contentFrame(el), ...patch };
   if (patch.rot !== undefined) frame.rot = normalizeAngle(patch.rot);
   if (el.type === "table") return resizeTable(deck, el.id, frame);
   if (el.type !== "group") return setProps([el], { frame });
-  const moved = moveBy(deck, [el.id], frame.x - el.frame.x, frame.y - el.frame.y);
+  const { rot, flipH, flipV } = frame,
+    turned = { ...el.frame, rot, flipH, flipV };
+  // What the group shows turns and flips around its own center, wherever the frame of the group is.
+  const from = contentFrame({ ...el, frame: turned }),
+    dx = frame.x - from.x,
+    dy = frame.y - from.y;
+  const moved = moveBy(deck, [el.id], dx, dy);
   if (patch.rot === undefined && patch.flipH === undefined && patch.flipV === undefined) return moved;
-  // 移動後の枠に回転・反転だけを重ねる。
-  return [
-    ...moved,
-    ...setProps([el], { frame: { ...el.frame, x: frame.x, y: frame.y, rot: frame.rot, flipH: frame.flipH, flipV: frame.flipV } }),
-  ];
+  return [...moved, ...setProps([el], { frame: { ...turned, x: turned.x + dx, y: turned.y + dy } })];
 }
 
-/** 複数の範囲で値が揃っていない文字の書式。 */
+const STYLE_VALUES: Record<MixedStyleKey, (style: TextStyle) => unknown> = {
+  size: (s) => s.size,
+  color: (s) => s.color,
+  bold: (s) => s.bold,
+  italic: (s) => s.italic,
+  caps: (s) => s.caps ?? "none",
+  underlineOn: (s) => s.underline !== "none",
+  strike: (s) => s.strike,
+};
+
+/** The styles of the characters in a range, or the style that typing takes when it holds none, and its paragraphs. */
+function rangeFormats(body: TextBody, target: TextTarget): { styles: TextStyle[]; paragraphs: Paragraph[] } {
+  const from = target.from ?? 0,
+    to = target.to ?? textLength(body);
+  const styles: TextStyle[] = [],
+    paragraphs: Paragraph[] = [];
+  let start = 0;
+  for (const paragraph of body.paragraphs) {
+    const end = start + paragraphLength(paragraph);
+    // The range ends before the paragraph whose start is its end, as when a paragraph is formatted.
+    if (from <= end && (start < to || start === from || target.to === undefined)) {
+      paragraphs.push(paragraph);
+      let position = start;
+      for (const inline of paragraph.inlines) {
+        const next = position + inlineLength(inline);
+        if (position < to && next > from) styles.push(inline.style);
+        position = next;
+      }
+    }
+    start = end + 1;
+  }
+  return { styles: styles.length ? styles : [styleAt(body, from)], paragraphs };
+}
+
+/** What differs within the text of the targets: the format of the characters, of the paragraphs, or of the text boxes. */
 export function mixedTextKeys(deck: Deck, targets: readonly TextTarget[]): Set<MixedTextKey> {
-  const styles = targets.map((target) => styleAt(getTextBody(deck, target.elementId, target.cellId, target.textSlot), target.from ?? 0));
-  const picks: Record<MixedTextKey, (style: TextStyle) => unknown> = {
-    size: (s) => s.size,
-    color: (s) => s.color,
-    bold: (s) => s.bold,
-    italic: (s) => s.italic,
-    caps: (s) => s.caps ?? "none",
-    underlineOn: (s) => s.underline !== "none",
-    strike: (s) => s.strike,
-  };
   const mixed = new Set<MixedTextKey>();
-  for (const [key, pick] of Object.entries(picks) as [MixedTextKey, (style: TextStyle) => unknown][])
-    if (new Set(styles.map((style) => JSON.stringify(pick(style)))).size > 1) mixed.add(key);
+  let first: { style: TextStyle; paragraph: Paragraph; body: TextBody } | undefined;
+  for (const target of targets) {
+    const body = getTextBody(deck, target.elementId, target.cellId, target.textSlot);
+    const { styles, paragraphs } = rangeFormats(body, target);
+    first ??= { style: styles[0]!, paragraph: paragraphs[0]!, body };
+    for (const style of styles)
+      if (style !== first.style)
+        for (const [key, value] of Object.entries(STYLE_VALUES) as [MixedStyleKey, (style: TextStyle) => unknown][])
+          if (!mixed.has(key) && !sameJson(value(style), value(first.style))) mixed.add(key);
+    for (const paragraph of paragraphs) {
+      if (paragraph.align !== first.paragraph.align) mixed.add("align");
+      if (paragraph.bullet.kind !== first.paragraph.bullet.kind) mixed.add("bullet");
+    }
+    if (body.anchor !== first.body.anchor) mixed.add("anchor");
+  }
   return mixed;
 }
 

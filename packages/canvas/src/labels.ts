@@ -19,7 +19,8 @@ const POSITIONS: Record<ResizeDirection, string> = {
 };
 const EDGES: Record<CropEdge, string> = { left: "左", right: "右", top: "上", bottom: "下" };
 
-function handleName(handle: TransformHandle): string {
+function handleName(handle: TransformHandle, several = false): string {
+  if (several) return "direction" in handle ? `選んだものの${POSITIONS[handle.direction]}を拡大縮小` : "選んだものを回転";
   switch (handle.kind) {
     case "shape":
       return `図形の${POSITIONS[handle.direction]}を拡大縮小`;
@@ -42,7 +43,7 @@ function handleName(handle: TransformHandle): string {
 
 export function handleLabels(translate: (text: string) => string): HandleLabels {
   return {
-    handle: (handle) => translate(handleName(handle)),
+    handle: (handle, several) => translate(handleName(handle, several)),
     adjustment: (index, vertex) => translate(`${vertex ? "頂点・制御点" : "図形の調整"} ${index + 1}`),
     get connectorAdjustment() {
       return translate("ドラッグで辺を移動・向きを変更。Shift+ドラッグで迂回を追加。ダブルクリックで経路を初期化");
@@ -82,6 +83,7 @@ export function renderLabels(translate: (text: string) => string): RenderLabels 
 
 export const DRAG_LABELS: DragLabels = {
   move: "移動",
+  copy: "複製",
   transform: "寸法・切り抜きの変更",
   adjust: "図形の形状変更",
   detour: "コネクタの迂回を追加",

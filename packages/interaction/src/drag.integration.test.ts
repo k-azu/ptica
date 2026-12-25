@@ -10,10 +10,11 @@ import {
   type TableElement,
 } from "@ptica/extension-office/model";
 import { expect, it, vi } from "vitest";
-import { type DragLabels, DragSession, type HandleId, tableSelectionRange } from "./index.ts";
+import { type DragLabels, DragSession, type HandleId, neighborCell, tableSelectionRange } from "./index.ts";
 
 const dragLabels: DragLabels = {
   move: "Move",
+  copy: "Copy",
   transform: "Transform",
   adjust: "Adjust the shape",
   detour: "Add a detour",
@@ -96,6 +97,13 @@ it("rejects coordinates that are not numbers and a row that does not exist, and 
   const t = e.deck.slides[0]!.elements[0] as TableElement;
   expect(tableSelectionRange(t, "t.r0c0", "t.r0c2")).toEqual({ row: 0, column: 0, rowSpan: 2, columnSpan: 3 });
   expect(tableSelectionRange(t, "missing", "t.r0c2")).toBeUndefined();
+  // Merged cells count as one, from every side, and nothing is past the edge.
+  expect(neighborCell(t, "t.r0c0", 1, 0)).toBe("t.r0c1");
+  expect(neighborCell(t, "t.r0c1", 1, 0)).toBe("t.r0c2");
+  expect(neighborCell(t, "t.r1c2", -1, 0)).toBe("t.r0c1");
+  expect(neighborCell(t, "t.r0c1", 0, 1)).toBeUndefined();
+  expect(neighborCell(t, "t.r0c0", 0, 1)).toBe("t.r1c0");
+  expect(neighborCell(t, "missing", 0, 1)).toBeUndefined();
 });
 
 it("回転・反転した図形の調整をプレビューし、確定だけを一度のUndoにする", async () => {
@@ -152,15 +160,15 @@ it("constrain は移動量の大きい方の軸に限り、固定した軸には
   const frame = (d: { deck: typeof deck } | null) => d!.deck.slides[0]!.elements[0]!.frame;
   // 固定しなければ左右はスライドの左端（0）へ吸着する。
   expect(frame(drag.preview({ x: 2, y: 30 }))).toMatchObject({ x: 0, y: 1300 });
-  const locked = drag.preview({ x: 2, y: 30 }, true, true)!;
+  const locked = drag.preview({ x: 2, y: 30 }, { constrain: true })!;
   expect(frame(locked)).toMatchObject({ x: 30, y: 1300 });
   expect(locked.guides!.every((g) => g.axis === "y")).toBe(true);
   // 上下に動かすときは、動かす前の左右の中心に縦の線を示す。
   expect(locked.track).toEqual({ axis: "x", position: 1530 });
-  expect(drag.preview({ x: 40, y: 3 }, true, true)!.track).toEqual({ axis: "y", position: 2000 });
+  expect(drag.preview({ x: 40, y: 3 }, { constrain: true })!.track).toEqual({ axis: "y", position: 2000 });
   expect(drag.preview({ x: 2, y: 30 })!.track).toBeUndefined();
-  expect(frame(drag.preview({ x: 40, y: -10 }, false, true))).toMatchObject({ x: 430, y: 1000 });
-  expect(drag.commit({ x: 3, y: 50 }, false, true)?.ok).toBe(true);
+  expect(frame(drag.preview({ x: 40, y: -10 }, { snap: false, constrain: true }))).toMatchObject({ x: 430, y: 1000 });
+  expect(drag.commit({ x: 3, y: 50 }, { snap: false, constrain: true })?.ok).toBe(true);
   expect(e.deck.slides[0]!.elements[0]!.frame).toMatchObject({ x: 30, y: 1500 });
 });
 
@@ -192,7 +200,7 @@ it("リサイズの吸着・解除・確定・Undo/Redoと表示倍率ごとの6
     expect(e.deck).toBe(before);
     expect(e.canUndo).toBe(false);
     expect(drag.preview({ x: 1000 / scale - 7, y: 0 })!.guides).toEqual([]);
-    const free = drag.preview(point, false)!;
+    const free = drag.preview(point, { snap: false })!;
     expect(free.guides).toEqual([]);
     expect(free.deck.slides[0]!.elements[0]!.frame.cx).toBe(2000 - 5 * scale);
     expect(drag.preview(point)!.deck).toEqual(preview.deck);
@@ -288,15 +296,15 @@ it("rejects out-of-range table axis handles and missing multi-selection elements
   });
   expect(() => badRow.preview({ x: 0, y: 20 })).toThrow(OperationError);
 
-  const missingSelection = new DragSession({
-    labels: dragLabels,
-    editor,
-    elementIds: ["box", "does-not-exist"],
-    start: { x: 0, y: 0 },
-    emuPerPixel: 10,
-    gridSpacing: 100,
-  });
-  expect(() => missingSelection.preview({ x: 20, y: 0 })).toThrow(OperationError);
+  const missingSelection = () =>
+    new DragSession({
+      labels: dragLabels,
+      editor,
+      elementIds: ["box", "does-not-exist"],
+      start: { x: 0, y: 0 },
+      emuPerPixel: 10,
+    });
+  expect(missingSelection).toThrow(OperationError);
 });
 
 it("names each change in the history with the label for what the drag holds", async () => {

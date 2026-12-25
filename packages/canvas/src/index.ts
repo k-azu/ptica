@@ -8,6 +8,7 @@ export type {
   CanvasMessage,
   CanvasMode,
   CanvasOutputApi,
+  CanvasSelectionRects,
   CanvasState,
   CanvasTableApi,
   CanvasTextApi,
@@ -20,10 +21,11 @@ export type {
 } from "./canvas-api.ts";
 export type { CanvasClipboardApi } from "./canvas-clipboard.ts";
 export type { CanvasFindApi } from "./canvas-find.ts";
+export type { CanvasMenuApi } from "./canvas-menu.ts";
 export type { PrintOptions } from "./canvas-output.ts";
 export { CanvasZoom } from "./canvas-zoom.ts";
 export type { ClipboardContent } from "./clipboard.ts";
-export { ContextMenu, type MenuItem } from "./context-menu.ts";
+export { ContextMenu, type MenuItem, type MenuPlace } from "./context-menu.ts";
 export type { CanvasDocumentCodec, CanvasDocumentData } from "./document-codec.ts";
 export { createDocumentEditor, type DocumentEditorOptions } from "./document-editor.ts";
 // What a person reads of a failure, for the parts of an editor around the canvas.

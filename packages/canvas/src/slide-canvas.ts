@@ -21,6 +21,7 @@ import {
   createTextBody,
   type Deck,
   type Editor,
+  type Frame,
   getTextBody,
   type ImageAsset,
   insertionFrame,
@@ -48,22 +49,26 @@ import {
   validateOperations,
 } from "@ptica/core/app-api";
 import {
+  deleteElements,
+  frameCapabilities,
   freezeSnapshot,
   mapTextColor,
   resolvePosition,
   setTableBorders,
   shapeTextRect,
+  slideSpace,
+  supportsTransform,
   textFormat,
   visualBounds,
   wholeTableRange,
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
-import { type HandleLabels, tableSelectionRange } from "@ptica/interaction";
+import { fitHandles, HANDLE_UNIT, type HandleLabels, tableSelectionRange } from "@ptica/interaction";
 import { createSlideView, measureTextBody, type RenderLabels, type SlideView } from "@ptica/renderer/adapter";
 import {
   drawnCellAt,
   drawnElement,
-  drawnSlideElementAt,
+  drawnElementPath,
   inInteractiveCustom,
   interactiveCustomFocusTarget,
   measureTableCellHeights,
@@ -81,6 +86,7 @@ import type {
   CanvasMessage,
   CanvasMode,
   CanvasOutputApi,
+  CanvasSelectionRects,
   CanvasState,
   CanvasTableApi,
   CanvasTextApi,
@@ -94,7 +100,7 @@ import { CanvasFind, type CanvasFindApi } from "./canvas-find.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { CanvasImages } from "./canvas-images.ts";
 import { CanvasKeys } from "./canvas-keys.ts";
-import { CanvasMenu } from "./canvas-menu.ts";
+import { CanvasMenu, type CanvasMenuApi } from "./canvas-menu.ts";
 import {
   OutputImages,
   type OutputSource,
@@ -106,7 +112,7 @@ import {
   outputSlidePngs,
   type PrintOptions,
 } from "./canvas-output.ts";
-import { CellHighlight, overlayNodes, showOverlay } from "./canvas-overlay.ts";
+import { CellHighlight, overlayNodes, PointedOutline, showOverlay } from "./canvas-overlay.ts";
 import { CanvasPan } from "./canvas-pan.ts";
 import { CanvasPointer } from "./canvas-pointer.ts";
 import { CanvasPreview } from "./canvas-preview.ts";
@@ -126,13 +132,13 @@ import {
   slideElements,
 } from "./canvas-state.ts";
 import { CanvasStore } from "./canvas-store.ts";
-import { findTextHost, measureTextHost } from "./canvas-text-host.ts";
+import { boxAround, findTextHost, measureTextHost, shownTextBoxes } from "./canvas-text-host.ts";
 import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
 import { changedPlace } from "./changed-place.ts";
-import { ContextMenu } from "./context-menu.ts";
+import { ContextMenu, type MenuPlace } from "./context-menu.ts";
 import type { CanvasDocumentData } from "./document-codec.ts";
-import { editFailed, failureMessage, Refusal, transactionError } from "./failure.ts";
+import { editFailed, failureMessage, Refusal, requireFreeChildren, transactionError } from "./failure.ts";
 import { textKeys } from "./key-table.ts";
 import { handleLabels, renderLabels, TEXT_EDITING_LABELS } from "./labels.ts";
 import { CanvasRulers } from "./rulers.ts";
@@ -251,6 +257,12 @@ export class SlideCanvas {
     setDesignLevel: (id, level) => this._setDesignLevel(id, level),
   };
 
+  /** The menu of what is selected. */
+  readonly menu: CanvasMenuApi = {
+    items: () => this._menu.items(),
+    open: (place, options) => this._openObjectMenu(place, options),
+  };
+
   /** Tables on the shown slide. */
   readonly tables: CanvasTableApi = {
     insert: (rows = 3, columns = 3) => {
@@ -300,7 +312,7 @@ export class SlideCanvas {
       refresh: () => this._refresh(),
       renderOptions: () => this._renderOptions(),
       elementAnchor: (id) => this._elementAnchor(id),
-      moveHandleRect: () => this._moveHandleRect(),
+      selectionRects: () => this._selectionRects(),
     };
   })();
 
@@ -416,6 +428,7 @@ export class SlideCanvas {
   private _surface: HTMLElement;
   private _marqueeLayer: HTMLElement;
   private _overlay: HTMLElement;
+  private readonly _pointed: PointedOutline;
   /** The text host attached at the last render, used to find the edited element without searching the slide. */
   private _editingHost: HTMLElement | undefined;
   private _gridLayer: HTMLElement;
@@ -462,6 +475,7 @@ export class SlideCanvas {
     this._canvas.setAttribute("aria-label", "スライド編集領域");
     this._space = new CanvasSpace(this._el("div", "pg-canvas-space"));
     this._overlay = this._el("div", "pg-overlay");
+    this._pointed = new PointedOutline(this._el("div", "pg-pointed"));
     this._gesture = new CanvasPreview(this._doc, this._stage, this._overlay, this._marqueeLayer);
     this._gridLayer = this._el("div", "pg-grid");
     this._gridLayer.hidden = true;
@@ -524,7 +538,9 @@ export class SlideCanvas {
       editable: () => this._editable(),
       emuPerPx: () => this._emuPerPx(),
       renderOptions: () => this._renderOptions(),
-      hit: (target) => this._hit(target),
+      hit: (target, inside) => this._hit(target, inside),
+      overlay: (deck, frame) => this._overlayNodes(deck, frame),
+      outline: (id) => this._pointed.show(this.shownDeck(), id, this._emuPerPx()),
       selectedTable: () => this._selectedTable(),
       selectedCells: (table) => this._selectedCells(table),
       batch: (run) => this._batch(run),
@@ -540,6 +556,8 @@ export class SlideCanvas {
       select: (ids) => this.select([...ids]),
       selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
       selectSlide: (index) => this.selectSlide(index),
+      stepOut: () => this._update(canvasState.stepOut),
+      reveal: (ids) => this._reveal(ids),
       exitMode: (kind) => this.exitMode(kind),
       startEditing: (id, startOptions) => this.startEditing(id, startOptions),
       startCropping: (id) => this.startCropping(id),
@@ -547,7 +565,7 @@ export class SlideCanvas {
       setFormatBrush: (brush) => this.setFormatBrush(brush),
       copyFormat: () => this.copyFormat(),
       openFind: (replace) => this._finder.open(replace),
-      openObjectMenu: (x, y) => this._openObjectMenu(x, y),
+      openObjectMenu: (x, y) => this._openObjectMenu({ x, y }),
       keyDownPlugins: (event) => this._plugins?.keyDown(event) ?? false,
       commit: (operations, label, mergeKey) => this._commit(operations, label, mergeKey),
       editStructure: (run, structureOptions) => this.editStructure(run, structureOptions),
@@ -617,6 +635,8 @@ export class SlideCanvas {
     this._listen(this._surface, "contextmenu", this._onContextMenu);
     this._listen(this._surface, "pointerdown", this._pointer.onPointerDown);
     this._listen(this._surface, "pointermove", this._pointer.onPointerMove);
+    this._listen(this._surface, "pointerover", this._pointer.onPointerOver);
+    this._listen(this._surface, "pointerleave", this._pointer.onPointerLeave);
     this._listen(this._surface, "pointerup", this._pointer.onPointerUp);
     this._listen(this._surface, "pointercancel", this._pointer.onPointerCancel);
     this._listen(this._surface, "dblclick", this._pointer.onRouteDoubleClick);
@@ -695,17 +715,8 @@ export class SlideCanvas {
   }
 
   /** Where the elements are on the screen, or undefined when none of them is drawn. */
-  private _screenBox(ids: readonly string[]): { left: number; top: number; width: number; height: number } | undefined {
-    const boxes = ids.flatMap((id) => this._elementAnchor(id)?.getBoundingClientRect() ?? []);
-    if (!boxes.length) return undefined;
-    const left = Math.min(...boxes.map((box) => box.left)),
-      top = Math.min(...boxes.map((box) => box.top));
-    return {
-      left,
-      top,
-      width: Math.max(...boxes.map((box) => box.right)) - left,
-      height: Math.max(...boxes.map((box) => box.bottom)) - top,
-    };
+  private _screenBox(ids: readonly string[]): DOMRect | undefined {
+    return boxAround(ids.flatMap((id) => this._elementAnchor(id)?.getBoundingClientRect() ?? []));
   }
 
   /** Scrolls no further than it takes to show the elements, or as much of them as fits. */
@@ -760,8 +771,6 @@ export class SlideCanvas {
       this._pointer.cancel();
       this._fit = typeof value === "number" ? null : value;
       if (typeof value === "number") this._zoom = value;
-      // Handles are drawn for the zoom.
-      this._round.draw = true;
       this._fitCanvas();
     });
   }
@@ -902,14 +911,16 @@ export class SlideCanvas {
       }
     });
     // Drawing the new selection closes menus, so open this one after it.
-    this._afterCommit(() => this._openObjectMenu(event.clientX, event.clientY));
+    this._afterCommit(() => this._openObjectMenu({ x: event.clientX, y: event.clientY }));
   };
 
-  private _openObjectMenu(x: number, y: number): void {
+  private _openObjectMenu(place: MenuPlace, { first = [], focus, button }: Parameters<CanvasMenuApi["open"]>[1] = {}): void {
     const defaults = this._menu.items();
     const { contextMenu } = this._options;
-    const items = typeof contextMenu === "function" ? contextMenu(defaults) : defaults;
-    if (items.length) this._contextMenu.open(items, x, y, this._canvas, "スライド編集の操作");
+    const items = [...first, ...(typeof contextMenu === "function" ? contextMenu(defaults) : defaults)];
+    if (!items.length) return;
+    const editing = this._editing && findTextHost(this._canvas, this._editing, this._editingHost);
+    this._contextMenu.open(items, place, focus ?? editing ?? this._canvas, "スライド編集の操作", button);
   }
 
   private _zoomAt(factor: number, point: { x: number; y: number }): void {
@@ -1148,7 +1159,7 @@ export class SlideCanvas {
     if (!this._editable()) return false;
     const element = locateElement(this.editor.deck, id)?.element;
     if (element?.type !== "custom" || !this._options.customRenderers?.get(element.extension)?.interactive) return false;
-    if (!this.editor.deck.slides[this._slideIndex]?.elements.some((element) => element.id === id)) return false;
+    if (!slideElements(this.editor.deck, this.editor.deck.slides[this._slideIndex]).visible.has(id)) return false;
     const mode = this._model.mode;
     if (mode.kind === "custom" && mode.elementId === id) return true;
     this._batch(() => {
@@ -1319,9 +1330,28 @@ export class SlideCanvas {
     return this._overlay.querySelector<HTMLElement>(`.pg-selection[data-element-id="${CSS.escape(id)}"]`) ?? drawnElement(this._canvas, id);
   }
 
-  /** 選択枠の移動ハンドルの位置。 */
-  private _moveHandleRect(): DOMRect | undefined {
-    return this._overlay.querySelector<HTMLElement>("[data-element-move]")?.getBoundingClientRect();
+  private _selectionRects(): CanvasSelectionRects | undefined {
+    const frame = this._screenBox(this._selection);
+    if (!frame) return undefined;
+    let rotateHandle: DOMRect | undefined, moveHandle: DOMRect | undefined;
+    const handles: DOMRect[] = [];
+    for (const mark of this._overlay.querySelectorAll<HTMLElement>(".pg-marks :not([hidden]) > .cx-mark")) {
+      const button = mark.parentElement!,
+        rect = mark.getBoundingClientRect();
+      if (button.dataset.handle === "rotate") rotateHandle = rect;
+      else if (button.dataset.elementMove !== undefined) moveHandle = rect;
+      else handles.push(rect);
+    }
+    const elements = this._selection.flatMap((id) => locateElement(this.editor.deck, id)?.element ?? []);
+    const drawn = this._selection.flatMap((id) => drawnElement(this._canvas, id) ?? []);
+    return {
+      frame,
+      shown: boxAround([frame, ...drawn.flatMap((element) => shownTextBoxes(element, this._editingHost))])!,
+      turns: elements.every((element) => supportsTransform(element) && (elements.length > 1 || !frameCapabilities(element).line)),
+      ...(rotateHandle ? { rotateHandle } : {}),
+      ...(moveHandle ? { moveHandle } : {}),
+      handles,
+    };
   }
 
   /** 選択中の文字の書式。入力中は、次に入力する文字の書式を返す。対象がなければnull。 */
@@ -1414,18 +1444,22 @@ export class SlideCanvas {
         this._commit(clearTableCells(this.editor.deck, selected.table.id, selected.range), "セルの内容を消去");
         return;
       }
-      this._commit(
-        this._selection.map((elementId) => ({ type: "deleteElement", elementId })),
-        "削除",
-      );
+      try {
+        requireFreeChildren(this.editor.deck, this._selection);
+        this._commit(deleteElements(this.editor.deck, this._selection), "削除");
+      } catch (error) {
+        this.showFailure(editFailed("削除"), error);
+      }
     });
   }
 
-  /** 選んだ要素を px 単位で動かす。続けて動かした分は1回の Undo で戻す。 */
+  /** Moves the selected elements on the slide by px. One undo takes back the moves that follow each other. */
   private _nudge(dx: number, dy: number): void {
     if (!this._selection.length || !this._editable()) return;
-    const scale = this._emuPerPx();
-    this._commit(moveBy(this.editor.deck, [...this._selection], dx * scale, dy * scale), "移動", `nudge:${this._selection.join(",")}`);
+    const scale = this._emuPerPx(),
+      ids = [...this._selection],
+      { deck, operations } = slideSpace(this.editor.deck, ids);
+    this._commit(operations(moveBy(deck, ids, dx * scale, dy * scale)), "移動", `nudge:${ids.join(",")}`);
   }
 
   private _insertTable(rows: number, columns: number): void {
@@ -1766,8 +1800,12 @@ export class SlideCanvas {
   // 描画
 
   private _layoutCanvas(notify = true): void {
-    for (const handles of this._overlay.querySelectorAll<HTMLElement>(".cx-handles"))
-      handles.style.setProperty("--cx-handle-unit", `${1 / this._zoom}px`);
+    // The marks on the slide keep their size on the screen without being drawn again.
+    const unit = `${1 / this._zoom}px`;
+    this._overlay.style.setProperty(HANDLE_UNIT, unit);
+    this._pointed.layer.style.setProperty(HANDLE_UNIT, unit);
+    this._cellHighlight.setUnit(unit);
+    for (const handles of this._overlay.querySelectorAll<HTMLElement>(".cx-handles")) fitHandles(handles, this._zoom);
     const deck = this.shownDeck();
     // 拡大時に等倍の合成レイヤーを引き伸ばさず、文字・図形を表示倍率の解像度で描く。
     this._stage.element.style.willChange = this._zoom > 1 ? "auto" : "transform";
@@ -2055,30 +2093,17 @@ export class SlideCanvas {
     if (this._pointer.gesture !== "marquee") this._gesture.removeMarquee();
     const deck = this.shownDeck();
     const slide = deck.slides[this._slideIndex];
-    const { visible, parents } = slideElements(deck, slide);
     let textShown = true;
     // Drawing the state replaces what a gesture showed. Put back what it moved without drawing.
     this._gesture.reset();
     if (slide) {
-      showOverlay(
-        this._overlay,
-        overlayNodes({
-          doc: this._doc,
-          visible,
-          parents,
-          selection: this._selection,
-          scale: this._emuPerPx(),
-          zoom: this._zoom,
-          mode: this._model.mode,
-          adjustments: this._options.adjustments,
-          labels: this._handleLabels,
-        }),
-      );
+      showOverlay(this._overlay, this._overlayNodes(deck));
       this._stage.update(deck, slide);
       // Drawing keeps the zoom and the insets. A change of either tells layout where it is made.
       this._layoutCanvas(false);
       const content = this._stage.element;
-      if (content.parentElement !== this._canvas) this._canvas.replaceChildren(content, this._gridLayer, this._finder.layer, this._overlay);
+      if (content.parentElement !== this._canvas)
+        this._canvas.replaceChildren(content, this._gridLayer, this._finder.layer, this._pointed.layer, this._overlay);
       const table = this._cells ? locateElement(deck, this._cells.tableId)?.element : undefined;
       this._cellHighlight.update(
         content,
@@ -2098,6 +2123,7 @@ export class SlideCanvas {
       this._overlay.replaceChildren();
       this._canvas.replaceChildren();
     }
+    this._pointer.showPointed();
     // Do not keep a detached text box and its shape alive after editing ends.
     if (!this._editing || !textShown) {
       this._editingHost = undefined;
@@ -2105,6 +2131,23 @@ export class SlideCanvas {
     }
 
     return textShown;
+  }
+
+  /** The frames and handles of the selection in a document. */
+  private _overlayNodes(deck: Deck, frame?: Frame): HTMLElement[] {
+    const { visible } = slideElements(deck, deck.slides[this._slideIndex]);
+    return overlayNodes({
+      doc: this._doc,
+      deck,
+      selection: this._selection.filter((id) => visible.has(id)),
+      groups: canvasState.openGroups(this._model, deck),
+      frame,
+      scale: this._emuPerPx(),
+      zoom: this._zoom,
+      mode: this._model.mode,
+      adjustments: this._options.adjustments,
+      labels: this._handleLabels,
+    });
   }
 
   /** What the person can do next in a state other than the ordinary one, and how to leave it. */
@@ -2116,7 +2159,7 @@ export class SlideCanvas {
     if (mode.kind === "custom") return "グラフを操作中：Esc で編集に戻る";
     if (this._pointer.reconnecting) return "つなぎ直す：つなぐ図形の上で離す　Esc でやめる";
     if (brush) return `書式のコピー：貼り付ける${brush === "once" ? "ものを押す" : "ものを続けて押す"}　Esc でやめる`;
-    if (elements.parents.size) return "グループの中：Esc で選択を外す";
+    if (elements.parents.size) return "グループの中：Esc でグループに戻る";
     return "";
   }
 
@@ -2169,11 +2212,11 @@ export class SlideCanvas {
     return result.ok;
   }
 
-  /** スライドの直下の要素のID。グループの子を押したときはグループを選ぶ（PowerPoint の最初のクリックと同じ）。 */
-  private _hit(target: EventTarget | null): string | undefined {
+  /** The element that a press on target selects, as CanvasHost.hit. */
+  private _hit(target: EventTarget | null, inside = false): string | undefined {
     const handle = (target as Element | null)?.closest<HTMLElement>("[data-table-move], [data-element-move]");
     if (handle) return handle.dataset.tableMove ?? handle.dataset.elementMove;
-    return drawnSlideElementAt(this._stage.element, target);
+    return canvasState.pressedElement(this._model, this.shownDeck(), drawnElementPath(this._stage.element, target), inside);
   }
 
   private _emuPerPx(): number {
