@@ -99,6 +99,12 @@ export interface CustomElementDefinition<S extends TSchema = TSchema, I extends 
   /** A short summary shown in lists, kept apart from the stored data. Called only for the version that the extension reads. */
   summarize?(data: Static<S>): JsonValue;
   /**
+   * Returns the data with each text that the element shows, such as a title or a label, replaced by what `map` returns for
+   * it. Find and replace reads and changes the texts of the element through it. Call `map` for the same texts in the same
+   * order each time, first for what is read first, and without the text slots, which are searched anyway.
+   */
+  mapText?(data: Static<S>, map: (text: string) => string): Static<S>;
+  /**
    * Make it a pure function that returns the same result for the same data. The registry remembers the result for frozen
    * data, and does not call it again when an element is moved or the data is otherwise kept.
    */
@@ -288,14 +294,32 @@ export class ExtensionRegistry {
     });
   }
   summarize(element: CustomElement): JsonValue | undefined {
+    return this.#read(element, "summarize", (definition, data) => definition.summarize!(data));
+  }
+  /**
+   * The data of the element with each of its texts replaced by what `map` returns for it and its place, or undefined when
+   * the extension names no texts or cannot read the data.
+   */
+  mapText(element: CustomElement, map: (text: string, index: number) => string): JsonValue | undefined {
+    let index = 0;
+    return this.#read(element, "mapText", (definition, data) => definition.mapText!(data, (text) => map(text, index++)));
+  }
+  /**
+   * Calls an optional callback of the extension with checked data. One that fails counts as missing: a summary only
+   * shortens how read_deck describes the element, and a search goes on in the rest of the document.
+   */
+  #read(
+    element: CustomElement,
+    callback: "summarize" | "mapText",
+    call: (definition: CustomElementDefinition, data: JsonValue) => unknown,
+  ): JsonValue | undefined {
     const definition = this.definition(element.extension);
-    if (!definition?.summarize || definition.version !== element.dataVersion) return undefined;
+    if (!definition?.[callback] || definition.version !== element.dataVersion) return undefined;
     const diagnostics = this.#elementDiagnostics.get(element) ?? this.#diagnose(element);
     if (diagnostics.some((d) => d.severity === "error")) return undefined;
     const data = isSnapshot(element) ? element.data : freezeSnapshot(copyJson(element.data));
-    // A summary only shortens how read_deck describes the element. One that fails leaves it out instead of failing the read.
     try {
-      return copyJson(definition.summarize(data));
+      return copyJson(call(definition, data) as JsonValue);
     } catch {
       return undefined;
     }

@@ -125,6 +125,7 @@ export const progressElement = defineCustomElement({
     defaultWidth: points(320),
     build: (input) => ({ data: input, name: input.label }),
   },
+  mapText: (data, map) => ({ ...data, label: map(data.label) }),
   toNative(element, { allocateId }) {
     const { frame, data } = element;
     const fill = (value: string) => ({ fill: { kind: "solid" as const, color: { kind: "rgb" as const, value } } });
@@ -151,6 +152,7 @@ The members do the following:
   - The standard editor and canvas plugins call `canvas.place({ kind: "custom", extension: id, input, name })`. The person then presses where the element goes, drags its size, or presses Enter for a free place near the middle of the slide. `canvas.insert` takes the same thing and puts it in the free place at once. A press gives the element `defaultWidth`, in EMU, and the height that `aspectRatio` gives. When that frame does not fit inside the slide 10% in from each edge, the canvas shrinks it to fit and keeps the ratio. Without `defaultWidth`, the element takes the largest frame of `aspectRatio` that fits that area. Without `aspectRatio`, it fills that area. `defaultWidth` needs `aspectRatio`.
   - AI assistants read `description` and `schema` through the `get_extensions` tool and insert the element with the `addContent` and `composeSlide` edits. Write `description` for a language model. These edits always give the width. When a placement leaves out the height, the tools take it from `aspectRatio`.
   - A host without a canvas calls `editor.extensions.createElement(id, elementId, input, frame)` and inserts the result with an `insertElement` operation.
+- `mapText` returns the data with each text that the element shows replaced by what `map` returns for it. Find and replace in the editor reads and changes the texts through it. Call `map` in the order in which a person reads the texts, and the same way each time. Without `mapText`, a search passes over the data of the element.
 - `toNative` converts the element to built-in elements for the PPTX export. The element's frame is in EMU from the top left of the slide. Give each new element an ID from `allocateId`.
 
 The definition also takes these optional members:

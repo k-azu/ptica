@@ -28,6 +28,7 @@ export const progressElement = defineCustomElement({
     defaultWidth: points(320),
     build: (input) => ({ data: input, name: input.label }),
   },
+  mapText: (data, map) => ({ ...data, label: map(data.label) }),
   toNative(element, { allocateId }) {
     const { frame, data } = element;
     const fill = (value: string) => ({ fill: { kind: "solid" as const, color: { kind: "rgb" as const, value } } });

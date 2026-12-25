@@ -21,6 +21,12 @@ const barChartElement = defineCustomElement({
   schema: BarChartData,
   // Export writes the values back into the original workbook, so its preconditions are part of validation.
   validate: barChartErrors,
+  mapText: (data, map) => ({
+    ...data,
+    title: map(data.title),
+    // The names in an original workbook cannot change.
+    ...(!data.source && { seriesName: map(data.seriesName), points: data.points.map((p) => ({ ...p, label: map(p.label) })) }),
+  }),
   create: {
     description: "Create a single-series bar chart. Supply a title, series name, and category/value pairs.",
     schema: inputSchema,

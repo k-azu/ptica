@@ -1,6 +1,6 @@
 import { type CustomElement, type Frame, type Operation, OperationError } from "@ptica/core";
 import { defineCustomElement, type ExtensionOptions, points } from "@ptica/core/app-api";
-import { ChartData, chartDataErrors, chartKindErrors } from "@ptica/drawingml/chart";
+import { ChartData, chartDataErrors, chartKindErrors, drawnChart } from "@ptica/drawingml/chart";
 import Value from "typebox/value";
 
 export {
@@ -20,6 +20,25 @@ export const CHART_ID = "ptica.chart";
  */
 export const CHART_DATA_VERSION = 3;
 export type ChartElement = Omit<CustomElement, "data"> & { data: ChartData };
+
+/**
+ * The texts in the order in which the chart draws them. The titles of axes that its kind does not have are left out: the
+ * chart keeps them for another kind, and the person sees them nowhere. The table of the data has the names of all series.
+ */
+function mapChartText(chart: ChartData, map: (text: string) => string): ChartData {
+  const drawn = drawnChart(chart);
+  const next = {
+    ...chart,
+    title: map(chart.title),
+    series: chart.series.map((s) => ({ ...s, name: map(s.name) })),
+    categories: chart.categories.map((name) => map(name)),
+  };
+  for (const key of ["valueAxis", "categoryAxis", "secondaryValueAxis"] as const) {
+    const title = drawn[key]?.title;
+    if (title) next[key] = { ...chart[key], title: map(title) };
+  }
+  return next;
+}
 
 export const chartModel: ExtensionOptions = {
   elements: [
@@ -42,6 +61,7 @@ export const chartModel: ExtensionOptions = {
           return { name: chart.title || "グラフ", data: chart };
         },
       },
+      mapText: mapChartText,
       summarize: (chart) => ({ kind: chart.kind, title: chart.title, categories: chart.categories.length, series: chart.series.length }),
     }),
   ],
