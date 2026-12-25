@@ -291,10 +291,11 @@ test("theme-check", async ({ page }) => {
           await frames(page);
           const texts = await shownText(page);
           read += texts.length;
-          // The screen without its text shows the real ground, whatever draws it.
+          // The screen without its text shows the real ground, whatever draws it. The shadow of what opened lies over a text
+          // as well as over its ground, so it is left out of both.
           const hidden = await page.addStyleTag({
             content:
-              "*, ::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; caret-color: transparent !important; }",
+              "*, ::placeholder { color: transparent !important; -webkit-text-fill-color: transparent !important; caret-color: transparent !important; box-shadow: none !important; }",
           });
           const screen = PNG.sync.read(await page.screenshot());
           await hidden.evaluate((style) => (style as HTMLElement).remove());
