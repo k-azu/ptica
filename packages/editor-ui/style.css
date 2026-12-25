@@ -521,6 +521,8 @@ body {
 .pg-thumb-frame {
   flex: none;
   overflow: hidden;
+  /* A list that opens styles and lays out only the pictures in view. The frame has its size without them. */
+  content-visibility: auto;
   border-radius: var(--pg-radius-sample);
   outline: 1px solid var(--pg-border-control);
   pointer-events: none;

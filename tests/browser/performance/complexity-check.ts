@@ -283,6 +283,42 @@ test("complexity-check", async ({ context, browser }) => {
     assert.ok(many.dirty <= few.dirty + SLACK, `文字入力1回のレイアウトの範囲が枚数で広がりました: ${JSON.stringify({ few, many })}`);
     assert.ok(many.styled <= few.styled + SLACK, `文字入力1回のスタイル再計算の範囲が枚数で広がりました: ${JSON.stringify({ few, many })}`);
   }
+  // The pointer opens the closed list. Both lists are longer than the window, and only the pictures in view may take work.
+  await closeSlideSidebar(page);
+  const opening = async (slides: number) => {
+    await page.evaluate(
+      (deck) => {
+        window.playground.replaceDocument(deck, {}, { preserveView: true });
+        (window as unknown as Record<string, () => void>).openList = () =>
+          document
+            .querySelector(".pg-slide-marker")!
+            .dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerId: 1, pointerType: "mouse" }));
+      },
+      deckOf(20, slides),
+    );
+    const panel = page.locator(".pg-slide-panel");
+    const works: Work[] = [];
+    for (let i = 0; i < 4; i++) {
+      await panel.waitFor({ state: "hidden" });
+      works.push(await measure(browser, page, "openList", ".pg-slides"));
+      assert.ok(await panel.isVisible(), "The pointer opens the list");
+      await page.evaluate(() =>
+        document
+          .querySelector(".pg-canvas")!
+          .dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerId: 1, pointerType: "mouse" })),
+      );
+    }
+    return typical(works);
+  };
+  const [short, long] = [await opening(20), await opening(60)];
+  console.log(JSON.stringify({ opening: { short, long } }));
+  // A slide that is not in view still has its row and its number. Its picture has more than 60 elements.
+  const ROW = 12;
+  for (const kind of ["styled", "dirty"] as const)
+    assert.ok(
+      long[kind] - short[kind] <= 40 * ROW,
+      `Opening the list takes work for pictures out of view: ${JSON.stringify({ short, long })}`,
+    );
   for (const kind of ["input", "drag"] as const) {
     const label = kind === "input" ? "文字入力1回" : "ドラッグ1回";
     const { small, large } = report[kind];
