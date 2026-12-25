@@ -19,6 +19,7 @@ import {
   ExtensionRegistry,
   locateElement,
   OperationError,
+  type ShapeElement,
   type TableElement,
 } from "@ptica/core/engine";
 import { CustomRendererRegistry } from "@ptica/renderer";
@@ -847,6 +848,24 @@ describe("keys on what is selected", () => {
     canvas.select([]);
     expect(down(slide, "t")).toBe(true);
     expect(canvas.state.mode.kind).toBe("place");
+  });
+
+  it("types into a shape that a file gave no text body, and leaves it as it was when nothing is written", () => {
+    const { canvas, slide } = mount();
+    const shape = () => locateElement(canvas.editor.deck, "s")!.element as ShapeElement;
+    const typed = () => slide.querySelector<HTMLElement>('[contenteditable="true"]')!;
+    canvas.select(["s"]);
+    expect(shape().text).toBeNull();
+    down(slide, "Enter");
+    expect(canvas.state.mode).toMatchObject({ kind: "text", elementId: "s" });
+    down(typed(), "Escape");
+    expect([shape().text, canvas.editor.canUndo, canvas.state.selection]).toEqual([null, false, ["s"]]);
+    down(slide, "x");
+    typed().dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "x", bubbles: true, cancelable: true }));
+    down(typed(), "Escape");
+    expect(shape().text!.paragraphs[0]!.inlines).toMatchObject([{ text: "x" }]);
+    canvas.undo();
+    expect([shape().text, canvas.editor.canUndo]).toEqual([null, false]);
   });
 
   it("goes back one step with each Escape from the text of a cell", () => {

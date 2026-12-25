@@ -11,6 +11,7 @@ import {
   type CopiedFormat,
   clearTableCells,
   copyFormat,
+  createTextBody,
   type Deck,
   type Editor,
   type Frame,
@@ -44,6 +45,7 @@ import {
   designSurfaces,
   frameCapabilities,
   freezeSnapshot,
+  isLineGeometry,
   mapTextColor,
   panImageCrop,
   parentVectorToFrame,
@@ -69,7 +71,7 @@ import {
   measureTableCellHeights,
   onFontsChange,
 } from "@ptica/renderer/engine";
-import { TextEditing } from "@ptica/text-editor";
+import { TextEditing, typingKey } from "@ptica/text-editor";
 import type {
   CanvasCellRange,
   CanvasChange,
@@ -174,6 +176,8 @@ interface Round {
   /** Document changes for the plugins, in the order they happened. */
   documents: ChangeEvent[];
 }
+/** Whether an element is a shape without a text body, as in some files. It takes a text all the same, unlike a line. */
+const isBare = (element: SlideElement): boolean => element.type === "shape" && !element.text && !isLineGeometry(element.geometry);
 const newRound = (): Round => ({ view: false, order: false, state: false, layout: false, draw: false, changes: [], documents: [] });
 
 /**
@@ -375,6 +379,8 @@ export class SlideCanvas {
   private _mergeKey: string | undefined;
   /** Text editing, the resource of the text mode, for one session on one connection to a document. */
   private _editing: TextEditing | null = null;
+  /** The shape that got a text body for its editing. */
+  private _bodyAdded: string | undefined;
   private _editingSession = 0;
   private _editingConnection: object | undefined;
   /** The text selection to keep when text editing is recreated on a new connection. */
@@ -1321,6 +1327,7 @@ export class SlideCanvas {
     const element = locateElement(this.editor.deck, id)?.element;
     if (element?.type === "shape" && (element.pageNumber || element.dateField)) return false;
     if (element?.placeholder?.kind === "picture" && !this._model.design) return false;
+    if (element && cellId === undefined && textSlot === undefined && isBare(element)) return true;
     try {
       getTextBody(this.editor.deck, id, cellId, textSlot);
       return true;
@@ -1336,6 +1343,18 @@ export class SlideCanvas {
     const { point, cellId, textSlot } = options;
     if (!this._editable() || !this._takesText(id, cellId, textSlot)) return;
     this._batch(() => {
+      if (isBare(locateElement(this.editor.deck, id)!.element)) {
+        // It undoes together with what is typed, and goes again while nothing is.
+        if (
+          !this.execute(
+            [{ type: "setElementProps", elementId: id, props: { text: createTextBody([]) } }],
+            TEXT_EDITING_LABELS.typing,
+            typingKey(id),
+          )
+        )
+          return;
+        this._bodyAdded = id;
+      }
       this._update((model, deck) =>
         enterMode(model, deck, { kind: "text", elementId: id, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) }),
       );
@@ -2127,6 +2146,10 @@ export class SlideCanvas {
       // Editing rewrote the DOM, for example the width of punctuation. Draw the element as it was.
       this._stage.invalidate(editing.elementId);
       this._editing = null;
+      if (this._bodyAdded === editing.elementId && !text) {
+        this._bodyAdded = undefined;
+        this._afterCommit(() => this._dropEmptyBody(editing.elementId));
+      }
     }
     if (text && !this._editing) this._editing = this._createEditing(text);
     if (this._drawing && !(mode.kind === "draw" && mode.session === this._drawing.session)) {
@@ -2148,6 +2171,12 @@ export class SlideCanvas {
       }
       if (custom) this._stage.invalidate(custom);
     }
+  }
+
+  /** Takes back the text body that a shape got for the editing, when nothing was written in it. */
+  private _dropEmptyBody(id: string): void {
+    const element = locateElement(this.editor.deck, id)?.element;
+    if (element?.type === "shape" && element.text && !textLengthOf(element.text)) this.cancelEdits(typingKey(id));
   }
 
   private _createEditing(mode: Extract<ModeState, { kind: "text" }>): TextEditing {
