@@ -3751,6 +3751,10 @@ body {
 .ptica-editor[data-small] > .pg-way-back > .pg-way-back-what {
   flex: 1 1 0;
 }
+/* Also beside a name of two lines. */
+.ptica-editor[data-small] > .pg-way-back > .pg-primary {
+  align-self: flex-start;
+}
 .ptica-editor[data-small] > .pg-way-back > .pg-way-back-controls {
   flex-basis: 100%;
   order: 1;
@@ -3766,9 +3770,14 @@ body {
 /* The name of a slide and its count go on in a second line where one is too short, so that nothing is cut. */
 .ptica-editor[data-small] .pg-compare-place {
   display: block;
+  /* Two lines add no more than 4px to the bar, which leaves the height to the slide. */
+  line-height: 16px;
 }
 .ptica-editor[data-small] .pg-compare-place > * {
   display: inline;
+  line-height: inherit;
+  /* Letters of two sizes on one baseline would make a line higher. */
+  vertical-align: top;
 }
 .ptica-editor[data-small] .pg-compare-place > h3 {
   white-space: normal;
