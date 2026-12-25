@@ -6,7 +6,15 @@
 // pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so three
 // steps listen earlier, in the capture phase: plugin keys, Escape for the search box, and Tab between table cells. Text
 // editing ends with Escape at its element, which is why the mode step here does not see a text mode.
-import { changeTableAxis, locateElement, parentVectorToFrame } from "@ptica/core/engine";
+import {
+  changeTableAxis,
+  connectorLocalPoints,
+  insertConnectorSegmentDetour,
+  isCurvedConnector,
+  isRoutedConnector,
+  locateElement,
+  parentVectorToFrame,
+} from "@ptica/core/engine";
 import { formatHandle, type PointHandle, parseHandle } from "@ptica/interaction";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
@@ -59,6 +67,9 @@ type Step = (e: KeyboardEvent) => true | undefined;
 const ADJUST_HANDLE = '.cx-handles [data-handle^="adjust:"]';
 /** Those of a freeform whose points are edited. A line between two points also has the area around it, which takes no focus. */
 const POINT_HANDLE = `${ADJUST_HANDLE}, .cx-handles button[data-handle^="segment:"]`;
+/** How far from a side of a connector a key puts a detour, in CSS pixels. */
+const DETOUR = 24;
+const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const target = (e: KeyboardEvent) => e.target as Element | null;
 const isEscape = (e: KeyboardEvent) => canvasKeys.find(e) === "escape";
 /** The shortcuts that edit the selection in place: during drawing they belong to the tool. */
@@ -198,7 +209,7 @@ export class CanvasKeys {
       return true;
     }
     if (shortcut === "adjustShape" && h.model.mode.kind !== "text") {
-      const first = h.slideElement.querySelector<HTMLElement>(ADJUST_HANDLE);
+      const [first] = this.#formHandles();
       if (!first) return false;
       first.focus({ preventScroll: true });
       return taken(e);
@@ -315,15 +326,44 @@ export class CanvasKeys {
     return isEscape(e) && !e.isComposing && this.#h.dismissFind() ? taken(e) : undefined;
   }
 
+  /** The handles of the form in the order of Tab: those that move, and then the sides at the ends of a connector. */
+  #formHandles(): HTMLElement[] {
+    const handles = [...this.#h.slideElement.querySelectorAll<HTMLElement>(POINT_HANDLE)];
+    return handles.toSorted((a, b) => Number(b.matches(ADJUST_HANDLE)) - Number(a.matches(ADJUST_HANDLE)));
+  }
+
+  /**
+   * Space puts a detour on the side of a connector whose handle has the focus. So does an arrow on a side at an end, which
+   * does not move. The focus goes to the detour, which the arrows move.
+   */
+  #detour(e: KeyboardEvent, handle: HTMLElement): true | undefined {
+    const h = this.#h;
+    const id = parseHandle(handle.dataset.handle!) as PointHandle;
+    const arrow = canvasKeys.find(e) === "nudge" ? ARROWS[e.key] : undefined;
+    if (shapingKeys.find(e) !== "addPoint" && !(arrow && id.kind === "segment")) return undefined;
+    const shape = locateElement(h.editor.drawingDeck(), handle.dataset.elementId!)?.element;
+    if (shape?.type !== "shape" || !isRoutedConnector(shape) || isCurvedConnector(shape)) return undefined;
+    const side = id.kind === "segment" ? id.index : id.index + 1;
+    const from = connectorLocalPoints(shape)[side]!;
+    const far = (DETOUR * h.emuPerPx()) / h.zoom;
+    const by = arrow ? parentVectorToFrame(shape.frame, { x: arrow[0] * far, y: arrow[1] * far }) : { x: far, y: far };
+    const detour = insertConnectorSegmentDetour(shape, side, { x: from.x + by.x, y: from.y + by.y });
+    if (detour.length)
+      h.batch(() => {
+        h.editStructure(() => h.editor.storeDrawingOperations(detour), { label: DRAG_LABELS.detour });
+        this.#focusHandle({ kind: "adjust", index: side + 1 });
+      });
+    return taken(e);
+  }
+
   /** The adjustment handles, which the arrow keys move: Tab goes to the next one, and Escape or Tab past the last back to the slide. */
   #adjustHandle(e: KeyboardEvent): true | undefined {
     const h = this.#h;
-    const handle = target(e)?.closest?.<HTMLElement>(ADJUST_HANDLE);
+    const handle = target(e)?.closest?.<HTMLElement>(POINT_HANDLE);
     const shortcut = canvasKeys.find(e);
-    if (h.model.mode.kind === "vertices") return undefined;
-    if (!handle || !h.slideElement.contains(handle) || (shortcut !== "escape" && shortcut !== "next" && shortcut !== "previous"))
-      return undefined;
-    const handles = [...h.slideElement.querySelectorAll<HTMLElement>(ADJUST_HANDLE)];
+    if (h.model.mode.kind === "vertices" || !handle || !h.slideElement.contains(handle)) return undefined;
+    if (shortcut !== "escape" && shortcut !== "next" && shortcut !== "previous") return this.#detour(e, handle);
+    const handles = this.#formHandles();
     const next = shortcut === "escape" ? undefined : handles[handles.indexOf(handle) + (shortcut === "next" ? 1 : -1)];
     (next ?? h.slideElement).focus({ preventScroll: true });
     return taken(e);

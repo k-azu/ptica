@@ -132,6 +132,12 @@ const PLACES: Record<string, () => Element> = {
     ui!.canvas.select(["s2-round"]);
     return surface();
   },
+  折れ線のハンドル: () => {
+    ui!.canvas.insertElement(createShape("elbow", "bentConnector3", createFrame(1000000, 1000000, 2000000, 2000000)));
+    ui!.canvas.select(["elbow"]);
+    press(surface(), { key: "F2", shift: true });
+    return document.activeElement!;
+  },
   表のセル: () => {
     const table = ui!.canvas.editor.deck.slides[1]!.elements[2]!;
     if (table.type !== "table") throw new Error("Not a table");

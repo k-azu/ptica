@@ -78,6 +78,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       row(canvasKeys.presses("edit"), "中のもの、最初のセルを選ぶ", "グループ、表"),
       row(canvasKeys.presses("edit"), "切り抜く、データを開く", "画像、グラフ"),
       row(canvasKeys.presses("adjustShape"), "形を変えるハンドルへ移る。矢印で動かす", "形を変えられる図形"),
+      row(shapingKeys.presses("addPoint"), "迂回を足す", "折れ線のハンドル"),
       row(canvasKeys.presses("nudge"), "隣のセルを選ぶ。Shift で範囲を選ぶ", "表のセル"),
       row(canvasKeys.presses("next", "previous"), "次、前のセルを編集する。最後のセルでは行を足す", "表のセル"),
       row(shapingKeys.presses("finish"), "決めて終える", "切り抜き"),

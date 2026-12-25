@@ -58,10 +58,10 @@ export function handleLabels(translate: (text: string) => string): HandleLabels 
       translate(
         curved
           ? "ドラッグで曲がり具合を変更。ダブルクリックで自動の通り道に戻す"
-          : "ドラッグで辺を移動・向きを変更。Shift+ドラッグで迂回を追加。ダブルクリックで自動の通り道に戻す",
+          : "ドラッグで辺を移動・向きを変更。Shift+ドラッグかスペースで迂回を追加。ダブルクリックで自動の通り道に戻す",
       ),
     get connectorSegment() {
-      return translate("ドラッグで迂回を追加・ダブルクリックで自動の通り道に戻す");
+      return translate("端の辺。ドラッグか矢印で迂回を追加・ダブルクリックで自動の通り道に戻す");
     },
     tableBorder(axis, index) {
       const column = axis === "column";
