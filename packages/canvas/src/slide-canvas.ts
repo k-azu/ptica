@@ -1279,7 +1279,11 @@ export class SlideCanvas {
     const element = locateElement(this.editor.deck, id)?.element;
     if (element?.type === "image") this.startCropping(id);
     else if (element?.placeholder?.kind === "picture" && !this._model.design) this._imageInsertion.choose(id);
-    else return false;
+    else {
+      const [textSlot] = canvasState.textSlotNames(element);
+      if (!textSlot) return false;
+      this.startEditing(id, { textSlot });
+    }
     return true;
   }
 
@@ -1735,7 +1739,7 @@ export class SlideCanvas {
         }
         return [{ elementId: id }];
       }
-      if (el?.type === "custom") return Object.keys(el.textSlots ?? {}).map((textSlot) => ({ elementId: id, textSlot }));
+      if (el?.type === "custom") return canvasState.textSlotNames(el).map((textSlot) => ({ elementId: id, textSlot }));
       if (el?.type === "table")
         return (this._cellRange(el) ? this._selectedCells(el) : el.cells).map((c) => ({ elementId: id, cellId: c.id }));
       return [];
@@ -2154,6 +2158,8 @@ export class SlideCanvas {
     const editing = this._editing;
     if (editing && !editing.busy && !(text && this._editingSession === text.session && this._editingConnection === this._connection)) {
       if (text) this._heldByText = editing.held;
+      // The text that has the focus goes away, also when undo removes its element.
+      else if (editing.held === "focus") this._afterCommit(() => this._canvas.focus({ preventScroll: true }));
       editing.detach();
       // Editing rewrote the DOM, for example the width of punctuation. Draw the element as it was.
       this._stage.invalidate(editing.elementId);
@@ -2199,10 +2205,7 @@ export class SlideCanvas {
         this._reconcileResources();
         this._render();
       },
-      onExit: () => {
-        this._stopEditing();
-        this._canvas.focus({ preventScroll: true });
-      },
+      onExit: () => this._stopEditing(),
       onSelectionChange: () => this._notify({ kind: "text-selection" }),
     });
     this._editingSession = mode.session;

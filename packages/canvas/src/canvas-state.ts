@@ -385,6 +385,10 @@ export function openGroup(model: CanvasModel): string | undefined {
   return group !== undefined && ids.every((id) => parents.get(id) === group) ? group : undefined;
 }
 
+/** The names of the texts that an extension draws in its element, in the order that Tab goes through them. */
+export const textSlotNames = (element: SlideElement | undefined): string[] =>
+  element?.type === "custom" ? Object.keys(element.textSlots ?? {}) : [];
+
 /** The visible elements beside the selected ones, in drawing order: those of the open group, or those of the slide. */
 export function siblingIds(model: CanvasModel, deck: Deck): string[] {
   const { visible, parents } = slideElements(deck, shownSurface(model, deck));

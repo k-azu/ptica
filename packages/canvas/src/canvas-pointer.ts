@@ -22,20 +22,19 @@ import { connectionStart, groupFrames } from "./canvas-overlay.ts";
 import type { ConnectionSiteMark } from "./canvas-preview.ts";
 import { openGroups, shownSurface, withElement } from "./canvas-state.ts";
 import { valueText } from "./drag-value.ts";
-import { Refusal, requireFreeChildren, transactionError } from "./failure.ts";
+import { requireFreeChildren, transactionError } from "./failure.ts";
 import { DRAG_LABELS } from "./labels.ts";
 import type { Point } from "./new-thing.ts";
 import type { PlacingDrag } from "./placing-drag.ts";
 import { bandCells, bandIndexAt, coversBand, type TableAxis, tableAddAt, tableBandAt } from "./table-bands.ts";
 import { fitTableAxis } from "./table-fit.ts";
-import { drawnLink, openUrl } from "./text-link.ts";
+import { drawnLink, followLink } from "./text-link.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
 /** How far the pointer can go from the number of a drag that a snap holds, in CSS px. */
 const VALUE_REACH = 12;
 const DRAG_FAILED = "ドラッグした変更を反映できませんでした";
-const LINK_FAILED = "リンクを開けませんでした";
 
 /** The keys that change a drag while they are held. A pointer event and a keyboard event both tell them. */
 type Held = Pick<PointerEvent, "altKey" | "shiftKey" | "ctrlKey" | "metaKey">;
@@ -210,18 +209,6 @@ export class CanvasPointer {
   private _dragGrid(): { gridSpacing?: number } {
     const { snapToGrid, gridSpacing } = this._h.guides;
     return snapToGrid ? { gridSpacing } : {};
-  }
-
-  private _openLink(link: TextLink): void {
-    if ("slideId" in link) {
-      const index = this._h.editor.deck.slides.findIndex(({ id }) => id === link.slideId);
-      if (index >= 0) this._h.selectSlide(index);
-      else this._h.showFailure(LINK_FAILED, new Refusal("linked-slide-deleted", `The document has no slide ${link.slideId}`));
-    } else if (!openUrl(link.url, this._h.doc.defaultView!))
-      this._h.showFailure(
-        LINK_FAILED,
-        new Refusal("unsupported-link", `The link has another scheme than http, https and mailto: ${link.url}`),
-      );
   }
 
   /** Returns whether the drag went far enough to change something. */
@@ -743,7 +730,7 @@ export class CanvasPointer {
     const link = this.#link;
     this.#link = undefined;
     const opens = link?.pointerId === e.pointerId && Math.hypot(e.clientX - link.x, e.clientY - link.y) < DRAG_THRESHOLD;
-    if (opens) this._openLink(link.to);
+    if (opens) followLink(this._h, link.to);
     const gesture = this.#gesture;
     if (!gesture || gesture.pointerId !== e.pointerId) return;
     if (gesture.kind === "marquee") {

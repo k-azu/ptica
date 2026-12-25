@@ -31,7 +31,11 @@ type Items = (MenuItem | null)[];
 /** The items of the canvas with those of the editor next to the related ones. */
 export function withEditorItems(items: Items, actions: MenuActions): Items {
   const { selection, mode, design } = actions.canvas.state;
-  if (mode.kind === "text") return insertBefore(items, "select-all", [...textItems(actions), null]);
+  if (mode.kind === "text") {
+    const opens = items.filter((item) => item?.id === "open-link");
+    const others = items.filter((item) => item?.id !== "open-link");
+    return insertBefore(others, "select-all", [...textItems(actions, opens), null]);
+  }
   if (!selection.length) {
     const sized = design
       ? items.filter((item) => item?.id !== "insert-table")
@@ -70,11 +74,13 @@ function insertBefore(items: Items, id: string, added: Items): Items {
   return index < 0 ? items : items.toSpliced(index, 0, ...added);
 }
 
-function textItems({ canvas, edit, keyOf, openLink }: MenuActions): Items {
+/** `opens` is the item that opens the link at the caret, where there is one. */
+function textItems({ canvas, edit, keyOf, openLink }: MenuActions, opens: Items): Items {
   const format = canvas.text.currentFormat();
   const kind = format && !format.mixed.has("bullet") ? format.paragraph.bullet.kind : undefined;
   return [
     { id: "link", label: `${COMMAND_NAMES.link}…`, shortcut: keyOf("link"), run: openLink },
+    ...opens,
     {
       id: "bullets",
       label: "箇条書き",

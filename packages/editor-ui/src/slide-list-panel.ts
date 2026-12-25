@@ -228,7 +228,14 @@ export class SlideListPanel {
         this.focus();
       }
     } else if (own === "select") this._selectBeside(target, e.key === "ArrowUp" ? -1 : 1, e.shiftKey);
-    else if (own === "add") {
+    else if (own === "toggle") {
+      const slideId = target.closest<HTMLElement>(".pg-thumb")?.dataset.slideId;
+      if (slideId === undefined) return false;
+      this.canvas.selectSlide(
+        this.canvas.editor.deck.slides.findIndex(({ id }) => id === slideId),
+        { toggle: true },
+      );
+    } else if (own === "add") {
       // Enter presses the heading.
       if (sectionId !== undefined) return false;
       commands.add();

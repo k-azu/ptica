@@ -18,6 +18,7 @@ export const COMMAND_NAMES = {
   "select-all": "すべて選択",
   "select-more": "ほかのものも選ぶ",
   link: "リンク",
+  "open-link": "リンクを開く",
   order: "重なり順",
   "order-front": "最前面へ",
   "order-forward": "前へ",

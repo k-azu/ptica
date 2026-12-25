@@ -78,6 +78,13 @@ it("opens with Enter what a double click opens", () => {
   expect(canvas.state.cells).toMatchObject({ anchor: first!.id, focus: first!.id });
   press("ArrowRight");
   expect(canvas.state.cells?.focus).toBe(second!.id);
+  press("Enter");
+  expect(canvas.state.mode).toMatchObject({ kind: "text", cellId: second!.id });
+  // Shift with Tab leaves by the first cell, and the focus stays on the slide.
+  press("Tab", { shiftKey: true });
+  press("Tab", { shiftKey: true });
+  expect([canvas.state.mode.kind, canvas.state.cells]).toEqual(["select", null]);
+  expect((document.activeElement as HTMLElement).className).toBe("pg-canvas");
 
   canvas.select(["image"]);
   press("Enter");
@@ -129,4 +136,19 @@ it("connects the ends of a line to things and lets them go, from its menu", () =
   choose("つながない");
   expect(line().connections).toEqual({ end: { elementId: "image", side: "left" } });
   expect(lineEndpoints(line()).start).toEqual({ x: 900000, y: 1450000 });
+});
+
+it("keeps the focus on the slide when undo takes away the text that is being edited", () => {
+  const { canvas, press } = mount();
+  canvas.insertElement(
+    createShape("new", "rect", createFrame(0, 0, 900000, 900000), { text: createTextBody([createParagraph([])]) }),
+    "追加",
+  );
+  canvas.startEditing("new");
+  expect((document.activeElement as HTMLElement).className).toContain("cx-text");
+  canvas.undo();
+  expect(locateElement(canvas.editor.deck, "new")).toBeUndefined();
+  expect((document.activeElement as HTMLElement).className).toBe("pg-canvas");
+  press("Tab");
+  expect(canvas.state.selection).toEqual(["a"]);
 });

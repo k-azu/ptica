@@ -12,7 +12,7 @@ import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleCanvasShortcut, type ShortcutHost, typingPlace } from "./canvas-shortcuts.ts";
-import { elementBeside } from "./canvas-state.ts";
+import { elementBeside, textSlotNames } from "./canvas-state.ts";
 import { COMMAND_NAMES } from "./command-names.ts";
 import { type CanvasKeyName, canvasKeys, placingKeys, shapingKeys } from "./key-table.ts";
 import { DRAG_LABELS } from "./labels.ts";
@@ -115,11 +115,15 @@ export class CanvasKeys {
     else this.#closeFind(event);
   };
 
-  /** Capture phase on the slide: Tab moves between table cells, also out of the text of a cell. */
+  /** Capture phase on the slide: Tab moves between table cells, also out of the text of a cell, and between the texts of an element. */
   readonly onCellKeyDown = (e: KeyboardEvent): void => {
     const h = this.#h;
     const shortcut = canvasKeys.find(e);
     if (e.isComposing || e.keyCode === 229 || !h.editable() || (shortcut !== "next" && shortcut !== "previous")) return;
+    if (h.editing?.textSlot) {
+      this.#slotTab(e, h.editing.elementId, h.editing.textSlot, shortcut === "next" ? 1 : -1);
+      return;
+    }
     const selected = h.selectedTable();
     if (!selected) return;
     taken(e);
@@ -140,6 +144,18 @@ export class CanvasKeys {
       }
     });
   };
+
+  /** Past the last text and before the first one, the element is selected. */
+  #slotTab(e: KeyboardEvent, id: string, slot: string, step: 1 | -1): void {
+    const h = this.#h;
+    taken(e);
+    const slots = textSlotNames(locateElement(h.editor.deck, id)?.element);
+    const textSlot = slots[slots.indexOf(slot) + step];
+    h.batch(() => {
+      h.exitMode("text");
+      if (textSlot) h.startEditing(id, { textSlot });
+    });
+  }
 
   /**
    * Bubble phase on the document: keys pressed in this canvas, after the text being edited had them. The search box has

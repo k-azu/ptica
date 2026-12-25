@@ -14,12 +14,14 @@ import {
   fitImage,
   fitTableRows,
   type GroupElement,
+  getTextBody,
   groupElements,
   inBoundGroup,
   isConnectionTarget,
   isLineGeometry,
   lineConnectionSites,
   lineEndpoints,
+  linkAt,
   locateElement,
   mergeTableCells,
   moveLineEnd,
@@ -43,6 +45,7 @@ import type { MenuItem, MenuPlace } from "./context-menu.ts";
 import { editFailed, REFUSALS } from "./failure.ts";
 import { MAX_AXIS } from "./html-table-clipboard.ts";
 import { type CanvasKeyName, canvasKeys, textKeys } from "./key-table.ts";
+import { followLink } from "./text-link.ts";
 
 type Command = keyof typeof COMMAND_NAMES;
 
@@ -90,7 +93,7 @@ const MENUS = {
     null,
     "delete-table",
   ],
-  text: ["cut", "copy", "paste", "paste-plain", null, "select-all"],
+  text: ["cut", "copy", "paste", "paste-plain", null, "open-link", "select-all"],
   slide: ["paste", "select-all", null, "insert-text", "insert-image", "insert-table"],
   points: ["remove-point", "straighten-point"],
 } as const satisfies Record<string, MenuList>;
@@ -146,6 +149,7 @@ type MenuHost = Pick<
   | "options"
   | "shownDeck"
   | "describe"
+  | "selectSlide"
   | "showFailure"
 >;
 
@@ -262,12 +266,20 @@ export class CanvasMenu {
       "insert-table": () => ({ run: () => h.insertion.place({ kind: "table", rows: 3, columns: 3 }) }),
     };
     if (h.editing) {
-      const { from, to } = h.editing.range;
+      const { elementId, cellId, textSlot, range } = h.editing;
+      const { from, to } = range;
       const reason = from === to && "文字を選んでください";
       const copy =
         (command: "cut" | "copy"): Definition =>
         () => ({ run: () => this.#inText(command), reason });
-      return { ...common, cut: copy("cut"), copy: copy("copy"), ...(single?.type === "table" && this.#table(single)) };
+      const link = linkAt(getTextBody(deck, elementId, cellId, textSlot), to)?.link;
+      return {
+        ...common,
+        cut: copy("cut"),
+        copy: copy("copy"),
+        ...(link && { "open-link": () => ({ run: () => followLink(h, link) }) }),
+        ...(single?.type === "table" && this.#table(single)),
+      };
     }
     return {
       ...common,

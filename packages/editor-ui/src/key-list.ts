@@ -123,6 +123,7 @@ export const SLIDE_LIST_KEYS: KeyListGroup = {
   rows: [
     row(slideListKeys.presses("select"), "前、次のスライド。Shift で範囲を選ぶ"),
     row(slideListKeys.presses("previous", "next"), "選んだスライドを前、後へ動かす。見出しではセクションを動かす"),
+    row(slideListKeys.presses("toggle"), "Tab で移ったスライドを、選択に足す、外す"),
     row(slideListKeys.presses("add"), "スライドを追加"),
     row(canvasKeys.presses("copy", "cut", "paste"), "コピー、切り取り、貼り付け"),
     row(canvasKeys.presses("duplicate"), "複製"),
