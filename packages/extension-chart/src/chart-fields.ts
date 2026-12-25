@@ -12,6 +12,7 @@ import {
   isXyChart,
 } from "@ptica/drawingml/chart";
 import { PropertyFields, type PropertyIconName, propertyIcon } from "@ptica/editor-ui";
+import type { EmptyReason } from "./chart-data.ts";
 
 export const EDIT_DATA = "データを編集";
 
@@ -91,6 +92,14 @@ function withSetting<K extends keyof ChartData>(chart: ChartData, key: K, value:
   const { [key]: _, ...rest } = chart;
   return (value === undefined ? rest : { ...rest, [key]: value }) as ChartData;
 }
+
+/** Why a chart shows nothing, and what to do. */
+export const EMPTY_REASONS: Readonly<Record<EmptyReason, string>> = {
+  values: "数がまだないので、グラフを描けません。「データを編集」で数を入れてください。",
+  slices: "先頭の系列に0より大きい数がないので、円を描けません。「データを編集」で数を入れてください。",
+  points: "X と Y の両方がそろった点がないので、グラフを描けません。「データを編集」で数を入れてください。",
+  sizes: "0より大きい「大きさ」がないので、バブルを描けません。「データを編集」で大きさを入れてください。",
+};
 
 /*
  * The fields below show a chart as drawnChart gives it, with only what its kind draws. An edit gets the chart of the document,

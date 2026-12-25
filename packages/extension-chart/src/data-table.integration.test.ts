@@ -293,3 +293,12 @@ it("closes with Escape, 完了 or another selection, and goes back to the chart"
   ui.canvas.select(["other"]);
   expect(area()).toBeNull();
 });
+
+it("says in the place of a chart why it shows nothing, and only in the editor", async () => {
+  await openData(sales({ kind: "pie", series: [{ name: "x", values: [0, null], color: chartAutoColor(0) }] }));
+  const notes = () => [...document.querySelectorAll(".pg-empty-note")].map((node) => node.textContent);
+  expect(notes()).toEqual(["先頭の系列に0より大きい数がないので、円を描けません。「データを編集」で数を入れてください。"]);
+  expect(document.querySelector('.cx-slide [data-element-id="c"]')!.textContent).not.toContain("データを編集");
+  type("5");
+  expect(notes()).toEqual([]);
+});

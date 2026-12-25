@@ -5,6 +5,7 @@ import {
   clearCells,
   dataCell,
   dataColumns,
+  emptyReason,
   insertRow,
   insertSeries,
   pasteRange,
@@ -255,6 +256,15 @@ it("swaps the rows and the columns, and swaps them back", () => {
   expect(swapRefusal(chart("bar", { categories: long }))).toBe("count");
 });
 const numberedCategories = (length: number) => Array.from({ length }, (_, i) => String(i + 1));
+
+it("tells why a chart has nothing to draw", () => {
+  const values = (kind: ChartData["kind"], values: (number | null)[], rest: Partial<ChartData["series"][number]> = {}) =>
+    emptyReason(chart(kind, { series: [{ name: "x", values, color: chartAutoColor(0), ...rest }] }));
+  expect([values("bar", [null, null]), values("bar", [0, null])]).toEqual(["values", undefined]);
+  expect([values("pie", [0, null]), values("pie", [-1, null])]).toEqual(["slices", undefined]);
+  expect([values("scatter", [1, null], { xValues: [null, 2] }), values("scatter", [1, null])]).toEqual(["points", undefined]);
+  expect([values("bubble", [1, 2], { bubbleSizes: [0, null] }), values("bubble", [1, 2])]).toEqual(["sizes", undefined]);
+});
 
 it("keeps the chart valid through any order of edits", () => {
   let seed = 20261225;

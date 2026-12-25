@@ -49,6 +49,7 @@ import type { DocumentData } from "./document-data.ts";
 import { DocumentFile, type StandardEditorFiles } from "./document-file.ts";
 import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { decorateButton, EditorShell, icon } from "./editor-shell.ts";
+import { EmptyNotes } from "./empty-notes.ts";
 import { ExportMenu } from "./export-menu.ts";
 import type { ExportedFile } from "./export-report.ts";
 import type { EditorUiContext } from "./extensions.ts";
@@ -229,6 +230,7 @@ export class StandardEditor {
   /** The data of an element, open under the canvas. */
   private _data: DataArea | undefined;
   private _part: PartSelection | undefined;
+  private _emptyNotes: EmptyNotes | undefined;
   /** Stands in place of the slide while the document has none. */
   private _noSlides: HTMLElement | undefined;
   /** The editor whose dialog holds this one, which shows the notices of both. */
@@ -580,13 +582,24 @@ export class StandardEditor {
     root.append(this._canvasArea);
     const canvasOptions = this._sdk.canvasOptions();
     const overlay = this._el("div", "pg-overlay-parts"),
-      outline = this._el("div", "");
-    overlay.append(outline);
+      outline = this._el("div", ""),
+      notes = this._el("div", "");
+    overlay.append(notes, outline);
     this.canvas = new SlideCanvas(this._canvasArea, {
       // The editor offers PDF and PPTX exports, which draw only the charts changed since the user paused.
       drawStaticImagesAhead: true,
       ...canvasOptions,
       ...options,
+      configureRendering: (base) => {
+        const made = canvasOptions.configureRendering(base);
+        return {
+          ...made,
+          onCustomRenderError: (id, error) => {
+            made.onCustomRenderError?.(id, error);
+            this._emptyNotes?.failed(id, error);
+          },
+        };
+      },
       plugins: [
         ...(canvasOptions.plugins ?? []),
         {
@@ -869,6 +882,7 @@ export class StandardEditor {
       extension: (element) => this._format.extensionOf(element),
       opened: () => this._part?.clear(),
     });
+    this._emptyNotes = new EmptyNotes(this.canvas, notes, (element, error) => this._format.emptyReason(element, error));
     shell.workspace.append(this._notices.element);
     const overflowLabel = this._el("span", "pg-overflow-label");
     overflowLabel.textContent = "はみ出し";
@@ -1261,6 +1275,7 @@ export class StandardEditor {
         const deck = this.canvas.shownDeck();
         this._data?.update();
         this._part?.update();
+        this._emptyNotes?.update();
         this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
         this._changes?.seen();
         this._conflict?.documentChanged();
@@ -1281,6 +1296,7 @@ export class StandardEditor {
       case "layout":
         this._showZoom();
         this._part?.update();
+        this._emptyNotes?.update();
         this._bubble?.update();
         this._keepPlace();
         return;

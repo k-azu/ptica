@@ -355,3 +355,19 @@ function withColumn(chart: ChartData, { kind, series }: DataColumn, [head, ...ce
   const own = { x: { xValues: values }, size: { bubbleSizes: values }, value: { values, name: head!.text } }[kind];
   return { ...chart, series: chart.series.map((other, index) => (index === series ? { ...other, ...own } : other)) };
 }
+
+export type EmptyReason = "values" | "slices" | "sizes" | "points";
+/** Why the chart has nothing to draw, or undefined when it has. */
+export function emptyReason(chart: ChartData): EmptyReason | undefined {
+  const { kind, series } = chart;
+  if (kind === "pie" || kind === "doughnut") return series[0]!.values.some((value) => value) ? undefined : "slices";
+  if (series.every(({ values }) => values.every((value) => value === null))) return "values";
+  if (!isXyChart(kind)) return undefined;
+  const points = series.flatMap((own) =>
+    own.values.flatMap((value, i) =>
+      value === null || xValues(chart, own)?.[i] === null ? [] : [own.bubbleSizes ? own.bubbleSizes[i]! : 1],
+    ),
+  );
+  if (!points.length) return "points";
+  return kind === "bubble" && !points.some((size) => (chart.showNegativeBubbles ? size : (size ?? 0) > 0)) ? "sizes" : undefined;
+}

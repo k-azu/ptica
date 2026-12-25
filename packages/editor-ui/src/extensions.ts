@@ -156,6 +156,11 @@ export interface EditorUiExtension {
    * press outside the element. Only for custom elements that are not interactive.
    */
   data?: { open(host: HTMLElement, element: SlideElement, ui: EditorUiDataContext): EditorUiDataView };
+  /**
+   * Why an element shows nothing on the slide, and what to do. It shows in the place of the element while the slide is
+   * edited. error is what the renderer of the element reported for its data as it is.
+   */
+  emptyReason?(element: SlideElement, error: unknown): string | undefined;
   /** The name of an element in the path at the top of the panel, such as SmartArt, or undefined. A custom element uses label. */
   elementLabel?(element: SlideElement): string | undefined;
   /** Drawing tools below the shapes of the shape menu. */

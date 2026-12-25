@@ -8,6 +8,7 @@ import {
   type EditorUiExtension,
 } from "@ptica/editor-ui";
 import { chartRenderExtension } from "./chart.ts";
+import { emptyReason } from "./chart-data.ts";
 import {
   type ApplyChart,
   type AxisKey,
@@ -21,6 +22,7 @@ import {
   chartPointFields,
   chartSeriesFields,
   EDIT_DATA,
+  EMPTY_REASONS,
   hasAxes,
   pointColors,
   pointName,
@@ -153,6 +155,10 @@ const chartUi: EditorUiExtension = {
       },
       { id: "data", label: EDIT_DATA, icon: "table", run: () => ui.openData(element.id) },
     ];
+  },
+  emptyReason(element) {
+    const reason = emptyReason((element as ChartElement).data);
+    return reason && EMPTY_REASONS[reason];
   },
   data: {
     open(host, element, ui) {

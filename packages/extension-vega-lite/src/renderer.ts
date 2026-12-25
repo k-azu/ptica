@@ -315,10 +315,10 @@ const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
       layout(current.frame);
       chart.style.background = "";
       plot.style.transform = "";
-      const reported = renderError(error);
-      plot.textContent = `グラフを表示できません: ${reported.message}`;
+      // The editor adds the reason and what to do, which it gets from the error.
+      plot.textContent = "グラフを表示できません";
       bindings.replaceChildren();
-      latest.reportError(reported);
+      latest.reportError(renderError(error));
     };
     /** Draw the chart off screen, and replace the drawing on screen once it is done. */
     const draw = async (next: VegaLiteElement, token: number, drawing: Drawing) => {

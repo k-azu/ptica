@@ -647,6 +647,11 @@ export class FormatPanel {
   extensionOf(element: SlideElement): EditorUiExtension | undefined {
     return element.type === "custom" ? this._customExtension(element) : undefined;
   }
+  /** What its extension says of an element that shows nothing on the slide. */
+  emptyReason(element: SlideElement, error: unknown): string | undefined {
+    return this._safeExtension(() => this.extensionOf(element)?.emptyReason?.(element, error), undefined);
+  }
+
   /** The controls that an extension declares for the bubble of an element, or undefined when it is of no extension. */
   bubbleControls(element: SlideElement): readonly EditorUiBubbleControl[] | undefined {
     for (const extension of this.#extensionsOf(element)) {

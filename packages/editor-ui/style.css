@@ -520,6 +520,27 @@ body {
 .pg-part-outline > .pg-part-line {
   stroke: var(--pg-accent);
 }
+.pg-empty-note {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 0 0;
+}
+.pg-empty-note > p {
+  /* As wide as it can be read, also over an element that is smaller. */
+  flex: none;
+  width: max-content;
+  max-width: min(320px, 72vw);
+  margin: 0;
+  padding: var(--pg-space-8) var(--pg-space-12);
+  border: 1px solid var(--pg-border-control);
+  border-radius: var(--pg-radius-card);
+  background: var(--pg-raised);
+  color: var(--pg-text);
+  font: var(--pg-font-label);
+}
+
 .pg-slide-markers {
   grid-area: slides;
   position: relative;
