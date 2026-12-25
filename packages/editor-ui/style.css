@@ -1092,6 +1092,10 @@ body {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* They stay for the screen reader. An empty one takes no room, and no gap, from what the footer says of the slides. */
+.pg-footer > :is(.pg-status, .pg-agent-status):empty {
+  position: absolute;
+}
 /* It gives way to nothing: the person can end what the agent waits for only when they know of it. */
 .pg-agent-status:not(:empty) {
   display: flex;
