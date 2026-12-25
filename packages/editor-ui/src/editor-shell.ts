@@ -56,6 +56,14 @@ export function slideName(index: number, hidden: boolean | undefined, unseen: bo
   return `スライド ${index + 1}${said.length ? `（${said.join("、")}）` : ""}`;
 }
 
+interface ListMarker {
+  readonly id: string;
+  readonly name: string;
+  readonly hidden?: boolean;
+  /** An agent changed it, and the person has not looked at it since. */
+  readonly unseen?: boolean;
+}
+
 /** Which panels the person keeps open beside the slide. */
 interface PanelChoices {
   slides: boolean;
@@ -353,14 +361,10 @@ export class EditorShell {
     this.#panelToggle.disabled = this.#lockedTab !== undefined;
     if (this.#lockedTab !== undefined) this.#panelToggle.title = this.#lockReason;
   }
-  updateSlideMarkers(
-    slides: readonly { id: string; hidden?: boolean }[],
-    current: number,
-    select: (index: number) => void,
-    unseen?: ReadonlySet<string>,
-  ): void {
+  /** What the closed list shows of each slide, or of each master and layout. */
+  updateMarkers(items: readonly ListMarker[], current: number, select: (index: number) => void): void {
     this.#selectSlide = select;
-    const ids = new Set(slides.map((slide) => slide.id));
+    const ids = new Set(items.map(({ id }) => id));
     let restoreFocus = false;
     let changed = false;
     for (const [id, marker] of this.#markers) {
@@ -370,33 +374,32 @@ export class EditorShell {
       this.#markers.delete(id);
       changed = true;
     }
-    slides.forEach((slide, index) => {
-      let marker = this.#markers.get(slide.id);
+    items.forEach(({ id, name, hidden = false, unseen = false }, index) => {
+      let marker = this.#markers.get(id);
       if (!marker) {
         const button = this.#doc.createElement("button");
         button.type = "button";
         button.className = "pg-slide-marker";
-        button.dataset.slideId = slide.id;
+        button.dataset.slideId = id;
         button.onclick = () => this.#selectSlide?.(Number(button.dataset.index));
         marker = { button, state: "" };
-        this.#markers.set(slide.id, marker);
+        this.#markers.set(id, marker);
       }
       const { button } = marker;
-      const marked = unseen?.has(slide.id) === true;
-      const state = `${index}|${index === current}|${!!slide.hidden}|${marked}`;
+      const state = `${index}|${index === current}|${hidden}|${unseen}|${name}`;
       if (state !== marker.state) {
         marker.state = state;
         button.dataset.index = String(index);
         button.tabIndex = index === current ? 0 : -1;
         button.setAttribute("aria-current", String(index === current));
-        nameIcon(button, slideName(index, slide.hidden, marked));
-        button.toggleAttribute("data-hidden", !!slide.hidden);
-        button.toggleAttribute("data-unseen", marked);
+        nameIcon(button, name);
+        button.toggleAttribute("data-hidden", hidden);
+        button.toggleAttribute("data-unseen", unseen);
         changed = true;
       }
       if (this.slideMarkers.children[index] !== button) this.slideMarkers.insertBefore(button, this.slideMarkers.children[index] ?? null);
     });
-    this.slideMarkers.tabIndex = slides.length ? -1 : 0;
+    this.slideMarkers.tabIndex = items.length ? -1 : 0;
     if (changed) this.#scrollCurrentMarker();
     if (restoreFocus) this.#focusMarker();
   }

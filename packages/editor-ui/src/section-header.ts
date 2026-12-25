@@ -1,7 +1,7 @@
 // The heading of a section in the slide list.
 import { setText } from "./editor-shell.ts";
-import { showFieldProblem } from "./field-problem.ts";
 import { propertyIcon, tooltip } from "./icon-controls.ts";
+import { NameField } from "./name-field.ts";
 
 /** What the heading shows of its section. */
 interface SectionView {
@@ -32,7 +32,7 @@ export class SectionHeader {
   readonly #name: HTMLElement;
   readonly #count: HTMLElement;
   #view: SectionView | undefined;
-  #input: HTMLInputElement | undefined;
+  #field: NameField | undefined;
 
   constructor(doc: Document, id: string, actions: SectionActions) {
     this.#doc = doc;
@@ -57,7 +57,7 @@ export class SectionHeader {
   update(view: SectionView): void {
     this.#view = view;
     const { name, slides, folded, current, unseen, editable } = view;
-    this.element.draggable = editable && !this.#input;
+    this.element.draggable = editable && !this.#field;
     this.element.toggleAttribute("data-unseen", unseen);
     setText(this.#name, name);
     setText(this.#count, `${slides}枚`);
@@ -69,63 +69,33 @@ export class SectionHeader {
   }
 
   focus(): void {
-    (this.#input ?? this.#title).focus({ preventScroll: true });
+    (this.#field?.element ?? this.#title).focus({ preventScroll: true });
   }
 
   /**
-   * Lets the person type another name. Enter and leaving the field take it, and Escape does not. With the merge key of
-   * the change before, both are one step of the history.
+   * Lets the person type another name. With the merge key of the change before, both are one step of the history.
    */
   rename(mergeKey?: string): void {
-    if (this.#input || !this.#view?.editable) return;
-    const input = this.#doc.createElement("input");
-    input.className = "pg-section-input";
-    input.setAttribute("aria-label", "セクション名");
-    input.maxLength = 120;
-    input.value = this.#view.name;
-    input.addEventListener("input", () => showFieldProblem(input, undefined));
-    input.addEventListener("blur", () => {
-      if (this.#input !== input) return;
-      if (input.value.trim()) this.#take(input.value, mergeKey);
-      this.#close();
+    if (this.#field || !this.#view?.editable) return;
+    this.#field = new NameField(this.#doc, {
+      label: "セクション名",
+      value: this.#view.name,
+      take: (name) => this.#actions.rename(name, mergeKey),
+      closed: (keyboard) => {
+        this.#field = undefined;
+        this.#title.hidden = false;
+        if (this.#view) this.update(this.#view);
+        if (keyboard) this.focus();
+      },
     });
-    input.addEventListener("keydown", (event) => {
-      if (event.isComposing || event.keyCode === 229 || (event.key !== "Enter" && event.key !== "Escape")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.key === "Enter") {
-        if (!input.value.trim()) showFieldProblem(input, "セクション名を入力してください");
-        if (!input.value.trim() || !this.#take(input.value, mergeKey)) return;
-      }
-      this.#close();
-      this.focus();
-    });
-    this.#input = input;
     this.#title.hidden = true;
     this.element.draggable = false;
-    this.element.append(input);
-    input.focus({ preventScroll: true });
-    input.select();
+    this.element.append(this.#field.element);
+    this.#field.start();
   }
 
   /** Gives up a name that is being typed, as when another document opens. */
   cancelRename(): void {
-    this.#close();
-  }
-
-  #take(value: string, mergeKey: string | undefined): boolean {
-    const name = value.trim();
-    return name === this.#view?.name || this.#actions.rename(name, mergeKey);
-  }
-
-  #close(): void {
-    const input = this.#input;
-    if (!input) return;
-    // Taking the field out of the page also blurs it, which must not take the name.
-    this.#input = undefined;
-    showFieldProblem(input, undefined);
-    input.remove();
-    this.#title.hidden = false;
-    if (this.#view) this.update(this.#view);
+    this.#field?.close();
   }
 }

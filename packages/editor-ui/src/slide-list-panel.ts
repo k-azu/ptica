@@ -4,9 +4,8 @@
 import { ContextMenu, canvasKeys, type SlideCanvas } from "@ptica/canvas";
 import type { Deck, Operation } from "@ptica/core/app-api";
 import { addSection, deleteSection, moveSection, moveSlides, removeSection, renameSection, type Section } from "@ptica/core/engine";
-import { createSlideView, type SlideView } from "@ptica/renderer";
-import { onFontsChange } from "@ptica/renderer/engine";
 import { slideTitle } from "./changes/compare-rows.ts";
+import { CurrentInView } from "./current-in-view.ts";
 import { type EditorShell, slideName } from "./editor-shell.ts";
 import type { LayoutChoice } from "./layout-popover.ts";
 import { type PlacePopover, placeAside } from "./popover.ts";
@@ -15,15 +14,10 @@ import type { SlideCommands } from "./slide-commands.ts";
 import { sectionItems, slideItems, slideListKeys } from "./slide-menu.ts";
 import { SlideReorder } from "./slide-reorder.ts";
 import type { StandardEditorOptions } from "./standard-editor.ts";
+import { Thumbnails } from "./thumbnails.ts";
 
-const THUMB_WIDTH = 152;
 /** How much of the title of a slide its tooltip shows. */
 const TITLE_LENGTH = 120;
-/** How long one idle callback may spend drawing thumbnails for the first time. Input waits no longer than this. */
-const FIRST_DRAW_SLICE_MS = 8;
-/** Space left between the current slide and the edge of the list when the list scrolls to show it. */
-const REVEAL_MARGIN = 8;
-
 /** スライド一覧が標準UIから受け取るもの。 */
 interface SlideListPanelHost {
   readonly canvas: SlideCanvas;
@@ -66,6 +60,11 @@ export class SlideListPanel {
     this.element.addEventListener("focusin", () => {
       if (!this.canvas.state.busy) this.canvas.exitMode("text");
     });
+    this._pictures = new Thumbnails({
+      canvas: this.canvas,
+      surfaces: ({ slides }) => slides,
+      current: () => this._current,
+    });
     this._slideReorder = new SlideReorder(
       this.element,
       () => this.canvas.canExecute("edit"),
@@ -86,24 +85,16 @@ export class SlideListPanel {
       },
     );
     this.element.addEventListener("contextmenu", this._onSlideListContextMenu);
-    // A closed list does not follow the current slide. It opens where it was left, with the current slide in view.
-    const Observer = this._doc.defaultView?.ResizeObserver;
-    this._resize = Observer
-      ? new Observer((entries) => {
-          const open = (entries.at(-1)?.contentRect.height ?? 0) > 0;
-          if (open && !this._open) this._revealCurrent();
-          this._open = open;
-        })
-      : undefined;
-    this._resize?.observe(this.element);
-    // Thumbnails drawn before a web font loaded keep the widths of the fallback font until they are drawn again.
-    this._stopFontWatch = onFontsChange(this._doc, () => {
-      for (const [id, thumb] of this._thumbs) {
-        thumb.view.invalidate();
-        this._thumbQueue.add(id);
-      }
-      this._scheduleThumbnails();
-    });
+    this._inView = new CurrentInView(
+      this.element,
+      () => {
+        const thumb = this._thumbs.get(this._current ?? "")?.button;
+        // A slide in a collapsed section shows its section.
+        return thumb?.hidden ? this._sectionHeaders.get(thumb.dataset.sectionId ?? "")?.element : thumb;
+      },
+      // Dragging selects the dragged slide. The list keeps its place under the pointer.
+      () => this.dragging,
+    );
   }
 
   /** Whether a slide or a section is being dragged. */
@@ -117,13 +108,8 @@ export class SlideListPanel {
   }
 
   dispose(): void {
-    this._stopFontWatch();
-    for (const thumb of this._thumbs.values()) thumb.view.dispose();
-    clearTimeout(this._thumbTimer);
-    this._stopFirstDraws();
-    this._resize?.disconnect();
-    if (this._revealFrame !== undefined) this._doc.defaultView?.cancelAnimationFrame(this._revealFrame);
-    this._revealFrame = undefined;
+    this._pictures.dispose();
+    this._inView.dispose();
     this.element.removeEventListener("contextmenu", this._onSlideListContextMenu);
     this._slideReorder.dispose();
     this._menu.dispose();
@@ -138,37 +124,21 @@ export class SlideListPanel {
   private _sectionHeaders = new Map<string, SectionHeader>();
   private _collapsedSections = new Set<string>();
   private readonly _slideReorder: SlideReorder;
-  /** 開閉・スクロールによらず全件を保持する。文書の変更は少し後にまとめて差分更新する。 */
-  private _thumbs = new Map<string, { button: HTMLButtonElement; view: SlideView; state?: string; slide?: Deck["slides"][number] }>();
-  private _thumbQueue = new Set<string>();
-  private _thumbTimer: ReturnType<typeof setTimeout> | undefined;
-  /**
-   * Thumbnails created but not drawn yet. Drawing every slide when a deck opens took seconds in large decks, so they are
-   * drawn in idle time, nearest the current slide first, and at once when they come into view. Once drawn, a thumbnail
-   * is kept and updated like the others, so opening the list later shows it without waiting.
-   */
-  private _undrawn = new Set<string>();
-  private _cancelIdle: (() => void) | undefined;
-  private _visibility: IntersectionObserver | undefined;
+  private readonly _pictures: Thumbnails;
+  private _thumbs = new Map<string, { button: HTMLButtonElement; state?: string; slide?: Deck["slides"][number] }>();
   /**
    * The current slide as the list last showed it. The list follows only a move to another slide, so that editing the
    * current slide does not take away a position the user scrolled to.
    */
   private _current: string | undefined;
-  private _revealFrame: number | undefined;
-  private readonly _resize: ResizeObserver | undefined;
-  private readonly _stopFontWatch: () => void;
-  private _open = false;
+  private readonly _inView: CurrentInView;
 
   reset({ preserveView, imagesChanged }: { preserveView: boolean; imagesChanged: boolean }): void {
     if (preserveView) {
-      if (imagesChanged) for (const thumb of this._thumbs.values()) thumb.view.invalidate();
+      if (imagesChanged) this._pictures.invalidate();
       return;
     }
-    clearTimeout(this._thumbTimer);
-    this._stopFirstDraws();
-    this._thumbQueue.clear();
-    for (const thumb of this._thumbs.values()) thumb.view.dispose();
+    this._pictures.clear();
     this._thumbs.clear();
     for (const header of this._sectionHeaders.values()) header.cancelRename();
     this._sectionHeaders.clear();
@@ -320,11 +290,13 @@ export class SlideListPanel {
     const comparison = this._host.comparison?.();
     const unseen = this._host.unseen?.();
     const currentId = comparison ? comparison.current : deck.slides[shown.slideIndex]?.id;
-    this._host.shell.updateSlideMarkers(
-      deck.slides,
+    this._host.shell.updateMarkers(
+      deck.slides.map(({ id, hidden }, i) => {
+        const marked = unseen?.has(id) === true;
+        return { id, name: slideName(i, hidden, marked), hidden: !!hidden, unseen: marked };
+      }),
       deck.slides.findIndex((slide) => slide.id === currentId),
       (index) => this.canvas.selectSlide(index),
-      unseen,
     );
     const sequence: HTMLElement[] = [];
     const sections = deck.sections ?? [];
@@ -362,10 +334,7 @@ export class SlideListPanel {
     const ids = new Set(deck.slides.map((s) => s.id));
     for (const [id, thumb] of this._thumbs) {
       if (ids.has(id)) continue;
-      this._thumbQueue.delete(id);
-      this._undrawn.delete(id);
-      this._visibility?.unobserve(thumb.button);
-      thumb.view.dispose();
+      this._pictures.remove(id);
       thumb.button.remove();
       this._thumbs.delete(id);
     }
@@ -374,21 +343,9 @@ export class SlideListPanel {
       if (!thumb) {
         const button = this._el("button", "pg-thumb");
         button.dataset.slideId = s.id;
-        const frame = this._el("div", "pg-thumb-frame");
-        Object.assign(frame.style, { width: `${THUMB_WIDTH}px`, height: `${(THUMB_WIDTH * deck.slideSize.cy) / deck.slideSize.cx}px` });
-        // 小さい幅で描くと、文字の大きさの丸めで折り返しが変わる。本体と同じ幅で描いて縮小する。
-        const view = createSlideView(this.canvas.view.renderOptions());
-        Object.assign(view.element.style, {
-          width: `${this.canvas.view.width}px`,
-          transformOrigin: "0 0",
-          transform: `scale(${THUMB_WIDTH / this.canvas.view.width})`,
-        });
-        frame.append(view.element);
         const skipped = this._el("span", "pg-thumb-skipped");
         skipped.textContent = "飛ばす";
-        button.append(this._el("span", "pg-thumb-number"), frame, skipped);
-        this._undrawn.add(s.id);
-        this._watchVisibility(button);
+        button.append(this._el("span", "pg-thumb-number"), this._pictures.create(s.id, deck.slideSize), skipped);
         button.addEventListener("click", (event) => {
           // While a change is compared, a slide shows its card in the comparison instead of taking the selection.
           const comparison = this._host.comparison?.();
@@ -401,9 +358,8 @@ export class SlideListPanel {
             { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey },
           );
         });
-        thumb = { button, view };
+        thumb = { button };
         this._thumbs.set(s.id, thumb);
-        this._thumbQueue.add(s.id);
       }
       if (thumb.slide !== s) {
         thumb.slide = s;
@@ -438,119 +394,10 @@ export class SlideListPanel {
     else sequence.push(...deck.slides.map((s) => this._thumbs.get(s.id)!.button));
     for (const [i, node] of sequence.entries())
       if (this.element.children[i] !== node) this.element.insertBefore(node, this.element.children[i] ?? null);
-    if (updateContent) for (const id of this._thumbs.keys()) this._thumbQueue.add(id);
-    this._scheduleThumbnails();
-    this._scheduleFirstDraws();
-    if (currentId !== this._current) {
-      this._current = currentId;
-      this._scheduleReveal();
-    }
-  }
-
-  /**
-   * Bring the current slide into view in the next frame, where the layout of the new slide is read only once. A closed
-   * list reads no layout: it shows the current slide when it opens.
-   */
-  private _scheduleReveal(): void {
-    const view = this._doc.defaultView;
-    if (!this._open || !view?.requestAnimationFrame || this._revealFrame !== undefined) return;
-    this._revealFrame = view.requestAnimationFrame(() => {
-      this._revealFrame = undefined;
-      // Dragging selects the dragged slide. The list keeps its place under the pointer.
-      if (!this.dragging) this._revealCurrent();
-    });
-  }
-
-  /**
-   * Scroll the open list just enough to show the current slide, which comes in at the edge the list scrolls toward, as
-   * in thumbnail lists that follow a page. A slide in a collapsed section shows its section.
-   */
-  private _revealCurrent(): void {
-    const list = this.element,
-      height = list.clientHeight;
-    const thumb = this._thumbs.get(this._current ?? "")?.button;
-    const target = thumb?.hidden ? this._sectionHeaders.get(thumb.dataset.sectionId ?? "")?.element : thumb;
-    if (!target || !height) return;
-    const bounds = target.getBoundingClientRect();
-    const top = bounds.top - list.getBoundingClientRect().top - list.clientTop + list.scrollTop,
-      bottom = top + bounds.height;
-    const start = list.scrollTop,
-      end = start + height;
-    if (top >= start && bottom <= end) return;
-    list.scrollTop = top < start || bounds.height + 2 * REVEAL_MARGIN > height ? top - REVEAL_MARGIN : bottom + REVEAL_MARGIN - height;
-  }
-
-  private _scheduleThumbnails(): void {
-    clearTimeout(this._thumbTimer);
-    if (!this._thumbQueue.size) return;
-    this._thumbTimer = setTimeout(() => {
-      const deck = this.canvas.shownDeck();
-      // 入力はまとめるが、ページ間には待機を挟まず一覧全体を同じ描画機会に更新する。
-      // Thumbnails not drawn yet are drawn later from the document shown then.
-      for (const slide of deck.slides) {
-        if (this._thumbQueue.has(slide.id) && !this._undrawn.has(slide.id)) this._thumbs.get(slide.id)?.view.update(deck, slide);
-      }
-      this._thumbQueue.clear();
-    }, 150);
-  }
-
-  /** Draw the thumbnails not drawn yet in idle time, a few milliseconds at a time, nearest the current slide first. */
-  private _scheduleFirstDraws(): void {
-    if (!this._undrawn.size || this._cancelIdle) return;
-    const run = (deadline?: IdleDeadline) => {
-      this._cancelIdle = undefined;
-      const deck = this.canvas.shownDeck();
-      const current = this.canvas.state.slideIndex;
-      const pending = deck.slides
-        .map((slide, index) => ({ slide, distance: Math.abs(index - current) }))
-        .filter(({ slide }) => this._undrawn.has(slide.id))
-        .sort((a, b) => a.distance - b.distance);
-      const end = performance.now() + Math.min(FIRST_DRAW_SLICE_MS, deadline?.timeRemaining() ?? FIRST_DRAW_SLICE_MS);
-      for (const { slide } of pending) {
-        this._drawFirst(deck, slide);
-        if (performance.now() >= end) break;
-      }
-      this._scheduleFirstDraws();
-    };
-    const view = this._doc.defaultView;
-    if (view?.requestIdleCallback) {
-      // Draw even when the page is never idle, so that the list fills in eventually.
-      const handle = view.requestIdleCallback(run, { timeout: 500 });
-      this._cancelIdle = () => view.cancelIdleCallback(handle);
-    } else {
-      const handle = setTimeout(run, 0);
-      this._cancelIdle = () => clearTimeout(handle);
-    }
-  }
-
-  /** Draw thumbnails that come into view at once, for example when the list opens before they were drawn. */
-  private _watchVisibility(button: HTMLElement): void {
-    const view = this._doc.defaultView;
-    if (!view?.IntersectionObserver) return;
-    this._visibility ??= new view.IntersectionObserver((entries) => {
-      const deck = this.canvas.shownDeck();
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        const slide = deck.slides.find((s) => s.id === (entry.target as HTMLElement).dataset.slideId);
-        if (slide) this._drawFirst(deck, slide);
-      }
-    });
-    this._visibility.observe(button);
-  }
-
-  private _drawFirst(deck: Deck, slide: Deck["slides"][number]): void {
-    const thumb = this._thumbs.get(slide.id);
-    if (!thumb || !this._undrawn.delete(slide.id)) return;
-    this._visibility?.unobserve(thumb.button);
-    thumb.view.update(deck, slide);
-  }
-
-  private _stopFirstDraws(): void {
-    this._cancelIdle?.();
-    this._cancelIdle = undefined;
-    this._visibility?.disconnect();
-    this._visibility = undefined;
-    this._undrawn.clear();
+    const moved = currentId !== this._current;
+    this._current = currentId;
+    this._pictures.update(updateContent);
+    if (moved) this._inView.moved();
   }
 
   private _sectionTitle(id: string): HTMLElement {

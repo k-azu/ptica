@@ -51,7 +51,14 @@ beforeEach(() => {
   kept = new Map();
   // A narrow editor opens with the list closed, which the hover and touch tests start from.
   ({ shell, root, slides: toggle } = mount(800));
-  shell.updateSlideMarkers([{ id: "s1" }, { id: "s2" }], 0, () => {});
+  shell.updateMarkers(
+    [
+      { id: "s1", name: "スライド 1" },
+      { id: "s2", name: "スライド 2" },
+    ],
+    0,
+    () => {},
+  );
   marker = shell.slideMarkers.querySelector("button")!;
 });
 afterEach(() => {
@@ -168,16 +175,25 @@ it("stops its timers and listeners when it is disposed", () => {
 
 it("moves between markers with the arrows, Home and End, and goes into the list with Enter", () => {
   const select = vi.fn();
-  shell.updateSlideMarkers([{ id: "s1" }, { id: "s2" }], 0, select);
+  shell.updateMarkers(
+    [
+      { id: "s1", name: "スライド 1" },
+      { id: "s2", name: "スライド 2" },
+    ],
+    0,
+    select,
+  );
   marker.focus();
   marker.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
   expect(select).toHaveBeenLastCalledWith(1);
   expect(document.activeElement).toBe(shell.slideMarkers.children[1]);
   expect(peek()).toBe(true);
+  const list = document.createElement("nav");
   const thumb = document.createElement("button");
   thumb.className = "pg-thumb";
   thumb.setAttribute("aria-current", "true");
-  shell.slidePanel.append(thumb);
+  list.append(thumb);
+  shell.slidePanel.append(list);
   thumb.focus();
   vi.runAllTimers();
   expect(peek()).toBe(true);
@@ -197,26 +213,30 @@ it("moves between markers with the arrows, Home and End, and goes into the list 
 });
 
 it("keeps the markers in step with the slides, and changes nothing in the DOM for the same state", () => {
-  const slides = [{ id: "s2", hidden: true }, { id: "s1" }, { id: "s3" }];
+  const slides = [
+    { id: "s2", name: "スライド 1", hidden: true },
+    { id: "s1", name: "スライド 2" },
+    { id: "s3", name: "スライド 3" },
+  ];
   const select = vi.fn();
-  shell.updateSlideMarkers(slides, 1, select);
+  shell.updateMarkers(slides, 1, select);
   expect([...shell.slideMarkers.children].map((b) => (b as HTMLElement).dataset.slideId)).toEqual(["s2", "s1", "s3"]);
-  expect(shell.slideMarkers.children[0]!.getAttribute("aria-label")).toBe("スライド 1（発表で飛ばす）");
+  expect(shell.slideMarkers.children[0]!.getAttribute("aria-label")).toBe("スライド 1");
   expect(marker.getAttribute("aria-current")).toBe("true");
   expect(marker.tabIndex).toBe(0);
   const spy = vi.spyOn(marker, "setAttribute");
-  shell.updateSlideMarkers(slides, 1, select);
+  shell.updateMarkers(slides, 1, select);
   expect(spy).not.toHaveBeenCalled();
   marker.click();
   expect(select).toHaveBeenLastCalledWith(1);
   marker.focus();
-  shell.updateSlideMarkers([{ id: "s2" }], 0, select);
+  shell.updateMarkers([{ id: "s2", name: "スライド 2" }], 0, select);
   expect(shell.slideMarkers.children.length).toBe(1);
   expect(document.activeElement).toBe(shell.slideMarkers.firstElementChild);
 });
 
 it("opens the list of a document without slides with the keyboard", () => {
-  shell.updateSlideMarkers([], 0, () => {});
+  shell.updateMarkers([], 0, () => {});
   expect(shell.slideMarkers.tabIndex).toBe(0);
   shell.slideMarkers.focus();
   shell.slideMarkers.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
@@ -269,7 +289,7 @@ it("closes the list when the editor becomes narrow, and leaves it closed when it
 it("leaves a closed list on show under the pointer when the editor becomes narrow", () => {
   const { shell, root, slides } = mount(1280);
   slides.click();
-  shell.updateSlideMarkers([{ id: "s1" }], 0, () => {});
+  shell.updateMarkers([{ id: "s1", name: "スライド 1" }], 0, () => {});
   Observer.resize(root, 800);
   pointer("pointerover", shell.slideMarkers.querySelector("button")!);
   vi.advanceTimersByTime(1000);

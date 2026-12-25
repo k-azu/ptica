@@ -43,7 +43,10 @@ function observeThumbnails() {
     },
   );
   return (target: Element, visible: boolean) =>
-    notify?.([{ target, isIntersecting: visible } as IntersectionObserverEntry], {} as IntersectionObserver);
+    notify?.(
+      [{ target: target.querySelector(".pg-thumb-frame")!, isIntersecting: visible } as IntersectionObserverEntry],
+      {} as IntersectionObserver,
+    );
 }
 
 it("draws thumbnails that were never shown in idle time, and showing them again reuses the unchanged DOM", () => {
