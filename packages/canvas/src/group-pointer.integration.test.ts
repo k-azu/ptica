@@ -238,7 +238,7 @@ it("neither offers nor does what changes the children of a bound group, and tell
   drop(40, 0, { ctrlKey: true });
   expect(messages.map(({ text }) => text)).toEqual([
     "「削除」ができませんでした。図の項目は、1 つだけ足したり消したりできません。図の全体を選んでください。",
-    "「要素の切り取り」ができませんでした。図の項目は、1 つだけ足したり消したりできません。図の全体を選んでください。",
+    "「切り取り」ができませんでした。図の項目は、1 つだけ足したり消したりできません。図の全体を選んでください。",
     expect.stringMatching(/図の全体を選んで/),
   ]);
   expect(editor.version).toBe(0);

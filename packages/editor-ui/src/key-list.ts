@@ -1,5 +1,5 @@
 // The list of the keys that work now. Its keys come from the tables that the handlers match.
-import { canvasKeys, findKeys, type KeyPress, KeyTable, keyLabel, textKeys } from "@ptica/canvas";
+import { canvasKeys, findKeys, type KeyPress, KeyTable, keyLabel, placingKeys, textKeys } from "@ptica/canvas";
 import { compareSlideKeys } from "./changes/compare-slide.ts";
 import { compareKeys } from "./changes/compare-view.ts";
 import { iconButton } from "./icon-controls.ts";
@@ -40,6 +40,16 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
     ],
   },
   {
+    title: "挿入",
+    rows: [
+      row(canvasKeys.presses("insertText"), "テキスト", "何も選んでいないとき"),
+      row(canvasKeys.presses("insertRectangle", "insertEllipse", "insertLine"), "四角形、楕円、直線", "何も選んでいないとき"),
+      row(canvasKeys.presses("insertImage"), "画像", "何も選んでいないとき"),
+      row(placingKeys.presses("middle"), "空いた所に置く", "置く所を選ぶとき"),
+      row(placingKeys.presses("cancel"), "置かずにやめる", "置く所を選ぶとき"),
+    ],
+  },
+  {
     title: "選んだもの",
     rows: [
       row(canvasKeys.presses("copy", "cut", "paste"), "コピー、切り取り、貼り付け"),
@@ -47,6 +57,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       row(canvasKeys.presses("delete"), "削除"),
       row(canvasKeys.presses("nudge"), "1px 動かす。Shift で 10px"),
       row(canvasKeys.presses("copyFormat", "pasteFormat"), "書式をコピー、貼り付け"),
+      row(canvasKeys.presses("group", "ungroup"), "グループ化、グループ解除"),
       row(canvasKeys.presses("next", "previous"), "次、前のものを選ぶ"),
       row(canvasKeys.presses("edit"), "文字を編集する", "テキスト、表のセル"),
       row(canvasKeys.presses("edit"), "中のものを選ぶ", "グループ"),
@@ -64,6 +75,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
     rows: [
       row(textKeys.presses("bold", "italic", "underline"), "太字、斜体、下線", "文字のあるもの、編集中"),
       row(textKeys.presses("indent", "outdent"), "箇条書きの段を下げる、上げる", "編集中"),
+      row(textKeys.presses("link"), "リンク", "編集中"),
       row(textKeys.presses("pastePlain"), "書式なしで貼り付け", "編集中"),
       row(textKeys.presses("finish"), "編集を終える", "編集中"),
     ],

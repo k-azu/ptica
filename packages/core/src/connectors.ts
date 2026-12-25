@@ -188,18 +188,26 @@ export function addConnector(
     },
   ];
 }
-/** 同じ階層にある図形・画像・独自要素の4方向の標準接続点。回転・反転・形状調整を反映する。 */
+/**
+ * Where a line can connect to an element beside it: the four standard points of a shape, an image or a custom element as it
+ * is turned, flipped and adjusted. Any other element has none.
+ */
+export function connectionSites(element: SlideElement): (Connection & LinePoint)[] {
+  if (!isConnectionTarget(element)) return [];
+  return (["top", "left", "bottom", "right"] as const).map((side) => ({
+    elementId: element.id,
+    side,
+    ...connectionPoint(element, side),
+  }));
+}
+/** The connection sites of the elements beside a line. */
 export function lineConnectionSites(deck: Deck, id: string): (Connection & LinePoint)[] {
   const loc = locateElement(deck, id);
   if (!loc) throw new OperationError("not-found", "Line not found.");
   const siblings = loc.parentId
     ? (locateElement(deck, loc.parentId)!.element as Extract<SlideElement, { type: "group" }>).children
     : deck.slides[loc.slideIndex]!.elements;
-  return siblings
-    .filter((el) => el.id !== id && isConnectionTarget(el))
-    .flatMap((el) =>
-      (["top", "left", "bottom", "right"] as const).map((side) => ({ elementId: el.id, side, ...connectionPoint(el, side) })),
-    );
+  return siblings.filter((el) => el.id !== id).flatMap(connectionSites);
 }
 /** 端点を移動し、近い図形の接続点へ接続する。0は完全一致のみ、nullは接続しない。 */
 export function moveLineEnd(deck: Deck, id: string, end: "start" | "end", point: LinePoint, tolerance: number | null = 0): Operation[] {

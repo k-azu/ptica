@@ -68,21 +68,24 @@ it.each([
   [undefined, true],
   [[], false],
   [[BAR_CHART_ID], true],
-] as const)("棒グラフの挿入ボタンは既定で表示し、指定時は一覧に従う（%j）", (ids, show) => {
+] as const)("offers the bar chart by default, and only when the host lists it (%j)", (ids, show) => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
-  const root = document.createElement("div");
+  const root = document.body.appendChild(document.createElement("div"));
   const pg = createPlayground(root, {
     deck,
     sdk: createEditorSdk(officeEditorExtension, barChartEditorExtension),
     ...(ids && { toolbarInsertions: ids }),
   });
   try {
-    const button = [...root.querySelectorAll("button")].find((b) => b.textContent === "一系列の棒グラフを挿入");
-    expect(!!button).toBe(show);
-    button?.click();
+    root.querySelector<HTMLButtonElement>('.pg-toolbar [aria-label="そのほか"]')!.click();
+    const item = [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) => node.textContent === "一系列の棒グラフ");
+    expect(!!item).toBe(show);
+    item?.click();
+    root.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(pg.canvas.editor.deck.slides[0]!.elements).toHaveLength(show ? 1 : 0);
   } finally {
     pg.dispose();
+    root.remove();
   }
 });

@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
-import { chooseOfferedFont, chooseSlideAction, clickEditorButton, panelField, pressOnSlide } from "../../playwright/editor-controls.ts";
+import {
+  chooseOfferedFont,
+  chooseSlideAction,
+  clickEditorButton,
+  insertWithTool,
+  panelField,
+  pressOnSlide,
+} from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1800, height: 1300 } });
@@ -17,15 +24,14 @@ test("object-check", async ({ context }) => {
   const original = (await deck()).slides.length;
   await click("スライドを追加");
   assert.equal((await deck()).slides.length, original + 1);
-  await click("テキストを挿入");
+  await insertWithTool(page, "テキスト");
   const id = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   await page.locator(`.pg-canvas .cx-element[data-element-id="${id}"]`).dblclick();
   await page.keyboard.insertText("新しい本文");
   await page.keyboard.press("Control+a");
   await chooseOfferedFont(await panelField(page, "フォント"));
   await page.keyboard.press("Escape");
-  await page.locator('summary[aria-label="図形"]').click();
-  await click("楕円を挿入");
+  await insertWithTool(page, "図形", "楕円");
   const shape = () =>
     page.evaluate(() => {
       const pg = window.playground;

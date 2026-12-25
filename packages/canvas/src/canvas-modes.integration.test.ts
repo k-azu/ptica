@@ -217,9 +217,9 @@ describe("notifications", () => {
       run();
       return kinds.join(" ");
     };
-    expect(count(() => canvas.tables.insert(2, 2))).toBe("view");
+    expect(count(() => canvas.insert({ kind: "table", rows: 2, columns: 2 }))).toBe("view");
     expect(canvas.state.cells).not.toBeNull();
-    expect(count(() => canvas.insertBasic("text"))).toBe("view");
+    expect(count(() => canvas.insert({ kind: "text" }))).toBe("view");
     expect(canvas.state.mode.kind).toBe("text");
     expect(count(() => canvas.selectSlide(1))).toBe("view");
     expect(canvas.state.mode.kind).toBe("select");
@@ -249,7 +249,7 @@ describe("notifications", () => {
       "plugin document",
       "view",
     ]);
-    expect(record(() => canvas.tables.insert(2, 2))).toEqual(["plugin document", "view"]);
+    expect(record(() => canvas.insert({ kind: "table", rows: 2, columns: 2 }))).toEqual(["plugin document", "view"]);
     expect(record(() => canvas.setDocument(new Editor(sampleDeck()), {}, { preserveView: true }))).toEqual([
       "plugin replace",
       "replace",

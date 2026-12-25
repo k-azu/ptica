@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
-import { clickEditorButton, openMasterEditor, panelToggle } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, insertImageFile, openMasterEditor, panelToggle } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1800, height: 1200 } });
@@ -19,9 +19,7 @@ test("llm-check", async ({ context }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(url);
-  const chooser = page.waitForEvent("filechooser");
-  await clickEditorButton(page, "画像を挿入");
-  await (await chooser).setFiles({ name: "photo.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
+  await insertImageFile(page, { name: "photo.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
   await page.waitForFunction(() => window.playground.canvas.editor.deck.assets.some((a) => a.uri.startsWith("asset:")));
   const tableRect = { x: 28, y: 28, width: 354, height: 16 };
   const edited = await page.evaluate((rect) => {

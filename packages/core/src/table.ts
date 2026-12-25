@@ -312,14 +312,15 @@ export function planTableAxisResize(deck: Deck, id: string, axis: "row" | "colum
 export function setTableCellProps(
   deck: Deck,
   id: string,
-  cellId: string,
+  cellId: string | readonly string[],
   props: Partial<Pick<TableCell, "text" | "fill" | "borders">>,
 ): Operation[] {
   const table = requireTable(deck, id);
-  if (!table.cells.some((c) => c.id === cellId)) throw new OperationError("not-found", "Cell not found.");
+  const ids = new Set([cellId].flat());
+  if ([...ids].some((id) => !table.cells.some((c) => c.id === id))) throw new OperationError("not-found", "Cell not found.");
   return update(
     table,
-    table.cells.map((c) => (c.id === cellId ? { ...c, ...props } : c)),
+    table.cells.map((c) => (ids.has(c.id) ? { ...c, ...props } : c)),
   );
 }
 

@@ -4,10 +4,21 @@ import { type EditorExtension, type EditorUiExtension, PropertyFields } from "@p
 import { KPI_ID, type KpiData } from "./index.ts";
 import { kpiRenderExtension } from "./renderer.ts";
 
-// The format panel of the standard editor. It edits with the command example.kpi.update of the extension.
+// The insertion and the format panel of the standard editor. The panel edits with the command example.kpi.update of the
+// extension.
 const kpiUi: EditorUiExtension = {
   id: KPI_ID,
   label: "KPIカード",
+  insert: {
+    label: "KPIカード",
+    run: ({ canvas }) =>
+      canvas.place({
+        kind: "custom",
+        extension: KPI_ID,
+        input: { title: "売上", value: 120, unit: "万円", color: "E8F0FF" } satisfies KpiData,
+        name: "KPIカード",
+      }),
+  },
   bubble: (element, ui) => [{ id: "values", label: "値を編集", icon: "edit", run: () => ui.showSection(element.id, "kpi") }],
   customElement: { version: 1 },
   sections(element, { canvas }) {
@@ -43,5 +54,5 @@ const kpiUi: EditorUiExtension = {
   },
 };
 
-/** The KPI card extension for createEditorSdk: kpiRenderExtension with its format panel. */
+/** The KPI card extension for createEditorSdk: kpiRenderExtension with its insertion and its format panel. */
 export const kpiEditorExtension = { ...kpiRenderExtension, ui: [kpiUi] } satisfies EditorExtension;

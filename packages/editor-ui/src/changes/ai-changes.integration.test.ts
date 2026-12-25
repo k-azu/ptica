@@ -190,7 +190,7 @@ it("marks a collapsed section that hides a slide with a dot", async () => {
 });
 
 it("keeps the selection bubble hidden during comparison updates and restores it when comparison closes", async () => {
-  app.ui.canvas.insertBasic("text");
+  app.ui.canvas.insert({ kind: "text" });
   app.ui.canvas.exitMode("text");
   const bubble = () => root.querySelector<HTMLElement>(".pg-bubble")!;
   expect(bubble().hidden).toBe(false);

@@ -145,14 +145,17 @@ it("別の編集画面へ画像・ノートをコピーし、使わない画像�
   expect(loadDocument(b.ui.save()).images[secondAsset]).toEqual(new Uint8Array([1]));
 });
 
-it("pastes only on a thumbnail while editing is not locked, and changes nothing for broken data or another slide size", () => {
+it("pastes slides on the canvas too, but not while editing is locked, and changes nothing for broken data or another slide size", () => {
   const { ui, root, thumb, click } = setup();
   click("s0");
   const { data } = clipboard(thumb("s0"), "copy");
-  const before = ui.canvas.editor.deck;
+  const count = ui.canvas.editor.deck.slides.length;
   ui.canvas.focus();
   clipboard(root.querySelector(".pg-canvas")!, "paste", data);
-  expect(ui.canvas.editor.deck).toBe(before);
+  expect(ui.canvas.editor.deck.slides).toHaveLength(count + 1);
+  expect(ui.canvas.editor.deck.slides[1]!.notes).toBe("ノート0");
+  ui.canvas.undo();
+  const before = ui.canvas.editor.deck;
   ui.canvas.lockEditing(true);
   clipboard(thumb("s0"), "paste", data);
   expect(ui.canvas.editor.deck).toBe(before);

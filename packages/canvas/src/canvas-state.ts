@@ -28,13 +28,17 @@ export type ModeState =
     }
   | { readonly kind: "crop" | "vertices" | "custom"; readonly elementId: string; readonly session: number }
   /** Input is lent to a drawing tool. The element it draws goes on the slide where drawing started. */
-  | { readonly kind: "draw"; readonly slideId: string | null; readonly session: number };
+  | { readonly kind: "draw"; readonly slideId: string | null; readonly session: number }
+  /** The person puts a new thing on the shown slide. What was selected comes back when they give it up. */
+  | { readonly kind: "place"; readonly tool: string; readonly before: Selected; readonly session: number };
 
 /** Selected elements, with the group each one was in when it was selected. */
 interface ElementSelectionState {
   readonly ids: readonly string[];
   readonly parents: ReadonlyMap<string, string>;
 }
+
+type Selected = Pick<CanvasModel, "elements" | "cells">;
 
 export interface CanvasModel {
   readonly slideId: string | null;
@@ -61,6 +65,7 @@ export interface CanvasDecks {
 
 const SELECT_MODE: ModeState = Object.freeze({ kind: "select" });
 const NO_ELEMENTS: ElementSelectionState = Object.freeze({ ids: Object.freeze([]), parents: new Map() });
+const NOTHING: Selected = Object.freeze({ elements: NO_ELEMENTS, cells: null });
 
 export function initialModel(deck: Deck, sessions = 0): CanvasModel {
   const first = deck.slides[0]?.id;
@@ -172,7 +177,7 @@ export function normalize(model: CanvasModel, decks: CanvasDecks): CanvasModel {
     if (!(kept.length === 1 && kept[0] === mode.elementId && hasText(decks.document, mode))) mode = SELECT_MODE;
   } else if (mode.kind === "crop" || mode.kind === "vertices" || mode.kind === "custom") {
     if (!(kept.length === 1 && kept[0] === mode.elementId)) mode = SELECT_MODE;
-  }
+  } else if (mode.kind === "place" && !slide) mode = SELECT_MODE;
   if (mode.kind === "select" && model.mode.kind === "select") mode = model.mode;
 
   const brush = mode.kind !== "select" && mode.kind !== "text" ? null : model.brush;
@@ -263,11 +268,11 @@ export function withElement(model: CanvasModel, deck: Deck, id: string): string[
 
 /**
  * Selects elements of the shown slide. A mode bound to an element ends unless the selection is still that element
- * alone, and drawing ends.
+ * alone, and drawing and placing end.
  */
 export function selectElements(model: CanvasModel, deck: Deck, ids: readonly string[]): CanvasModel {
   let mode = model.mode;
-  if (mode.kind === "draw") mode = SELECT_MODE;
+  if (mode.kind === "draw" || mode.kind === "place") mode = SELECT_MODE;
   else if (mode.kind !== "select" && !(ids.length === 1 && ids[0] === mode.elementId)) mode = SELECT_MODE;
   const elements = sameIds(ids, model.elements.ids) ? model.elements : elementSelection(model, deck, ids);
   if (elements === model.elements && mode === model.mode && model.cells === null) return model;
@@ -282,15 +287,20 @@ export function selectCells(model: CanvasModel, deck: Deck, range: CellRange | n
   return cells && next === model ? model : { ...next, cells: cells ? model.cells : { ...range } };
 }
 
-type ModeTarget =
+export type ModeTarget =
   | { kind: "text"; elementId: string; cellId?: string; textSlot?: string }
   | { kind: "crop" | "vertices" | "custom"; elementId: string }
-  | { kind: "draw"; slideId: string | null };
+  | { kind: "draw"; slideId: string | null }
+  | { kind: "place"; tool: string };
 
-/** Enters a mode in place of the current one. A mode bound to an element selects that element alone. */
+/** Enters a mode in place of the current one. A mode bound to an element selects that element alone, and placing none. */
 export function enterMode(model: CanvasModel, deck: Deck, target: ModeTarget): CanvasModel {
   const session = model.sessions + 1;
   if (target.kind === "draw") return { ...model, mode: { ...target, session }, brush: null, sessions: session };
+  if (target.kind === "place") {
+    const before = model.mode.kind === "place" ? model.mode.before : { elements: model.elements, cells: model.cells };
+    return { ...model, ...NOTHING, mode: { ...target, before, session }, brush: null, sessions: session };
+  }
   const elements = elementSelection(model, deck, [target.elementId]);
   if (target.kind === "text") {
     const cells = target.cellId
@@ -303,10 +313,10 @@ export function enterMode(model: CanvasModel, deck: Deck, target: ModeTarget): C
   return { ...model, elements, cells: null, mode: { ...target, session }, brush: null, sessions: session };
 }
 
-/** Leaves the current mode, or only a mode of this kind. */
+/** Leaves the current mode, or only a mode of this kind. A thing that is not placed gives back the selection. */
 export function exitMode(model: CanvasModel, kind?: ModeState["kind"]): CanvasModel {
   if (model.mode.kind === "select" || (kind && model.mode.kind !== kind)) return model;
-  return { ...model, mode: SELECT_MODE };
+  return { ...model, ...(model.mode.kind === "place" && model.mode.before), mode: SELECT_MODE };
 }
 
 /** The group that all selected elements are in, inside which the person works. undefined on the slide itself. */
@@ -350,7 +360,7 @@ interface SlideSelectOptions {
 
 /**
  * Shows a slide and changes the selection of the slide list as a click in the list does. Showing another slide clears
- * the element selection and ends any mode. Drawing ends in any case.
+ * the element selection and ends any mode except placing, which goes on there. Drawing ends in any case.
  */
 export function selectSlide(model: CanvasModel, deck: Deck, index: number, options: SlideSelectOptions = {}): CanvasModel {
   const order = deck.slides.map((slide) => slide.id);
@@ -371,8 +381,10 @@ export function selectSlide(model: CanvasModel, deck: Deck, index: number, optio
     result.selected.size === model.slides.selected.size &&
     [...result.selected].every((id) => model.slides.selected.has(id));
   if (!same) next = { ...next, slides: { selected: new Set(result.selected), anchor: result.anchor } };
-  if (order[result.active] !== model.slideId)
-    next = { ...next, slideId: order[result.active]!, slideIndex: result.active, elements: NO_ELEMENTS, cells: null, mode: SELECT_MODE };
+  if (order[result.active] !== model.slideId) {
+    const placing = mode.kind === "place" ? { ...mode, before: NOTHING } : SELECT_MODE;
+    next = { ...next, ...NOTHING, slideId: order[result.active]!, slideIndex: result.active, mode: placing };
+  }
   return next;
 }
 

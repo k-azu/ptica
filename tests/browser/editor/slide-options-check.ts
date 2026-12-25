@@ -10,6 +10,8 @@ import { PNG } from "pngjs";
 import {
   chooseFillKind,
   clickEditorButton,
+  insertImageFile,
+  insertWithTool,
   openFields,
   panelField,
   pinSlideSidebar,
@@ -51,7 +53,7 @@ test("slide-options-check", async ({ context }) => {
 
   // SVGの挿入: 代替のPNGとSVGの2つのアセットを1回のUndoで登録し、描画はSVGを使う。
   const assets = (await deckOf(page)).assets.length;
-  await choose(page, () => clickEditorButton(page, "画像を挿入"), { name: "icon.svg", mimeType: "image/svg+xml", buffer: SVG });
+  await insertImageFile(page, { name: "icon.svg", mimeType: "image/svg+xml", buffer: SVG });
   await page.waitForFunction((n) => window.playground.canvas.editor.deck.assets.length === n + 2, assets);
   const vector = await selected<ImageElement>(page);
   assert.ok(vector.vectorAssetId, "SVGの参照を持つ");
@@ -182,10 +184,7 @@ test("slide-options-check", async ({ context }) => {
   assert.ok(canvasText?.includes(`${today.getFullYear()}/${today.getMonth() + 1}/${today.getDate()}`), "表示の時点の日付で描く");
 
   // The legend, the labels and the axes of a chart
-  await (
-    await revealEditorControl(page, page.getByRole("toolbar", { name: "挿入ツール" }).getByLabel("グラフの種類", { exact: true }))
-  ).selectOption("bar");
-  await clickEditorButton(page, "グラフを挿入");
+  await insertWithTool(page, "グラフ", "棒");
   const chart = async () => (await selected<ChartElement>(page)).data;
   await (await revealEditorControl(page, page.getByLabel("凡例", { exact: true }))).selectOption("none");
   assert.equal((await chart()).legend, "none");
@@ -396,10 +395,10 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   await page.getByLabel("検索を閉じる", { exact: true }).click();
   assert.equal(await page.locator(".pg-find-hit").count(), 0);
 
-  // 書式のコピー: ボタンの後の1回だけ貼り付ける。
+  // The brush pastes the format once after a press of its button.
   await page.evaluate(() => window.playground.canvas.selectSlide(0));
   await select("a");
-  await clickEditorButton(page, "書式のコピー");
+  await clickEditorButton(page, "書式をコピー");
   const b = await center("b");
   await page.mouse.click(b.x, b.y);
   assert.deepEqual((await element("b")).fill, (await element("a")).fill, "クリックした図形へ書式を写す");

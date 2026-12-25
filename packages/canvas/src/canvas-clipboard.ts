@@ -1,27 +1,20 @@
 import { type Deck, OperationError } from "@ptica/core/app-api";
 import {
   clearTableCells,
-  createFrame,
-  createParagraph,
-  createTextBody,
-  createTextBox,
-  createTextRun,
   deleteElements,
-  type Editor,
   type ImageAsset,
-  pasteTableTsv,
-  type SlideElement,
   slideSpace,
   slideTheme,
   type TableElement,
+  type TableRange,
 } from "@ptica/core/engine";
 import { renderElementsPng, renderSlidePng } from "@ptica/renderer/adapter";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
-import { parseClipboardHtml } from "@ptica/text-editor";
 import type { CanvasHost } from "./canvas-host.ts";
 import { selectedSlideIds } from "./canvas-state.ts";
 import {
   type ClipboardContent,
+  type ClipboardRepresentation,
   clipboardWithInternal,
   elementsClipboard,
   readInternalClipboard,
@@ -30,13 +23,11 @@ import {
   tableClipboard,
   textClipboardContent,
 } from "./clipboard.ts";
+import { COMMAND_NAMES } from "./command-names.ts";
 import { basicDocumentCodec, type CanvasDocumentCodec } from "./document-codec.ts";
 import { decodeElements, ELEMENT_CLIPBOARD, encodeElements } from "./element-clipboard.ts";
 import { editFailed, Refusal, requireFreeChildren } from "./failure.ts";
-import { parseClipboardTable, pasteClipboardTable } from "./html-table-clipboard.ts";
 import { decodeSlides, encodeSlides, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } from "./slide-clipboard.ts";
-
-const PASTE_CELLS = "セルの貼り付け";
 
 /** コピーと貼り付けの操作。 */
 export type CanvasClipboardApi = Pick<
@@ -71,9 +62,24 @@ type ClipboardHost = Pick<
   | "select"
   | "showMessage"
   | "showFailure"
-  | "deleteSelection"
-  | "insertImages"
 >;
+
+/** Whether a clipboard event is for a canvas: its slide has the focus, and no field in it. */
+export function ownsClipboardEvent(
+  { doc, root, slideElement, editable }: Pick<CanvasHost, "doc" | "root" | "slideElement" | "editable">,
+  event: ClipboardEvent,
+): boolean {
+  if (inInteractiveCustom(event.target)) return false;
+  const active = doc.activeElement;
+  // Another part of the page has the focus. VS Code sends execCommand events to the remaining DOM selection, which
+  // may still be in the canvas.
+  if (active && active !== doc.body && active.closest("[data-slide-editor]") !== root) return false;
+  // execCommand right after startup has no DOM selection and reaches the body, so the canvas's own focus decides.
+  const canvasFocused = event.target === doc.body && active === slideElement;
+  const target = event.target as Element | null;
+  if (!canvasFocused && target?.closest?.("[data-slide-editor]") !== root) return false;
+  return editable() && !target?.closest?.("input, textarea, select");
+}
 
 /** 要素・スライド・画像のコピーと貼り付け。 */
 export class CanvasClipboard {
@@ -106,7 +112,11 @@ export class CanvasClipboard {
   }
 
   private _elementClipboard: string | null = null;
-  private readonly _elementOrigins = new WeakMap<Editor, { text: string; slideId: string; cut: boolean }>();
+  private _copied: { readonly content: ClipboardRepresentation; readonly written: boolean } | undefined;
+  /** What was copied last from here. Without `written`, the system clipboard does not have it. */
+  get copied(): { readonly content: ClipboardRepresentation; readonly written: boolean } | undefined {
+    return this._copied;
+  }
   private _slideClipboard: string | null = null;
   copySlides(cut = false, event?: ClipboardEvent): void {
     if (this._h.options.designMode || !this._h.editable()) return;
@@ -117,6 +127,7 @@ export class CanvasClipboard {
       const content = clipboardWithInternal(slidesClipboard(this._h.editor.deck, ids), text);
       if (event?.clipboardData) {
         setClipboardData(event.clipboardData, SLIDE_CLIPBOARD, text, content);
+        this._copied = { content, written: true };
         event.preventDefault();
         event.stopPropagation();
       } else this._writeCopiedText(content);
@@ -174,14 +185,34 @@ export class CanvasClipboard {
   }
   copySelection(cut = false): void {
     if (!this._h.editable()) return;
+    this._copy(cut, (content) => this._writeCopiedText(content));
+  }
+
+  /** Copies the selected cells or elements with write, and takes them away for a cut. */
+  private _copy(cut: boolean, write: (content: ClipboardRepresentation, internal: string) => void): void {
+    const label = COMMAND_NAMES[cut ? "cut" : "copy"];
+    const { deck } = this._h.editor;
+    const selected = this._h.selectedTable();
     try {
-      const text = this._copyElements(cut);
-      this._elementClipboard = text;
-      this._writeCopiedText(this._elementClipboardContent(text));
-      if (cut) this._h.editStructure(() => deleteElements(this._h.editor.deck, this._h.model.elements.ids), { label: "要素の切り取り" });
+      if (selected) {
+        const { table, range } = selected;
+        write(this._cells(table, range), "");
+        if (cut) this._h.commit(clearTableCells(deck, table.id, range), label);
+        return;
+      }
+      const { ids } = this._h.model.elements;
+      if (cut) requireFreeChildren(deck, ids);
+      const internal = encodeElements(deck, [...ids], this._h.images, this.documentCodec);
+      write(this._elementClipboardContent(internal), internal);
+      this._elementClipboard = internal;
+      if (cut) this._h.editStructure(() => deleteElements(this._h.editor.deck, ids), { label });
     } catch (error) {
-      this._h.showFailure(editFailed(cut ? "要素の切り取り" : "要素のコピー"), error);
+      this._h.showFailure(editFailed(label), error);
     }
+  }
+  private _cells(table: TableElement, range: TableRange): ClipboardRepresentation {
+    const { deck } = this._h.editor;
+    return tableClipboard(table, slideTheme(deck, deck.slides[this._h.model.slideIndex]!), range);
   }
   private _elementClipboardContent(internal: string) {
     const ids = this._h.model.elements.ids,
@@ -204,10 +235,13 @@ export class CanvasClipboard {
       );
     return win.navigator.clipboard.write([new win.ClipboardItem(content)]);
   }
-  private _writeCopiedText(content: { text: string; html: string }): void {
-    void this._writeClipboard(textClipboardContent(content)).catch((error) =>
-      this._h.showFailure("Ptica の中にはコピーしましたが、ほかのアプリへはコピーできませんでした", error),
-    );
+  private _writeCopiedText(content: ClipboardRepresentation): void {
+    const copied = { content, written: true };
+    this._copied = copied;
+    void this._writeClipboard(textClipboardContent(content)).catch((error) => {
+      copied.written = false;
+      this._h.showFailure("Ptica の中にはコピーしましたが、ほかのアプリへはコピーできませんでした", error);
+    });
   }
   copyImage(target: "selection" | "slide"): void {
     void this.copyAsImage(target).then(
@@ -242,161 +276,38 @@ export class CanvasClipboard {
     void png.catch(() => {});
     await this._writeClipboard({ "image/png": png });
   }
-  /** The shown slide, which copying and pasting elements need. */
+  /** The shown slide, which takes elements. */
   private _slideId(): string {
     const id = this._h.model.slideId;
-    if (!id) throw new Refusal("needs-slide", "Copying and pasting elements need a shown slide.");
+    if (!id) throw new Refusal("needs-slide", "Pasting elements needs a shown slide.");
     return id;
-  }
-  private _copyElements(cut: boolean): string {
-    if (cut) requireFreeChildren(this._h.editor.deck, this._h.model.elements.ids);
-    const text = encodeElements(this._h.editor.deck, [...this._h.model.elements.ids], this._h.images, this.documentCodec);
-    this._elementOrigins.set(this._h.editor, { text, slideId: this._slideId(), cut });
-    return text;
   }
   pasteElements(text: string): void {
     // The images that the paste added, and the document that the paste started from.
     let copied: { deck: Deck; images: Record<string, Uint8Array> } | undefined;
     this._h.editStructure(
       () => {
-        const origin = this._elementOrigins.get(this._h.editor);
-        // Offset only a copy that would cover its original on the same slide. Another document, another slide or a cut
-        // keeps the position.
-        const offset = origin?.text === text && origin.slideId === this._slideId() && !origin.cut ? 180000 : 0;
-        const pasted = decodeElements(this._h.editor.deck, this._slideId(), text, offset, this.documentCodec);
+        const pasted = decodeElements(this._h.editor.deck, this._slideId(), text, this.documentCodec);
         copied = { deck: this._h.editor.deck, images: pasted.images };
         Object.assign(this._h.images, pasted.images);
         return pasted.operations;
       },
-      { label: "要素の貼り付け" },
+      { label: COMMAND_NAMES.paste },
     );
     if (copied && this._h.editor.deck === copied.deck) for (const id of Object.keys(copied.images)) delete this._h.images[id];
   }
-  private _clipboardTarget(event: ClipboardEvent, allowEditing = false): boolean {
-    const active = this._h.doc.activeElement;
-    // Another part of the page has the focus. VS Code sends execCommand events to the remaining DOM selection, which
-    // may still be in the canvas.
-    if (active && active !== this._h.doc.body && active.closest("[data-slide-editor]") !== this._h.root) return false;
-    // execCommand right after startup has no DOM selection and reaches the body, so the canvas's own focus decides.
-    const canvasFocused = event.target === this._h.doc.body && active === this._h.slideElement;
-    if (!canvasFocused && (event.target as Element | null)?.closest?.("[data-slide-editor]") !== this._h.root) return false;
-    return (
-      this._h.editable() && (allowEditing || !this._h.editing) && !(event.target as Element | null)?.closest?.("input, textarea, select")
-    );
-  }
 
   onCopy = (event: ClipboardEvent): void => {
-    if (inInteractiveCustom(event.target)) return;
-    if (!this._clipboardTarget(event) || !event.clipboardData) return;
-    const selected = this._h.selectedTable();
-    if (!selected) {
-      if (!this._h.model.elements.ids.length) return;
-      try {
-        const text = this._copyElements(event.type === "cut");
-        setClipboardData(event.clipboardData, ELEMENT_CLIPBOARD, text, this._elementClipboardContent(text));
-        event.preventDefault();
-        this._elementClipboard = text;
-        if (event.type === "cut") this._h.deleteSelection();
-      } catch (error) {
-        this._h.showFailure(editFailed(event.type === "cut" ? "要素の切り取り" : "要素のコピー"), error);
+    const data = event.clipboardData;
+    if (!data || !ownsClipboardEvent(this._h, event) || this._h.editing || !this._h.model.elements.ids.length) return;
+    this._copy(event.type === "cut", (content, internal) => {
+      if (internal) setClipboardData(data, ELEMENT_CLIPBOARD, internal, content);
+      else {
+        data.setData("text/plain", content.text);
+        data.setData("text/html", content.html);
       }
-      return;
-    }
-    const { table, range } = selected;
-    event.preventDefault();
-    const content = tableClipboard(table, slideTheme(this._h.editor.deck, this._h.editor.deck.slides[this._h.model.slideIndex]!), range);
-    event.clipboardData.setData("text/plain", content.text);
-    event.clipboardData.setData("text/html", content.html);
-    if (event.type === "cut") this._h.commit(clearTableCells(this._h.editor.deck, table.id, range), "セルの切り取り");
-  };
-
-  onPaste = (event: ClipboardEvent): void => {
-    if (inInteractiveCustom(event.target)) return;
-    if (!event.clipboardData || !this._clipboardTarget(event, true)) return;
-    const elementText = readInternalClipboard(event.clipboardData, ELEMENT_CLIPBOARD, "ptica-elements:");
-    if (!this._h.editing && elementText.startsWith("ptica-elements:")) {
       event.preventDefault();
-      this.pasteElements(elementText);
-      return;
-    }
-    if (!this._h.editing) {
-      const selected = this._h.selectedTable();
-      const imported = parseClipboardTable(
-        this._h.doc,
-        event.clipboardData.getData("text/html"),
-        `table-${crypto.randomUUID()}`,
-        selected?.table.frame ?? this._clipboardFrame(),
-      );
-      if (imported) {
-        event.preventDefault();
-        if (!selected) this._pasteExternalContent(event, imported);
-        else {
-          try {
-            this._h.commit(
-              pasteClipboardTable(this._h.editor.deck, selected.table.id, selected.range.row, selected.range.column, imported),
-              PASTE_CELLS,
-            );
-          } catch (error) {
-            this._h.showFailure(editFailed(PASTE_CELLS), error);
-          }
-        }
-        return;
-      }
-    }
-    const images = [...event.clipboardData.files].filter((file) => file.type.startsWith("image/") || /\.(png|jpe?g|gif)$/i.test(file.name));
-    if (images.length) {
-      event.preventDefault();
-      event.stopPropagation();
-      void this._h.insertImages(images).catch((error) => this._h.showFailure("画像を貼り付けられませんでした", error));
-      return;
-    }
-    if (this._h.editing) return;
-    const selected = this._h.selectedTable();
-    if (!selected) {
-      this._pasteExternalContent(event);
-      return;
-    }
-    const { table, range } = selected;
-    event.preventDefault();
-    try {
-      if (!event.clipboardData.types.includes("text/plain")) return;
-      this._h.commit(
-        pasteTableTsv(this._h.editor.deck, table.id, range.row, range.column, event.clipboardData.getData("text/plain")),
-        PASTE_CELLS,
-      );
-    } catch (error) {
-      this._h.showFailure(editFailed(PASTE_CELLS), error);
-    }
+      this._copied = { content, written: true };
+    });
   };
-
-  private _clipboardFrame() {
-    const size = this._h.editor.deck.slideSize;
-    return createFrame(Math.round(size.cx * 0.2), Math.round(size.cy * 0.2), Math.round(size.cx * 0.6), Math.round(size.cy * 0.3));
-  }
-  private _pasteExternalContent(event: ClipboardEvent, imported?: TableElement): void {
-    const data = event.clipboardData!,
-      html = data.getData("text/html"),
-      text = data.getData("text/plain");
-    const deck = this._h.editor.deck,
-      slide = deck.slides[this._h.model.slideIndex];
-    if (!slide) return;
-    const frame = this._clipboardFrame();
-    const id = `paste-${crypto.randomUUID()}`;
-    let element: SlideElement | undefined = imported;
-    if (!element) {
-      let paragraphs = parseClipboardHtml(this._h.doc, html);
-      if (!paragraphs.length && text)
-        paragraphs = text
-          .replace(/\r\n?/g, "\n")
-          .split("\n")
-          .map((line) => createParagraph(line ? [createTextRun(line)] : []));
-      if (!paragraphs.length) return;
-      element = createTextBox(id, frame, createTextBody(paragraphs, { autofit: { kind: "resizeShape" } }));
-    }
-    event.preventDefault();
-    this._h.editStructure(
-      () => [{ type: "insertElement", slideId: slide.id, parentId: null, index: slide.elements.length, element: element! }],
-      { label: "クリップボードから挿入" },
-    );
-  }
 }

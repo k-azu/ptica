@@ -33,12 +33,7 @@ function mount(elements: SlideElement[], options: Partial<SlideCanvasOptions> = 
   canvases.push(canvas);
   return { canvas, root };
 }
-/** An item of the menu, also one inside another. */
-const item = (canvas: SlideCanvas, id: string) =>
-  canvas.menu
-    .items()
-    .flatMap((entry) => [entry, ...(entry?.children ?? [])])
-    .find((entry) => entry?.id === id)!;
+const item = (canvas: SlideCanvas, id: string) => canvas.menu.command(id)!;
 const refused = (canvas: SlideCanvas, id: string) => {
   const { disabled, reason } = item(canvas, id);
   return disabled ? reason : false;
@@ -48,10 +43,12 @@ it("tells why the selection cannot be grouped, taken apart or spread", () => {
   const { canvas } = mount([shape("a", 1), shape("b", 10), createGroup("g", [shape("c", 20), shape("d", 30)])]);
   canvas.select(["a"]);
   expect(refused(canvas, "group")).toBe("2つ以上選んでください");
-  expect(refused(canvas, "ungroup")).toBe("グループを選んでください");
+  expect(item(canvas, "ungroup")).toBeUndefined();
   expect(refused(canvas, "distribute-horizontal")).toBe("3つ以上選んでください");
   canvas.select(["a", "b"]);
   expect(refused(canvas, "group")).toBe(false);
+  canvas.select(["a", "g"]);
+  expect(refused(canvas, "ungroup")).toBe("グループだけを選んでください");
   canvas.select(["g"]);
   expect(refused(canvas, "ungroup")).toBe(false);
 });
@@ -129,7 +126,7 @@ it("opens the menu of a right click where the host places it, with other items f
   const first: (MenuItem | null)[] = [{ label: "太字", run }, null];
   canvas.menu.open(() => ({ left: 40, top: 60 }), { first, focus: button });
   const menu = root.querySelector<HTMLElement>('[role="menu"]')!;
-  const labels = [...menu.querySelectorAll("[role=menuitem]")].map((node) => node.textContent);
+  const labels = [...menu.querySelectorAll("[role=menuitem]")].map((node) => node.firstChild!.textContent);
   expect(labels[0]).toBe("太字");
   expect(labels).toContain("グループ化");
   expect(labels.at(-1)).toBe("ホスト");

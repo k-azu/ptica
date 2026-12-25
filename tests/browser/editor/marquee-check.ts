@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { PNG } from "pngjs";
-import { clickEditorButton, panelField } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, insertWithTool, panelField } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1600, height: 1100 } });
@@ -11,8 +11,7 @@ test("marquee-check", async ({ context }) => {
   const page = await context.newPage();
   await page.goto(url);
   await clickEditorButton(page, "スライドを追加");
-  await page.locator('summary[aria-label="図形"]').click();
-  await clickEditorButton(page, "四角形を挿入");
+  await insertWithTool(page, "図形", "四角形");
   const original = await page.evaluate(() => window.playground.canvas.editor.deck);
   for (const zoom of ["0.5", "fit", "1.5"]) {
     await (await panelField(page, "表示倍率")).selectOption(zoom);

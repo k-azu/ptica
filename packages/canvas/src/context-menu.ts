@@ -8,7 +8,10 @@ export interface MenuItem {
   disabled?: boolean;
   /** Why the item is disabled, which its tooltip tells. */
   reason?: string;
+  /** The key that does the same, as the keyboard of the person names it. */
   shortcut?: string;
+  /** Whether the item is the one that holds now, for a choice of one among several. */
+  checked?: boolean;
   run?: () => void;
   children?: (MenuItem | null)[];
 }
@@ -17,6 +20,23 @@ export interface MenuItem {
 export type MenuPlace =
   | { readonly x: number; readonly y: number }
   | ((size: { readonly width: number; readonly height: number }) => { left: number; top: number });
+
+/** How far a menu stays from the edge of the window, and from what it opens beside. */
+const MARGIN = 8;
+
+/** Puts a menu beside a box: below it, or else to its right, its left or above it, wherever the menu fits whole. */
+export function beside(box: DOMRect, { innerWidth, innerHeight }: Pick<Window, "innerWidth" | "innerHeight">): MenuPlace {
+  return ({ width, height }) => {
+    const below = { left: box.left, top: box.bottom + MARGIN };
+    const places: [boolean, { left: number; top: number }][] = [
+      [below.top + height <= innerHeight - MARGIN, below],
+      [box.right + width <= innerWidth - 2 * MARGIN, { left: box.right + MARGIN, top: box.top }],
+      [box.left - width >= 2 * MARGIN, { left: box.left - width - MARGIN, top: box.top }],
+      [box.top - height >= 2 * MARGIN, { left: box.left, top: box.top - height - MARGIN }],
+    ];
+    return places.find(([fits]) => fits)?.[1] ?? below;
+  };
+}
 
 /** ホストのメニューから独立し、画面端・キーボード・フォーカス復帰を共通に扱う。 */
 export class ContextMenu {
@@ -64,7 +84,8 @@ export class ContextMenu {
       }
       const button = this.#doc.createElement("button");
       button.type = "button";
-      button.setAttribute("role", "menuitem");
+      button.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemradio");
+      if (item.checked !== undefined) button.setAttribute("aria-checked", String(item.checked));
       button.tabIndex = -1;
       button.disabled = item.disabled ?? false;
       if (button.disabled && item.reason) button.title = this.#translate(item.reason);
@@ -127,9 +148,9 @@ export class ContextMenu {
     const view = this.#doc.defaultView!,
       bounds = panel.getBoundingClientRect();
     let { left, top } = typeof place === "function" ? place(bounds) : { left: place.x, top: place.y };
-    if (trigger && left + bounds.width > view.innerWidth - 8) left = trigger.getBoundingClientRect().left - bounds.width - 4;
-    left = Math.max(8, Math.min(left, view.innerWidth - bounds.width - 8));
-    top = Math.max(8, Math.min(top, view.innerHeight - bounds.height - 8));
+    if (trigger && left + bounds.width > view.innerWidth - MARGIN) left = trigger.getBoundingClientRect().left - bounds.width - 4;
+    left = Math.max(MARGIN, Math.min(left, view.innerWidth - bounds.width - MARGIN));
+    top = Math.max(MARGIN, Math.min(top, view.innerHeight - bounds.height - MARGIN));
     Object.assign(panel.style, { left: `${left}px`, top: `${top}px` });
     (buttons[0] ?? panel).focus({ preventScroll: true });
   }

@@ -40,7 +40,7 @@ describe.each(Object.entries(hosts))("SDKとCanvasだけのホスト（%s）", (
     const node = () => root.querySelector<HTMLElement>(`.cx-element[data-element-id="${id}"]`);
     const xml = async () => strFromU8(unzipSync((await sdk.exportPptx(editor.deck, canvas.images.store)).data)["ppt/slides/slide1.xml"]!);
     try {
-      canvas.insertCustomElement(TEXT_CARD_ID, { title: "最小ホスト", body: "本文" });
+      canvas.insert({ kind: "custom", extension: TEXT_CARD_ID, input: { title: "最小ホスト", body: "本文" }, name: "本文カード" });
       id = canvas.state.selection[0]!;
       expect(card()).toMatchObject({ type: "custom", extension: TEXT_CARD_ID, data: { color: "E8F0FF" } });
       expect(node()).toBeTruthy();

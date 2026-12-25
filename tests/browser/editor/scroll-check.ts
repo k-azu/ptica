@@ -299,14 +299,15 @@ test("scroll-check: text overflowing the edited box can still be scrolled into v
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
   const stage = page.locator(".pg-stage");
   await page.locator('.pg-canvas [data-element-id="long"]').waitFor();
-  const before = await stage.evaluate((node) => node.scrollHeight);
   await page.evaluate(() => window.playground.canvas.startEditing("long"));
   await page.locator('.pg-canvas [contenteditable="true"]').waitFor();
   const editing = await stage.evaluate((node) => {
     node.scrollTop = node.scrollHeight;
     const last = [...node.querySelectorAll('[contenteditable="true"] .cx-p')].at(-1)!.getBoundingClientRect();
-    return { scrollHeight: node.scrollHeight, lastBottom: last.bottom, stageBottom: node.getBoundingClientRect().bottom };
+    return { lastBottom: last.bottom, toolbarTop: document.querySelector(".pg-toolbar")!.getBoundingClientRect().top };
   });
-  assert.ok(editing.scrollHeight >= before - 1, `editing shrank the scrollable area: ${JSON.stringify({ before, editing })}`);
-  assert.ok(editing.lastBottom <= editing.stageBottom + 1, `the last line cannot be scrolled into view: ${JSON.stringify(editing)}`);
+  assert.ok(
+    editing.lastBottom <= editing.toolbarTop,
+    `the last line cannot be scrolled out from under the toolbar: ${JSON.stringify(editing)}`,
+  );
 });

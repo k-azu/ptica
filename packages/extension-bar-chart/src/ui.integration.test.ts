@@ -20,7 +20,7 @@ it("changes only the value that the person typed when an agent changed another o
     { label: "A", value: 10 },
     { label: "B", value: 20 },
   ];
-  ui.canvas.insertCustomElement(BAR_CHART_ID, { title: "", seriesName: "S", points }, "Insert a chart");
+  ui.canvas.insert({ kind: "custom", extension: BAR_CHART_ID, input: { title: "", seriesName: "S", points }, name: "Chart" });
   const chart = () => ui.canvas.editor.deck.slides[0]!.elements[0]!;
   const input = root.querySelector<HTMLInputElement>('.pg-inspector [aria-label="A"]')!;
   input.focus();

@@ -5,6 +5,7 @@ import { unzipSync } from "fflate";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
+import { takeTool } from "../../../tests/playwright/editor-controls.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { savedDocument } from "./scenario-document.ts";
@@ -48,12 +49,10 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
   };
   const card = async () => (await read()).slide.elements.find((e): e is CustomElement => e.type === "custom");
   const frame = await editorFrame(browser, "拡張");
-  for (const name of ["KPIカードを挿入", "Vega-Liteグラフを挿入", "一系列の棒グラフを挿入"])
-    assert.equal(
-      await frame.getByRole("button", { name, exact: true, includeHidden: true }).count(),
-      0,
-      "検証・拡張用の挿入ボタンを表示しない",
-    );
+  // The toolbar gathers what the extensions insert at its end.
+  await takeTool(frame, "そのほか");
+  assert.deepEqual(await frame.getByRole("menuitem").allTextContents(), ["SmartArt のベン図", "KPIカード", "Vega-Liteグラフ"]);
+  await frame.page().keyboard.press("Escape");
   const kpi = { title: "売上", value: 120, unit: "万円", color: "E8F0FF" };
   await call("edit_deck", {
     baseVersion: (await read()).version,

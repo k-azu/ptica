@@ -546,7 +546,7 @@ it("keeps apps, extensions, example packages and examples off internal entry poi
 const TEST_SOURCE_IMPORTS = {
   "packages/ooxml/src/import/index.ts": "The import checks count the parts that the PPTX reader opens through PptxPackage.",
   "packages/renderer/src/style.ts": "The visual checks list the font families that the renderer asks for with fontName.",
-  "packages/editor-ui/src/shape-gallery.ts": "The PowerPoint shape reference deck lays out the gallery's SHAPE_CATALOG in its order.",
+  "packages/editor-ui/src/shape-catalog.ts": "The PowerPoint shape reference deck lays out the gallery's SHAPE_CATALOG in its order.",
 };
 
 it("keeps the root's tests on package entries", () => {

@@ -373,7 +373,7 @@ it("adds a row beside the selected cell where that cell is by now", () => {
   const kept = cells.filter((one) => one.row === 1).map((one) => ({ ...one, row: 0 }));
   agent.edit(setA({ rows: rows.slice(1), cells: kept, frame: { ...size, cy: rows[1]!.height } }));
   const items = root.querySelectorAll<HTMLButtonElement>('.pg-bubble-popover [role="menuitem"]');
-  [...items].find((item) => item.textContent === "行を前に追加")!.click();
+  [...items].find((item) => item.textContent === "行を上に追加")!.click();
   expect(cell()!.rows).toHaveLength(2);
   expect(cell()!.cells.find((one) => one.id === kept[0]!.id)).toMatchObject({ row: 1 });
 });

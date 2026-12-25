@@ -26,6 +26,29 @@ type Axis = keyof typeof SIZE;
 const end = (box: Rect, axis: Axis) => box[axis] + box[SIZE[axis]];
 
 /**
+ * Moves a point on a slide, such as a corner of a frame that is drawn, to the nearest edge or center of an element or of
+ * the slide on each axis.
+ */
+export function snapPoint(
+  deck: Deck,
+  slideIndex: number,
+  point: { readonly x: number; readonly y: number },
+  tolerance: number,
+): { x: number; y: number; guides: SnapGuide[] } {
+  const targets: Rect[] = [{ x: 0, y: 0, ...deck.slideSize }, ...(deck.slides[slideIndex]?.elements ?? []).map(visualBounds)];
+  const guides: SnapGuide[] = [];
+  const snap = (axis: Axis): number => {
+    const positions = targets.flatMap((target) => [0, 0.5, 1].map((edge) => Math.round(target[axis] + target[SIZE[axis]] * edge)));
+    const distance = (position: number) => Math.abs(position - point[axis]);
+    const nearest = positions.reduce((a, b) => (distance(b) < distance(a) ? b : a));
+    if (distance(nearest) > tolerance) return point[axis];
+    guides.push({ axis, position: nearest });
+    return nearest;
+  };
+  return { x: snap("x"), y: snap("y"), guides };
+}
+
+/**
  * The boxes in a row or a column with a box, in their order along the axis: those that share some of the other axis with
  * it and lie on either side of it. What is behind it or in front of it, such as a background, is not in the row. Up to
  * `slack` of the box may overlap.

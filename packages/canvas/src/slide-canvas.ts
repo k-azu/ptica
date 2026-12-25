@@ -5,33 +5,22 @@ import { CanvasPlugins, validateCanvasPlugins } from "./plugins.ts";
 // 選択・変形は interaction に任せ、イベントと画面の接続は利用側で行う。
 
 import {
-  addShape,
-  addSlide,
-  addTextBox,
   applyFormat,
-  applyOperation,
   type ChangeEvent,
   type Color,
   type CopiedFormat,
   clearTableCells,
   copyFormat,
-  createFrame,
-  createSlide,
-  createTable,
-  createTextBody,
   type Deck,
   type Editor,
   type Frame,
   getTextBody,
   type ImageAsset,
-  insertionFrame,
   locateElement,
   moveBy,
   type Operation,
   OperationError,
   type Paragraph,
-  points,
-  type ShapeElement,
   type SlideElement,
   setParagraphStyle,
   setTextStyle,
@@ -99,6 +88,7 @@ import { CanvasClipboard, type CanvasClipboardApi } from "./canvas-clipboard.ts"
 import { CanvasFind, type CanvasFindApi } from "./canvas-find.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { CanvasImages } from "./canvas-images.ts";
+import { CanvasInsertion } from "./canvas-insertion.ts";
 import { CanvasKeys } from "./canvas-keys.ts";
 import { CanvasMenu, type CanvasMenuApi } from "./canvas-menu.ts";
 import {
@@ -114,6 +104,7 @@ import {
 } from "./canvas-output.ts";
 import { CellHighlight, overlayNodes, PointedOutline, showOverlay } from "./canvas-overlay.ts";
 import { CanvasPan } from "./canvas-pan.ts";
+import { CanvasPaste } from "./canvas-paste.ts";
 import { CanvasPointer } from "./canvas-pointer.ts";
 import { CanvasPreview } from "./canvas-preview.ts";
 import { CanvasScroll } from "./canvas-scroll.ts";
@@ -136,11 +127,14 @@ import { boxAround, findTextHost, measureTextHost, shownTextBoxes } from "./canv
 import { CanvasSpace, gridStyle } from "./canvas-viewport.ts";
 import { CanvasZoom } from "./canvas-zoom.ts";
 import { changedPlace } from "./changed-place.ts";
-import { ContextMenu, type MenuPlace } from "./context-menu.ts";
+import { COMMAND_NAMES } from "./command-names.ts";
+import { beside, ContextMenu, type MenuPlace } from "./context-menu.ts";
 import type { CanvasDocumentData } from "./document-codec.ts";
 import { editFailed, failureMessage, Refusal, requireFreeChildren, transactionError } from "./failure.ts";
+import type { Insertion } from "./insertion.ts";
 import { textKeys } from "./key-table.ts";
 import { handleLabels, renderLabels, TEXT_EDITING_LABELS } from "./labels.ts";
+import { insertOperations } from "./new-thing.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
 
@@ -207,6 +201,7 @@ function readState(view: StateView): CanvasState {
       composing: view.composing,
     };
   else if (current.kind === "select" || current.kind === "draw") mode = { kind: current.kind };
+  else if (current.kind === "place") mode = { kind: "place", tool: current.tool };
   else mode = { kind: current.kind, elementId: current.elementId };
   return freezeSnapshot({
     slideId: model.slideId,
@@ -230,8 +225,10 @@ export class SlideCanvas {
   private readonly _renderLabels: RenderLabels;
   private readonly _finder: CanvasFind;
   private readonly _clipboard: CanvasClipboard;
+  private readonly _paste: CanvasPaste;
   private readonly _menu: CanvasMenu;
   private readonly _imageInsertion: CanvasImages;
+  private readonly _insertion: CanvasInsertion;
   private readonly _pointer: CanvasPointer;
   private readonly _keys: CanvasKeys;
 
@@ -260,15 +257,12 @@ export class SlideCanvas {
   /** The menu of what is selected. */
   readonly menu: CanvasMenuApi = {
     items: () => this._menu.items(),
+    command: (id) => this._menu.command(id),
     open: (place, options) => this._openObjectMenu(place, options),
   };
 
   /** Tables on the shown slide. */
   readonly tables: CanvasTableApi = {
-    insert: (rows = 3, columns = 3) => {
-      if (!this._editable()) return;
-      this._batch(() => this._insertTable(rows, columns));
-    },
     range: (table) => this._cellRange(table),
     formatRange: (table) => this._formatRange(table),
     setCellStyle: (tableId, props) => {
@@ -477,7 +471,7 @@ export class SlideCanvas {
     this._canvas.setAttribute("aria-label", "スライド編集領域");
     this._space = new CanvasSpace(this._el("div", "pg-canvas-space"));
     this._overlay = this._el("div", "pg-overlay");
-    this._pointed = new PointedOutline(this._el("div", "pg-pointed"));
+    this._pointed = new PointedOutline(this._el("div", "pg-pointed"), this._translate("ドラッグで線をつなぐ"));
     this._gesture = new CanvasPreview(this._doc, this._stage, this._overlay, this._marqueeLayer);
     this._gridLayer = this._el("div", "pg-grid");
     this._gridLayer.hidden = true;
@@ -535,6 +529,9 @@ export class SlideCanvas {
       get clipboard() {
         return canvas._clipboard;
       },
+      get insertion() {
+        return canvas._insertion;
+      },
       holdToPan: () => this._canvasPan.hold(),
       shownDeck: () => this.shownDeck(),
       editable: () => this._editable(),
@@ -542,7 +539,8 @@ export class SlideCanvas {
       renderOptions: () => this._renderOptions(),
       hit: (target, inside) => this._hit(target, inside),
       overlay: (deck, frame) => this._overlayNodes(deck, frame),
-      outline: (id) => this._pointed.show(this.shownDeck(), id, this._emuPerPx()),
+      outline: (id, connects = false) =>
+        this._pointed.show(id === undefined ? undefined : { deck: this.shownDeck(), id, connects, zoom: this._zoom }, this._emuPerPx()),
       selectedTable: () => this._selectedTable(),
       selectedCells: (table) => this._selectedCells(table),
       batch: (run) => this._batch(run),
@@ -560,14 +558,20 @@ export class SlideCanvas {
       selectSlide: (index) => this.selectSlide(index),
       stepOut: () => this._update(canvasState.stepOut),
       reveal: (ids) => this._reveal(ids),
+      enterMode: (target) => {
+        this._pointer.cancel();
+        this._update((model, deck) => enterMode(model, deck, target));
+      },
       exitMode: (kind) => this.exitMode(kind),
+      focus: () => this.focus(),
       startEditing: (id, startOptions) => this.startEditing(id, startOptions),
       startCropping: (id) => this.startCropping(id),
       startCustomInteraction: (id) => this.startCustomInteraction(id),
       setFormatBrush: (brush) => this.setFormatBrush(brush),
       copyFormat: () => this.copyFormat(),
       openFind: (replace) => this._finder.open(replace),
-      openObjectMenu: (x, y) => this._openObjectMenu({ x, y }),
+      command: (id) => this._menu.command(id),
+      openObjectMenu: () => this._openObjectMenu(this._besideSelection()),
       keyDownPlugins: (event) => this._plugins?.keyDown(event) ?? false,
       commit: (operations, label, mergeKey) => this._commit(operations, label, mergeKey),
       editStructure: (run, structureOptions) => this.editStructure(run, structureOptions),
@@ -576,16 +580,17 @@ export class SlideCanvas {
       undo: () => this.undo(),
       redo: () => this.redo(),
       nudge: (dx, dy) => this._nudge(dx, dy),
-      insertBasic: (kind) => this.insertBasic(kind),
-      insertTable: () => this.tables.insert(),
       textTargets: () => this._textTargets(),
       formatText: (style) => this._formatSelection(style),
       chooseImage: (replaceId) => this._imageInsertion.choose(replaceId),
-      insertImages: (files) => this._imageInsertion.insertFiles(files),
+      insertImages: (files, place) => this._imageInsertion.insertFiles(files, place),
+      paste: (pasteOptions) => this._paste.paste(pasteOptions),
     };
     this._finder = new CanvasFind(host);
     this._clipboard = new CanvasClipboard(host);
+    this._paste = new CanvasPaste(host);
     this._menu = new CanvasMenu(host);
+    this._insertion = new CanvasInsertion(host);
     this._imageInsertion = new CanvasImages(host);
     // The pointer holds the gesture in progress. It changes the selection only through select and selectCells.
     this._pointer = new CanvasPointer(host);
@@ -652,8 +657,11 @@ export class SlideCanvas {
     });
     this._listen(this._root, "keydown", this._keys.onPluginKeyDown, true);
     this._listen(this._canvas, "keydown", this._keys.onCellKeyDown, true);
-    this._canvas.addEventListener("dragover", (e) => e.preventDefault());
-    this._listen(this._canvas, "drop", this._onDrop);
+    this._listen(this._root, "dragstart", this._paste.onDragStart);
+    this._listen(this._root, "dragend", this._paste.onDragEnd);
+    this._listen(this._surface, "dragover", this._paste.onDragOver);
+    this._listen(this._surface, "dragleave", this._paste.onDragLeave);
+    this._listen(this._surface, "drop", this._paste.onDrop);
     // TextEditing has entered composition. Notify controls without redrawing the editable DOM until onSettled.
     this._canvas.addEventListener("compositionstart", () => {
       if (!this._disposed && this._busy) this._send({ kind: "state" }, this.state);
@@ -662,7 +670,7 @@ export class SlideCanvas {
     this._listen(this._doc, "keyup", this._pointer.onKeyUp);
     this._listen(this._doc, "copy", this._clipboard.onCopy);
     this._listen(this._doc, "cut", this._clipboard.onCopy);
-    this._listen(this._doc, "paste", this._clipboard.onPaste);
+    this._listen(this._doc, "paste", this._paste.onPaste);
     // Text drawn before a web font loaded keeps the widths of the fallback font until it is drawn again.
     this._removeListeners.push(
       onFontsChange(this._doc, () =>
@@ -687,14 +695,6 @@ export class SlideCanvas {
     }
   }
 
-  private _onDrop = (event: DragEvent): void => {
-    event.preventDefault();
-    const failed = (error: unknown) => {
-      if (!this._disposed) this.showFailure("画像を入れられませんでした", error);
-    };
-    if (this._editable()) void this._imageInsertion.insertFiles([...(event.dataTransfer?.files ?? [])]).catch(failed);
-    else failed(new Refusal("not-editable", "The canvas cannot edit now: the host locked it or text is being composed."));
-  };
   private _fitCanvas(): void {
     const { cx, cy } = this.editor.deck.slideSize;
     // Fitted to its width, a slide is mostly taller than the view, and the scroll bar must not change the width.
@@ -900,10 +900,14 @@ export class SlideCanvas {
     if (inInteractiveCustom(event.target)) return;
     const target = event.target as Element;
     if (target.closest("[data-slide-editor]") !== this._root) return;
-    if (target.closest('[contenteditable="true"]')) return;
     event.preventDefault();
     event.stopPropagation();
     if (!this._editable()) return;
+    const at = { x: event.clientX, y: event.clientY };
+    if (target.closest('[contenteditable="true"]')) {
+      this._openObjectMenu(at);
+      return;
+    }
     const id = this._hit(target);
     this._batch(() => {
       this._stopEditing();
@@ -917,11 +921,37 @@ export class SlideCanvas {
       }
     });
     // Drawing the new selection closes menus, so open this one after it.
-    this._afterCommit(() => this._openObjectMenu({ x: event.clientX, y: event.clientY }));
+    this._afterCommit(() => this._openObjectMenu(at));
   };
 
+  /** Where the menu opens for a key: beside the text, the cells or the elements that are selected, or in the corner of the slide. */
+  private _besideSelection(): MenuPlace {
+    const box = this._selectionBox();
+    if (box) return beside(box, this._doc.defaultView!);
+    const { left, top } = this._canvas.getBoundingClientRect();
+    return () => ({ left: left + 32, top: top + 32 });
+  }
+
+  private _selectionBox(): DOMRect | undefined {
+    if (this._editing) {
+      const text = findTextHost(this._canvas, this._editing, this._editingHost);
+      const selection = this._doc.getSelection();
+      const range = selection?.rangeCount && text?.contains(selection.anchorNode) ? selection.getRangeAt(0) : undefined;
+      // A caret in an empty line has no box.
+      return [range, text].map((part) => part?.getBoundingClientRect()).find((box) => box?.height);
+    }
+    const table = this._selectedTable()?.table;
+    if (!table) return this._screenBox(this._selection);
+    const cells = new Set(this._selectedCells(table).map(({ id }) => id));
+    return boxAround(
+      [...this._canvas.querySelectorAll<HTMLElement>("[data-cell-id]")]
+        .filter((node) => cells.has(node.dataset.cellId!))
+        .map((node) => node.getBoundingClientRect()),
+    );
+  }
+
   private _openObjectMenu(place: MenuPlace, { first = [], focus, button }: Parameters<CanvasMenuApi["open"]>[1] = {}): void {
-    const defaults = this._menu.items();
+    const defaults = this._menu.items(typeof place === "function" ? undefined : place);
     const { contextMenu } = this._options;
     const items = [...first, ...(typeof contextMenu === "function" ? contextMenu(defaults) : defaults)];
     if (!items.length) return;
@@ -998,39 +1028,24 @@ export class SlideCanvas {
     }
   }
 
-  insertBasic(kind: "text" | "autoConnector" | ShapeElement["geometry"]): void {
-    this._batch(() => this._insertBasic(kind));
+  /**
+   * Lets the person put a new thing on the shown slide. A press places it in its standard size, a drag gives its size,
+   * Enter puts it in the middle, and Escape gives it up and brings the selection back. A document without slides gets one
+   * with the thing at once. What was placed is selected, and `after` gets its id. Does nothing while the canvas cannot edit.
+   */
+  place(insertion: Insertion, after?: (id: string) => void): void {
+    this._insertion.place(insertion, after);
   }
 
-  private _insertBasic(kind: "text" | "autoConnector" | ShapeElement["geometry"]): void {
-    const id = `element-${crypto.randomUUID()}`;
-    this.editStructure(
-      () => {
-        let deck = this.editor.deck;
-        const operations: Operation[] = [];
-        if (!deck.slides.length) {
-          const add = addSlide(deck, `slide-${crypto.randomUUID()}`);
-          operations.push(...add);
-          deck = applyOperation(deck, add[0]!).deck;
-        }
-        const slide = deck.slides[this._slideIndex] ?? deck.slides[0]!;
-        const frame = createFrame(
-          Math.round(deck.slideSize.cx * 0.2),
-          Math.round(deck.slideSize.cy * 0.2),
-          Math.round(deck.slideSize.cx * 0.4),
-          Math.round(deck.slideSize.cy * 0.2),
-        );
-        return this.editor.storeDrawingOperations([
-          ...operations,
-          ...(kind === "text"
-            ? addTextBox(deck, slide.id, id, frame)
-            : addShape(deck, slide.id, id, frame, kind === "autoConnector" ? "line" : kind)),
-          ...(kind === "autoConnector" ? [{ type: "setElementProps" as const, elementId: id, props: { routing: "auto" as const } }] : []),
-        ]);
-      },
-      { label: "要素の挿入" },
-    );
-    if (kind === "text" && this._selection.includes(id)) this.startEditing(id);
+  /**
+   * Puts a new thing on the shown slide at once and selects it: with its top left corner at a point in client
+   * coordinates, or without one in the place nearest to the middle where it covers nothing else. The person is told of a
+   * failure, such as invalid input of a custom element. Does nothing while the canvas cannot edit.
+   */
+  insert(insertion: Insertion, at?: { x: number; y: number }): void {
+    const { left, top } = this._canvas.getBoundingClientRect();
+    const scale = this._emuPerPx() / this._zoom;
+    this._insertion.insert(insertion, at && { x: (at.x - left) * scale, y: (at.y - top) * scale });
   }
 
   /**
@@ -1081,7 +1096,7 @@ export class SlideCanvas {
               );
               return;
             }
-            this._insertElement(() => element, label, mode.slideId);
+            this._insertElement(element, label, mode.slideId);
           });
         },
       });
@@ -1091,46 +1106,13 @@ export class SlideCanvas {
     }
   }
 
-  /** 表示中のスライドへ要素を挿入する。最初のスライド作成も同じUndo単位に含める。 */
+  /** Puts an element with a frame of its own on the shown slide. Undo also takes back a first slide that it added. */
   insertElement(element: SlideElement, label = "要素の挿入"): void {
-    this._insertElement(() => element, label, this._model.slideId);
+    this._insertElement(element, label, this._model.slideId);
   }
 
-  /**
-   * Inserts a custom element on the shown slide, as insertElement does, and selects it. The definition's create builds it
-   * from input, in the frame that insertionFrame gives for the slide size and the definition's aspect ratio and default
-   * width. The person is told of invalid input.
-   */
-  insertCustomElement(extension: string, input: unknown, label = "要素の挿入"): void {
-    const { extensions, deck } = this.editor;
-    const frame = insertionFrame(deck.slideSize, extensions.definition(extension)?.create);
-    const id = `element-${crypto.randomUUID()}`;
-    this._insertElement(() => extensions.createElement(extension, id, input, frame), label, this._model.slideId);
-  }
-
-  private _insertElement(build: () => SlideElement, label: string, slideId: string | null): void {
-    this.editStructure(
-      () => {
-        const element = build();
-        let deck = this.editor.deck;
-        const operations: Operation[] = [];
-        if (!deck.slides.length) {
-          const add = addSlide(deck, `slide-${crypto.randomUUID()}`);
-          operations.push(...add);
-          deck = applyOperation(deck, add[0]!).deck;
-        }
-        const slide = deck.slides.find((s) => s.id === slideId) ?? deck.slides[this._slideIndex] ?? deck.slides[0]!;
-        operations.push({
-          type: "insertElement",
-          slideId: slide.id,
-          parentId: null,
-          index: slide.elements.length,
-          element,
-        });
-        return this.editor.storeDrawingOperations(operations);
-      },
-      { label },
-    );
+  private _insertElement(element: SlideElement, label: string, slideId: string | null): void {
+    this.editStructure(() => this.editor.storeDrawingOperations(insertOperations(this.editor.deck, slideId, element)), { label });
   }
 
   /**
@@ -1271,6 +1253,7 @@ export class SlideCanvas {
       if (this._model.brush) this._update((model) => ({ ...model, brush: null }));
       if (this._model.mode.kind !== "select" && (!this._busy || this._model.mode.kind !== "text")) this.exitMode();
     }
+    this._pointer.showPointed();
     this._round.state = true;
     this._store.invalidate();
   }
@@ -1456,14 +1439,14 @@ export class SlideCanvas {
       const selected = this._selectedTable();
       if (selected) {
         this._stopEditing();
-        this._commit(clearTableCells(this.editor.deck, selected.table.id, selected.range), "セルの内容を消去");
+        this._commit(clearTableCells(this.editor.deck, selected.table.id, selected.range), COMMAND_NAMES["clear-cells"]);
         return;
       }
       try {
         requireFreeChildren(this.editor.deck, this._selection);
-        this._commit(deleteElements(this.editor.deck, this._selection), "削除");
+        this._commit(deleteElements(this.editor.deck, this._selection), COMMAND_NAMES.delete);
       } catch (error) {
-        this.showFailure(editFailed("削除"), error);
+        this.showFailure(editFailed(COMMAND_NAMES.delete), error);
       }
     });
   }
@@ -1475,41 +1458,6 @@ export class SlideCanvas {
       ids = [...this._selection],
       { deck, operations } = slideSpace(this.editor.deck, ids);
     this._commit(operations(moveBy(deck, ids, dx * scale, dy * scale)), "移動", `nudge:${ids.join(",")}`);
-  }
-
-  private _insertTable(rows: number, columns: number): void {
-    this._stopEditing();
-    const deck = this.editor.deck;
-    const operations: Operation[] = [];
-    let slide = deck.slides[this._slideIndex];
-    if (!slide) {
-      slide = createSlide(`slide-${crypto.randomUUID()}`);
-      operations.push({ type: "insertSlide", index: deck.slides.length, slide });
-    }
-    const id = `table-${crypto.randomUUID()}`;
-    const text = createTextBody([]);
-    const columnWidth = points(text.paragraphs[0]!.endStyle.size / 100) * 8 + text.insets.left + text.insets.right;
-    const table = createTable(
-      id,
-      createFrame(
-        Math.round(deck.slideSize.cx * 0.15),
-        Math.round(deck.slideSize.cy * 0.2),
-        Math.round(Math.min(columnWidth * columns, deck.slideSize.cx * 0.7)),
-        rows,
-      ),
-      rows,
-      columns,
-    );
-    // 空のセルの1行を通常の描画で測り、太字のヘッダーも収まる均等な行高にする。
-    const rowHeight = Math.max(
-      ...Object.values(measureTableCellHeights(themedDeck(deck, this._model.slideId), table, { document: this._doc })),
-    );
-    table.rows = table.rows.map((r) => ({ ...r, height: rowHeight }));
-    table.frame = { ...table.frame, cy: rowHeight * rows };
-    operations.push({ type: "insertElement", slideId: slide.id, parentId: null, index: slide.elements.length, element: table });
-    if (!this._commit(operations, "表の挿入")) return;
-    const first = table.cells[0]!.id;
-    this._update((model, deck) => canvasState.selectCells(model, deck, { tableId: id, anchor: first, focus: first }));
   }
 
   private _cellRange(table: TableElement): TableRange | undefined {
@@ -1918,43 +1866,49 @@ export class SlideCanvas {
 
   /** 選択中の要素・セル・文字の書式を覚える。sticky は Esc まで続けて貼り付けられる。 */
   copyFormat(brush: "once" | "sticky" | null = null): boolean {
-    const target = this._formatTarget();
+    const [target] = this._formatTargets();
     if (!target) return false;
     try {
       this._copiedFormat = copyFormat(this.editor.deck, target);
     } catch (error) {
-      this.showFailure(editFailed("書式のコピー"), error);
+      this.showFailure(editFailed(COMMAND_NAMES["copy-format"]), error);
       return false;
     }
     this.setFormatBrush(brush);
     return true;
   }
 
-  /** Pastes the copied format on the selected elements, cells or text, or on target. */
-  pasteFormat(target = this._formatTarget()): boolean {
-    if (!this._copiedFormat || !target || !this._editable()) return false;
-    return this._commit(applyFormat(this.editor.deck, target, this._copiedFormat), "書式の貼り付け");
+  /** Pastes the copied format on every selected element or cell, on the text selected while it is edited, or on target. */
+  pasteFormat(target?: TextTarget): boolean {
+    const targets = target ? [target] : this._formatTargets();
+    if (!this._copiedFormat || !targets.length || !this._editable()) return false;
+    return this._commit(applyFormat(this.editor.deck, targets, this._copiedFormat), COMMAND_NAMES["paste-format"]);
   }
 
   setFormatBrush(brush: "once" | "sticky" | null): void {
     this._update((model) => canvasState.setBrush(model, brush));
   }
 
-  private _formatTarget(): TextTarget | undefined {
+  /** What takes a format, the element or cell to copy one from first. */
+  private _formatTargets(): TextTarget[] {
     if (this._editing) {
       const { anchor, focus } = this._editing.selection;
       const from = Math.min(anchor, focus),
         to = Math.max(anchor, focus);
-      return {
-        elementId: this._editing.elementId,
-        ...(this._editing.cellId ? { cellId: this._editing.cellId } : {}),
-        ...(this._editing.textSlot ? { textSlot: this._editing.textSlot } : {}),
-        ...(from !== to ? { from, to } : {}),
-      };
+      return [
+        {
+          elementId: this._editing.elementId,
+          ...(this._editing.cellId ? { cellId: this._editing.cellId } : {}),
+          ...(this._editing.textSlot ? { textSlot: this._editing.textSlot } : {}),
+          ...(from !== to ? { from, to } : {}),
+        },
+      ];
     }
-    const id = this._selection[0];
-    if (!id) return undefined;
-    return { elementId: id, ...(this._cells?.tableId === id ? { cellId: this._cells.focus } : {}) };
+    const selected = this._selectedTable();
+    if (!selected) return this._selection.map((elementId) => ({ elementId }));
+    const { focus } = this._cells!;
+    const cells = this._selectedCells(selected.table).map(({ id }) => id);
+    return [focus, ...cells.filter((id) => id !== focus)].map((cellId) => ({ elementId: selected.table.id, cellId }));
   }
 
   /** Listens to an Editor for as long as the canvas shows it. */
@@ -2012,6 +1966,7 @@ export class SlideCanvas {
       this._drawing = undefined;
       drawing.controller.abort();
     }
+    this._insertion?.release();
     const custom = mode.kind === "custom" ? mode.elementId : null;
     if (custom !== this._customShown) {
       const previous = this._customShown;
@@ -2068,6 +2023,7 @@ export class SlideCanvas {
     const round = this._round;
     this._round = newRound();
     this._canvas.toggleAttribute("data-format-brush", this._model.brush !== null);
+    this._surface.toggleAttribute("data-placing", this._model.mode.kind === "place");
     if ((round.view || round.draw) && !this._renderView()) {
       // The text being edited is no longer drawn, as after undo removed it. End editing and draw once more.
       this._store.update((model) => exitMode(model, "text"));
@@ -2173,11 +2129,12 @@ export class SlideCanvas {
   private _guidance(): string {
     const { mode, brush, elements } = this._model;
     if (mode.kind === "draw") return this._drawing?.guidance ?? "";
+    if (mode.kind === "place") return this._insertion.guidance;
     if (mode.kind === "crop") return "切り抜き：枠を動かして残す所を決める　Esc で終わる";
     if (mode.kind === "vertices") return "点を編集：点を動かす　Esc で終わる";
     if (mode.kind === "custom") return "グラフを操作中：Esc で編集に戻る";
     if (this._pointer.reconnecting) return "つなぎ直す：つなぐ図形の上で離す　Esc でやめる";
-    if (brush) return `書式のコピー：貼り付ける${brush === "once" ? "ものを押す" : "ものを続けて押す"}　Esc でやめる`;
+    if (brush) return `${COMMAND_NAMES["copy-format"]}：貼り付ける${brush === "once" ? "ものを押す" : "ものを続けて押す"}　Esc でやめる`;
     if (elements.parents.size) return "グループの中：Esc でグループに戻る";
     return "";
   }
@@ -2251,7 +2208,8 @@ export class SlideCanvas {
 
   /**
    * Handle a key that acts on the current state of the canvas: Escape ends a drag, cropping, vertex editing, drawing,
-   * or the format brush, and keeps the selection when it ends cropping, vertex editing or drawing;
+   * placing a new thing, or the format brush, and keeps the selection when it ends one of these modes; Enter on the slide
+   * puts the new thing in the middle;
    * Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format.
    * The canvas does this for keys pressed in its own area. A host calls it for keys pressed in its own UI as well.
    * Returns true when the key is taken: the host should not give it another meaning. Keys typed in a field are taken.
@@ -2262,7 +2220,8 @@ export class SlideCanvas {
 
   /**
    * Handle an editing shortcut: undo and redo, delete, nudge, select all, duplicate, bold, italic and underline, the
-   * menu key, and typing to start editing the selected text box. The canvas does this for keys pressed in its own area
+   * menu key, typing to start editing the selected text box, and the letters of the tools while nothing is selected. The
+   * canvas does this for keys pressed in its own area
    * after handleStateKey. A host calls it for keys pressed in its own UI where they keep this meaning.
    * Returns true when it handled the key.
    */

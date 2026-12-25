@@ -77,6 +77,8 @@ const CANVAS_KEYS = {
   duplicate: [mod("d")],
   delete: [plain("Delete"), { ...plain("Backspace"), alias: true }],
   selectAll: [mod("a")],
+  group: [mod("g")],
+  ungroup: [modShift("g")],
   bold: [mod("b")],
   italic: [mod("i")],
   underline: [mod("u")],
@@ -95,6 +97,12 @@ const CANVAS_KEYS = {
   previous: [{ key: "Tab", shift: true }],
   previousSlide: [plain("PageUp")],
   nextSlide: [plain("PageDown")],
+  // These start a tool while nothing is selected.
+  insertText: [{ key: "t" }],
+  insertRectangle: [{ key: "r" }],
+  insertEllipse: [{ key: "o" }],
+  insertLine: [{ key: "l" }],
+  insertImage: [{ key: "i" }],
   pan: [{ key: " " }],
 } as const satisfies Record<string, readonly KeyPress[]>;
 
@@ -112,6 +120,7 @@ const TEXT_KEYS = {
   redo: CANVAS_KEYS.redo,
   indent: [{ key: "Tab" }],
   outdent: [{ key: "Tab", shift: true }],
+  link: [mod("k")],
   // The browser runs this one, unless a format was copied.
   pastePlain: [modShift("v")],
   finish: [plain("Escape")],
@@ -119,6 +128,12 @@ const TEXT_KEYS = {
 
 /** The keys in text that is being edited. */
 export const textKeys = new KeyTable<keyof typeof TEXT_KEYS>(TEXT_KEYS);
+
+/** The keys while a person puts a new thing on the slide. */
+export const placingKeys = new KeyTable({
+  middle: [{ key: "Enter" }],
+  cancel: [plain("Escape")],
+});
 
 /** The keys in the search box. */
 export const findKeys = new KeyTable({

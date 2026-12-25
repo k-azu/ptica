@@ -205,6 +205,22 @@ describe("書式のコピー", () => {
     expect(cells?.type === "table" && cells.cells[0]!.fill).not.toEqual(format.fill);
   });
 
+  it("goes on several elements and on several cells of one table in one change", () => {
+    const deck = createEmptyDeck();
+    const table = createTable("t", frame, 1, 3);
+    deck.slides.push(createSlide("s", [styled(), box("a", "一"), box("b", "二"), table]));
+    const e = new Editor(deck);
+    const format = copyFormat(e.deck, { elementId: "from" });
+    const [first, , third] = table.cells;
+    const targets = [{ elementId: "a" }, { elementId: "b" }, { elementId: "t", cellId: first!.id }, { elementId: "t", cellId: third!.id }];
+    commit(e, applyFormat(e.deck, targets, format));
+    const [, a, b, cells] = e.deck.slides[0]!.elements;
+    for (const shape of [a, b]) expect(shape).toMatchObject({ fill: format.fill, text: { paragraphs: [{ align: "center" }] } });
+    if (cells?.type !== "table") throw new Error("not a table");
+    expect(cells.cells.map(({ fill }) => fill)).toEqual([format.fill, table.cells[1]!.fill, format.fill]);
+    expect(cells.cells.map(({ text }) => text.paragraphs[0]!.align)).toEqual(["center", "left", "center"]);
+  });
+
   it("書式を持たない要素はコピーできない", async () => {
     const deck = createEmptyDeck();
     deck.slides.push(

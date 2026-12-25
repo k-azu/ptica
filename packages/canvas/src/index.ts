@@ -25,7 +25,7 @@ export type { CanvasMenuApi } from "./canvas-menu.ts";
 export type { PrintOptions } from "./canvas-output.ts";
 export { CanvasZoom } from "./canvas-zoom.ts";
 export type { ClipboardContent } from "./clipboard.ts";
-export { COMMAND_NAMES } from "./command-names.ts";
+export { COMMAND_NAMES, CONNECTOR_NAMES } from "./command-names.ts";
 export { ContextMenu, type MenuItem, type MenuPlace } from "./context-menu.ts";
 export type { CanvasDocumentCodec, CanvasDocumentData } from "./document-codec.ts";
 export { createDocumentEditor, type DocumentEditorOptions } from "./document-editor.ts";
@@ -33,7 +33,8 @@ export { createDocumentEditor, type DocumentEditorOptions } from "./document-edi
 export { editFailed, type FailureAdvice, failureAdvice, failureText, transactionError } from "./failure.ts";
 export { type FontChoice, type FontChoiceOptions, getFontChoices, queryLocalFontFamilies } from "./fonts.ts";
 export { imageMatchesAsset, readImageFile, readInsertableImage } from "./image-file.ts";
-export { type CanvasKeyName, canvasKeys, findKeys, type KeyPress, KeyTable, keyLabel, textKeys } from "./key-table.ts";
+export type { Insertion } from "./insertion.ts";
+export { type CanvasKeyName, canvasKeys, findKeys, type KeyPress, KeyTable, keyLabel, placingKeys, textKeys } from "./key-table.ts";
 export { whenPersonIdle } from "./person-idle.ts";
 export type { CanvasPlugin, CanvasPluginContext, CanvasPluginInstance, CanvasPluginUpdate } from "./plugins.ts";
 export { SlideCanvas } from "./slide-canvas.ts";

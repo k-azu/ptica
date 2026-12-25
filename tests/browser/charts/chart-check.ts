@@ -4,7 +4,7 @@ import { loadDocument } from "@ptica/document";
 import { isChartElement } from "@ptica/extension-chart";
 import { strFromU8, unzipSync } from "fflate";
 import { importPptx } from "../../fixtures/office-sdk.ts";
-import { clickEditorButton, panelField, revealEditorControl } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, insertWithTool, panelField } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -28,14 +28,12 @@ test("chart-check", async ({ context }) => {
         index: p.canvas.state.slideIndex,
       };
     });
-  for (const kind of ["bar", "line", "pie"]) {
-    await (
-      await revealEditorControl(page, page.getByRole("toolbar", { name: "挿入ツール" }).getByLabel("グラフの種類", { exact: true }))
-    ).selectOption(kind);
-    await click("グラフを挿入");
+  for (const kind of ["棒", "折れ線", "円"]) {
+    await insertWithTool(page, "グラフ", kind);
     assert.ok(await page.locator('.pg-canvas [data-extension="ptica.chart"] svg').count());
-    // TSV欄ではTabキーで列の区切りを入力でき、フォーカスを外すと確定する。
+    // The data has the focus right after the insertion. In it, Tab enters a column separator, and leaving it applies the text.
     const data = await panelField(page, "グラフのデータ(TSV)");
+    assert.equal(await data.evaluate((node) => node === document.activeElement), true);
     await data.fill("項目\t実績\n4月\t12\n5月\t18\n6月");
     await data.press("End");
     await data.press("Tab");
@@ -52,7 +50,7 @@ test("chart-check", async ({ context }) => {
     assert.notDeepEqual((await state()).slide.elements.at(-1), chart);
     await click("やり直す");
     assert.deepEqual((await state()).slide.elements.at(-1), chart);
-    if (kind !== "pie") await click("スライドを追加");
+    if (kind !== "円") await click("スライドを追加");
   }
   const before = (await state()).deck;
   const saved = await page.evaluate(() => Array.from(window.playground.save()));
@@ -72,8 +70,7 @@ test("chart-check", async ({ context }) => {
 test("標準UIのグラフ挿入から負の値を含む棒グラフを出力する", async ({ page }) => {
   await page.goto(serverURL("playground"));
   await clickEditorButton(page, "スライドを追加");
-  assert.equal(await page.getByRole("button", { name: "一系列の棒グラフを挿入", includeHidden: true }).count(), 0);
-  await clickEditorButton(page, "グラフを挿入");
+  await insertWithTool(page, "グラフ", "棒");
   const field = await panelField(page, "グラフのデータ(TSV)");
   await field.fill("項目\t系列 A\nA\t10\nB\t-4.5");
   await field.blur();

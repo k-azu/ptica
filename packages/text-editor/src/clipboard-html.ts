@@ -139,6 +139,10 @@ function* ancestors(el: Element): Generator<Element> {
   for (let parent = el.parentElement; parent; parent = parent.parentElement) yield parent;
 }
 
+/** Whether paragraphs from the clipboard have something to read. HTML of an image alone has none. */
+export const hasWords = (paragraphs: readonly Paragraph[]): boolean =>
+  paragraphs.some(({ inlines }) => inlines.some((inline) => inline.type === "text" && inline.text.trim() !== ""));
+
 export function clipboardText(paragraphs: readonly Paragraph[]): string {
   return paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n");
 }

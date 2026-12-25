@@ -178,14 +178,13 @@ test("context-check", async ({ context }) => {
   await thumb("s1").click();
   await page.locator(".pg-canvas").click({ button: "right", position: { x: 20, y: 20 } });
   await item("貼り付け").click();
-  assert.equal((await state()).deck.slides[1]!.elements.length, 1);
+  await page.waitForFunction(() => window.playground.canvas.editor.deck.slides[1]!.elements.length === 1);
   await undo();
   await thumb("s0").click();
   const cells = page.locator('.pg-canvas [data-element-id="t"] .cx-cell');
   await cells.nth(0).click();
   await cells.nth(1).click({ modifiers: ["Shift"] });
   await cells.nth(0).click({ button: "right" });
-  await item("表・セル").click();
   await item("セルを結合").click();
   const table = (await state()).deck.slides[0]!.elements.find((el) => el.type === "table")!;
   assert.equal(table.cells.length, 3);

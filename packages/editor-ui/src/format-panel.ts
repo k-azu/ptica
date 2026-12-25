@@ -274,15 +274,27 @@ export class FormatPanel {
     const { slideIndex, selection, cells } = this.canvas.state;
     return [this.canvas.editor.deck.slides[slideIndex]?.id, this.inspectorScope, selection.join(), cells?.anchor, cells?.focus].join(":");
   }
-  /** Opens a section of what the panel shows and goes to it. It stays open until something else is selected. */
-  showSection(id: string): void {
+  /**
+   * Opens a section of what the panel shows and goes to its first control, or to the one with a key. It stays open until
+   * something else is selected.
+   */
+  showSection(id: string, key?: string): void {
     const context = this.#context();
     if (this.#shown.context !== context) this.#shown = { context, ids: new Set() };
     this.#shown.ids.add(id);
     const find = () => this.element.querySelector<HTMLElement>(`[data-section="${CSS.escape(id)}"]`);
-    if (find()?.hasAttribute("data-open") === false) this.renderPanels(true);
+    // While text is edited, the panel follows the selection later.
+    if (!find()?.hasAttribute("data-open")) this.renderPanels(true);
     const section = find();
     if (!section) return;
+    const control = key && section.querySelector<HTMLElement>(`[data-field-key="${CSS.escape(key)}"]`);
+    if (control) {
+      const fold = control.closest("details");
+      if (fold) fold.open = true;
+      control.scrollIntoView?.({ block: "nearest" });
+      control.focus({ preventScroll: true });
+      return;
+    }
     section.scrollIntoView?.({ block: "nearest" });
     const controls = section.querySelectorAll<HTMLElement>(
       ".pg-section-body :is(input, select, textarea, button, [tabindex='0']):not(:disabled)",

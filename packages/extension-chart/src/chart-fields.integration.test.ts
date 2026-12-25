@@ -2,7 +2,7 @@
 
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
 import { insertionFrame } from "@ptica/extension-office/app-api";
-import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createSlide, points } from "@ptica/extension-office/model";
 import { officeEditorExtension } from "@ptica/extension-office/ui";
 import { afterEach, expect, it } from "vitest";
 import { nextFrame as frame, openPopover, setField } from "../../../tests/fixtures/panel.ts";
@@ -43,28 +43,29 @@ const bars = (names: readonly string[], rest: Partial<Data> = {}): Data => ({
   ...rest,
 });
 
-it("inserts a chart of the chosen kind through create at its aspect ratio, adding the first slide of an empty document", () => {
+it("inserts a chart of the chosen kind through create at its size, adding the first slide of an empty document, and opens its data", async () => {
   const root = document.createElement("div");
   document.body.append(root);
   ui = new StandardEditor(root, {
     deck: createEmptyDeck(),
     sdk: createEditorSdk(officeEditorExtension),
   });
-  const menu = root.querySelector<HTMLDetailsElement>('details[data-command-menu="グラフ"]')!;
-  menu.querySelector("summary")!.click();
-  const kind = menu.querySelector<HTMLSelectElement>('[aria-label="グラフの種類"]')!;
-  kind.value = "line";
-  [...menu.querySelectorAll("button")].find((button) => button.textContent === "グラフを挿入")!.click();
+  root.querySelector<HTMLButtonElement>('.pg-toolbar [aria-label="グラフを挿入"]')!.click();
+  const kinds = [...root.querySelectorAll<HTMLElement>(".pg-insert-popover [role=option]")];
+  expect(kinds.map((kind) => kind.textContent)).toEqual(["棒", "折れ線", "円", "面", "散布図", "ドーナツ"]);
+  kinds[1]!.click();
   const deck = ui.canvas.editor.deck;
   const [chart] = deck.slides.flatMap((slide) => slide.elements) as ChartElement[];
   expect(deck.slides).toHaveLength(1);
   expect(chart).toMatchObject({
     extension: CHART_ID,
     name: "グラフ",
-    frame: insertionFrame(deck.slideSize, { aspectRatio: 1.6 }),
+    frame: insertionFrame(deck.slideSize, { aspectRatio: 1.6, defaultWidth: points(400) }),
     data: { kind: "line" },
   });
   expect(ui.canvas.state.selection).toEqual([chart!.id]);
+  await frame();
+  expect(root.querySelector('[data-section="chart-data"]')!.contains(document.activeElement)).toBe(true);
 });
 
 it("gives one series labels of its own, hides them, and goes back to those of the chart", async () => {

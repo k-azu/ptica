@@ -392,8 +392,8 @@ describe("edits refused while a host locks editing, text is being composed or af
    */
   const calls: [string, (mounted: Mounted) => unknown, undefined | false | "any", ((mounted: Mounted) => void)?][] = [
     ["execute", ({ canvas }) => canvas.execute([{ type: "deleteSlide", slideId: "B" }]), false],
-    ["insertBasic", ({ canvas }) => canvas.insertBasic("rect"), undefined],
-    ["tables.insert", ({ canvas }) => canvas.tables.insert(), undefined],
+    ["insert", ({ canvas }) => canvas.insert({ kind: "table", rows: 2, columns: 2 }), undefined],
+    ["place", ({ canvas }) => canvas.place({ kind: "text" }), undefined],
     ["tables.setCellStyle", ({ canvas }) => canvas.tables.setCellStyle("tbl", { fill: { kind: "none" } }), undefined],
     ["tables.setBorders", ({ canvas }) => canvas.tables.setBorders("tbl", "all", { kind: "none" }), undefined],
     ["editStructure", ({ canvas }) => canvas.editStructure(() => [{ type: "deleteSlide", slideId: "B" }], { label: "delete" }), undefined],
@@ -651,7 +651,7 @@ it("says what to do on the status line only in a state other than the ordinary o
         canvas.select(["s"]);
         canvas.copyFormat("once");
       },
-      "書式のコピー",
+      "書式をコピー",
     ],
   ];
   for (const [enter, text] of unusual) {
@@ -669,11 +669,15 @@ it("says what to do on the status line only in a state other than the ordinary o
   expect(status()).toBe("");
 });
 
+const dragged = (file: File) => ({ types: ["Files"], files: [file], getData: () => "" });
+
 it("tells a person, instead of throwing, why an action that needs a slide or an editable canvas did nothing", async () => {
   const onMessage = vi.fn();
   const { canvas, editor, root } = mount([], { onMessage });
   canvas.lockEditing(true);
-  root.querySelector(".pg-canvas")!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true }));
+  const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, "dataTransfer", { value: dragged(new File(["png"], "picture.png", { type: "image/png" })) });
+  root.querySelector(".pg-canvas")!.dispatchEvent(drop);
   const told = (text: string, code: string) =>
     expect(onMessage).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: "error", text, failure: { what: expect.any(String), error: expect.objectContaining({ code }) } }),
@@ -711,7 +715,7 @@ it("says on the status line, where the host shows no messages, what failed and w
   expect(status()).toBe("「拡張の編集」ができませんでした。対象がなくなりました。選び直してから、もう一度試してください。");
 
   const drop = new DragEvent("drop", { bubbles: true, cancelable: true });
-  Object.defineProperty(drop, "dataTransfer", { value: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })] } });
+  Object.defineProperty(drop, "dataTransfer", { value: dragged(new File(["notes"], "notes.txt", { type: "text/plain" })) });
   root.querySelector(".pg-canvas")!.dispatchEvent(drop);
   await vi.waitFor(() => expect(status()).toBe("画像を入れられませんでした。PNG、JPEG、GIF、SVG のどれかを選んでください。"));
 });

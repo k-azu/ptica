@@ -47,7 +47,7 @@ const SERIES_KIND_OPTIONS = [
 ] as const satisfies readonly (readonly ["" | NonNullable<ChartData["series"][number]["kind"]>, string])[];
 
 /** The option that a select field holds, typed by the options that the field offers. */
-export function selectedOption<T extends string>(fields: PropertyFields, key: string, options: readonly (readonly [T, string])[]): T {
+function selectedOption<T extends string>(fields: PropertyFields, key: string, options: readonly (readonly [T, string])[]): T {
   const value = fields.value(key);
   const option = options.find(([option]) => option === value);
   if (!option) throw new OperationError("invalid-option", `The field ${key} holds ${value}, which is not one of its options.`);

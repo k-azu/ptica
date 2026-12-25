@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createEmptyDeck, createFrame, createShape, createSlide, type Deck, type EqualGap, snapMove } from "./index.ts";
+import { createEmptyDeck, createFrame, createShape, createSlide, type Deck, type EqualGap, snapMove, snapPoint } from "./index.ts";
 
 /** A slide of rectangles by id: left, top, width and height. */
 function deckOf(boxes: Record<string, [number, number, number, number]>): Deck {
@@ -77,4 +77,20 @@ it("lets copies meet the elements that they were made from", () => {
   // A copy of b continues the row of a and b.
   expect(snapMove(deck, ["b"], 1690, 0, 50, true).dx).toBe(1700);
   expect(snapMove(deck, ["b"], 1690, 0, 50).dx).toBe(1690);
+});
+
+it("moves the corner of a new frame to the edges and the centers that are near", () => {
+  const deck = deckOf({ a: [1000, 5000, 1000, 600] });
+  expect(snapPoint(deck, 0, { x: 2030, y: 5320 }, 50)).toEqual({
+    x: 2000,
+    y: 5300,
+    guides: [
+      { axis: "x", position: 2000 },
+      { axis: "y", position: 5300 },
+    ],
+  });
+  // One axis can meet something without the other, and the middle of the slide counts too.
+  const { cx } = deck.slideSize;
+  expect(snapPoint(deck, 0, { x: cx / 2 + 20, y: 9000 }, 50)).toEqual({ x: cx / 2, y: 9000, guides: [{ axis: "x", position: cx / 2 }] });
+  expect(snapPoint(deck, 0, { x: 2060, y: 9000 }, 50)).toEqual({ x: 2060, y: 9000, guides: [] });
 });

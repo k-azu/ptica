@@ -13,7 +13,7 @@ import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleCanvasShortcut, type ShortcutHost } from "./canvas-shortcuts.ts";
 import { elementBeside } from "./canvas-state.ts";
-import { type CanvasKeyName, canvasKeys } from "./key-table.ts";
+import { type CanvasKeyName, canvasKeys, placingKeys } from "./key-table.ts";
 
 /** What the keys use of the canvas. */
 type KeyHost = ShortcutHost &
@@ -43,6 +43,7 @@ type KeyHost = ShortcutHost &
     | "keyDownPlugins"
     | "selectedTable"
     | "holdToPan"
+    | "editStructure"
   >;
 
 /** The result of a step: true when it took the key, undefined to pass it on. */
@@ -78,6 +79,7 @@ export class CanvasKeys {
       (e) => this.#cellTab(e),
       (e) => this.#elementTab(e),
       (e) => this.#findAndFormat(e),
+      (e) => this.#objectMenu(e),
       (e) => this.#field(e),
       (e) => this.#pan(e),
     ];
@@ -153,13 +155,6 @@ export class CanvasKeys {
       first.focus({ preventScroll: true });
       return taken(e);
     }
-    if (shortcut === "objectMenu" && h.surface.contains(e.target as Node)) {
-      if (h.editing?.busy || !h.editable()) return true;
-      taken(e);
-      const bounds = h.slideElement.getBoundingClientRect();
-      h.openObjectMenu(bounds.left + 32, bounds.top + 32);
-      return true;
-    }
     if (!handleCanvasShortcut(h, e)) return false;
     taken(e);
     return true;
@@ -217,7 +212,7 @@ export class CanvasKeys {
     const h = this.#h;
     if (e.key !== "Alt" || !h.surface.contains(e.target as Node) || target(e)?.closest?.('[contenteditable="true"]')) return undefined;
     e.stopPropagation();
-    return h.pointer.gesture === "move" || h.pointer.gesture === "resize" ? undefined : true;
+    return h.pointer.gesture === "move" || h.pointer.gesture === "resize" || h.pointer.gesture === "place" ? undefined : true;
   }
 
   /** During a drag, Escape cancels it and Shift and Alt change its preview. */
@@ -243,12 +238,20 @@ export class CanvasKeys {
     return taken(e);
   }
 
-  /** Escape ends cropping, vertex editing, drawing or the format brush, and leaves the selection. */
+  /**
+   * Escape ends cropping, vertex editing, drawing, placing a new thing or the format brush, and leaves the selection.
+   * Enter puts the new thing in the middle.
+   */
   #mode(e: KeyboardEvent): true | undefined {
     const h = this.#h;
-    if (!isEscape(e)) return undefined;
     const { mode, brush } = h.model;
-    if (!brush && mode.kind !== "crop" && mode.kind !== "vertices" && mode.kind !== "draw") return undefined;
+    if (mode.kind === "place" && placingKeys.find(e) === "middle" && !target(e)?.closest?.("button, input, textarea, select, summary, a")) {
+      // A held Enter that chose the tool in a menu is not meant for the slide.
+      if (!e.repeat) h.insertion.finishInMiddle();
+      return taken(e);
+    }
+    if (!isEscape(e)) return undefined;
+    if (!brush && mode.kind !== "crop" && mode.kind !== "vertices" && mode.kind !== "draw" && mode.kind !== "place") return undefined;
     h.stepOut();
     return taken(e);
   }
@@ -302,6 +305,16 @@ export class CanvasKeys {
     if (canvasKeys.find(e) !== "pan" || e.isComposing || e.keyCode === 229) return undefined;
     if (!h.surface.contains(e.target as Node) || target(e)?.closest?.("button, summary, a")) return undefined;
     h.holdToPan();
+    return taken(e);
+  }
+
+  /** The menu of the selection, also of the text that is edited. */
+  #objectMenu(e: KeyboardEvent): true | undefined {
+    const h = this.#h;
+    if (canvasKeys.find(e) !== "objectMenu" || !h.surface.contains(e.target as Node)) return undefined;
+    if (target(e)?.closest?.("input, textarea, select")) return undefined;
+    if (h.editing?.busy || !h.editable()) return true;
+    h.openObjectMenu();
     return taken(e);
   }
 

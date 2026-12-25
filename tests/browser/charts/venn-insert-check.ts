@@ -5,7 +5,7 @@ import { createEmptyDeck, type GroupElement, validateDeck } from "@ptica/extensi
 import { readSmartArt, VENN_LAYOUT_ID } from "@ptica/extension-smartart";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
-import { clickEditorButton, revealEditorControl, setColorCode, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { revealEditorControl, setColorCode, setEditorProperty, takeTool } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1500, height: 1100 } });
@@ -17,7 +17,7 @@ test("venn-insert-check", async ({ page }) => {
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());
   const state = () => page.evaluate(() => window.playground.canvas.editor.deck);
   const empty = await state();
-  await clickEditorButton(page, "SmartArtのベン図を挿入");
+  await takeTool(page, "そのほか", "SmartArt のベン図");
   let made = await state(),
     group = made.slides[0]!.elements[0] as GroupElement;
   assert.equal(readSmartArt(group)!.layoutId, VENN_LAYOUT_ID);

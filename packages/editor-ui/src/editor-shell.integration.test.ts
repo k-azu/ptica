@@ -20,7 +20,11 @@ class Observer {
     Observer.all.delete(this);
   }
   static resize(target: Element, width: number): void {
-    const entry = { target, contentRect: { width } } as unknown as ResizeObserverEntry;
+    const entry = {
+      target,
+      contentRect: { width },
+      borderBoxSize: [{ inlineSize: width, blockSize: 0 }],
+    } as unknown as ResizeObserverEntry;
     for (const observer of Observer.all)
       if (observer.#targets.has(target)) observer.#report([entry], observer as unknown as ResizeObserver);
   }
@@ -239,6 +243,16 @@ it("leaves the widths at which the layout changes to breakpoints.ts", () => {
   expect(conditions.filter((rule) => /width|inline-size/.test(rule))).toEqual([]);
   expect(style).toContain("[data-narrow]");
   expect(style).toContain("[data-small]");
+  expect(style).toContain("[data-tight]");
+});
+
+it("leaves the names of the tools out while the canvas is narrower than 480 px", () => {
+  const { shell } = mount(1280);
+  const tight = (width: number) => {
+    Observer.resize(shell.dock, width);
+    return shell.dock.hasAttribute("data-tight");
+  };
+  expect([tight(479), tight(480), tight(320), tight(900)]).toEqual([true, false, true, false]);
 });
 
 it("closes the list when the editor becomes narrow, and leaves it closed when it widens again", () => {

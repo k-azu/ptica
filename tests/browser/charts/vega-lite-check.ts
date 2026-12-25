@@ -5,7 +5,7 @@ import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { strFromU8, unzipSync } from "fflate";
 import type { Page } from "playwright";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
-import { chooseFromMenu, clickEditorButton, pinSlideSidebar, revealProperty } from "../../playwright/editor-controls.ts";
+import { chooseFromMenu, clickEditorButton, insertWithTool, pinSlideSidebar, revealProperty } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 declare global {
@@ -110,8 +110,10 @@ test("vega-lite-check", async ({ context }) => {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(url);
   await clickEditorButton(page, "スライドを追加");
-  for (const name of ["KPIカードを挿入", "Vega-Liteグラフを挿入"])
-    assert.equal(await page.getByRole("button", { name, exact: true, includeHidden: true }).count(), 0);
+  // A chart that a person inserts comes with data of its own.
+  await insertWithTool(page, "そのほか", "Vega-Liteグラフ");
+  await page.locator('.pg-canvas [data-vega-ready="true"]').waitFor();
+  await clickEditorButton(page, "元に戻す");
   const edited = await page.evaluate((spec) => {
     const p = window.playground;
     const content = { type: "custom", extension: "ptica:vega-lite", id: "vega-test", x: 80, y: 80, width: 480, input: { spec } };
@@ -312,11 +314,11 @@ test("vega-lite-check", async ({ context }) => {
   // An arrow connects a chart and a shape as it does two shapes, and follows the chart.
   const shapeId = await page.evaluate(() => {
     const p = window.playground;
-    p.canvas.insertBasic("rect");
+    p.canvas.insert({ kind: "shape", geometry: "rect" });
     return p.canvas.state.selection[0]!;
   });
   await page.evaluate((ids) => window.playground.canvas.select(ids), ["vega-test", shapeId]);
-  await chooseFromMenu(page, "図形を矢印で接続");
+  await chooseFromMenu(page, "線でつなぐ", "直線");
   const connected = await page.evaluate(() => {
     const p = window.playground;
     const line = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.type === "shape" && el.connections)!;
@@ -354,7 +356,7 @@ async function checkComposite(page: Page) {
   const id = await page.evaluate(
     (spec) => {
       const p = window.playground;
-      p.canvas.insertCustomElement("ptica:vega-lite", { spec });
+      p.canvas.insert({ kind: "custom", extension: "ptica:vega-lite", input: { spec }, name: "Vega-Liteグラフ" });
       const chart = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.id === p.canvas.state.selection[0])!;
       // 再現条件の874×346pt。
       const cx = 874 * 12700,
@@ -454,7 +456,7 @@ test("vega-lite-check: a composite chart sits in the slide thumbnail where it si
   const id = await page.evaluate(
     (spec) => {
       const p = window.playground;
-      p.canvas.insertCustomElement("ptica:vega-lite", { spec });
+      p.canvas.insert({ kind: "custom", extension: "ptica:vega-lite", input: { spec }, name: "Vega-Liteグラフ" });
       const chart = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.id === p.canvas.state.selection[0])!;
       // The frame of the deck where the shift was reported. It is wider than the chart, which leaves space at both sides.
       const frame = { ...chart.frame, x: 731520, y: 1587500, cx: 10728960, cy: 4953000 };

@@ -74,13 +74,16 @@ it("registers the progress bar beside the Office extension", () => {
   expect(sdk.canvasOptions().plugins?.map((plugin) => plugin.id)).toContain("acme.progress.keys");
 });
 
-it("inserts a progress bar with the toolbar button and edits it in the format panel", () => {
+it("puts a progress bar on the slide with the toolbar and edits it in the format panel", () => {
   const root = document.createElement("div");
   document.body.append(root);
   const editor = mountEditor(root, deckWithProgress());
   dispose = () => editor.dispose();
   const elements = () => editor.canvas.editor.deck.slides[0]!.elements as CustomElement<ProgressData>[];
-  [...root.querySelectorAll("button")].find((button) => button.textContent === "Progress bar")!.click();
+  root.querySelector<HTMLButtonElement>('.pg-toolbar [aria-label="そのほか"]')!.click();
+  [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "Progress bar")!.click();
+  expect(elements()).toHaveLength(1);
+  root.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   expect(elements().map((element) => element.data.percent)).toEqual([40, 50]);
   expect(editor.canvas.state.selection).toEqual([elements()[1]!.id]);
   expect(elements()[1]!.frame).toEqual(createFrame(points(320), points(230), points(320), points(80)));

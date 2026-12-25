@@ -673,7 +673,7 @@ it("tells of a failure in the editor of the masters above its dialog, and keeps 
   const data = new DataTransfer();
   data.items.add(new File(["broken"], "clipboard.png", { type: "image/png" }));
   dialog.querySelector(".pg-canvas")!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
-  await vi.waitFor(() => expect(ui.notice?.text).toContain("画像を貼り付けられませんでした"));
+  await vi.waitFor(() => expect(ui.notice?.text).toContain("画像を入れられませんでした"));
   expect(dialog.querySelectorAll(".pg-notice")).toHaveLength(1);
   // Only a child of the dialog itself lies above all of it.
   expect(dialog.querySelector(":scope > .pg-notices > .pg-notice-error")).not.toBeNull();

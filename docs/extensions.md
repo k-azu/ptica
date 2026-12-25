@@ -148,7 +148,7 @@ The members do the following:
 
 - `id` and `version` identify the element type and the format of its data. Documents store both. An ID has letters, digits, and the characters `.`, `_`, `:` and `-`. Prefix it with your organization, as in `acme:progress`.
 - `create` builds a new element from input and a frame. The registry sets the common fields (type, ID, frame, extension, and version), and `build` returns only the content. Every insertion of the element calls `build`, so the extension needs no command to insert it:
-  - The standard editor and canvas plugins call `canvas.insertCustomElement(id, input)`. The canvas centers the element on the slide at `defaultWidth`, in EMU, and the height that `aspectRatio` gives. When that frame does not fit inside the slide 10% in from each edge, the canvas shrinks it to fit and keeps the ratio. Without `defaultWidth`, the element takes the largest frame of `aspectRatio` that fits that area. Without `aspectRatio`, it fills that area. `defaultWidth` needs `aspectRatio`.
+  - The standard editor and canvas plugins call `canvas.place({ kind: "custom", extension: id, input, name })`. The person then presses where the element goes, drags its size, or presses Enter for a free place near the middle of the slide. `canvas.insert` takes the same thing and puts it in the free place at once. A press gives the element `defaultWidth`, in EMU, and the height that `aspectRatio` gives. When that frame does not fit inside the slide 10% in from each edge, the canvas shrinks it to fit and keeps the ratio. Without `defaultWidth`, the element takes the largest frame of `aspectRatio` that fits that area. Without `aspectRatio`, it fills that area. `defaultWidth` needs `aspectRatio`.
   - AI assistants read `description` and `schema` through the `get_extensions` tool and insert the element with the `addContent` and `composeSlide` edits. Write `description` for a language model. These edits always give the width. When a placement leaves out the height, the tools take it from `aspectRatio`.
   - A host without a canvas calls `editor.extensions.createElement(id, elementId, input, frame)` and inserts the result with an `insertElement` operation.
 - `toNative` converts the element to built-in elements for the PPTX export. The element's frame is in EMU from the top left of the slide. Give each new element an ID from `allocateId`.
@@ -271,7 +271,7 @@ export const progressRenderExtension = {
 
 ## Add parts to the editor
 
-The standard editor of `@ptica/editor-ui` shows the parts of a UI extension (`EditorUiExtension`). In the part below, the toolbar button inserts an element with `canvas.insertCustomElement`, which builds it with the definition's `create` and selects it. The format panel edits the element with your command.
+The standard editor of `@ptica/editor-ui` shows the parts of a UI extension (`EditorUiExtension`). In the part below, an item of the toolbar gives the person an element to put on the slide with `canvas.place`, which builds it with the definition's `create` and selects it. The format panel edits the element with your command.
 
 ```ts
 // src/ui.ts
@@ -289,7 +289,7 @@ const progressUi: EditorUiExtension = {
     label: "Progress bar",
     run({ canvas }) {
       const input: ProgressData = { label: "Progress", percent: 50, color: "2563EB" };
-      canvas.insertCustomElement(PROGRESS_ID, input);
+      canvas.place({ kind: "custom", extension: PROGRESS_ID, input, name: "Progress bar" });
     },
   },
   bubble: ({ id }, { showSection }) => [{ id: "values", label: "Edit values", icon: "edit", run: () => showSection(id, "progress") }],
@@ -326,7 +326,7 @@ const progressUi: EditorUiExtension = {
 - A section with the `id` of a built-in one goes to the top of that one, such as one with the ID `arrange` for an extension that places its elements itself. The built-in IDs are listed in [Sections of the format panel](#sections-of-the-format-panel).
 - `PropertyFields` builds fields that look like the rest of the panel. `number` takes and gives a value as the document stores it: name its `unit`, such as `cm`, and the field shows centimeters, steps with the arrow keys, says the range below when a number is outside `min` and `max`, and gives EMU from `stored`. `onChange` runs after a field changes, unless that field holds no value to apply. The panel then says why below the field and keeps what the person typed. For a check of your own, call `showFieldProblem(field, reason)`, and call it with `undefined` once the value is good. When something else fails, call `canvas.showFailure(what, error)`, which shows a notice.
 - When one of these functions throws, the panel says so in the place of that section. The other sections go on working.
-- `insert` adds a button to the toolbar.
+- `insert` adds an item to the menu そのほか at the end of the toolbar. `toolbarMenus` adds a tool of its own with a menu of pictures, such as the kinds of charts.
 - `bubble` returns the one to three controls that come first in the bubble beside a selected element, the most used first. A control runs something, or opens a list of `options`. Give a `reason` while it cannot be used: the bubble then shows it as disabled with the reason. The bubble adds its own controls for the text, when every text slot of the element has text, and the menu of the element after yours. `showSection` selects the element, opens one of its sections and moves the focus there.
 - `keys` adds the keys of your own tool to the key list. Let the tool match its key presses with a `KeyTable`, and give the list the keys of that table, so that both stay the same.
 

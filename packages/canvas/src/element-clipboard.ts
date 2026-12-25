@@ -23,16 +23,31 @@ export function encodeElements(deck: Deck, ids: string[], images: Record<string,
   for (let i = 0; i < data.length; i += 4096) raw += String.fromCharCode(...data.subarray(i, i + 4096));
   return PREFIX + btoa(raw);
 }
+/** How far a copy goes from what it would cover, in EMU to the right and down. */
+export const SHIFT = 180000;
+/** Elements from the clipboard for a slide, at their own place, or moved until none of them covers one just like it. */
 export function decodeElements(
   deck: Deck,
   slideId: string,
   text: string,
-  offset = 0,
   codec = basicDocumentCodec,
 ): ReturnType<typeof pasteElements> & { images: Record<string, Uint8Array> } {
   if (!text.startsWith(PREFIX) || text.length > 140 * 1024 * 1024)
     throw new OperationError("unsupported-format", "The clipboard does not contain Ptica elements.");
   const source = codec.loadDocument(Uint8Array.from(atob(text.slice(PREFIX.length)), (c) => c.charCodeAt(0)));
-  const pasted = pasteElements(deck, slideId, source.deck, source.deck.slides[0]?.elements.map((e) => e.id) ?? [], offset, offset);
+  const elements = source.deck.slides[0]?.elements ?? [];
+  const taken = new Set(
+    deck.slides.find(({ id }) => id === slideId)?.elements.map(({ type, frame }) => `${type} ${frame.x} ${frame.y}`) ?? [],
+  );
+  let offset = 0;
+  while (elements.some(({ type, frame }) => taken.has(`${type} ${frame.x + offset} ${frame.y + offset}`))) offset += SHIFT;
+  const pasted = pasteElements(
+    deck,
+    slideId,
+    source.deck,
+    elements.map((e) => e.id),
+    offset,
+    offset,
+  );
   return { ...pasted, images: Object.fromEntries(Object.entries(pasted.assetIds).map(([id, old]) => [id, source.images[old]!])) };
 }
