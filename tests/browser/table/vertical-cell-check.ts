@@ -14,11 +14,18 @@ import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts"
 
 test.use({ viewport: { width: 1500, height: 1000 }, launchOptions: measurementFonts });
 
+/** Without 游ゴシック, as in CI, the font in its place gives Japanese letters no length along a vertical line. */
+function verticalDeck() {
+  const deck = createEmptyDeck();
+  deck.theme.fonts.minor.eastAsian = "IPAGothic";
+  return deck;
+}
+
 test("vertical-cell-check", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(serverURL("playground"));
-  const deck = createEmptyDeck();
+  const deck = verticalDeck();
   deck.slides.push(createSlide("s", [createTable("t", createFrame(900000, 900000, 6000000, 3600000), 2, 3)]));
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
   const state = () => page.evaluate(() => window.playground.canvas.editor.deck);
@@ -65,34 +72,9 @@ test("vertical-cell-check", async ({ page }) => {
     const { x, y, width, height } = range.getBoundingClientRect();
     return { x: x + width / 2, y: y + height * 0.1, width, height };
   });
-  const seen = () =>
-    node.evaluate((cell, { x, y }) => {
-      const at = (caret: { node: Node | null; offset: number }) => `${caret.node?.textContent}@${caret.offset}`;
-      const hit = document.caretPositionFromPoint(x, y);
-      const selection = getSelection()!;
-      const letters: string[] = [];
-      const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-      for (let node = texts.nextNode(); node; node = texts.nextNode())
-        for (let i = 0; i < node.textContent!.length; i++) {
-          const range = document.createRange();
-          range.setStart(node, i);
-          range.setEnd(node, i + 1);
-          const r = range.getBoundingClientRect();
-          letters.push(`${node.textContent![i]} ${[r.x, r.y, r.width, r.height].map((v) => v.toFixed(1)).join()}`);
-        }
-      return JSON.stringify({
-        point: [x, y],
-        element: document.elementFromPoint(x, y)?.className,
-        hit: hit && at({ node: hit.offsetNode, offset: hit.offset }),
-        caret: at({ node: selection.focusNode, offset: selection.focusOffset }),
-        letters,
-      });
-    }, glyph);
-  const pressing = await seen();
   await page.mouse.click(glyph.x, glyph.y);
-  const pressed = await seen();
   await page.keyboard.insertText("C");
-  assert.deepEqual(await text(), ["甲C乙丙B", "丁戊A己"], `The press between two letters:\n${pressing}\n${pressed}`);
+  assert.deepEqual(await text(), ["甲C乙丙B", "丁戊A己"]);
   for (let undone = 0; undone < 20 && (await text()).join("") !== ""; undone++) await page.keyboard.press("Control+z");
   assert.deepEqual(await text(), [""]);
   assert.equal((await cell()).text.vertical, "eaVert");
@@ -135,7 +117,7 @@ test("vertical-cell-check", async ({ page }) => {
 
 test("keeps vertical lines in their cell at each zoom", async ({ page }) => {
   await page.goto(serverURL("playground"));
-  const deck = createEmptyDeck();
+  const deck = verticalDeck();
   const modes = TEXT_VERTICAL_MODES.filter((mode) => mode !== "horz");
   const table = createTable("t", createFrame(400000, 400000, 1700000 * modes.length, 1000000), 1, modes.length);
   for (const [i, vertical] of modes.entries()) table.cells[i]!.text.vertical = vertical;
