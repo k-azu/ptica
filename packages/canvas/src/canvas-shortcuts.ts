@@ -119,7 +119,7 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
   else if (shortcut === "undo") canvas.undo();
   else if (shortcut === "redo") canvas.redo();
   else if (shortcut === "delete") canvas.deleteSelection();
-  else if (shortcut === "escape") canvas.stepOut();
+  else if (shortcut === "escape") return canvas.stepOut();
   else if (shortcut === "nextSlide") canvas.selectSlide(slideIndex + 1);
   else if (shortcut === "previousSlide") canvas.selectSlide(slideIndex - 1);
   else if (shortcut === "nudge" && canvas.model.cells) {

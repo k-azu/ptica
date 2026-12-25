@@ -495,7 +495,7 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   assert.notEqual(await outline.evaluate((node) => getComputedStyle(node).boxShadow), "none");
   // One slide: a bar in one line, and a footer like that of the editor.
   await page.locator(".pg-compare-open").nth(1).click();
-  const bar = await inside(".pg-compare-bar");
+  const bar = await inside(".pg-way-back");
   assert.ok(bar.height <= 50, `The bar takes one line: ${bar.height}`);
   const oneZoom = await inside(".pg-compare-footer .pg-zoom");
   assert.equal(oneZoom.x + oneZoom.width, zoom.x + zoom.width, "The zoom ends where it does in the editor");
@@ -506,25 +506,25 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   await page.keyboard.press("0");
   assert.equal(await slideWidth(), fitted);
   await page.keyboard.press("Escape");
-  // Too narrow for the right panel: the buttons move below the cards.
-  await page.setViewportSize({ width: 336, height: 737 });
-  await page.locator(".pg-compare-bottom .pg-compare-details").waitFor();
-  await inside(".pg-compare-bottom");
-  // The one-slide view keeps the zoom, the way back and the buttons of the change within reach too.
+  const wayBack = page.getByRole("button", { name: "編集に戻る", exact: true });
+  const corner = async () => {
+    const [button, whole] = [(await wayBack.boundingBox())!, await inside(".pg-way-back")];
+    return { right: whole.x + whole.width - button.x - button.width, top: button.y - whole.y };
+  };
+  const place = await corner();
+  // Too narrow for the right panel: what the change is for moves above the cards.
+  await page.setViewportSize({ width: 320, height: 737 });
+  await page.locator(".pg-compare-list > .pg-compare-details").waitFor();
+  assert.deepEqual(await corner(), place, "The way back stays in its corner");
+  // The one-slide view keeps the zoom and the way back within reach too.
   await page.locator(".pg-compare-open").nth(1).click();
-  const [slide, zoomBar, buttons] = [
-    await inside(".pg-compare-viewport"),
-    await inside(".pg-compare-footer .pg-zoom"),
-    await inside(".pg-compare-bottom"),
-  ];
-  assert.ok(
-    slide.y + slide.height <= zoomBar.y && zoomBar.y + zoomBar.height <= buttons.y,
-    "The slide, the footer and the buttons follow one another",
-  );
-  assert.ok((await inside(".pg-compare-bar")).height <= 80, "The bar takes two lines");
+  const [slide, zoomBar] = [await inside(".pg-compare-viewport"), await inside(".pg-compare-footer .pg-zoom")];
+  assert.ok(slide.y + slide.height <= zoomBar.y, "The footer follows the slide");
+  assert.ok((await inside(".pg-way-back")).height <= 80, "The bar takes two lines");
+  assert.deepEqual(await corner(), place, "The way back stays in its corner");
   await page.locator(".pg-compare-back").click();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.getByRole("button", { name: "閉じる", exact: true }).click();
+  await wayBack.click();
   await page.locator(".pg-compare-pane").waitFor({ state: "hidden" });
   const left = await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck).includes("by-agent"));
   assert.equal(left, true);

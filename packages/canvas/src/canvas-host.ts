@@ -136,8 +136,8 @@ export interface CanvasHost {
   show(slideId: string): void;
   /** Replaces the selection of the slide list. The shown slide stays. */
   selectSlides(ids: readonly string[], anchor?: string): void;
-  /** Takes the one step back that Escape takes. */
-  stepOut(): void;
+  /** Takes the one step back that Escape takes. Returns false when there is nothing left to leave. */
+  stepOut(): boolean;
   /** Scrolls no further than it takes to show the elements. */
   reveal(ids: readonly string[]): void;
   enterMode(target: ModeTarget): void;

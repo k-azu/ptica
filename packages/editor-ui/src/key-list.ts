@@ -5,6 +5,7 @@ import { compareKeys } from "./changes/compare-view.ts";
 import { iconButton } from "./icon-controls.ts";
 import { presentationKeys } from "./presentation.ts";
 import { slideListKeys } from "./slide-menu.ts";
+import { wayBackKeys } from "./way-back.ts";
 import { zoomKeys } from "./zoom-control.ts";
 
 /** Keys that belong together, such as those of undo and redo, and what they do. */
@@ -132,7 +133,7 @@ export const COMPARISON_KEYS: readonly KeyListGroup[] = [
     title: "変更の比較",
     rows: [
       row(compareKeys.presses("outlines"), "変更箇所を囲む"),
-      row(compareKeys.presses("close"), "閉じる"),
+      row(wayBackKeys.presses("leave"), "編集に戻る"),
       row(editorKeys.presses("keyList"), "キーの一覧"),
     ],
   },

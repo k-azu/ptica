@@ -13,8 +13,8 @@ body {
   --pg-right: 280px;
   display: grid;
   grid-template:
-    "header header header" auto "problem problem problem" auto "slides workspace inspector" minmax(0, 1fr)
-    "slides footer inspector" 28px / var(--pg-left) minmax(0, 1fr) var(--pg-right);
+    "header header header" auto "problem problem problem" auto "slides bar inspector" auto
+    "slides workspace inspector" minmax(0, 1fr) "slides footer inspector" 28px / var(--pg-left) minmax(0, 1fr) var(--pg-right);
   height: 100dvh;
   width: 100%;
   overflow: hidden;
@@ -506,6 +506,30 @@ body {
 .pg-thumb[aria-current="true"] .pg-thumb-frame {
   outline: 2px solid var(--pg-accent-text);
   outline-offset: 1px;
+}
+/* Over the work area, while something else takes the place of the slides. 44px high in one line. */
+.pg-way-back {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: var(--pg-space-4) var(--pg-space-8);
+  min-width: 0;
+  padding: var(--pg-space-8) var(--pg-space-12) 7px var(--pg-space-16);
+  border-bottom: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+}
+.pg-way-back > .pg-primary {
+  flex: none;
+}
+.pg-way-back > div {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+}
+.pg-way-back > .pg-way-back-controls {
+  flex: 1 0 auto;
+  justify-content: flex-end;
 }
 .pg-workspace {
   grid-area: workspace;
@@ -1794,11 +1818,6 @@ body {
   font: var(--pg-font-label);
   white-space: nowrap;
 }
-.pg-pill-accent {
-  border-color: transparent;
-  background: var(--pg-selected);
-  color: var(--pg-accent-text);
-}
 
 /*
  * The comparison of a change with the document lies over the canvas and the footer, and its details sit in the AI tab.
@@ -1820,16 +1839,6 @@ body {
   overflow: hidden;
   background: var(--pg-canvas);
 }
-.pg-compare-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--pg-space-4) var(--pg-space-8);
-  min-height: 48px;
-  padding: var(--pg-space-8) var(--pg-space-16);
-  border-bottom: 1px solid var(--pg-border);
-  background: var(--pg-bg);
-}
 .pg-compare-bar-title {
   min-width: 0;
   overflow: hidden;
@@ -1837,15 +1846,12 @@ body {
   white-space: nowrap;
   font: var(--pg-font-title);
 }
-.ptica-editor .pg-compare-bar h3 {
+.pg-way-back h3 {
   flex: none;
   margin: 0;
   font: var(--pg-font-title);
 }
-.ptica-editor .pg-compare-bar button {
-  flex: none;
-}
-.ptica-editor .pg-compare-bar .pg-compare-back {
+.ptica-editor .pg-compare-back {
   display: block;
   flex: 0 1 auto;
   min-width: 60px;
@@ -1867,10 +1873,11 @@ body {
 .pg-compare-sides {
   display: inline-flex;
   flex: none;
+  margin-inline: auto;
 }
-.ptica-editor .pg-compare-bar .pg-compare-switch {
+.ptica-editor .pg-compare-switch {
+  flex: none;
   gap: var(--pg-space-8);
-  margin-left: auto;
   background-color: transparent;
   color: inherit;
 }
@@ -2099,6 +2106,13 @@ body {
   gap: var(--pg-space-12);
   padding: var(--pg-space-12) 0;
 }
+/* Above the cards of a narrow comparison. */
+.pg-compare-list > .pg-compare-details {
+  padding: var(--pg-space-12) var(--pg-space-16);
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius-card);
+  background: var(--pg-bg);
+}
 /* The details fill the tab, so that a press below them gives them the focus, and the keys of the comparison keep working. */
 .pg-aside[data-comparing] {
   padding: 0;
@@ -2107,13 +2121,7 @@ body {
   min-height: 100%;
   padding: var(--pg-space-24) var(--pg-space-16);
 }
-.pg-compare-heading {
-  display: flex;
-  align-items: baseline;
-  gap: var(--pg-space-8);
-}
 .pg-compare-name {
-  flex: 1;
   margin: 0;
   font: var(--pg-font-title);
   overflow-wrap: anywhere;
@@ -2134,36 +2142,6 @@ body {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
-}
-.pg-compare-actions {
-  display: grid;
-  gap: var(--pg-space-8);
-}
-/* What the change is for, above the cards of a narrow comparison. It is empty, and gone, in a wide one. */
-.pg-compare-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pg-space-8);
-  padding: var(--pg-space-12) var(--pg-space-16);
-  border: 1px solid var(--pg-border);
-  border-radius: var(--pg-radius-card);
-  background: var(--pg-bg);
-}
-.pg-compare-head:empty {
-  display: none;
-}
-.pg-compare-bottom {
-  display: none;
-}
-.ptica-editor[data-small] .pg-compare-bottom {
-  display: block;
-  flex: none;
-  padding: 0 var(--pg-space-16);
-  border-top: 1px solid var(--pg-border);
-  background: var(--pg-bg);
-}
-.ptica-editor[data-small] .pg-compare-details {
-  padding: var(--pg-space-8) 0;
 }
 .ptica-editor[data-small] .pg-compare-list {
   padding: var(--pg-space-12);
@@ -3585,15 +3563,20 @@ body {
 .ptica-editor[data-narrow] .pg-master-body {
   grid-template-columns: 172px minmax(0, 1fr);
 }
-/* The bar of the one-slide view does not fit in one line here. */
-.ptica-editor[data-small] .pg-compare-pane[data-mode="one"] .pg-compare-bar {
+/* The controls take a line of their own, so that the way back stays in its corner. */
+.ptica-editor[data-small] > .pg-way-back {
   flex-wrap: wrap;
 }
-.ptica-editor[data-small] .pg-compare-pane[data-mode="one"] .pg-compare-bar .pg-pill {
-  display: none;
+.ptica-editor[data-small] > .pg-way-back > .pg-way-back-what {
+  flex: 1 1 0;
 }
-.ptica-editor[data-small] .pg-compare-bar .pg-compare-back {
-  max-width: 8.5em;
+.ptica-editor[data-small] > .pg-way-back > .pg-way-back-controls {
+  flex-basis: 100%;
+  order: 1;
+  flex-wrap: wrap;
+}
+.pg-way-back-controls:empty {
+  display: none;
 }
 .ptica-editor[data-small] .pg-compare-footer .pg-slide-position {
   flex-shrink: 1;
