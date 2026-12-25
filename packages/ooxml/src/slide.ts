@@ -391,14 +391,13 @@ function imageXml(el: ImageElement, ctx: SlideContext): string {
   const vector = el.vectorAssetId
     ? `<a:extLst><a:ext uri="${SVG_BLIP_EXT}"><asvg:svgBlip xmlns:asvg="${SVG_BLIP_NS}" r:embed="${ctx.imageRel(el.vectorAssetId)}"/></a:ext></a:extLst>`
     : "";
-  const effects = opacityXml(el.alpha) + vector;
   const geometry = el.geometry ?? "rect";
   const adjustments =
     el.adjustments && Object.keys(el.adjustments).length ? adjustmentGuides({ ...el, geometry, adjustments: el.adjustments }) : "";
   return (
     "<p:pic>" +
     `<p:nvPicPr>${cNvPr(id, el)}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr>${ctx.placeholders.get(el.id) ?? ""}</p:nvPr></p:nvPicPr>` +
-    `<p:blipFill><a:blip r:embed="${rid}"${effects ? `>${effects}</a:blip>` : "/>"}${srcRectXml(el.crop)}<a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
+    `<p:blipFill><a:blip r:embed="${rid}"${vector ? `>${vector}</a:blip>` : "/>"}${srcRectXml(el.crop)}<a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
     `<p:spPr>${sameJson(el.frame, ctx.inherited.get(el.id)?.frame) ? "" : xfrmXml(el.frame)}<a:prstGeom prst="${geometry}"><a:avLst>${adjustments}</a:avLst></a:prstGeom>${lineXml(el.line)}${shadowXml(el.shadow, Boolean(ctx.inherited.get(el.id)?.type === "image" && (ctx.inherited.get(el.id) as ImageElement).shadow))}</p:spPr>` +
     "</p:pic>"
   );
@@ -463,16 +462,14 @@ function tableXml(table: TableElement, ctx: SlideContext, path: (string | number
 // ---------------------------------------------------------------------------
 // 色・塗り・線
 
-/** The opacity of a picture, in its blip. */
-const opacityXml = (alpha: number | undefined): string => (alpha === undefined ? "" : `<a:alphaModFix amt="${alpha}"/>`);
-
 function fillXml(fill: Fill, ctx: SlideContext): string {
   if (fill.kind === "image") {
     const tile = fill.tile;
     const mode = tile
       ? `<a:tile tx="${tile.x}" ty="${tile.y}" sx="${tile.scaleX}" sy="${tile.scaleY}" algn="${tile.alignment}" flip="${tile.flip}"/>`
       : "<a:stretch><a:fillRect/></a:stretch>";
-    return `<a:blipFill rotWithShape="1"><a:blip r:embed="${ctx.imageRel(fill.assetId)}">${opacityXml(fill.alpha)}</a:blip>${srcRectXml(fill.crop)}${mode}</a:blipFill>`;
+    const alpha = fill.alpha === undefined ? "" : `<a:alphaModFix amt="${fill.alpha}"/>`;
+    return `<a:blipFill rotWithShape="1"><a:blip r:embed="${ctx.imageRel(fill.assetId)}">${alpha}</a:blip>${srcRectXml(fill.crop)}${mode}</a:blipFill>`;
   }
   if (fill.kind === "gradient")
     return (

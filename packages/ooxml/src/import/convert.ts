@@ -468,9 +468,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
           image.crop = { left: 0, top: 0, right: 0, bottom: 0 };
           warn("invalid-crop", "Removed a crop whose drawn width or height is not positive or that exceeds the percentage range.");
         }
-        const alpha = styles.opacity(blip);
-        if (alpha !== undefined) image.alpha = alpha;
-        if (nodes(blip).some((c) => !["extLst", "alphaModFix"].includes(c.name)) || a(p(node, "blipFill"), "tile"))
+        if (nodes(blip).some((c) => c.name !== "extLst") || a(p(node, "blipFill"), "tile"))
           warn("unsupported-image-effect", "Image effects and tiling are not supported.");
         return image;
       }

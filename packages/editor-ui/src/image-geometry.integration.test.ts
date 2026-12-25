@@ -67,18 +67,3 @@ it("goes on cropping while the edges and the fit of the image change", async () 
   expect(image()).toMatchObject({ crop: { left: 0 } });
   expect(ui!.canvas.state.mode.kind).toBe("crop");
 });
-
-it("changes the opacity of the picture, and draws it without its line", async () => {
-  cropShapes();
-  const field = () => document.querySelector<HTMLInputElement>('.pg-inspector [data-section="image"] [aria-label="不透明度(%)"]')!;
-  const drawn = () => document.querySelector<HTMLElement>('.pg-canvas [data-element-id="image"] img')!.style.opacity;
-  const image = () => ui!.canvas.editor.deck.slides[0]!.elements[0];
-  expect([field().value, drawn()]).toEqual(["100", ""]);
-  await setField(field(), "40");
-  expect(image()).toMatchObject({ alpha: 40000 });
-  expect(drawn()).toBe("0.4");
-  await setField(field(), "100");
-  expect(image()).not.toHaveProperty("alpha");
-  ui!.canvas.undo();
-  expect(image()).toMatchObject({ alpha: 40000 });
-});

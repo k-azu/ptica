@@ -16,7 +16,6 @@ import {
   Id,
   ImageAsset,
   ImageAttachment,
-  ImageElement,
   JsonValue,
   Line,
   MasterLayout,
@@ -84,7 +83,6 @@ export const SettableElementProps = object({
   /** null でSVGの参照を外す。 */
   vectorAssetId: Type.Optional(Type.Union([Id, Type.Null()])),
   crop: Type.Optional(object({ left: Type.Integer(), top: Type.Integer(), right: Type.Integer(), bottom: Type.Integer() })),
-  alpha: Type.Optional(Type.Union([ImageElement.properties.alpha, Type.Null()])),
 });
 
 const ParagraphProps = Type.Partial(

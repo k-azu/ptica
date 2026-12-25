@@ -243,11 +243,6 @@ export class Styles {
       base,
     );
   }
-  /** The opacity that a blip gives its picture. */
-  opacity(blip: XmlNode | undefined): number | undefined {
-    const effect = a(blip, "alphaModFix");
-    return effect && clamp(Math.round(percentage(effect.attributes.amt ?? "100000", this.part) * 100000), 0, 100000);
-  }
   /** part は画像の参照を解決する部品。テーマの塗りのように解決できないときは省く。 */
   fill(node: XmlNode | undefined, fallback: Fill = { kind: "none" }, ph?: Color, groupFill?: Fill, part?: string): Fill {
     const fill = nodes(node).find(
@@ -262,7 +257,7 @@ export class Styles {
       const assetId = this.image(part, blip?.attributes[expandedName(NS.relationships, "embed")]);
       if (assetId) {
         const tile = a(fill, "tile");
-        const alpha = this.opacity(blip);
+        const alpha = a(blip, "alphaModFix");
         if (nodes(blip).some((n) => !["extLst", "alphaModFix"].includes(n.name)))
           this.warn("unsupported-image-effect", "Omitted unsupported image effects.");
         const rect = a(fill, "srcRect")?.attributes;
@@ -274,7 +269,7 @@ export class Styles {
           assetId,
           crop: usable ? crop : { left: 0, top: 0, right: 0, bottom: 0 },
         };
-        if (alpha !== undefined) image.alpha = alpha;
+        if (alpha) image.alpha = clamp(Math.round(percentage(alpha.attributes.amt ?? "100000", part) * 100000), 0, 100000);
         if (tile) {
           const rawAlgn = tile.attributes.algn ?? "tl";
           const rawFlip = tile.attributes.flip ?? "none";

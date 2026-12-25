@@ -474,8 +474,6 @@ const imageFields = {
   vectorAssetId: Type.Optional(Id),
   frame: Frame,
   crop: ImageCrop,
-  /** The opacity of the picture, without its line. Opaque when left out. */
-  alpha: Type.Optional(percent(0, 100000)),
   /** 画像を切り抜く形。省略時は rect。線の形は使えない。 */
   geometryExtension: propertyExtension,
   /** 切り抜く形の調整値。省略時は形の既定値。 */

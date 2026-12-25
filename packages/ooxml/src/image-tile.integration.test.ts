@@ -1,7 +1,6 @@
 import {
   createEmptyDeck,
   createFrame,
-  createImage,
   createShape,
   createSlide,
   type Fill,
@@ -45,18 +44,4 @@ it.each(["none", "x", "y", "xy"] as const)("画像タイルの原本属性・透
   const again = importPptx(result.data);
   expect((again.deck.slides[0]!.elements[0] as ShapeElement).fill).toEqual(fill);
   expect(again.diagnostics).toEqual([]);
-});
-
-it("keeps the opacity of a picture, apart from its line", async () => {
-  const deck = createEmptyDeck();
-  deck.assets.push({ id: "image", kind: "image", mimeType: "image/png", uri: "asset:image", pixelWidth: 64, pixelHeight: 64 });
-  const picture = (id: string, alpha?: number) =>
-    createImage(id, "image", createFrame(0, 0, 3000000, 2000000), { ...(alpha !== undefined && { alpha }) });
-  deck.slides.push(createSlide("s", [picture("faint", 47000), picture("opaque")]));
-  const options = { resolveAsset: () => images.gradient! };
-  const xml = String((await exportPptxParts(deck, options)).data.get("ppt/slides/slide1.xml"));
-  expect(xml.match(/<a:alphaModFix[^>]*>/g)).toEqual(['<a:alphaModFix amt="47000"/>']);
-  const imported = importPptx((await exportPptx(deck, options)).data);
-  expect(imported.diagnostics).toEqual([]);
-  expect(imported.deck.slides[0]!.elements.map((element) => element.type === "image" && element.alpha)).toEqual([47000, undefined]);
 });
