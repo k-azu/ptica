@@ -115,6 +115,7 @@ export const checks: Record<string, BrowserCheck> = {
   "handles-check": { file: "tests/browser/editor/handles-check.ts", place: "A", servers: ["playground"] },
   "moving-check": { file: "tests/browser/editor/moving-check.ts", place: "A", servers: ["playground"] },
   "selecting-check": { file: "tests/browser/editor/selecting-check.ts", place: "A", servers: ["playground"] },
+  "placing-check": { file: "tests/browser/editor/placing-check.ts", place: "A", servers: ["playground"] },
   "marquee-check": {
     file: "tests/browser/editor/marquee-check.ts",
     place: "A",
