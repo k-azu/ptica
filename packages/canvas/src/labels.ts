@@ -42,7 +42,15 @@ function handleName(handle: TransformHandle, several = false): string {
 export function handleLabels(translate: (text: string) => string): HandleLabels {
   return {
     handle: (handle, several) => translate(handleName(handle, several)),
-    adjustment: (index, vertex) => translate(`${vertex ? "頂点・制御点" : "図形の調整"} ${index + 1}`),
+    adjustment: (index) => translate(`図形の調整 ${index + 1}`),
+    point(kind, number) {
+      const [name, title] = {
+        point: [`点 ${number}`, "ドラッグで動かす。Delete で消す"],
+        control: [`点 ${number} の曲がり具合`, "ドラッグで曲がり具合を変える。Delete でまっすぐにする"],
+        segment: [`点 ${number} の次の線`, "ドラッグで曲げる。押すと、そこに点を足す"],
+      }[kind] as [string, string];
+      return { name: translate(name), title: translate(title) };
+    },
     connectorAdjustment: (curved) =>
       translate(
         curved
@@ -88,6 +96,7 @@ export const DRAG_LABELS: DragLabels = {
   transform: "寸法・切り抜きの変更",
   adjust: "図形の形状変更",
   detour: "コネクタの迂回を追加",
+  bend: "線を曲げる",
   resizeTable: "表のサイズ変更",
 };
 

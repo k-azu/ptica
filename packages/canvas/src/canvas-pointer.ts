@@ -106,6 +106,8 @@ type PointerHost = Pick<
   | "startCustomInteraction"
   | "startCropping"
   | "croppingKey"
+  | "points"
+  | "choosePoint"
   | "startEditing"
   | "chooseImage"
   | "insertion"
@@ -121,6 +123,8 @@ type HandleDrag = {
   end?: "start" | "end";
   /** The press is on a part of the picture that the cropping cuts off. */
   cutOff?: boolean;
+  /** The line or curve of a freeform that the press is on, and where, in EMU on the slide. */
+  segment?: { readonly index: number; readonly at: Point };
 };
 /** A drag over a range of table cells. */
 type CellDrag = { readonly kind: "cells"; pointerId: number; tableId: string; x: number; y: number };
@@ -286,12 +290,15 @@ export class CanvasPointer {
       if (ids.length && ids.every((id) => locateElement(this._h.editor.drawingDeck(), id))) {
         e.preventDefault();
         this._h.slideElement.focus({ preventScroll: true });
+        const point = this._h.points.handle(handleId);
+        if (point) this._h.choosePoint(point);
         const drag: HandleDrag = {
           kind: "resize",
           pointerId: e.pointerId,
           ...(handle.hasAttribute("data-connector-route") ? { routePress: { x: e.clientX, y: e.clientY } } : {}),
           ...(handleId.kind === "line" ? { end: handleId.end } : {}),
           cutOff: handle.dataset.cutOff !== undefined,
+          ...(point?.kind === "segment" && { segment: { index: point.index, at: this._slidePoint(this._point(e)) } }),
           session: new DragSession({
             adjustments: this._h.options.adjustments,
             editor: this._h.editor,
@@ -309,6 +316,13 @@ export class CanvasPointer {
         if (handleId.kind === "table") this._h.select(ids);
         (drag.routePress ? handle : this._h.slideElement).setPointerCapture?.(e.pointerId);
       }
+      return;
+    }
+    if (mode.kind === "vertices") {
+      // Only its own ways end this mode, so that a press that misses a point does not.
+      e.preventDefault();
+      this._h.choosePoint(null);
+      this._h.slideElement.focus({ preventScroll: true });
       return;
     }
     const id = this._h.hit(e.target);
@@ -673,8 +687,10 @@ export class CanvasPointer {
         return;
       }
       if (this._h.slideElement.hasPointerCapture?.(e.pointerId)) this._h.slideElement.releasePointerCapture(e.pointerId);
-      // A press without a drag on what is cut off is one outside the image.
-      if (!this._commitDrag(drag, e) && drag.cutOff) this._h.exitMode("crop");
+      if (this._commitDrag(drag, e)) return;
+      // A press without a drag on what is cut off is one outside the image, and on the line of a freeform it adds a point.
+      if (drag.cutOff) this._h.exitMode("crop");
+      if (drag.segment) this._h.points.add(drag.segment.index, drag.segment.at);
       return;
     }
     if (gesture.kind === "cells") {
@@ -733,7 +749,8 @@ export class CanvasPointer {
    */
   readonly onMouseDown = (e: MouseEvent): void => {
     if (e.detail < 2 || e.detail % 2 || e.button !== 0 || this._h.editing) return;
-    if (this._h.model.mode.kind === "draw" || this._h.model.mode.kind === "place") return;
+    const { kind } = this._h.model.mode;
+    if (kind === "draw" || kind === "place" || kind === "vertices") return;
     const id = this._h.hit(e.target);
     if (!id) return;
     if (locateElement(this._h.editor.deck, id)?.element.type === "group") {

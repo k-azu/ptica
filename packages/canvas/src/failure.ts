@@ -29,6 +29,8 @@ export const REFUSALS = {
   "slide-deleted": "途中でスライドが削除されました。ほかのスライドで、もう一度試してください。",
   "no-slide-to-copy": "スライドを追加してから、もう一度試してください。",
   "document-changed": "途中で文書が変わりました。もう一度試してください。",
+  "no-point": "消す点を選んでから、もう一度試してください。",
+  "points-needed": "線には 2 つ、閉じた形には 3 つの点が要ります。",
   "bound-group": "図の項目は、1 つだけ足したり消したりできません。図の全体を選んでください。",
   "unsupported-link": "開けるのは、http、https、mailto のリンクだけです。リンク先を直してください。",
 } as const;

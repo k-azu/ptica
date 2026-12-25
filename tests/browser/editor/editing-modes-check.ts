@@ -1,8 +1,9 @@
 // How a person starts and ends each kind of editing on the slide, and what is selected afterwards.
-import { locateElement } from "@ptica/core/app-api";
+import { customGeometrySegments, locateElement } from "@ptica/core/app-api";
 import {
   createEmptyDeck,
   createFrame,
+  createFreeform,
   createGroup,
   createImage,
   createParagraph,
@@ -12,6 +13,7 @@ import {
   createTextRun,
   type ImageElement,
   points,
+  type ShapeElement,
   type SlideElement,
 } from "@ptica/extension-office/model";
 import type { Locator, Page } from "playwright";
@@ -135,6 +137,43 @@ test("the parts of a picture that are cut off show dimmed while it is cropped", 
   }
   await page.keyboard.press("Enter");
   expect((await colors()).outside).toEqual([255, 255, 255]);
+});
+
+test("the points of a freeform are edited from the bubble, and Enter, Escape or 完了 ends with the shape selected", async ({ page }) => {
+  const node = (x: number, y: number) => ({ x: points(x), y: points(y) });
+  await open(page, [createFreeform("curve", [node(200, 150), node(500, 150), node(500, 350), node(200, 350)], true)]);
+  const drawing = () => page.evaluate(() => window.playground.canvas.editor.drawingDeck().slides[0]!.elements[0] as ShapeElement);
+  const point = (name: string) => page.getByRole("button", { name, exact: true });
+  const ends = {
+    Enter: () => page.keyboard.press("Enter"),
+    Escape: () => page.keyboard.press("Escape"),
+    完了: () => bubble(page, "完了").click(),
+  };
+  for (const [end, finish] of Object.entries(ends)) {
+    await pressBeside(page);
+    await drawn(page, "curve").click();
+    const before = await drawing();
+    await bubble(page, "点を編集").click();
+    expect(await state(page), end).toEqual({ mode: "vertices", selection: ["curve"] });
+    // Bends the right side, puts a point on the top one away from its middle, moves it and takes another one away.
+    await drag(page, await center(point("点 2 の次の線")), 60, 0);
+    const [from, to] = [await center(point("点 1")), await center(point("点 2"))];
+    await page.mouse.click(from.x + (to.x - from.x) / 4, from.y);
+    await expect(point("点 5")).toBeVisible();
+    await drag(page, await center(point("点 2")), 0, -30);
+    await point("点 5").click();
+    await page.keyboard.press("Delete");
+    await expect(point("点 5")).toHaveCount(0);
+    const names = customGeometrySegments(await drawing()).map(({ curved }) => curved);
+    expect(names, end).toEqual([false, false, true, false]);
+    // A press beside the shape does not end it, so that one that misses a point does no harm.
+    await pressBeside(page);
+    expect((await state(page)).mode, end).toBe("vertices");
+    await finish();
+    expect(await state(page), end).toEqual({ mode: "select", selection: ["curve"] });
+    for (let step = 0; step < 4; step++) await page.keyboard.press("Control+z");
+    expect(await drawing(), `${end}, then undo`).toEqual(before);
+  }
 });
 
 test("a double click goes into a group, and Escape or a press beside the group goes back to it", async ({ page }) => {

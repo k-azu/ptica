@@ -16,6 +16,8 @@ export type {
   CanvasViewportInsets,
   ShapeAdjustments,
   ShapeHandle,
+  ShapePoints,
+  ShapeSegment,
   SlideCanvasOptions,
   ViewGuides,
 } from "./canvas-api.ts";

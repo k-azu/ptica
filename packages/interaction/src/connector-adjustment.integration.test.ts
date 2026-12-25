@@ -20,6 +20,7 @@ const dragLabels: DragLabels = {
   transform: "Transform",
   adjust: "Adjust the shape",
   detour: "Add a detour",
+  bend: "Bend",
   resizeTable: "Resize the table",
 };
 

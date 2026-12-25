@@ -118,10 +118,6 @@ const PLACES: Record<string, () => Element> = {
     ui!.canvas.startCropping("s2-image");
     return surface();
   },
-  "切り抜き、点の編集": () => {
-    ui!.canvas.startCropping("s2-image");
-    return surface();
-  },
   "文字のあるもの、編集中": editText,
   編集中: editText,
   見え方: surface,

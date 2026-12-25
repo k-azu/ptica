@@ -70,6 +70,7 @@ const MENUS = {
     ["image", "replace-image", "crop-image", "contain-image", "cover-image"],
     TABLE_SIZES,
     "edit-text",
+    "edit-points",
     "page-number-to-text",
     null,
     "copy-image",
@@ -85,6 +86,7 @@ const MENUS = {
   ],
   text: ["cut", "copy", "paste", "paste-plain", null, "select-all"],
   slide: ["paste", "select-all", null, "insert-text", "insert-image", "insert-table"],
+  points: ["remove-point", "straighten-point"],
 } as const satisfies Record<string, MenuList>;
 
 /** Left out of the menu, and not dimmed, while it cannot be used: few cells are merged. */
@@ -100,6 +102,7 @@ const KEYS: Partial<Record<Command, CanvasKeyName>> = {
   duplicate: "duplicate",
   delete: "delete",
   "clear-cells": "delete",
+  "remove-point": "delete",
   "select-all": "selectAll",
   group: "group",
   ungroup: "ungroup",
@@ -128,6 +131,9 @@ type MenuHost = Pick<
   | "chooseImage"
   | "startEditing"
   | "startCropping"
+  | "startVertexEditing"
+  | "points"
+  | "options"
   | "showFailure"
 >;
 
@@ -175,7 +181,10 @@ export class CanvasMenu {
   items(at?: { x: number; y: number }): (MenuItem | null)[] {
     const h = this.#h;
     const { ids } = h.model.elements;
-    const list: MenuList = MENUS[h.editing ? "text" : !ids.length ? "slide" : h.selectedTable() ? "cells" : "elements"];
+    const list: MenuList =
+      MENUS[
+        h.model.mode.kind === "vertices" ? "points" : h.editing ? "text" : !ids.length ? "slide" : h.selectedTable() ? "cells" : "elements"
+      ];
     const commands = this.#commands(at);
     const items = list.flatMap((entry): (MenuItem | null)[] => {
       if (typeof entry === "string") {
@@ -336,7 +345,25 @@ export class CanvasMenu {
       return {
         "page-number-to-text": this.#edit(() => [{ type: "setElementProps", elementId: shape.id, props: { pageNumber: null } }]),
       };
-    return shape.text ? { "edit-text": () => ({ run: () => this.#h.startEditing(shape.id) }) } : {};
+    const h = this.#h;
+    const { points } = h;
+    if (h.model.mode.kind === "vertices") {
+      const refusal = points.removeRefusal();
+      return {
+        "remove-point": () => ({ run: () => points.remove(), reason: refusal && REFUSALS[refusal] }),
+        "straighten-point": () => ({
+          run: () => points.straighten(),
+          reason: !points.curves().length && "曲がった線か、その端の点を選んでください",
+        }),
+      };
+    }
+    // The document keeps the outline of a freeform as the data of an extension.
+    const drawn = locateElement(h.editor.drawingDeck(), shape.id)?.element;
+    const freeform = drawn?.type === "shape" && h.options.adjustments?.handles(drawn).some(({ kind }) => kind === "vertex");
+    return {
+      ...(shape.text && { "edit-text": () => ({ run: () => h.startEditing(shape.id) }) }),
+      ...(freeform && { "edit-points": () => ({ run: () => h.startVertexEditing(shape.id) }) }),
+    };
   }
 
   #table(table: TableElement): Definitions {

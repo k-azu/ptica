@@ -25,6 +25,7 @@ import {
   isCurvedConnector,
   isRoutedConnector,
   normalizeAngle,
+  parentPointToFrame,
   parentVectorToFrame,
   type ResizeDirection,
   resizeFrame,
@@ -59,6 +60,8 @@ export interface DragLabels {
   readonly adjust: string;
   /** Adding a detour at an end segment of a bent connector. */
   readonly detour: string;
+  /** Bending a line or a curve of a freeform. */
+  readonly bend: string;
   /** Resizing a table from a handle on its top edge, which also moves that edge. */
   readonly resizeTable: string;
 }
@@ -202,7 +205,9 @@ export class DragSession {
       ...(mergeKey !== undefined && { mergeKey }),
       label:
         handle?.kind === "segment"
-          ? labels.detour
+          ? element.type === "shape" && element.customGeometry
+            ? labels.bend
+            : labels.detour
           : handle?.kind === "adjust"
             ? labels.adjust
             : handle
@@ -351,13 +356,19 @@ export class DragSession {
       return { operations: moveLineEnd(this.#deck, el.id, handle.end, { x: from.x + moved.x, y: from.y + moved.y }, tolerance) };
     }
     const { x: dx, y: dy } = parentVectorToFrame(el.frame, delta);
+    if (handle.kind === "segment" && el.customGeometry) {
+      if (!adjustments?.points) throw new OperationError("invalid-drag", "The segment of the freeform does not exist.");
+      const { start } = this.#options;
+      const place = elementParentSpace(this.#deck, el.id).fromSlide({ x: start.x * scale, y: start.y * scale });
+      return { operations: adjustments.points.bend(el, handle.index, { x: dx, y: dy }, parentPointToFrame(el.frame, place)) };
+    }
     if (handle.kind === "segment") {
       const a = connectorLocalPoints(el)[handle.index];
       if (!a) throw new OperationError("invalid-drag", "The connector segment does not exist.");
       return { operations: insertConnectorSegmentDetour(el, handle.index, { x: a.x + dx, y: a.y + dy }) };
     }
     const { index } = handle;
-    const h = adjustments?.handles(el)[index];
+    const h = adjustments?.handles(el).find((h) => h.index === index);
     if (!h || !adjustments) throw new OperationError("invalid-drag", "The shape adjustment handle does not exist.");
     const axis = h.controls[0]?.axis;
     const bent = isRoutedConnector(el) && !isCurvedConnector(el);
@@ -377,7 +388,7 @@ export class DragSession {
           index,
           position,
           SNAP_DISTANCE * scale,
-          adjustments.handles(shape)[index],
+          adjustments.handles(shape).find((h) => h.index === index),
           this.#grid(keys),
         )
       : { point: position, guides: [] };

@@ -24,6 +24,7 @@ const labels: DragLabels = {
   transform: "Transform",
   adjust: "Adjust",
   detour: "Detour",
+  bend: "Bend",
   resizeTable: "Resize the table",
 };
 const SCALE = 1000;

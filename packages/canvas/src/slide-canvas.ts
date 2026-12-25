@@ -54,7 +54,7 @@ import {
   wholeTableRange,
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
-import { fitHandles, HANDLE_UNIT, type HandleLabels, tableSelectionRange } from "@ptica/interaction";
+import { fitHandles, HANDLE_UNIT, type HandleLabels, parseHandle, tableSelectionRange } from "@ptica/interaction";
 import { createSlideView, measureTextBody, type RenderLabels, type SlideView } from "@ptica/renderer/adapter";
 import {
   drawnCellAt,
@@ -109,6 +109,7 @@ import { CellHighlight, overlayNodes, PointedOutline, showOverlay } from "./canv
 import { CanvasPan } from "./canvas-pan.ts";
 import { CanvasPaste } from "./canvas-paste.ts";
 import { CanvasPointer } from "./canvas-pointer.ts";
+import { CanvasPoints } from "./canvas-points.ts";
 import { CanvasPreview } from "./canvas-preview.ts";
 import { CanvasScroll } from "./canvas-scroll.ts";
 import * as canvasState from "./canvas-state.ts";
@@ -205,6 +206,8 @@ function readState(view: StateView): CanvasState {
     };
   else if (current.kind === "select" || current.kind === "draw") mode = { kind: current.kind };
   else if (current.kind === "place") mode = { kind: "place", tool: current.tool };
+  else if (current.kind === "vertices")
+    mode = { kind: "vertices", elementId: current.elementId, ...(current.point && { point: { ...current.point } }) };
   else mode = { kind: current.kind, elementId: current.elementId };
   return freezeSnapshot({
     slideId: model.slideId,
@@ -232,6 +235,7 @@ export class SlideCanvas {
   private readonly _menu: CanvasMenu;
   private readonly _imageInsertion: CanvasImages;
   private readonly _insertion: CanvasInsertion;
+  private readonly _points: CanvasPoints;
   private readonly _pointer: CanvasPointer;
   private readonly _keys: CanvasKeys;
 
@@ -536,6 +540,9 @@ export class SlideCanvas {
       get insertion() {
         return canvas._insertion;
       },
+      get points() {
+        return canvas._points;
+      },
       get croppingKey() {
         return canvas._cropping?.mergeKey;
       },
@@ -573,6 +580,8 @@ export class SlideCanvas {
       focus: () => this.focus(),
       startEditing: (id, startOptions) => this.startEditing(id, startOptions),
       startCropping: (id) => this.startCropping(id),
+      startVertexEditing: (id) => this.startVertexEditing(id),
+      choosePoint: (point) => this._update((model) => canvasState.choosePoint(model, point)),
       startCustomInteraction: (id) => this.startCustomInteraction(id),
       setFormatBrush: (brush) => this.setFormatBrush(brush),
       copyFormat: () => this.copyFormat(),
@@ -598,6 +607,7 @@ export class SlideCanvas {
     this._paste = new CanvasPaste(host);
     this._menu = new CanvasMenu(host);
     this._insertion = new CanvasInsertion(host);
+    this._points = new CanvasPoints(host);
     this._imageInsertion = new CanvasImages(host);
     // The pointer holds the gesture in progress. It changes the selection only through select and selectCells.
     this._pointer = new CanvasPointer(host);
@@ -915,6 +925,12 @@ export class SlideCanvas {
       this._openObjectMenu(at);
       return;
     }
+    if (this._model.mode.kind === "vertices") {
+      const handle = target.closest<HTMLElement>("[data-handle]")?.dataset.handle;
+      this._update((model) => canvasState.choosePoint(model, this._points.handle(handle ? parseHandle(handle) : undefined) ?? null));
+      this._afterCommit(() => this._openObjectMenu(at));
+      return;
+    }
     const id = this._hit(target);
     this._batch(() => {
       this._stopEditing();
@@ -1003,7 +1019,8 @@ export class SlideCanvas {
       const operations = run();
       if (!operations.length) return;
       const currentSlide = this._model.slideId;
-      const result = this.editor.transact({ operations, label, origin: "user", ...(mergeKey ? { mergeKey } : {}) });
+      const key = this._cropping ? this._cropping.keyFor(this.editor.deck, operations, mergeKey) : mergeKey;
+      const result = this.editor.transact({ operations, label, origin: "user", ...(key ? { mergeKey: key } : {}) });
       if (!result.ok) {
         this.showFailure(editFailed(label), transactionError(result.errors));
         return;
@@ -1438,7 +1455,7 @@ export class SlideCanvas {
   private _showing(change: () => void): void {
     this._batch(() => {
       const before = this.editor.deck;
-      change();
+      this._points.keep(change);
       this.showChange(before);
     });
   }
@@ -2178,7 +2195,7 @@ export class SlideCanvas {
     if (mode.kind === "draw") return this._drawing?.guidance ?? "";
     if (mode.kind === "place") return this._insertion.guidance;
     if (mode.kind === "crop") return "切り抜き：画像か枠のハンドルを動かす　Enter で決める　Esc で元に戻す";
-    if (mode.kind === "vertices") return "点を編集：点を動かす　Esc で終わる";
+    if (mode.kind === "vertices") return "点を編集：点を動かす　線を押して点を足す　線を動かして曲げる　Enter で終わる";
     if (mode.kind === "custom") return "グラフを操作中：Esc で編集に戻る";
     if (this._pointer.reconnecting) return "つなぎ直す：つなぐ図形の上で離す　Esc でやめる";
     if (brush) return `${COMMAND_NAMES["copy-format"]}：貼り付ける${brush === "once" ? "ものを押す" : "ものを続けて押す"}　Esc でやめる`;

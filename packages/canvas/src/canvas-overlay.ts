@@ -74,8 +74,13 @@ function selectionMarks({ doc, deck: document, selection, scale, zoom, mode, lab
     if (mode.kind === "draw" || (mode.kind === "custom" && mode.elementId === single.id) || !hasHandles(single)) return frame;
     // Crop handles while it is cropped, vertex handles while its vertices are edited.
     const handles = (mode.kind === "crop" || mode.kind === "vertices") && mode.elementId === single.id ? mode.kind : "normal";
+    const chosen = mode.kind === "vertices" ? mode.point : null;
     const picture = handles === "crop" && single.type === "image" ? [croppedPicture(doc, single, scale, input.pictureUrl(single))] : [];
-    return [...picture, ...frame, createHandles(doc, single, { scale, zoom, mode: handles, adjustments: input.adjustments, labels })];
+    return [
+      ...picture,
+      ...frame,
+      createHandles(doc, single, { scale, zoom, mode: handles, chosen, adjustments: input.adjustments, labels }),
+    ];
   }
   // Several elements transform as one: a thin line around each, and one frame with the handles around all.
   const parts = elements.map((element) => {

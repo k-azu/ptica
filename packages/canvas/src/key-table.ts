@@ -137,6 +137,7 @@ export const placingKeys = new KeyTable({
 
 /** The keys while a person crops an image or edits the points of a freeform. */
 export const shapingKeys = new KeyTable({
+  addPoint: [{ key: " " }],
   finish: [{ key: "Enter" }],
   cancel: [plain("Escape")],
 });

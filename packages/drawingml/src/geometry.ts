@@ -77,6 +77,23 @@ export function routePath(corners: readonly { x: number; y: number }[], curved: 
   return parts.join(" ");
 }
 
+/**
+ * Where an arc ends that starts at a point. OOXML gives the angles from the center of the ellipse, and SVG the end on the
+ * ellipse.
+ */
+export function arcEnd(start: { x: number; y: number }, rx: number, ry: number, angle: number, sweep: number): { x: number; y: number } {
+  const [a, b] = [Math.abs(rx), Math.abs(ry)];
+  const polar = (degrees: number) => {
+    const c = Math.cos(degrees * RAD),
+      s = Math.sin(degrees * RAD),
+      den = Math.hypot(b * c, a * s);
+    return den ? { x: (a * b * c) / den, y: (a * b * s) / den } : { x: 0, y: 0 };
+  };
+  const from = polar(angle),
+    to = polar(angle + sweep);
+  return { x: start.x - from.x + to.x, y: start.y - from.y + to.y };
+}
+
 /** DrawingML のガイド式とパスを評価する。寸法は呼出側の座標単位のまま返す。 */
 export function presetOutline(
   name: PresetGeometry,
@@ -141,27 +158,13 @@ export function geometryOutline(
           y = startY;
           break;
         case "arcTo": {
-          const [rx0 = 0, ry0 = 0, angle = 0, sweep0 = 0] = v;
-          const rx = Math.abs(rx0),
-            ry = Math.abs(ry0),
-            sweep = Math.max(-FULL, Math.min(FULL, sweep0));
-          // OOXML は楕円の中心からの角度、SVG は楕円上の終点を指定する。
-          const polar = (a: number) => {
-            const c = Math.cos(a * RAD),
-              s = Math.sin(a * RAD),
-              den = Math.hypot(ry * c, rx * s);
-            return den ? ([(rx * ry * c) / den, (rx * ry * s) / den] as const) : ([0, 0] as const);
-          };
-          const start = polar(angle),
-            cx = x - start[0],
-            cy = y - start[1];
+          const [rx = 0, ry = 0, angle = 0, sweep0 = 0] = v;
+          const sweep = Math.max(-FULL, Math.min(FULL, sweep0));
           const count = Math.max(1, Math.ceil(Math.abs(sweep) / (FULL / 2)));
-          for (let i = 1; i <= count; i++) {
-            const end = polar(angle + (sweep * i) / count);
-            x = cx + end[0];
-            y = cy + end[1];
+          for (let i = 0; i < count; i++) {
+            ({ x, y } = arcEnd({ x, y }, rx, ry, angle + (sweep * i) / count, sweep / count));
             if (rx === 0 || ry === 0) d.push(`L ${point(x, y)}`);
-            else d.push(`A ${num(rx * sx)} ${num(ry * sy)} 0 0 ${sweep >= 0 ? 1 : 0} ${point(x, y)}`);
+            else d.push(`A ${num(Math.abs(rx) * sx)} ${num(Math.abs(ry) * sy)} 0 0 ${sweep >= 0 ? 1 : 0} ${point(x, y)}`);
           }
           break;
         }

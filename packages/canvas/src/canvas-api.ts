@@ -34,12 +34,40 @@ export interface ShapeHandle {
   x: number;
   y: number;
   controls: readonly { axis: "x" | "y" | "radius" | "angle" }[];
+  /** For a control point of a freeform, the handles of the points whose curve it bends. */
+  anchors?: readonly number[];
 }
 
 /** Places the adjustment handles of shapes and turns a moved handle into operations. Points are in EMU within the shape. */
 export interface ShapeAdjustments {
   handles(shape: ShapeElement): readonly ShapeHandle[];
   move(shape: ShapeElement, index: number, point: { x: number; y: number }): Operation[];
+  /** Adds, bends and removes the points of a freeform. Without it, a person can only move them. */
+  readonly points?: ShapePoints;
+}
+
+/** A line or a curve between two points of a freeform. d, x and y are in EMU within the shape. */
+export interface ShapeSegment {
+  index: number;
+  /** Its outline as an SVG path. */
+  d: string;
+  /** Its middle. */
+  x: number;
+  y: number;
+  curved: boolean;
+  /** The handles of the points at its ends, and of its control points. */
+  ends: readonly number[];
+  controls: readonly number[];
+}
+
+/** Edits the points of a freeform. Without a place, an edit of a segment is about its middle. */
+export interface ShapePoints {
+  segments(shape: ShapeElement): readonly ShapeSegment[];
+  add(shape: ShapeElement, segment: number, place?: { x: number; y: number }): { operations: Operation[]; handle: number };
+  bend(shape: ShapeElement, segment: number, by: { x: number; y: number }, place?: { x: number; y: number }): Operation[];
+  straighten(shape: ShapeElement, segment: number): Operation[];
+  /** undefined when the freeform needs the point. */
+  remove(shape: ShapeElement, handle: number): Operation[] | undefined;
 }
 
 /** A range of cells in a table, from the anchor cell to the focus cell. */
@@ -74,7 +102,13 @@ export type CanvasMode =
       /** Text is being composed with an input method. */
       readonly composing: boolean;
     }
-  | { readonly kind: "crop" | "vertices" | "custom"; readonly elementId: string }
+  | { readonly kind: "crop" | "custom"; readonly elementId: string }
+  | {
+      readonly kind: "vertices";
+      readonly elementId: string;
+      /** The point that the person works on, by its handle, or the line or curve between two points. */
+      readonly point?: { readonly kind: "adjust" | "segment"; readonly index: number };
+    }
   | { readonly kind: "draw" }
   /** tool is the kind of the thing that SlideCanvas.place got, "image", or the id of the extension of a custom element. */
   | { readonly kind: "place"; readonly tool: string };
