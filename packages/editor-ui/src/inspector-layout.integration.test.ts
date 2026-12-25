@@ -1,50 +1,63 @@
-import { extendFontCatalog, standardFontCatalog } from "@ptica/core/engine";
 // @vitest-environment happy-dom
+import { extendFontCatalog, standardFontCatalog } from "@ptica/core/engine";
 import {
   createEmptyDeck,
   createFrame,
+  createGroup,
+  createLine,
   createParagraph,
   createShape,
   createSlide,
+  createTable,
   createTextBody,
   createTextBox,
   createTextRun,
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { afterEach, expect, it, vi } from "vitest";
+import { nextFrame as frame, openPopover, press, setField } from "../../../tests/fixtures/panel.ts";
 import { StandardEditor } from "./standard-editor.ts";
+import type { ViewStorage } from "./view-storage.ts";
 
 let ui: StandardEditor;
 afterEach(() => {
   ui?.dispose();
   document.body.replaceChildren();
 });
-function setup() {
+const text = (value: string) => createTextBody([createParagraph([createTextRun(value)])]);
+function setup(options: Partial<ConstructorParameters<typeof StandardEditor>[1]> = {}) {
   const deck = createEmptyDeck();
   deck.slides = [
     createSlide("s", [
-      createTextBox("a", createFrame(0, 0, 3000000, 600000), createTextBody([createParagraph([createTextRun("本文")])])),
-      createTextBox("b", createFrame(0, 1000000, 3000000, 600000), createTextBody([createParagraph([createTextRun("別")])])),
+      createTextBox("a", createFrame(0, 0, 3000000, 600000), text("本文")),
+      createTextBox("b", createFrame(0, 1000000, 3000000, 600000), text("別")),
       createShape("rect", "roundRect", createFrame(0, 2000000, 1000000, 1000000)),
-      createShape("line", "line", createFrame(2000000, 2000000, 1000000, 0)),
+      createLine("line", { x: 2000000, y: 2000000 }, { x: 3000000, y: 2000000 }),
+      createTable("table", createFrame(3500000, 0, 3000000, 1000000), 2, 2),
+      createGroup("group", [
+        createShape("c1", "rect", createFrame(4000000, 3000000, 500000, 500000)),
+        createShape("c2", "ellipse", createFrame(5000000, 3000000, 500000, 500000)),
+      ]),
     ]),
   ];
   const root = document.createElement("div");
   document.body.append(root);
-  ui = new StandardEditor(root, { deck });
+  ui = new StandardEditor(root, { deck, ...options });
   return root.querySelector<HTMLElement>(".pg-properties")!;
 }
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const element = (id: string) => ui.canvas.editor.deck.slides[0]!.elements.find((el) => el.id === id) as ShapeElement;
-/** その欄が閉じた詳細の中にあれば、詳細の名前を返す。 */
-const detailsOf = (panel: HTMLElement, label: string) =>
-  panel.querySelector(`[aria-label="${label}"]`)?.closest<HTMLElement>("details")?.dataset.details ?? null;
-/** タブごとの節の見出し（詳細の中の見出しは除く）。 */
-const headings = (panel: HTMLElement, tab: string) =>
-  [...panel.querySelectorAll(`[data-inspector-tab="${tab}"] .pg-fields > h3`)]
-    .filter((h) => !h.closest("details"))
-    .map((h) => h.firstChild?.textContent);
-const tabs = (panel: HTMLElement) => [...panel.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
+const sections = (panel: HTMLElement) => [...panel.querySelectorAll<HTMLElement>(".pg-section")];
+const isOpen = (section: HTMLElement) => section.querySelector(".pg-section-head")!.getAttribute("aria-expanded") === "true";
+/** The sections in their order, those that are open with a star. */
+const outline = (panel: HTMLElement) =>
+  sections(panel)
+    .map((node) => `${isOpen(node) ? "*" : ""}${node.dataset.section}`)
+    .join(" ");
+const section = (panel: HTMLElement, id: string) => panel.querySelector<HTMLElement>(`[data-section="${id}"]`)!;
+const head = (panel: HTMLElement, id: string) => section(panel, id).querySelector<HTMLButtonElement>(".pg-section-head")!;
+const shownValue = (panel: HTMLElement, id: string) => section(panel, id).querySelector(".pg-section-value")?.textContent;
+const foldOf = (panel: HTMLElement, label: string) =>
+  panel.querySelector(`[aria-label="${label}"]`)!.closest<HTMLElement>("details")?.dataset.details;
 /**
  * Press the summary as a browser does. happy-dom opens or closes the details while the click bubbles. A browser does it
  * after the click, and after the microtasks that its listeners queued.
@@ -57,59 +70,151 @@ async function toggle(details: HTMLDetailsElement) {
   details.open = !before;
 }
 
-it("文字を持つ図形は、普段の項目を見せ、細かい設定を節ごとの詳細に入れる", () => {
+it("has the sections of what is selected in one column, the most used first and open, and 配置 and 代替テキスト last", async () => {
   const panel = setup();
+  const shown = (ids: string[]) => {
+    ui.canvas.select(ids);
+    return outline(panel);
+  };
+  expect(shown(["a"])).toBe("*text *paragraph text-box fill line arrange description");
+  expect(shown(["rect"])).toBe("*fill *line shape arrange description");
+  ui.canvas.execute([{ type: "setElementProps", elementId: "rect", props: { text: text("文字") } }]);
+  expect(shown(["rect"])).toBe("*fill *line shape *text paragraph text-box arrange description");
+  expect(shown(["line"])).toBe("*line *line-ends *arrange description");
+  expect(shown(["table"])).toBe("*table *cell *borders text paragraph rows-and-columns arrange description");
+  expect(shown(["group"])).toBe("*children *arrange description");
+  expect(shown(["a", "b"])).toBe("*fill *line *text paragraph text-box *arrange");
+  expect(shown([])).toBe("*layout *background *visibility");
+  ui.showScope("document");
+  expect(outline(panel)).toBe("*theme-colors *theme-fonts *page-numbering *header-footer *masters");
   ui.canvas.select(["a"]);
-  for (const label of ["日本語フォント", "欧文フォント", "文字の大きさ(pt)", "文字の色", "太字", "下線", "横揃え", "行間", "箇条書き"])
-    expect(detailsOf(panel, label), label).toBeNull();
-  expect(detailsOf(panel, "文字の方向")).toBeNull();
-  expect(detailsOf(panel, "大文字・小型大文字")).toBe("文字の詳細");
-  expect(detailsOf(panel, "上付き・下付き")).toBe("文字の詳細");
-  expect(detailsOf(panel, "リンク(URL)")).toBe("文字の詳細");
-  expect(detailsOf(panel, "段落前の間隔")).toBe("段落の間隔・インデント・タブ");
-  expect(detailsOf(panel, "本文位置 (pt)")).toBe("段落の間隔・インデント・タブ");
-  expect(detailsOf(panel, "既定のタブ間隔 (pt)")).toBe("段落の間隔・インデント・タブ");
-  expect(detailsOf(panel, "上余白(pt)")).toBe("余白");
-  // 線のないテキストボックスでは、線の節は見出しと追加のボタンだけにする。
-  expect(detailsOf(panel, "線種")).toBeNull();
-  expect(panel.querySelector('[aria-label="線を追加"]')).not.toBeNull();
-  expect(detailsOf(panel, "テキストの自動調整")).toBeNull();
-  // 書式は種類ごとのタブに分け、1つのタブを短くする。
-  expect(tabs(panel)).toEqual(["スタイル", "テキスト", "配置"]);
-  expect(headings(panel, "style")).toEqual(["塗り", "線"]);
-  expect(headings(panel, "text")).toEqual(["文字", "箇条書き", "テキストボックス"]);
-  expect(headings(panel, "arrange")).toEqual(["整列", "位置と大きさ", "重なりとグループ", "名前と代替テキスト"]);
-  expect(panel.querySelectorAll("details:not([open])").length).toBeGreaterThan(0);
+  ui.canvas.startEditing("a");
+  await vi.waitFor(() => expect(panel.querySelector('.pg-scope-bar [aria-current="page"]')!.textContent).toBe("文字"));
+  expect(outline(panel)).toBe("*text *paragraph text-box fill line arrange description");
 });
 
-it("箇条書きの種類はアイコンで選び、階層の変更も同じ節で行う", async () => {
+it("says beside each closed title the value that its fields show", async () => {
+  const panel = setup();
+  ui.canvas.select(["rect"]);
+  await setField(panel.querySelector<HTMLInputElement>('[aria-label="角の丸み"]')!, "20");
+  expect(["fill", "line", "shape", "arrange", "description"].map((id) => shownValue(panel, id))).toEqual([
+    "アクセント 1",
+    "なし",
+    "角の丸み 20 %",
+    "2.8 × 2.8 cm",
+    "未入力",
+  ]);
+  await setField(panel.querySelector<HTMLTextAreaElement>('[aria-label="代替テキスト"]')!, "四角");
+  await setField(panel.querySelector<HTMLInputElement>('[aria-label="横幅(cm)"]')!, "5");
+  expect([shownValue(panel, "description"), shownValue(panel, "arrange")]).toEqual(["四角", "5.0 × 2.8 cm"]);
+  ui.canvas.select(["group"]);
+  expect(head(panel, "children").textContent).toBe("中身 2");
+  section(panel, "children").querySelector<HTMLButtonElement>("li button")!.click();
+  expect(ui.canvas.state.selection).toEqual(["c1"]);
+  // The path leads back through the group.
+  expect([...panel.querySelectorAll(".pg-scope")].map((node) => node.textContent)).toEqual(["文書", "スライド1", "グループ", "図形"]);
+  panel.querySelectorAll<HTMLButtonElement>(".pg-scope")[2]!.click();
+  expect(ui.canvas.state.selection).toEqual(["group"]);
+});
+
+it("has only the sections that apply to every selected element", () => {
+  const panel = setup();
+  const shown = (ids: string[]) => {
+    ui.canvas.select(ids);
+    return outline(panel);
+  };
+  expect(shown(["a", "line"])).toBe("*line *arrange");
+  expect(shown(["a", "rect"])).toBe("*fill *line *arrange");
+  expect(shown(["a", "group"])).toBe("*arrange");
+  expect(shown(["a", "table"])).toBe("*text paragraph text-box *arrange");
+});
+
+it("has the direction of the text of several elements beside the title of 枠と文字, and changes it for all of them", async () => {
   const panel = setup();
   ui.canvas.select(["a"]);
-  const bullets = [...panel.querySelectorAll<HTMLElement>(".pg-fields")].find((s) => s.querySelector("h3")?.textContent === "箇条書き")!;
-  bullets.querySelector<HTMLButtonElement>('[role="radio"][aria-label="番号の箇条書き"]')!.click();
+  const direction = () => panel.querySelector<HTMLSelectElement>('[aria-label="文字の向き"]')!;
+  await setField(direction(), "eaVert");
+  ui.canvas.select(["a", "b"]);
+  expect(shownValue(panel, "text-box")).toBe("混在");
+  await setField(direction(), "vert270");
+  expect(shownValue(panel, "text-box")).toBe("左へ90°");
+  const elements = ui.canvas.editor.deck.slides[0]!.elements.filter(({ id }) => id === "a" || id === "b");
+  expect(elements.map((element) => element.type === "shape" && element.text!.vertical)).toEqual(["vert270", "vert270"]);
+});
+
+it("remembers for each kind which sections the person left open", () => {
+  const kept = new Map<string, string>();
+  const viewStorage: ViewStorage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value) };
+  const panel = setup({ viewStorage });
+  ui.canvas.select(["a"]);
+  head(panel, "arrange").click();
+  head(panel, "paragraph").click();
+  const chosen = "*text paragraph text-box fill line *arrange description";
+  expect(outline(panel)).toBe(chosen);
+  ui.canvas.select(["b"]);
+  expect(outline(panel)).toBe(chosen);
+  ui.canvas.select(["rect"]);
+  expect(outline(panel)).toBe("*fill *line shape arrange description");
+  ui.dispose();
+  // The next editor starts with what the person chose.
+  const next = setup({ viewStorage });
+  ui.canvas.select(["a"]);
+  expect(outline(next)).toBe(chosen);
+});
+
+it("keeps a section as the person left it where the page can store nothing", async () => {
+  const fails = () => {
+    throw new Error("No storage in this page");
+  };
+  const panel = setup({ viewStorage: { getItem: fails, setItem: fails } });
+  ui.canvas.select(["rect"]);
+  head(panel, "arrange").click();
+  await setField(panel.querySelector<HTMLInputElement>('[aria-label="横幅(cm)"]')!, "5");
+  expect(isOpen(section(panel, "arrange"))).toBe(true);
+});
+
+it("opens a section on request until something else is selected, and gives its first field the focus", () => {
+  const panel = setup();
+  ui.canvas.select(["rect"]);
+  ui.showSection("arrange");
+  expect(isOpen(section(panel, "arrange"))).toBe(true);
+  expect(section(panel, "arrange").contains(document.activeElement)).toBe(true);
+  ui.canvas.select(["a"]);
+  ui.canvas.select(["rect"]);
+  expect(isOpen(section(panel, "arrange"))).toBe(false);
+});
+
+it("has the settings that few need in folds, and none that nothing on the screen shows", () => {
+  const panel = setup();
+  ui.canvas.select(["a"]);
+  for (const label of ["文字の大きさ(pt)", "文字の色", "太字", "下線", "横揃え", "縦揃え", "行間", "段落前の間隔", "箇条書き"])
+    expect(foldOf(panel, label), label).toBeUndefined();
+  for (const label of ["下線の種類", "上付き・下付き", "大文字", "文字の間隔(pt)", "リンク(URL)", "日本語と欧文を分ける"])
+    expect(foldOf(panel, label), label).toBe("文字の詳細");
+  expect(foldOf(panel, "2行目からの位置(cm)")).toBe("字下げと Tab");
+  for (const label of ["名前", "行間の削減(%)", "グループ化"]) expect(panel.querySelector(`[aria-label="${label}"]`), label).toBeNull();
+  ui.canvas.select(["rect"]);
+  // A closed outline draws no arrows.
+  expect(section(panel, "line-ends")).toBeNull();
+});
+
+it("chooses the kind of a bullet by its icon, and its level beside it", async () => {
+  const panel = setup();
+  ui.canvas.select(["a"]);
+  section(panel, "paragraph").querySelector<HTMLButtonElement>('[role="radio"][aria-label="番号"]')!.click();
   await frame();
   expect(element("a").text!.paragraphs[0]!.bullet.kind).toBe("number");
-  const next = panel.querySelector<HTMLElement>('[aria-label="番号形式"]')!;
-  expect(next.closest("details")).toBeNull();
-  const indent = [...panel.querySelectorAll<HTMLElement>(".pg-fields")]
-    .find((s) => s.querySelector("h3")?.textContent === "箇条書き")!
-    .querySelector<HTMLButtonElement>('[aria-label="箇条書きの階層を下げる"]')!;
-  indent.click();
+  section(panel, "paragraph").querySelector<HTMLButtonElement>('[aria-label="段を下げる"]')!.click();
   await frame();
   expect(element("a").text!.paragraphs[0]!.level).toBe(1);
 });
 
-it("下線のトグルは一重にし、二重の下線は詳細で選べる", async () => {
+it("turns on a single underline by the letter, and a double one in the fold", async () => {
   const panel = setup();
   ui.canvas.select(["a"]);
-  const toggle = panel.querySelector<HTMLInputElement>('[aria-label="下線"]')!;
-  toggle.checked = true;
-  toggle.dispatchEvent(new Event("change", { bubbles: true }));
-  await frame();
+  await setField(panel.querySelector<HTMLInputElement>('[aria-label="下線"]')!, true);
   expect(element("a").text!.paragraphs[0]!.inlines[0]).toMatchObject({ style: { underline: "single" } });
-  const kind = panel.querySelector<HTMLSelectElement>('[aria-label="下線の種類"]')!;
-  kind.value = "double";
-  kind.dispatchEvent(new Event("change", { bubbles: true }));
+  panel.querySelector<HTMLElement>('[aria-label="下線の種類"] [aria-label="二重"]')!.click();
   await frame();
   expect(element("a").text!.paragraphs[0]!.inlines[0]).toMatchObject({ style: { underline: "double" } });
   expect(panel.querySelector<HTMLInputElement>('[aria-label="下線"]')!.checked).toBe(true);
@@ -123,7 +228,7 @@ it("keeps the details that the user opened open when another element is selected
   expect(open("文字の詳細").open).toBe(true);
   ui.canvas.select(["b"]);
   expect(open("文字の詳細").open).toBe(true);
-  expect(open("余白").open).toBe(false);
+  expect(open("字下げと Tab").open).toBe(false);
   await toggle(open("文字の詳細"));
   ui.canvas.select(["a"]);
   expect(open("文字の詳細").open).toBe(false);
@@ -146,24 +251,13 @@ it("keeps the details that the user opened or closed when a field change redraws
   await bold();
   expect(details("文字の詳細")).not.toBe(opened);
   expect(details("文字の詳細").open).toBe(true);
-  expect(details("余白").open).toBe(false);
+  expect(details("字下げと Tab").open).toBe(false);
   await toggle(details("文字の詳細"));
   await bold();
   expect(details("文字の詳細").open).toBe(false);
 });
 
-it("線の図形では線種と矢印を常に見せ、図形の形状の数値は詳細に入れる", () => {
-  const panel = setup();
-  ui.canvas.select(["line"]);
-  expect(detailsOf(panel, "線種")).toBeNull();
-  expect(panel.querySelector('[aria-label="終点の矢印"]')!.closest("details")).toBeNull();
-  ui.canvas.select(["rect"]);
-  expect(detailsOf(panel, "角丸半径(短辺の%)")).toBe("数値で調整");
-  expect(tabs(panel)).toEqual(["スタイル", "配置"]);
-  expect(headings(panel, "style")).toEqual(["塗り", "線", "形状"]);
-});
-
-it("複数エディタのテーマ・本文・箇条書きで候補の制限を保ち、一覧の差し替えも混ぜない", async () => {
+it("offers in each editor the fonts of its own host, also after one of them gets others", async () => {
   const create = (family: string) => {
     const deck = createEmptyDeck();
     deck.theme.fonts = { major: { latin: family, eastAsian: family }, minor: { latin: family, eastAsian: family } };
@@ -208,17 +302,19 @@ it("複数エディタのテーマ・本文・箇条書きで候補の制限を�
     expect(fields(first.root)).toHaveLength(4);
     first.editor.canvas.select(["t"]);
     second.editor.canvas.select(["t"]);
-    first.editor.showInspectorTab("text");
-    second.editor.showInspectorTab("text");
-    await expectChoices(first.root, ["Arial"]);
-    await expectChoices(second.root, ["Courier New"]);
-    expect(first.root.querySelector('[aria-label="記号・番号の指定フォント"]')).not.toBeNull();
-    // 端末から取得したフォントは、ホストが一覧に足して片方のエディタにだけ渡す。
+    const theme = ["+major", "+minor"];
+    await expectChoices(first.root, [...theme, "Arial"]);
+    await expectChoices(second.root, [...theme, "Courier New"]);
+    openPopover(first.root.querySelector<HTMLElement>('[aria-label="記号の種類・色・開始番号"]')!);
+    const ofBullet = first.root.querySelector<HTMLSelectElement>('[aria-label="箇条書きのフォント"]')!;
+    await vi.waitFor(() => expect([...ofBullet.options].map((option) => option.value)).toEqual(["", ...theme, "Arial"]));
+    press(ofBullet, "Escape");
+    // The fonts of the device go to the editor whose host adds them.
     const catalog = standardFontCatalog.filter((f) => f.family === "Courier New");
     second.editor.setFonts({ catalog: extendFontCatalog(catalog, ["Arial", "Company Font"], { script: "latin", category: "sans" }) });
-    await expectChoices(first.root, ["Arial"]);
-    await expectChoices(second.root, ["Courier New", "Arial", "Company Font"]);
-    expect([...fields(second.root)[0]!.options].some((option) => option.textContent?.includes("未対応"))).toBe(false);
+    await expectChoices(first.root, [...theme, "Arial"]);
+    await expectChoices(second.root, [...theme, "Courier New", "Arial", "Company Font"]);
+    expect([...fields(second.root)[0]!.options].some((option) => option.title)).toBe(false);
     first.editor.showScope("document");
     await expectChoices(first.root, ["Arial"]);
   } finally {

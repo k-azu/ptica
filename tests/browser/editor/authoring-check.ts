@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
-import { clickEditorButton, panelField, pressOnSlide, setColorOpacity, setEditorProperty } from "../../playwright/editor-controls.ts";
+import {
+  chooseFromMenu,
+  chooseOfferedFont,
+  clickEditorButton,
+  panelField,
+  pressOnSlide,
+  setColorOpacity,
+  setEditorProperty,
+} from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1800, height: 1400 } });
@@ -20,8 +28,6 @@ test("authoring-check", async ({ context }) => {
   await click("四角形を挿入");
   await setEditorProperty(page, "塗りの色", "#112233");
   await setColorOpacity(page, "塗りの色", "40");
-  // 線のない図形では、見出しの＋で線を追加してから色と太さを決める。
-  if (await page.getByLabel("線を追加", { exact: true }).count()) await (await panelField(page, "線を追加")).click();
   await setEditorProperty(page, "線の色", "#445566");
   await setEditorProperty(page, "線の太さ(pt)", "2");
   const styled = (await deck()).slides[slideIndex]!.elements[0]!;
@@ -40,16 +46,16 @@ test("authoring-check", async ({ context }) => {
   await pressOnSlide(page, "Control+d");
   const ids = (await deck()).slides[slideIndex]!.elements.map((e) => e.id);
   await select(ids);
-  await click("左端に揃える");
+  await click("左にそろえる");
   assert.equal(new Set((await deck()).slides[slideIndex]!.elements.map((e) => e.frame.x)).size, 1);
-  await (await panelField(page, "整列の基準")).selectOption("slide");
-  await click("左端に揃える");
+  await (await panelField(page, "そろえる")).selectOption("slide");
+  await click("左にそろえる");
   assert.ok(
     (await deck()).slides[slideIndex]!.elements.every((e) => e.frame.x === 0),
     "複数選択もスライドの端に揃えられる",
   );
   await click("元に戻す");
-  await click("図形を矢印で接続");
+  await chooseFromMenu(page, "図形を矢印で接続");
   assert.ok((await deck()).slides[slideIndex]!.elements.some((e) => e.type === "shape" && e.connections));
   await click("元に戻す");
   await select([]);
@@ -60,20 +66,20 @@ test("authoring-check", async ({ context }) => {
   await page.locator(`.pg-canvas .cx-element[data-element-id="${textId}"]`).dblclick();
   await page.keyboard.insertText("This is a long sentence that needs several lines in a small box. More words for measuring.");
   await page.keyboard.press("Escape");
-  await (await panelField(page, "テキストの自動調整")).selectOption("none");
-  await (await panelField(page, "図形内でテキストを折り返す")).check();
+  await (await panelField(page, "自動調整")).selectOption("none");
+  await (await panelField(page, "枠の幅で折り返す")).check();
   await setEditorProperty(page, "横幅(cm)", "4");
   await setEditorProperty(page, "高さ(cm)", "1.6");
   // はみ出しは書式パネルの先頭の問題の通知に出す。
-  assert.ok(await page.locator(".pg-issue").getByText("文字が枠からはみ出しています", { exact: true }).count());
-  await (await panelField(page, "テキストの自動調整")).selectOption("resizeShape");
+  assert.ok(await page.locator(".pg-issue").getByText("文字がはみ出しています", { exact: true }).count());
+  await (await panelField(page, "自動調整")).selectOption("resizeShape");
   await page.waitForFunction((id) => {
     const pg = window.playground;
     return pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find((e) => e.id === id)!.frame.cy > 576000;
   }, textId);
-  await page.locator(".pg-issue").getByText("文字が枠からはみ出しています", { exact: true }).waitFor({ state: "hidden" });
+  await page.locator(".pg-issue").getByText("文字がはみ出しています", { exact: true }).waitFor({ state: "hidden" });
   await click("元に戻す");
-  await (await panelField(page, "テキストの自動調整")).selectOption("shrinkText");
+  await (await panelField(page, "自動調整")).selectOption("shrinkText");
   await page.waitForFunction(() => !document.querySelector('.pg-issue[data-severity="error"]'));
   const imageCount = (await deck()).assets.length;
   const chooser = page.waitForEvent("filechooser");
@@ -102,7 +108,7 @@ test("authoring-check", async ({ context }) => {
   await click("元に戻す");
   assert.equal((await deck()).slides[targetIndex]!.elements[0]!.type, "group");
   await select([]);
-  await click("マスター編集");
+  await click("マスターを編集");
   await page.getByRole("dialog", { name: "マスター編集", exact: true }).getByText("追加・取り込み", { exact: true }).click();
   await page.getByRole("button", { name: "マスターを追加", exact: true }).click();
   // 原本編集の配色・フォントは、範囲の階層の「テーマ」で開く。スライドの設定にも同じ欄があるため、マスター編集の画面に絞る。
@@ -110,10 +116,10 @@ test("authoring-check", async ({ context }) => {
   await editing.locator('.pg-scope-bar button[data-scope="document"]').click();
   await editing.getByLabel("アクセント 1", { exact: true }).fill("#662244");
   await editing.getByLabel("アクセント 1", { exact: true }).press("Tab");
-  await editing.getByLabel("見出し 欧文フォント", { exact: true }).selectOption("Arial");
+  await chooseOfferedFont(editing.getByLabel("見出し 欧文フォント", { exact: true }));
   await page.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
   assert.equal((await deck()).masters!.at(-1)!.theme!.colors.accent1, "662244");
-  await click("マスター編集");
+  await click("マスターを編集");
   const masterEdit = page.getByRole("dialog", { name: "マスター編集", exact: true });
   await masterEdit.getByText("追加・取り込み", { exact: true }).click();
   await masterEdit.getByRole("button", { name: "標準マスターを追加", exact: true }).click();
@@ -125,7 +131,7 @@ test("authoring-check", async ({ context }) => {
   assert.equal((await deck()).slides[layoutIndex]!.elements.length, 3);
   const connectionTargets = (await deck()).slides[layoutIndex]!.elements.slice(1).map((e) => e.id);
   await select(connectionTargets);
-  await click("図形を矢印で接続");
+  await chooseFromMenu(page, "図形を矢印で接続");
   const connector = (await deck()).slides[layoutIndex]!.elements.at(-1)!;
   assert.equal(connector.type, "shape");
   await select([connectionTargets[1]!]);

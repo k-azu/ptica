@@ -64,8 +64,7 @@ export interface TextFormat {
   mixed: Set<MixedTextKey>;
 }
 
-type MixedTextKey = MixedStyleKey | "align" | "bullet" | "anchor";
-type MixedStyleKey = "size" | "color" | "bold" | "italic" | "underlineOn" | "strike" | "caps";
+type MixedTextKey = keyof typeof STYLE_VALUES | keyof typeof PARAGRAPH_VALUES | keyof typeof BODY_VALUES;
 
 const hasFill = (el: SlideElement): el is ShapeElement => el.type === "shape" && !isLineGeometry(el.geometry);
 const hasLine = (el: SlideElement): el is ShapeElement | ImageElement => el.type === "shape" || el.type === "image";
@@ -268,15 +267,40 @@ export function setElementFrame(deck: Deck, id: string, patch: Partial<Frame>): 
   return [...moved, ...setProps([el], { frame: { ...turned, x: turned.x + dx, y: turned.y + dy } })];
 }
 
-const STYLE_VALUES: Record<MixedStyleKey, (style: TextStyle) => unknown> = {
-  size: (s) => s.size,
-  color: (s) => s.color,
-  bold: (s) => s.bold,
-  italic: (s) => s.italic,
-  caps: (s) => s.caps ?? "none",
-  underlineOn: (s) => s.underline !== "none",
-  strike: (s) => s.strike,
+const STYLE_VALUES = {
+  latin: (s: TextStyle) => s.fonts.latin,
+  eastAsian: (s: TextStyle) => s.fonts.eastAsian,
+  size: (s: TextStyle) => s.size,
+  color: (s: TextStyle) => s.color,
+  bold: (s: TextStyle) => s.bold,
+  italic: (s: TextStyle) => s.italic,
+  caps: (s: TextStyle) => s.caps ?? "none",
+  underlineOn: (s: TextStyle) => s.underline !== "none",
+  underline: (s: TextStyle) => s.underline,
+  strike: (s: TextStyle) => s.strike,
+  baseline: (s: TextStyle) => s.baseline,
+  characterSpacing: (s: TextStyle) => s.characterSpacing,
+  link: (s: TextStyle) => s.link?.url ?? "",
 };
+const PARAGRAPH_VALUES = {
+  align: (p: Paragraph) => p.align,
+  bullet: (p: Paragraph) => p.bullet.kind,
+  lineSpacing: (p: Paragraph) => p.lineSpacing,
+  spaceBefore: (p: Paragraph) => p.spaceBefore,
+  spaceAfter: (p: Paragraph) => p.spaceAfter,
+  marginLeft: (p: Paragraph) => p.marginLeft,
+  marker: (p: Paragraph) => p.marginLeft + p.indent,
+};
+const BODY_VALUES = {
+  anchor: (b: TextBody) => b.anchor,
+  vertical: (b: TextBody) => b.vertical ?? "horz",
+};
+
+/** Adds the keys of the values that differ between two formats. */
+function addMixed<T>(mixed: Set<string>, values: Readonly<Record<string, (format: T) => unknown>>, one: T, other: T): void {
+  if (one === other) return;
+  for (const [key, value] of Object.entries(values)) if (!mixed.has(key) && !sameJson(value(one), value(other))) mixed.add(key);
+}
 
 /** The styles of the characters in a range, or the style that typing takes when it holds none, and its paragraphs. */
 function rangeFormats(body: TextBody, target: TextTarget): { styles: TextStyle[]; paragraphs: Paragraph[] } {
@@ -310,15 +334,9 @@ export function mixedTextKeys(deck: Deck, targets: readonly TextTarget[]): Set<M
     const body = getTextBody(deck, target.elementId, target.cellId, target.textSlot);
     const { styles, paragraphs } = rangeFormats(body, target);
     first ??= { style: styles[0]!, paragraph: paragraphs[0]!, body };
-    for (const style of styles)
-      if (style !== first.style)
-        for (const [key, value] of Object.entries(STYLE_VALUES) as [MixedStyleKey, (style: TextStyle) => unknown][])
-          if (!mixed.has(key) && !sameJson(value(style), value(first.style))) mixed.add(key);
-    for (const paragraph of paragraphs) {
-      if (paragraph.align !== first.paragraph.align) mixed.add("align");
-      if (paragraph.bullet.kind !== first.paragraph.bullet.kind) mixed.add("bullet");
-    }
-    if (body.anchor !== first.body.anchor) mixed.add("anchor");
+    for (const style of styles) addMixed(mixed, STYLE_VALUES, style, first.style);
+    for (const paragraph of paragraphs) addMixed(mixed, PARAGRAPH_VALUES, paragraph, first.paragraph);
+    addMixed(mixed, BODY_VALUES, body, first.body);
   }
   return mixed;
 }
@@ -385,45 +403,21 @@ export function patchLine(line: Line, patch: LinePatch): SolidLine {
   };
 }
 
-interface TableCellFormat {
-  cell: TableCell;
-  columnWidth: number;
-  rowHeight: number;
-  /** 背景の色。単色でなければnull。 */
-  fillColor: Color | null;
-  /** 罫線の色。線がなければnull。左の罫線を代表にする。 */
-  borderColor: Color | null;
-  /** 罫線の太さ（EMU）。線がなければ0。 */
-  borderWidth: number;
-}
-
-/** セルの現在の書式。セルがなければnull。 */
-export function tableCellFormat(table: TableElement, cellId: string): TableCellFormat | null {
-  const cell = table.cells.find((c) => c.id === cellId);
-  if (!cell) return null;
-  const border = cell.borders.left;
-  return {
-    cell,
-    columnWidth: table.columns[cell.column]!.width,
-    rowHeight: table.rows[cell.row]!.height,
-    fillColor: cell.fill.kind === "solid" ? cell.fill.color : null,
-    borderColor: border.kind === "solid" ? border.color : null,
-    borderWidth: border.kind === "solid" ? border.width : 0,
-  };
-}
-
 /** 四辺に同じ罫線を引く。太さが0なら罫線なし。 */
 export function uniformCellBorders(color: Color, width: number): TableCell["borders"] {
   const line = width === 0 ? ({ kind: "none" } as const) : ({ kind: "solid", color, width, dash: "solid" } as const);
   return { left: line, right: line, top: line, bottom: line };
 }
 
-/** セルの列幅・行高を変える。表全体の枠も合わせる。指定しなかった方は保つ。 */
-export function setTableCellSize(table: TableElement, cellId: string, size: { width?: number; height?: number }): Operation[] {
-  const cell = table.cells.find((c) => c.id === cellId);
-  if (!cell) throw new OperationError("not-found", "Cell not found.");
-  const columns = table.columns.map((c, i) => (i === cell.column && size.width !== undefined ? { ...c, width: size.width } : c));
-  const rows = table.rows.map((r, i) => (i === cell.row && size.height !== undefined ? { ...r, height: size.height } : r));
+/** Gives each column and each row of a range the same size, and the table the frame that follows. A size left out stays. */
+export function setTableRangeSize(table: TableElement, range: TableRange, size: { width?: number; height?: number }): Operation[] {
+  const inside = (index: number, start: number, span: number) => index >= start && index < start + span;
+  const columns = table.columns.map((column, i) =>
+    size.width !== undefined && inside(i, range.column, range.columnSpan) ? { ...column, width: size.width } : column,
+  );
+  const rows = table.rows.map((row, i) =>
+    size.height !== undefined && inside(i, range.row, range.rowSpan) ? { ...row, height: size.height } : row,
+  );
   const frame = {
     ...table.frame,
     cx: columns.reduce((sum, column) => sum + column.width, 0),

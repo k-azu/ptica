@@ -62,6 +62,7 @@ export function start() {
   const text = slide.querySelector<HTMLElement>('[data-element-id="title"] .cx-text');
   if (text?.textContent?.replaceAll("\u200b", "") !== "本") throw new Error("確定した本文が画面にありません");
   session.attach(text);
+  session.focus();
 }
 
 export async function finish() {

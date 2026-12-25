@@ -1,5 +1,6 @@
 import {
   applyTablePreset,
+  changeTableAxis,
   createEmptyDeck,
   createFrame,
   createSlide,
@@ -10,6 +11,7 @@ import {
   insertTemplateSlide,
   pasteTableTsv,
 } from "@ptica/core";
+import { hasTablePreset, type TableElement } from "@ptica/core/engine";
 import { expect, it } from "vitest";
 
 it("テンプレートの複製と表書式は内容を保ち、Undoで戻る", () => {
@@ -42,6 +44,28 @@ it("テンプレートの複製と表書式は内容を保ち、Undoで戻る", 
   expect(() => insertTemplateSlide({ ...e.deck, slideSize: { cx: 100, cy: 100 } }, source.deck, "s", "bad")).toThrow(
     expect.objectContaining({ code: "invalid-size" }),
   );
+});
+
+it("knows the presets of a table from the fills and the borders that all its cells have", () => {
+  const editor = new Editor(createEmptyDeck());
+  const table = () => editor.deck.slides[0]!.elements[0] as TableElement;
+  const presets = ["plain", "header", "banded"] as const;
+  const held = (own = table()) => presets.filter((preset) => hasTablePreset(own, preset));
+  const inserted = createSlide("s", [createTable("t", createFrame(0, 0, 1000000, 1000000), 3, 2)]);
+  editor.transact({ operations: [{ type: "insertSlide", index: 0, slide: inserted }] });
+  expect(held()).toEqual([]);
+  for (const preset of presets) {
+    editor.transact({ operations: applyTablePreset(editor.deck, "t", preset) });
+    expect(held()).toEqual([preset]);
+  }
+  editor.undo();
+  expect(held()).toEqual(["header"]);
+  const cells = table().cells.map((cell, i) =>
+    i === 3 ? { ...cell, borders: { ...cell.borders, top: { kind: "none" as const } } } : cell,
+  );
+  expect(held({ ...table(), cells })).toEqual([]);
+  editor.transact({ operations: changeTableAxis(editor.deck, "t", "row", 2, "delete") });
+  expect(held()).toEqual(["header", "banded"]);
 });
 
 it("テンプレート背景は同じテーマなら参照を保ち、異なる場合だけ具体色にする", () => {

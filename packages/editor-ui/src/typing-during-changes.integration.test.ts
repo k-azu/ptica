@@ -14,6 +14,7 @@ import {
   type Operation,
 } from "@ptica/extension-office/model";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { askForBulletImage, colorPickers, nextFrame as frame, openPopover } from "../../../tests/fixtures/panel.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 let ui: StandardEditor;
@@ -37,7 +38,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const field = <T extends HTMLElement>(label: string) => root.querySelector<T>(`.pg-inspector [aria-label="${label}"]`)!;
 const notesField = () => field<HTMLTextAreaElement>("発表者ノート本文");
 const moveOther: Operation = { type: "setElementProps", elementId: "b", props: { frame: createFrame(500000, 2000000, 3000000, 1000000) } };
@@ -118,7 +118,7 @@ it("draws nothing more once the editor is gone", async () => {
 });
 
 const handles = () => [...root.querySelectorAll<HTMLElement>(".pg-gradient-stop")];
-/** Gives the box a gradient of black to white, and the bar of the panel a width of 100 pixels. */
+/** Gives the box a gradient of black to white, and opens it with a bar of 100 pixels. */
 function gradient(): void {
   const stop = (position: number, value: string) => ({ position, color: { kind: "rgb" as const, value } });
   change.edit({
@@ -127,6 +127,7 @@ function gradient(): void {
     props: { fill: { kind: "gradient", angle: 0, scaled: false, stops: [stop(0, "000000"), stop(100000, "FFFFFF")] } },
   });
   ui.canvas.select(["a"]);
+  openPopover(field("塗りの色"));
   root.querySelector(".pg-gradient-track")!.getBoundingClientRect = () => new DOMRect(0, 0, 100, 10);
 }
 const fill = () => {
@@ -158,23 +159,26 @@ it.each([
   expect(other.frame.x).toBe(500000);
 });
 
-it.each(["edit", "document"] as const)("keeps the color picker open through a change as a new %s", async (as) => {
+/** Opens the color popover of a gradient, and in it that of the color of a stop. */
+function openStopColor(): void {
   gradient();
-  field("分岐点の色").click();
+  openPopover(colorPickers()[0]!.querySelector<HTMLElement>('[aria-label="分岐点の色"]')!);
+}
+
+it.each(["edit", "document"] as const)("keeps the color picker open through a change as a new %s", async (as) => {
+  openStopColor();
   change[as](moveOther);
-  const picker = root.querySelector(".pg-color-picker");
-  expect(picker).not.toBeNull();
-  picker!.querySelector<HTMLElement>('[aria-label^="テーマ色 アクセント 1"]')!.click();
+  expect(colorPickers()).toHaveLength(2);
+  colorPickers()[1]!.querySelector<HTMLElement>('[aria-label="テーマの色 アクセント 1"]')!.click();
   await frame();
   expect(fill()).toMatchObject({ stops: [{ color: { kind: "theme", value: "accent1" } }, { position: 100000 }] });
 });
 
 it("closes the color picker when others delete the element it colors", () => {
-  gradient();
-  field("分岐点の色").click();
+  openStopColor();
   change.edit({ type: "deleteElement", elementId: "a" });
-  expect(root.querySelector(".pg-color-picker")).toBeNull();
-  expect(field("分岐点の色")).toBeNull();
+  expect(colorPickers()).toEqual([]);
+  expect(field("塗りの色")).toBeNull();
 });
 
 it.each([
@@ -188,7 +192,7 @@ it.each([
   });
   vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
   for (const side of ["naturalWidth", "naturalHeight"] as const) vi.spyOn(HTMLImageElement.prototype, side, "get").mockReturnValue(4);
-  [...root.querySelectorAll<HTMLButtonElement>(".pg-properties button")].find((b) => b.textContent === "画像を箇条書きに使う…")!.click();
+  await askForBulletImage(root);
   change.edit(operation as Operation);
   Object.defineProperty(chooser, "files", { value: [new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "bullet.png")] });
   chooser.onchange!(new Event("change"));

@@ -11,7 +11,14 @@ import {
   createTextRun,
   type ShapeElement,
 } from "@ptica/extension-office/model";
-import { expandPropertyDetails, panelField, revealProperty, setColorOpacity } from "../../playwright/editor-controls.ts";
+import {
+  expandPropertyDetails,
+  openColor,
+  openSection,
+  panelField,
+  revealProperty,
+  setColorOpacity,
+} from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -51,86 +58,144 @@ test("inspector-check", async ({ context }) => {
   await settle();
   assert.deepEqual((await state()).frame, { ...frame, x: 846000 });
   assert.equal(await (await panelField(page, "位置X(cm)")).inputValue(), "2.4");
-  // テキストボックスは塗り・線なしで始まる。見出しの＋で追加してから色と線を調べる。
-  for (const label of ["塗りを追加", "線を追加"]) {
-    await (await panelField(page, label)).click();
+  // A text box starts without a fill and a line. A color gives it each.
+  const shownColor = async (label: string) =>
+    (await panelField(page, label)).evaluate((node) => node.parentElement!.querySelector(".pg-color-name")!.textContent);
+  assert.equal(await shownColor("塗りの色"), "なし");
+  for (const label of ["塗りの色", "線の色"]) {
+    await (await openColor(page, label)).getByRole("radio", { name: "テーマの色 アクセント 2", exact: true }).click();
+    await page.keyboard.press("Escape");
     await settle();
+    assert.match(await shownColor(label), /^(アクセント 2|#[0-9A-F]{6})$/);
   }
-  const color = await panelField(page, "塗りの色");
-  const rect = await color.boundingBox();
-  assert.ok(rect && rect.width === rect.height && rect.width <= 26);
-  // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
-  assert.match(await color.locator("..").locator(".pg-color-code").innerText(), /^#[0-9A-F]{6}$/);
-  await color.click();
-  await page.getByRole("button", { name: "テーマ色 アクセント 2", exact: true }).click();
-  await page.keyboard.press("Escape");
-  await settle();
   await setColorOpacity(page, "塗りの色", "51");
-  await settle();
-  // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
-  assert.match(await (await panelField(page, "塗りの色")).locator("..").locator(".pg-color-code").innerText(), /^#[0-9A-F]{6} 51%$/);
+  assert.match(await shownColor("塗りの色"), / 51%$/);
   let el = await state();
   assert.ok(el.fill.kind === "solid");
   assert.equal(el.fill.color.alpha, 51000);
-  // 線種・矢印・段落の間隔は詳細設定に入っている。
   await expandPropertyDetails(page);
-  await page.locator(".pg-inspector").getByRole("combobox", { name: "線の種類", exact: true }).click();
-  const option = page.getByRole("option", { name: "破線", exact: true });
+  /** Opens the list of a field, as a person does with a press on it. */
+  const openList = async (label: string) => {
+    await (await panelField(page, label)).click();
+    return page.locator(".pg-list-popover");
+  };
+  const option = (await openList("線の種類")).getByRole("option", { name: "破線", exact: true });
   assert.equal(await option.locator("svg path[stroke-dasharray]").count(), 1);
   await option.click();
   await settle();
   el = await state();
   assert.ok(el.line.kind === "solid");
   assert.equal(el.line.dash, "dash");
-  const start = page.getByRole("combobox", { name: "始点の矢印", exact: true });
-  await start.focus();
-  await start.press("ArrowDown");
-  assert.equal(await page.getByRole("option", { name: "三角", exact: true }).locator("[transform]").count(), 1);
+  assert.equal(await page.locator(".pg-list-popover").count(), 0, "a choice closes the list of the panel");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "線の種類");
+
+  // The keyboard opens a list, moves in it, finds an item by its first letters and closes it.
+  const active = () =>
+    page.evaluate(() => {
+      const list = document.querySelector(".pg-list-popover [role=listbox]");
+      return document.getElementById(list?.getAttribute("aria-activedescendant") ?? "")?.textContent;
+    });
+  const dash = await panelField(page, "線の種類");
+  await dash.focus();
   await page.keyboard.press("ArrowDown");
+  assert.equal(await active(), "破線", "the list starts at the value that holds");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await active(), "長い破線");
+  await page.keyboard.press("Escape");
+  await settle();
+  assert.equal(await page.locator(".pg-list-popover").count(), 0);
+  assert.equal(((await state()).line as { dash: string }).dash, "dash", "Escape keeps the value");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await settle();
-  el = await state();
-  assert.ok(el.line.kind === "solid");
-  assert.equal(el.line.headEnd.type, "triangle");
-  await page.getByRole("combobox", { name: "始点の矢印の大きさ", exact: true }).click();
-  await page.getByRole("option", { name: "幅大・長さ小", exact: true }).click();
-  await settle();
-  el = await state();
-  assert.ok(el.line.kind === "solid");
-  assert.deepEqual(el.line.headEnd, { type: "triangle", width: "lg", length: "sm" });
-  const end = page.getByRole("combobox", { name: "終点の矢印", exact: true });
-  await end.click();
-  assert.equal(await page.getByRole("option", { name: "三角", exact: true }).locator("[transform]").count(), 0);
-  await page.keyboard.press("Escape");
-  assert.equal(await end.getAttribute("aria-expanded"), "false");
-  const font = await panelField(page, "日本語フォント");
+  assert.equal(((await state()).line as { dash: string }).dash, "dashDot");
+  // A long choice takes a line of its own, so that it and the width beside it can be read.
+  const cut = await dash.evaluate((node) => {
+    const shown = node.clientWidth;
+    node.style.flex = "none";
+    const whole = node.clientWidth;
+    node.style.flex = "";
+    return shown < whole;
+  });
+  assert.equal(cut, false);
+  assert.equal(await (await panelField(page, "線の太さ(pt)")).evaluate((node) => node.scrollWidth > node.clientWidth), false);
+
+  const font = await panelField(page, "フォント");
   await font.scrollIntoViewIfNeeded();
   const fit = await font.evaluate((node) => {
     const panel = node.closest(".pg-tab-panel")!.getBoundingClientRect(),
       rect = node.getBoundingClientRect();
     return { left: rect.left >= panel.left, right: rect.right <= panel.right, width: rect.width };
   });
-  assert.ok(fit.left && fit.right && fit.width > 180, JSON.stringify(fit));
-  // 下部の入力による再描画と、Undoによる再描画の両方で現在の表示位置を保つ。
-  // テキストのタブの詳細をすべて開き、パネルをスクロールが必要な長さにする。
-  await expandPropertyDetails(page, "テキスト");
-  const spacing = await panelField(page, "段落前の間隔");
-  await spacing.scrollIntoViewIfNeeded();
-  await spacing.focus();
+  assert.ok(fit.left && fit.right && fit.width > 150, JSON.stringify(fit));
+  // A redraw after a change far down, and one after an undo, keep the place that is shown.
+  const inset = await panelField(page, "縦の余白(cm)");
+  await inset.scrollIntoViewIfNeeded();
+  await inset.focus();
   const before = await scroll();
-  assert.ok(before > 100, `スクロール位置: ${before}`);
-  await spacing.fill("6");
-  await spacing.press("Enter");
+  assert.ok(before > 100, `scrolled to ${before}`);
+  await inset.fill("0.2");
+  await inset.press("Enter");
   await settle();
-  assert.ok(Math.abs((await scroll()) - before) <= 1, `入力でスクロール移動: ${before} → ${await scroll()}`);
+  assert.ok(Math.abs((await scroll()) - before) <= 1, `a change scrolls the panel: ${before} to ${await scroll()}`);
   await page.evaluate(() => window.playground.canvas.editor.undo());
   await settle();
-  assert.ok(Math.abs((await scroll()) - before) <= 1, "Undoでスクロール位置が変わりました");
+  assert.ok(Math.abs((await scroll()) - before) <= 1, "an undo scrolls the panel");
+
+  // The slide follows the name of a number while it is dragged. One undo takes the drag back, and Escape leaves no trace.
+  await page.evaluate(() => window.playground.canvas.select(["text"]));
+  await settle();
+  const size = async () => (await state()).frame.cx;
+  const start = await size();
+  const name = (await panelField(page, "横幅(cm)"))
+    .locator("xpath=ancestor::*[contains(@class,'pg-number')][1]")
+    .locator(".pg-field-prefix");
+  await name.scrollIntoViewIfNeeded();
+  const box = (await name.boundingBox())!;
+  const drag = async (dx: number) => {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2, { steps: 5 });
+    await settle();
+  };
+  await drag(30);
+  const during = await size();
+  assert.ok(during > start, "the slide follows");
+  await page.mouse.up();
+  await settle();
+  assert.equal(await size(), during);
+  await page.evaluate(() => window.playground.canvas.undo());
+  await settle();
+  assert.equal(await size(), start);
+  await drag(30);
+  assert.ok((await size()) > start);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await settle();
+  assert.equal(await size(), start);
+
+  // Shift takes larger steps, and a number outside the range tells the range and keeps the document.
+  const rotation = await panelField(page, "回転(度)");
+  await rotation.focus();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Shift+ArrowUp");
+  await page.keyboard.press("Tab");
+  await settle();
+  assert.equal((await state()).frame.rot, 11 * 60000);
+  await (await panelField(page, "回転(度)")).fill("999");
+  await page.keyboard.press("Tab");
+  await settle();
+  assert.equal(await page.locator(".pg-properties .pg-field-problem").textContent(), "-360〜360° の範囲で入力してください");
+  assert.equal((await state()).frame.rot, 11 * 60000);
+  await (await panelField(page, "回転(度)")).focus();
+  await page.keyboard.press("Escape");
+  assert.equal(await (await panelField(page, "回転(度)")).inputValue(), "11");
+  assert.equal(await page.locator(".pg-properties .pg-field-problem").count(), 0);
   assert.deepEqual(errors, []);
   mkdirSync("out", { recursive: true });
-  await revealProperty(page.locator(".pg-inspector").getByRole("combobox", { name: "線の種類", exact: true, includeHidden: true }));
-  await page.locator(".pg-inspector").getByRole("combobox", { name: "線の種類", exact: true }).scrollIntoViewIfNeeded();
-  await page.locator(".pg-inspector").getByRole("combobox", { name: "線の種類", exact: true }).click();
+  await (await panelField(page, "線の種類")).scrollIntoViewIfNeeded();
+  await openList("線の種類");
   await page.screenshot({ path: "out/inspector-light.png" });
   await page.keyboard.press("Escape");
   await page
@@ -151,9 +216,6 @@ test("inspector-check", async ({ context }) => {
   await revealProperty(font);
   await font.scrollIntoViewIfNeeded();
   await page.screenshot({ path: "out/inspector-dark.png" });
-  console.log(
-    "プロパティパネル: 小数表示と精度保持、色・数値操作、線と矢印の候補・キーボード、フォントの幅、編集・Undoのスクロール保持: OK",
-  );
 });
 
 // Chromium dispatches the toggle event of a details after the next frame. A redraw that comes before it, from another
@@ -224,14 +286,15 @@ test("returns the focus and the open details to the field that changed when two 
   }, deck);
   const settle = () =>
     page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  const series = page.locator(".pg-properties details.pg-details").filter({ has: page.locator("summary", { hasText: /^売上の設定$/ }) });
-  const secondary = () => series.nth(1).getByRole("checkbox", { name: "売上を第2軸に表示", exact: true });
+  const series = page.locator(".pg-properties details.pg-details").filter({ has: page.locator("summary", { hasText: /^売上$/ }) });
+  const secondary = () => series.nth(1).getByRole("checkbox", { name: "売上を第2軸で見る", exact: true });
   const opened = () => series.evaluateAll((nodes) => nodes.map((node) => (node as HTMLDetailsElement).open));
   const axes = () =>
     page.evaluate(() =>
       (window.playground.canvas.editor.deck.slides[0]!.elements[0] as ChartElement).data.series.map((s) => !!s.secondaryAxis),
     );
   await settle();
+  await openSection(page, "chart-series");
   assert.deepEqual(await opened(), [false, false]);
   await series.nth(1).locator("summary").click();
   await secondary().focus();

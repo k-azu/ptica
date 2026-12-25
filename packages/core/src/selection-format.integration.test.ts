@@ -29,9 +29,8 @@ import {
   selectionFormat,
   setElementFrame,
   setSelectionFill,
-  setTableCellSize,
+  setTableRangeSize,
   type TableElement,
-  tableCellFormat,
   textFontName,
   textFormat,
   underlineFor,
@@ -147,7 +146,7 @@ it("tells which format of the text differs, between elements and within one", ()
   );
   const mixed = (...targets: Parameters<typeof mixedTextKeys>[1]) => [...mixedTextKeys(deck, targets)].sort();
   expect(mixed({ elementId: "a" }, { elementId: "b" })).toEqual(["size"]);
-  expect(mixed({ elementId: "a" }, { elementId: "c" })).toEqual(["bold", "underlineOn"]);
+  expect(mixed({ elementId: "a" }, { elementId: "c" })).toEqual(["bold", "underline", "underlineOn"]);
   expect(mixed({ elementId: "a" })).toEqual([]);
   expect(mixed({ elementId: "runs" })).toEqual(["align", "size"]);
   // Only the selected characters count, and a caret has one style.
@@ -156,6 +155,28 @@ it("tells which format of the text differs, between elements and within one", ()
   expect(mixed({ elementId: "runs", from: 1, to: 1 })).toEqual([]);
   expect(mixed({ elementId: "runs", from: 1, to: 3 })).toEqual([]);
   expect(mixed({ elementId: "runs", from: 1, to: 4 })).toEqual(["align"]);
+});
+
+it("tells each setting of fonts, characters, paragraphs and the box of text that differs", () => {
+  const name = (value: string) => ({ kind: "name", value }) as const;
+  const box = (id: string, style: Parameters<typeof createTextRun>[1], paragraph: Parameters<typeof createParagraph>[1], body = {}) =>
+    createTextBox(id, frame, { ...createTextBody([createParagraph([createTextRun("本文", style)], paragraph)]), ...body });
+  const fonts = { latin: name("Arial"), eastAsian: name("Meiryo") };
+  const deck = deckOf(
+    box("a", { fonts }, {}),
+    box("font", { fonts: { ...fonts, latin: name("Georgia") } }, {}),
+    box("characters", { fonts, baseline: 30000, characterSpacing: 100, link: { url: "https://example.com/" }, caps: "all" }, {}),
+    box("paragraph", { fonts }, { lineSpacing: { kind: "percent", value: 150000 }, spaceBefore: { kind: "points", value: 600 } }),
+    box("indent", { fonts }, { marginLeft: 127000, indent: -127000 }),
+    box("box", { fonts }, {}, { vertical: "eaVert", anchor: "bottom" }),
+  );
+  const differs = (id: string) => [...mixedTextKeys(deck, [{ elementId: "a" }, { elementId: id }])].sort();
+  expect(differs("font")).toEqual(["latin"]);
+  expect(differs("characters")).toEqual(["baseline", "caps", "characterSpacing", "link"]);
+  expect(differs("paragraph")).toEqual(["lineSpacing", "spaceBefore"]);
+  // The first line starts at the same place, and the others do not.
+  expect(differs("indent")).toEqual(["marginLeft"]);
+  expect(differs("box")).toEqual(["anchor", "vertical"]);
 });
 
 it("線がないときは既定の線から始め、変更した項目だけを重ねる", () => {
@@ -193,27 +214,22 @@ it("文字の書式は段落と本文も返し、テーマのフォントを名�
   expect(textFontName(style, "eastAsian", deck.theme)).toBe("游ゴシック");
 });
 
-it("セルの現在の書式を読み、太さ0は罫線なしにする", () => {
-  const table = createTable("t", frame, 2, 2);
-  const cell = table.cells[3]!;
-  const format = tableCellFormat(table, cell.id)!;
-  expect(format.columnWidth).toBe(table.columns[1]!.width);
-  expect(format.rowHeight).toBe(table.rows[1]!.height);
-  expect(tableCellFormat(table, "missing")).toBeNull();
+it("draws no border of width 0", () => {
   const color = { kind: "rgb", value: "112233" } as const;
   expect(uniformCellBorders(color, 0).top).toEqual({ kind: "none" });
   expect(uniformCellBorders(color, 12700).left).toEqual({ kind: "solid", color, width: 12700, dash: "solid" });
 });
 
-it("セルの寸法の変更は表の枠も合わせる", () => {
-  const table = createTable("t", frame, 2, 2);
+it("sets the size of each column and row of a range, and the frame of the table with them", () => {
+  const table = createTable("t", frame, 3, 3);
   const deck = deckOf(table);
-  const cell = table.cells[0]!;
-  const next = element(applied(deck, setTableCellSize(table, cell.id, { width: 3000 })), "t") as TableElement;
-  expect(next.columns[0]!.width).toBe(3000);
-  expect(next.frame.cx).toBe(3000 + table.columns[1]!.width);
-  expect(next.frame.cy).toBe(table.frame.cy);
-  expect(() => setTableCellSize(table, "missing", {})).toThrow("Cell not found.");
+  const range = { row: 0, column: 1, rowSpan: 1, columnSpan: 2 };
+  const next = element(applied(deck, setTableRangeSize(table, range, { width: 3000 })), "t") as TableElement;
+  expect(next.columns.map(({ width }) => width)).toEqual([table.columns[0]!.width, 3000, 3000]);
+  expect(next.frame.cx).toBe(table.columns[0]!.width + 6000);
+  expect([next.rows, next.frame.cy]).toEqual([table.rows, table.frame.cy]);
+  const lower = element(applied(deck, setTableRangeSize(table, range, { height: 5000 })), "t") as TableElement;
+  expect(lower.rows.map(({ height }) => height)).toEqual([5000, table.rows[1]!.height, table.rows[2]!.height]);
 });
 
 it("patchCellBorders は辺ごとの線種と不透明度を保ち、色を省くと辺ごとの色も保つ", () => {

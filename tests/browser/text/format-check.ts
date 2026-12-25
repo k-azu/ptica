@@ -20,17 +20,12 @@ test("format-check", async ({ context }) => {
       ) as TableElement;
     });
   let t = await table();
-  const fontSelect = page.getByLabel("日本語フォント", { exact: true });
-  await fontSelect.locator('option[value="メイリオ"]').waitFor({ state: "attached" });
-  const family = await fontSelect.evaluate((node) => {
-    const options = [...(node as HTMLSelectElement).options];
-    return (
-      options.find((option) => option.value === "メイリオ" && !option.disabled)?.value ??
-      options.find((option) => option.parentElement?.getAttribute("label") === "利用可能")?.value
-    );
-  });
-  assert.ok(family, "検証環境に利用可能なフォントが必要");
-  await setEditorProperty(page, "日本語フォント", family);
+  const fontSelect = page.getByLabel("フォント", { exact: true });
+  await fontSelect.and(page.locator('[aria-busy="false"]')).waitFor({ state: "attached" });
+  const offered = await fontSelect.evaluate((node) => [...(node as HTMLSelectElement).options].map((option) => option.value));
+  const family = ["メイリオ", ...offered.filter((value) => !value.startsWith("+"))].find((value) => offered.includes(value));
+  assert.ok(family, "The check needs a font on this computer");
+  await setEditorProperty(page, "フォント", family);
   await setEditorProperty(page, "文字の大きさ(pt)", "24");
   await (await panelField(page, "太字")).check();
   t = await table();
@@ -39,9 +34,8 @@ test("format-check", async ({ context }) => {
   assert.equal(t.cells[1]!.text.paragraphs[0]!.endStyle.size, 1800);
   // 端末のフォントの取得は本体の画面に置かない。選択欄は対応フォントの一覧から選ぶ。
   assert.equal(await page.getByRole("button", { name: "端末のフォント一覧を取得", exact: true, includeHidden: true }).count(), 0);
-  const noto = (await panelField(page, "日本語フォント")).locator('option[value="Noto Sans JP"]');
-  if (await noto.evaluate((node) => !(node as HTMLOptionElement).disabled)) {
-    await setEditorProperty(page, "日本語フォント", "Noto Sans JP");
+  if (offered.includes("Noto Sans JP")) {
+    await setEditorProperty(page, "フォント", "Noto Sans JP");
     assert.equal((await table()).cells[0]!.text.paragraphs[0]!.endStyle.fonts.eastAsian.value, "Noto Sans JP");
     await page.getByRole("button", { name: "元に戻す", exact: true }).click();
     assert.equal((await table()).cells[0]!.text.paragraphs[0]!.endStyle.fonts.eastAsian.value, family);
@@ -56,8 +50,13 @@ test("format-check", async ({ context }) => {
     t.cells[0]!.text.paragraphs[0]!.inlines.map((i) => i.style.size),
     [2400, 3200, 2400],
   );
+  // Tab leaves the focus in the panel, and Escape gives it back to the text.
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Control+z");
-  assert.equal((await table()).cells[0]!.text.paragraphs[0]!.inlines[0]!.style.size, 2400);
+  assert.deepEqual(
+    (await table()).cells[0]!.text.paragraphs[0]!.inlines.map((i) => i.style.size),
+    [2400],
+  );
   await page.evaluate(() => window.playground.canvas.text.setSelection(3, 3));
   const beforeInvalid = await table();
   await setEditorProperty(page, "文字の大きさ(pt)", "0");
@@ -70,17 +69,8 @@ test("format-check", async ({ context }) => {
   assert.equal((await table()).cells[0]!.text.paragraphs[0]!.align, "center", "別の有効な項目は自動適用する");
   await setEditorProperty(page, "文字の大きさ(pt)", "24");
   await page.locator(".pg-properties").getByRole("radio", { name: "左揃え", exact: true }).click();
-  await page.evaluate(() => {
-    const pg = window.playground;
-    pg.canvas.startEditing(pg.canvas.state.selection[0]!, {
-      cellId: (
-        pg.canvas.editor.deck.slides[pg.canvas.state.slideIndex]!.elements.find(
-          (e) => e.id === pg.canvas.state.selection[0],
-        ) as TableElement
-      ).cells[0]!.id,
-    });
-    pg.canvas.text.setSelection(3, 3);
-  });
+  await cell.click();
+  await page.evaluate(() => window.playground.canvas.text.setSelection(3, 3));
   await page.keyboard.press("Control+i");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.insertText("追加");
@@ -88,7 +78,7 @@ test("format-check", async ({ context }) => {
   await page.keyboard.press("Escape");
   const before = JSON.stringify(await table());
   await setEditorProperty(page, "行間", "150");
-  await page.locator(".pg-properties").getByRole("radio", { name: "番号の箇条書き", exact: true }).click();
+  await page.locator(".pg-properties").getByRole("radio", { name: "番号", exact: true }).click();
   assert.equal((await table()).cells[0]!.text.paragraphs[0]!.lineSpacing.value, 150000);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.equal((await table()).cells[0]!.text.paragraphs[0]!.lineSpacing.value, 150000);

@@ -1,13 +1,7 @@
-import type { CustomElement, JsonValue } from "@ptica/core";
+import type { CustomElement, JsonValue, SlideElement } from "@ptica/core";
 import { isSnapshot } from "@ptica/core/app-api";
-import { type EditorUiContext, PropertyFields, showFieldProblem } from "@ptica/editor-ui";
+import { type EditorUiContext, type PanelSection, PropertyFields, showFieldProblem } from "@ptica/editor-ui";
 import { type VegaLiteData, validateVegaLite } from "./index.ts";
-
-/** 書式パネルのタブ。操作と表示状態を「グラフ」、パラメーターと仕様を組み込みのグラフと同じ「データ」に置く。 */
-export const vegaLitePropertyTabs = [
-  { id: "chart", label: "グラフ" },
-  { id: "data", label: "データ" },
-] as const;
 
 /**
  * The text of the last specification shown while frozen all the way down. The panel is built again after each edit, and
@@ -28,68 +22,53 @@ function specText(spec: VegaLiteData["spec"]): string {
 const INVALID_SPEC =
   "Vega-Lite 6 の仕様に合っていません。データは values か datasets に入れてください。外部の URL、画像のマーク、乱数、現在の時刻は使えません。";
 
-/**
- * 書式パネルの他の節と同じ部品（PropertyFields）で組み立てる。説明の文章は置かず、
- * 状態は見出しの短い表示（配置中・操作中）で、補足はツールチップと読み上げで示す。
- */
-export const vegaLiteProperties = (
-  host: HTMLElement,
-  element: CustomElement<VegaLiteData>,
-  { canvas }: EditorUiContext,
-  tabs: Readonly<Record<string, HTMLElement>>,
-) => {
-  const doc = host.ownerDocument;
-  const chartTab = tabs?.chart ?? host,
-    dataTab = tabs?.data ?? host;
-  const describe = (node: HTMLElement, text: string) => {
-    node.title = text;
-    node.setAttribute("aria-description", text);
-  };
-  const button = (parent: HTMLElement, label: string, run: () => void) => {
-    const control = doc.createElement("button");
-    control.type = "button";
-    control.textContent = label;
-    control.className = "pg-apply";
-    control.onclick = run;
-    parent.append(control);
-    return control;
-  };
-  /** The value of JSON text, or undefined for text that is not JSON. */
-  const parse = (text: string): { value: JsonValue } | undefined => {
-    try {
-      return { value: JSON.parse(text) };
-    } catch {
-      return undefined;
-    }
-  };
-  const invalidJson = "JSON として読めません。文字列を二重引用符で囲み、括弧とカンマを確かめてください。";
+/** The value of JSON text, or why it is not JSON, with the line that the browser names. */
+function parseJson(text: string): { value: JsonValue } | { problem: string } {
+  try {
+    return { value: JSON.parse(text) };
+  } catch (error) {
+    const { message } = error as Error;
+    const [, position] = /position (\d+)/u.exec(message) ?? [];
+    const line = /line (\d+)/u.exec(message)?.[1] ?? (position && text.slice(0, Number(position)).split("\n").length);
+    return {
+      problem: `${line ? `${line}行目: ` : ""}JSON として読めません。文字列を二重引用符で囲み、括弧とカンマを確かめてください。`,
+    };
+  }
+}
 
-  // グラフ: 操作モードの切り替えと、表示状態の保存・復元。
-  const operate = new PropertyFields(chartTab, "操作");
-  operate.parent.setAttribute("aria-label", "Vega-Liteグラフの操作");
-  const heading = operate.heading!;
-  heading.classList.add("pg-section-head");
-  const badge = doc.createElement("span");
-  badge.className = "pg-extension-mode";
-  heading.append(badge);
+const describe = (node: HTMLElement, text: string) => {
+  node.title = text;
+  node.setAttribute("aria-description", text);
+};
+
+/** The parameters whose value a person can set, which are those without a selection or an expression. */
+const editableParams = ({ params }: VegaLiteData["spec"]): Record<string, JsonValue>[] =>
+  Array.isArray(params)
+    ? params.filter(
+        (param): param is Record<string, JsonValue> =>
+          !!param && typeof param === "object" && !Array.isArray(param) && typeof param.name === "string" && !param.select && !param.expr,
+      )
+    : [];
+
+/** Turns the interaction of the chart on and off, and keeps or gives up what it shows. */
+function interactionFields(host: HTMLElement, id: string, canvas: EditorUiContext["canvas"]): () => void {
+  const fields = new PropertyFields(host);
   const operating = () => {
     const { mode } = canvas.state;
-    return mode.kind === "custom" && mode.elementId === element.id;
+    return mode.kind === "custom" && mode.elementId === id;
   };
-  const toggle = button(operate.parent, "グラフを操作", () => {
-    if (operating()) canvas.exitMode("custom");
-    else canvas.startCustomInteraction(element.id);
-  });
-  const state = new PropertyFields(chartTab, "表示状態");
-  const row = state.parent;
   let saving = false;
   let disposed = false;
-  const save = button(row, "現在の状態を保存", () => {
+  const toggle = fields.button("グラフを操作", () => {
+    if (operating()) canvas.exitMode("custom");
+    else canvas.startCustomInteraction(id);
+  });
+  const save = fields.button("今の表示を保つ", () => {
     if (saving || !operating()) return;
     saving = true;
     sync();
     void canvas
-      .saveCustomState(element.id)
+      .saveCustomState(id)
       .catch((error: unknown) => canvas.showFailure("グラフの表示状態を保存できませんでした", error))
       .finally(() => {
         if (disposed) return;
@@ -97,83 +76,97 @@ export const vegaLiteProperties = (
         sync();
       });
   });
-  describe(save, "ズーム・選択・フィルターを保存し、スライドと出力に反映します。ホバー表示は保存されません。ファイルの保存は別途行います");
-  const reset = button(row, "保存した状態に戻す", () => {
+  describe(save, "ズーム・選択・フィルターを保ち、スライドと書き出しに使います。ファイルの保存は別に行います");
+  const reset = fields.button("保った表示に戻す", () => {
     canvas.exitMode("custom");
-    canvas.startCustomInteraction(element.id);
+    canvas.startCustomInteraction(id);
   });
-  describe(reset, "未保存の操作を破棄し、最後に保存した表示に戻します");
+  describe(reset, "保っていない操作を捨て、最後に保った表示に戻します");
   const sync = () => {
     const active = operating();
     const editable = canvas.canExecute("edit");
-    badge.textContent = active ? "操作中" : "配置中";
-    operate.parent.dataset.interacting = String(active);
-    toggle.textContent = active ? "グラフの操作を終了" : "グラフを操作";
+    fields.parent.dataset.interacting = String(active);
+    toggle.textContent = active ? "グラフの操作を終える" : "グラフを操作";
     describe(
       toggle,
       active
-        ? "グラフ内を直接操作できます。終了すると未保存の変更は戻ります"
-        : "グラフ内のズームや選択を操作します。配置中は移動・サイズ変更ができます",
+        ? "グラフの中を直接操作できます。終えると、保っていない操作は元に戻ります"
+        : "グラフの中のズームや選択を操作します。ふだんは、移動と大きさの変更ができます",
     );
     toggle.setAttribute("aria-pressed", String(active));
     toggle.disabled = !editable || saving;
-    save.textContent = saving ? "状態を保存中…" : "現在の状態を保存";
-    save.disabled = !active || !editable || saving;
-    reset.disabled = save.disabled;
-    state.parent.setAttribute("aria-busy", String(saving));
+    save.textContent = saving ? "表示を保存中…" : "今の表示を保つ";
+    save.disabled = reset.disabled = !active || !editable || saving;
+    fields.parent.setAttribute("aria-busy", String(saving));
   };
-
-  // データ: 再表示したときのパラメーターの値と、グラフ全体の仕様。
-  const spec = element.data.spec;
-  const params = Array.isArray(spec.params)
-    ? spec.params.filter(
-        (param): param is Record<string, JsonValue> =>
-          !!param && typeof param === "object" && !Array.isArray(param) && typeof param.name === "string" && !param.select && !param.expr,
-      )
-    : [];
-  if (params.length) {
-    const initial = new PropertyFields(dataTab, "パラメーターの初期値");
-    describe(initial.heading!, "再表示したときの値を直接編集します。値はJSON形式です");
-    for (const param of params) {
-      // The button applies the value, so a change keeps the panel and the typed value.
-      const field = initial.input(`param:${String(param.name)}`, String(param.name), JSON.stringify(param.value ?? null), "text", {
-        wide: true,
-        rebuildOnChange: false,
-      });
-      field.setAttribute("aria-label", `保存するパラメーター ${param.name}`);
-      button(initial.parent, `${param.name}の初期値を適用`, () => {
-        const parsed = parse(field.value);
-        showFieldProblem(field, parsed ? undefined : invalidJson);
-        if (parsed)
-          canvas.executeCommand(
-            "vegaLite.setParameter",
-            { elementId: element.id, name: param.name, value: parsed.value },
-            "グラフの初期値の変更",
-          );
-      });
-    }
-  }
-  const advanced = new PropertyFields(dataTab, "仕様（JSON）");
-  // The button applies the spec, so a change keeps the panel and the typed spec. The section heading names the field.
-  const input = advanced.textarea("spec", "Vega-Lite仕様JSON", specText(spec), {
-    rows: 14,
-    wide: true,
-    caption: "",
-    rebuildOnChange: false,
-  });
-  input.className = "pg-chart-data";
-  describe(input, "データ・見た目・操作の定義を編集します。「仕様を適用」でグラフ全体を更新します");
-  input.spellcheck = false;
-  button(advanced.parent, "仕様を適用", () => {
-    const parsed = parse(input.value);
-    const problem = !parsed ? invalidJson : validateVegaLite({ spec: parsed.value }).length ? INVALID_SPEC : undefined;
-    showFieldProblem(input, problem);
-    if (parsed && !problem) canvas.executeCommand("vegaLite.update", { elementId: element.id, spec: parsed.value }, "グラフの仕様の変更");
-  });
   sync();
   const unsubscribe = canvas.subscribe(sync);
   return () => {
     disposed = true;
     unsubscribe();
   };
+}
+
+function parameterFields(
+  host: HTMLElement,
+  id: string,
+  params: readonly Record<string, JsonValue>[],
+  canvas: EditorUiContext["canvas"],
+): void {
+  const fields = new PropertyFields(host);
+  for (const param of params) {
+    const name = String(param.name);
+    // The button applies the value, so a change keeps the panel and the typed value.
+    const field = fields.input(`param:${name}`, `保存するパラメーター ${name}`, JSON.stringify(param.value ?? null), "text", {
+      wide: true,
+      rebuildOnChange: false,
+      caption: name,
+    });
+    fields
+      .button("適用", () => {
+        const parsed = parseJson(field.value);
+        showFieldProblem(field, "problem" in parsed ? parsed.problem : undefined);
+        if ("value" in parsed)
+          canvas.executeCommand("vegaLite.setParameter", { elementId: id, name, value: parsed.value }, "グラフの初期値の変更");
+      })
+      .setAttribute("aria-label", `${name}の初期値を適用`);
+  }
+}
+
+function specFields(host: HTMLElement, id: string, spec: VegaLiteData["spec"], canvas: EditorUiContext["canvas"]): void {
+  const fields = new PropertyFields(host);
+  // The button applies the spec, so a change keeps the panel and the typed spec. The title of the section names the field.
+  const input = fields.textarea("spec", "Vega-Lite仕様JSON", specText(spec), { rows: 14, caption: "", rebuildOnChange: false });
+  input.className = "pg-chart-data";
+  describe(input, "データ・見た目・操作の定義を編集します。「適用」でグラフ全体を更新します");
+  input.spellcheck = false;
+  fields
+    .button("適用", () => {
+      const parsed = parseJson(input.value);
+      const problem = "problem" in parsed ? parsed.problem : validateVegaLite({ spec: parsed.value }).length ? INVALID_SPEC : undefined;
+      showFieldProblem(input, problem);
+      if ("value" in parsed && !problem)
+        canvas.executeCommand("vegaLite.update", { elementId: id, spec: parsed.value }, "グラフの仕様の変更");
+    })
+    .setAttribute("aria-label", "仕様を適用");
+}
+
+/** The sections of a Vega-Lite chart in the format panel. */
+export const vegaLiteSections = (element: SlideElement, { canvas }: EditorUiContext): PanelSection[] => {
+  const { id, data } = element as CustomElement<VegaLiteData>;
+  const params = editableParams(data.spec);
+  return [
+    { id: "vega-lite", title: "グラフ", open: true, render: (host) => interactionFields(host, id, canvas) },
+    ...(params.length
+      ? [
+          {
+            id: "vega-lite-params",
+            title: "初めの値",
+            open: true,
+            render: (host: HTMLElement) => parameterFields(host, id, params, canvas),
+          },
+        ]
+      : []),
+    { id: "vega-lite-spec", title: "仕様（JSON）", render: (host) => specFields(host, id, data.spec, canvas) },
+  ];
 };

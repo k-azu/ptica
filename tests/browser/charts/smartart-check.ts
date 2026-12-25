@@ -9,7 +9,7 @@ import { expect } from "playwright/test";
 import { PNG } from "pngjs";
 import { smartArtDeck } from "../../../packages/ooxml/examples/smartart-deck.ts";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
-import { revealEditorControl, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { revealEditorControl, setColorCode, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1600, height: 1100 } });
@@ -40,8 +40,11 @@ test("smartart-check", async ({ page }) => {
     await (await revealEditorControl(page, page.getByRole("button", { name, exact: true }))).click();
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   };
-  await click("SmartArtの項目を追加");
+  // The person writes an item and goes on with the next one.
+  await (await revealEditorControl(page, page.getByLabel("SmartArtの項目1", { exact: true }))).fill("企画");
+  await click("項目を足す");
   assert.equal(await count(), 2);
+  await expect(page.getByLabel("SmartArtの項目1", { exact: true })).toHaveValue("企画");
   await expect(page.getByLabel("SmartArtの項目2", { exact: true })).toBeFocused();
   const two = await state();
   await (await revealEditorControl(page, page.getByRole("button", { name: "項目2を上へ", exact: true }))).focus();
@@ -50,7 +53,7 @@ test("smartart-check", async ({ page }) => {
   let changed = await state();
   assert.equal(readSmartArt(group(changed))!.nodes[0]!.modelId, readSmartArt(group(two))!.nodes[1]!.modelId);
   await setEditorProperty(page, "SmartArtの項目1", "企画・営業");
-  // textareaはTabを入力に使わないため、変更確定後にデータ点の本文が更新される。
+  // Leaving the field applies the text to its data point.
   changed = await state();
   assert.equal(getTextBody(changed, readSmartArt(group(changed))!.nodes[0]!.textId).paragraphs[0]!.inlines[0]!.type, "text");
   assert.ok(JSON.stringify(getTextBody(changed, readSmartArt(group(changed))!.nodes[0]!.textId)).includes("企画・営業"));
@@ -59,24 +62,19 @@ test("smartart-check", async ({ page }) => {
   await expect(page.getByLabel("SmartArtの項目1", { exact: true })).toBeFocused();
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), changed);
-  // 項目を解除せず、通常の書式パネルで図形色と文字サイズを編集し、項目一覧へ戻れる。
+  // The panel of the shape and that of its text change the format of an item, and the path goes back to the list.
   const first = readSmartArt(group(changed))!.nodes[0]!;
   await click("項目1の図形の書式");
-  await expect(page.getByLabel("塗りの種類", { exact: true })).toBeFocused();
-  await setEditorProperty(page, "塗りの色", "#336699");
-  await click("SmartArtの項目に戻る");
-  await expect(page.getByRole("tab", { name: "データ", exact: true })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(page.getByLabel("SmartArtの項目1", { exact: true })).toBeFocused();
+  await expect(page.locator(".pg-inspector").getByLabel("塗りの色", { exact: true })).toBeFocused();
+  await setColorCode(page, "塗りの色", "#336699");
+  const toList = () => page.locator(".pg-scope-bar").getByRole("button", { name: "SmartArt", exact: true }).click();
+  await toList();
+  await expect(page.getByLabel("SmartArtの項目1", { exact: true })).toBeVisible();
   await click("項目1の文字の書式");
-  await expect(page.getByLabel("日本語フォント", { exact: true })).toBeFocused();
+  await expect(page.getByLabel("フォント", { exact: true })).toBeFocused();
   await setEditorProperty(page, "文字の大きさ(pt)", "20");
-  assert.equal(
-    await page.getByRole("tab", { name: "スタイル", exact: true }).count(),
-    0,
-    "本文用の図形には出力で保持できない塗りの操作を出さない",
-  );
-  assert.equal(await page.getByRole("tab", { name: "配置", exact: true }).count(), 0, "項目の配置はSmartArtの自動配置に従う");
+  // The box of the text cannot keep a fill in the exported file, and the layout places the items.
+  for (const section of ["fill", "arrange"]) assert.equal(await page.locator(`.pg-inspector [data-section="${section}"]`).count(), 0);
   changed = await state();
   assert.equal(getTextBody(changed, first.textId).paragraphs[0]!.inlines[0]!.style.size, 2000);
   assert.ok(JSON.stringify(group(changed).children.find((el) => el.id === first.shapeId)).includes("336699"));
@@ -85,7 +83,7 @@ test("smartart-check", async ({ page }) => {
   assert.notEqual(getTextBody(await state(), first.textId).paragraphs[0]!.inlines[0]!.style.size, 2000);
   await page.getByRole("button", { name: "やり直す", exact: true }).click();
   assert.deepEqual(await state(), changed);
-  await click("SmartArtの項目に戻る");
+  await toList();
   const output = await exportPptx(changed),
     back = importPptx(output.data);
   assert.equal(readSmartArt(group(back.deck))!.nodes.length, 2);
@@ -101,7 +99,10 @@ test("smartart-check", async ({ page }) => {
         ),
       ),
     );
-  assert.ok((await pixels(changed)).data.equals((await pixels(back.deck)).data), "ネイティブ出力後も円・本文・余白の画素を保持する");
+  assert.ok(
+    (await pixels(changed)).data.equals((await pixels(back.deck)).data),
+    "the exported file draws the circles, the text and the insets the same",
+  );
   mkdirSync("out", { recursive: true });
   writeFileSync("out/smartart-native.pptx", output.data);
   assert.deepEqual(errors, []);

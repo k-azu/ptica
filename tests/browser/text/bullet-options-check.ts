@@ -5,7 +5,7 @@ import { createParagraph, createTextRun, points } from "@ptica/extension-office/
 import { bulletDeck } from "../../../packages/ooxml/examples/bullet-deck.ts";
 import { images } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
-import { panelField, revealProperty } from "../../playwright/editor-controls.ts";
+import { openFields, panelField } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1440, height: 1000 } });
@@ -81,27 +81,31 @@ test("bullet-options-check", async ({ context }) => {
   });
   const state = () => page.evaluate(() => window.playground.canvas.editor.deck);
   const change = async (label: string, value: string) => {
-    const input = await revealProperty(page.getByLabel(label, { exact: true }));
+    const input = await panelField(page, label);
     await input.fill(value);
     await input.press("Enter");
     // Lets the panel apply the value that Enter commits before the check reads the canvas.
     await page.waitForTimeout(60);
   };
-  await page.locator(".pg-properties").getByRole("radio", { name: "番号の箇条書き", exact: true }).click();
-  await (await panelField(page, "番号形式")).selectOption("romanLcPeriod");
-  await change("開始番号", "4");
+  await page.locator(".pg-properties").getByRole("radio", { name: "番号", exact: true }).click();
+  const choices = await openFields(page, "記号の種類・色・開始番号");
+  await choices.getByRole("radio", { name: "i.", exact: true }).click();
+  await change("始めの番号", "4");
   assert.deepEqual(await page.locator('.pg-canvas [data-element-id="t"] .cx-bullet').allTextContents(), ["iv.", "v.", "vi.", "vii."]);
-  await change("記号・番号の大きさ", "75");
+  await change("箇条書きの大きさ", "75");
   assert.equal((getTextBody(await state(), "t").paragraphs[0]!.bullet as { size: number }).size, 75000);
-  await change("本文位置 (pt)", "30");
-  await change("記号・1行目の位置 (pt)", "12");
+  await page.keyboard.press("Escape");
+  await change("2行目からの位置(cm)", "1.2");
+  await change("1行目の位置(cm)", "0.5");
   await change("段落前の間隔", "6");
-  assert.equal(getTextBody(await state(), "t").paragraphs[0]!.indent, -points(18));
-  await page.locator(".pg-properties").getByRole("radio", { name: "記号の箇条書き", exact: true }).click();
-  await (await panelField(page, "記号の候補")).selectOption("✓");
+  assert.equal(getTextBody(await state(), "t").paragraphs[0]!.indent, -252000);
+  await page.locator(".pg-properties").getByRole("radio", { name: "記号", exact: true }).click();
+  await openFields(page, "記号の種類・色・開始番号");
+  await choices.getByRole("radio", { name: "✓", exact: true }).click();
   assert.deepEqual(await page.locator('.pg-canvas [data-element-id="t"] .cx-bullet').allTextContents(), ["✓", "✓", "✓", "✓"]);
   const picker = page.waitForEvent("filechooser");
-  await (await revealProperty(page.getByRole("button", { name: "画像を箇条書きに使う…", exact: true, includeHidden: true }))).click();
+  await choices.getByRole("radio", { name: "画像", exact: true }).click();
+  await choices.getByRole("button", { name: "画像を選ぶ", exact: true }).click();
   await (await picker).setFiles({ name: "bullet.png", mimeType: "image/png", buffer: Buffer.from(images.gradient!) });
   await page.waitForFunction(
     () =>

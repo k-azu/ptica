@@ -76,6 +76,14 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     async () => ((await card())!.data as { value: number }).value === 240,
     "The KPI value from the property panel reaches the document",
   );
+  await frame.getByLabel("KPIの色", { exact: true }).click();
+  await frame.locator(".pg-color-picker").getByLabel("色コード", { exact: true }).waitFor();
+  assert.equal(
+    await frame.getByRole("button", { name: "画面から色を拾う", exact: true }).count(),
+    0,
+    "VS Code can end when a page opens the color picker of the screen",
+  );
+  await frame.page().keyboard.press("Escape");
   const before = await card();
   const state = await read();
   await call("run_extension_command", {
@@ -157,13 +165,13 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
   await range.fill("40");
   await range.dispatchEvent("input");
   assert.deepEqual(await graph(), changedGraph, "内部の操作だけでは文書に保存しない");
-  await frame.getByRole("button", { name: "現在の状態を保存", exact: true }).click();
+  await frame.getByRole("button", { name: "今の表示を保つ", exact: true }).click();
   await until(
     async () => ((await graph())!.data as { spec: { params: { value: number }[] } }).spec.params[0]!.value === 40,
     "The chart state saved in the view reaches the document",
   );
   const savedStateGraph = (await graph())!;
-  await frame.getByRole("button", { name: "グラフの操作を終了", exact: true }).click();
+  await frame.getByRole("button", { name: "グラフの操作を終える", exact: true }).click();
   await vscode.commands.executeCommand("undo");
   assert.deepEqual(await graph(), changedGraph, "One undo restores the chart state saved in the view.");
   await vscode.commands.executeCommand("redo");
@@ -222,7 +230,7 @@ export async function checkExtensions(root: vscode.Uri, browser: Browser): Promi
     firstGraph.id,
   );
   assert.deepEqual(await graph(), warningGraph, "nearestホバーは一時表示として扱う");
-  await frame.getByRole("button", { name: "グラフの操作を終了", exact: true }).click();
+  await frame.getByRole("button", { name: "グラフの操作を終える", exact: true }).click();
   const png = (await call("render_slide", { slideId: "slide-1", width: 640 })) as { mimeType: string };
   assert.equal(png.mimeType, "image/png");
   await vscode.commands.executeCommand("workbench.action.files.save");

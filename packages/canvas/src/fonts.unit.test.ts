@@ -57,7 +57,7 @@ describe("端末のフォントの取得", () => {
     expect((await getFontChoices(doc, [], { catalog })).find((font) => font.family === "Company Font")).toEqual({
       family: "Company Font",
       supported: true,
-      group: "追加フォント",
+      script: "latin",
       status: "available",
     });
   });
@@ -79,7 +79,7 @@ it("FontFace非対応を未確認として返し、読込済みWebフォント�
   expect(catalog.find((font) => font.family === "Web Brand Font")).toEqual({
     family: "Web Brand Font",
     supported: true,
-    group: "追加フォント",
+    script: "latin",
     status: "available",
   });
   expect(catalog.some((font) => font.family === "Editor Icons")).toBe(false);

@@ -31,6 +31,7 @@ import type { CustomRendererRegistry, CustomRenderInstance } from "./custom.ts";
 import { gradientFillTile, hasGradientTile } from "./gradient-fill.ts";
 import { gradientStops } from "./gradient-stops.ts";
 import { imageFillTile } from "./image-fill.ts";
+import { dashLengths, lineEndShape } from "./line-shape.ts";
 import type { FontMetricsProvider } from "./metrics.ts";
 import { pathGradientMarkup } from "./path-gradient.ts";
 import { pathGradientGeometry, patternCells } from "./pattern.ts";
@@ -647,8 +648,8 @@ function renderElement(el: SlideElement, origin: { x: number; y: number }, ctx: 
               stroke: color,
               "stroke-width": units.px(border.width),
             });
-            if (DASH[border.dash].length)
-              line.setAttribute("stroke-dasharray", DASH[border.dash].map((d) => d * units.px(border.width)).join(" "));
+            const dash = dashLengths(border.dash, units.px(border.width));
+            if (dash.length) line.setAttribute("stroke-dasharray", dash.join(" "));
             svg.append(line);
           }
         }
@@ -926,16 +927,6 @@ function renderGeometry(el: ShapeElement, units: Units, ctx: Context): SVGSVGEle
   return svg;
 }
 
-const DASH: Record<Extract<Line, { kind: "solid" }>["dash"], number[]> = {
-  solid: [],
-  sysDot: [1, 1],
-  sysDash: [3, 1],
-  dash: [4, 3],
-  dashDot: [4, 3, 1, 3],
-  lgDash: [8, 3],
-};
-const END_SIZE = { sm: 2, med: 3, lg: 5 } as const;
-
 /** 軸線だけをマスクし、元の経路は塗りと線端の位置・方向に使う。 */
 function maskLineShaft(shape: SVGElement, svg: SVGSVGElement, width: number, id: string): SVGPathElement {
   const doc = shape.ownerDocument;
@@ -968,8 +959,8 @@ function applyLine(shape: SVGElement, svg: SVGSVGElement, line: Line, id: string
   const width = Math.max(units.px(line.width), 0.5);
   shape.setAttribute("stroke", cssColor(line.color, ctx.theme));
   shape.setAttribute("stroke-width", String(width));
-  const dash = DASH[line.dash];
-  if (dash.length) shape.setAttribute("stroke-dasharray", dash.map((d) => d * width).join(" "));
+  const dash = dashLengths(line.dash, width);
+  if (dash.length) shape.setAttribute("stroke-dasharray", dash.join(" "));
   // 閉じた輪郭に始点・終点の矢印を描かない。
   if (!openPath) return;
   const color = cssColor(line.color, ctx.theme);
@@ -980,38 +971,26 @@ function applyLine(shape: SVGElement, svg: SVGSVGElement, line: Line, id: string
     [line.headEnd, "marker-start"],
     [line.tailEnd, "marker-end"],
   ] as const) {
-    if (end.type === "none") continue;
-    const open = end.type === "arrow";
-    const length = base * END_SIZE[end.length] + (open ? width : 0);
-    const height = base * END_SIZE[end.width] + (open ? width : 0);
-    const centered = end.type === "diamond" || end.type === "oval";
+    const drawn = lineEndShape(end, width, base);
+    if (!drawn) continue;
+    const { length, height, cut } = drawn;
     const markerId = `${ctx.viewId}-${id}-${attr}`;
     const marker = svgEl(ctx.doc, "marker", {
       id: markerId,
       viewBox: "0 0 10 10",
       preserveAspectRatio: "none",
-      refX: centered ? 5 : 10,
+      refX: drawn.tip,
       refY: 5,
       markerUnits: "userSpaceOnUse",
       markerWidth: length,
       markerHeight: height,
       orient: "auto-start-reverse",
     });
-    // 開いた矢印も外側の頂点を端点に置く。折れ線のストロークを使うとマーカー枠が尖端を切り落とす。
-    const inner = Math.min(5, 10 * width * Math.hypot(1 / length, 2 / height));
-    const paths = {
-      triangle: "M0,0 L10,5 L0,10 Z",
-      stealth: "M0,0 L10,5 L0,10 L3,5 Z",
-      diamond: "M0,5 L5,0 L10,5 L5,10 Z",
-      oval: "M0,5 A5,5 0 1,0 10,5 A5,5 0 1,0 0,5",
-      arrow: `M0,0 L10,5 L0,10 L0,${10 - inner / 2} L${10 - inner},5 L0,${inner / 2} Z`,
-    };
-    marker.append(svgEl(ctx.doc, "path", { d: paths[end.type], fill: color }));
+    marker.append(svgEl(ctx.doc, "path", { d: drawn.d, fill: color }));
     svg.append(marker);
-    if (!centered) {
+    if (cut) {
       // 軸線の平らな端が矢先の斜辺からはみ出す分だけ隠す。破線と曲線は元の経路をそのまま使う。
       shaftMask ??= maskLineShaft(shape, svg, width, `${ctx.viewId}-${id}-shaft`);
-      const cut = (width * length) / height;
       const trim = svgEl(ctx.doc, "marker", {
         id: `${markerId}-trim`,
         markerUnits: "userSpaceOnUse",

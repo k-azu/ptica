@@ -47,6 +47,7 @@ async function select(page: Page, ...ids: string[]): Promise<void> {
 }
 const control = (page: Page, name: string) => page.locator(`.pg-bubble button[aria-label="${name}"]`);
 const popover = (page: Page) => page.locator(".pg-bubble-popover");
+const swatch = (page: Page, name: string) => page.locator(".pg-color-picker").getByRole("radio", { name, exact: true });
 const focused = (page: Page) =>
   page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "");
 const element = (page: Page, id: string) =>
@@ -177,12 +178,12 @@ test("the bubble stays under the pointer while the format changes, and keeps its
   const before = (await measure(page))!;
   await control(page, "太字").click();
   await control(page, "大きさ").click();
-  await popover(page).getByRole("option", { name: "20", exact: true }).click();
+  await popover(page).getByRole("option", { name: "20 pt", exact: true }).click();
   await frames(page);
   const after = (await measure(page))!;
   expect([after.left, after.top]).toEqual([before.left, before.top]);
   // A much larger font makes the box reach the bubble, which goes on once the person is done with it.
-  await popover(page).getByRole("option", { name: "72", exact: true }).click();
+  await popover(page).getByRole("option", { name: "72 pt", exact: true }).click();
   await frames(page);
   expect((await measure(page))!.top).toBe(before.top);
   await page.keyboard.press("Escape");
@@ -356,22 +357,26 @@ test("a popover stays open with the focus while its values change", async ({ pag
   await open(page, ELEMENTS());
   await select(page, "shape");
   await control(page, "線").click();
+  // The shape has no line. A color gives it one, and with it a width.
+  await popover(page).getByLabel("線の色", { exact: true }).click();
+  await swatch(page, "テーマの色 アクセント 1").click();
+  await page.keyboard.press("Escape");
+  await frames(page);
   const width = popover(page).getByLabel("線の太さ(pt)", { exact: true });
   await width.fill("3");
   await width.press("Enter");
   await frames(page);
   expect(await element(page, "shape")).toMatchObject({ line: { kind: "solid", width: 38100 } });
-  await expect(popover(page).getByLabel("線なし", { exact: true })).not.toBeChecked();
   expect(await focused(page)).toBe("線の太さ(pt)");
 
   // The color picker stays open too, for another try, and Escape goes back one step at a time.
   await popover(page).getByLabel("線の色", { exact: true }).click();
   for (const accent of [2, 3]) {
-    await page.getByRole("button", { name: `テーマ色 アクセント ${accent}`, exact: true }).click();
+    await swatch(page, `テーマの色 アクセント ${accent}`).click();
     await frames(page);
     expect(await element(page, "shape")).toMatchObject({ line: { color: { kind: "theme", value: `accent${accent}` } } });
   }
-  expect(await focused(page)).toBe("テーマ色 アクセント 3");
+  expect(await focused(page)).toBe("テーマの色 アクセント 3");
   await page.keyboard.press("Control+z");
   expect(await element(page, "shape")).toMatchObject({ line: { color: { value: "accent2" } } });
   const steps: string[] = [];
@@ -386,7 +391,7 @@ test("a popover stays open with the focus while its values change", async ({ pag
   // A list inside the popover changes the line without closing the popover.
   await control(page, "線").click();
   await popover(page).getByRole("combobox", { name: "線の種類", exact: true }).click();
-  await page.getByRole("option", { name: "破線", exact: true }).first().click();
+  await page.locator(".pg-list-popover").getByRole("option", { name: "破線", exact: true }).click();
   await frames(page);
   expect(await element(page, "shape")).toMatchObject({ line: { dash: "dash" } });
   await expect(popover(page)).toBeVisible();
@@ -463,7 +468,7 @@ test("every control is reachable in a narrow window", async ({ page }) => {
   expect(await element(page, "shape")).toMatchObject({ text: { paragraphs: [{ inlines: [{ style: { bold: true } }] }] } });
   await control(page, "そのほか").click();
   await page.getByRole("menuitem", { name: "大きさ…", exact: true }).click();
-  await popover(page).getByRole("option", { name: "24", exact: true }).click();
+  await popover(page).getByRole("option", { name: "24 pt", exact: true }).click();
   expect(await element(page, "shape")).toMatchObject({ text: { paragraphs: [{ inlines: [{ style: { size: 2400 } }] }] } });
   const box = (await popover(page).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
@@ -471,7 +476,7 @@ test("every control is reachable in a narrow window", async ({ page }) => {
   await page.keyboard.press("Escape");
   await control(page, "そのほか").click();
   await page.getByRole("menuitem", { name: "文字の色…", exact: true }).click();
-  await page.getByRole("button", { name: "テーマ色 アクセント 2", exact: true }).click();
+  await swatch(page, "テーマの色 アクセント 2").click();
   expect(await element(page, "shape")).toMatchObject({
     text: { paragraphs: [{ inlines: [{ style: { color: { kind: "theme", value: "accent2" } } }] }] },
   });

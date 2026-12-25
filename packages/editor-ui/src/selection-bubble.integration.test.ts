@@ -6,6 +6,7 @@ import {
   createFrame,
   createGroup,
   createImage,
+  createLine,
   createParagraph,
   createShape,
   createSlide,
@@ -19,6 +20,7 @@ import { officeEditorExtension } from "@ptica/extension-office/ui";
 import { createVennDiagram } from "@ptica/extension-smartart";
 import { afterEach, describe, expect, it } from "vitest";
 import { exportPptx, importPptx } from "../../../tests/fixtures/office-sdk.ts";
+import { chooseFillKind, colorPickers, nextFrame as frame } from "../../../tests/fixtures/panel.ts";
 import { createEditorSdk } from "./editor-sdk.ts";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 
@@ -64,11 +66,11 @@ const ELEMENTS = (): NonNullable<Parameters<typeof createSlide>[1]> => [
 const bubble = (root: ParentNode) => root.querySelector<HTMLElement>(".pg-bubble")!;
 const button = (root: ParentNode, label: string) => bubble(root).querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const popover = (root: ParentNode) => root.querySelector<HTMLElement>(".pg-bubble-popover")!;
+const option = (root: ParentNode, name: string) =>
+  [...popover(root).querySelectorAll<HTMLElement>("[role=option]")].find((node) => node.textContent === name)!;
 const field = <T extends HTMLElement = HTMLInputElement>(root: ParentNode, label: string) =>
   popover(root).querySelector<T>(`[aria-label="${label}"]`)!;
 const element = (id: string) => ui.canvas.editor.deck.slides[0]!.elements.find((el) => el.id === id) as ShapeElement;
-/** The panel and an open popover draw themselves in the frame after a change. */
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 async function change(node: HTMLInputElement | HTMLSelectElement, value?: string | boolean) {
   if (typeof value === "boolean") (node as HTMLInputElement).checked = value;
   else if (value !== undefined) node.value = value;
@@ -100,7 +102,7 @@ describe("the controls of each kind of selection", () => {
       `セルの塗り 罫線 | ${TEXT} 揃え | 行と列 セルを結合 | 書式のコピー | そのほか`,
     ],
     ["a chart", () => ui.canvas.select(["chart"]), "グラフの種類 データを編集 | そのほか"],
-    ["a line", () => ui.canvas.select(["line"]), "色 太さ 種類 | 始点 終点 | つなぎ方 | 書式のコピー | そのほか"],
+    ["a line", () => ui.canvas.select(["line"]), "色 太さ 種類 | 始点 終点 | 経路 | 書式のコピー | そのほか"],
     ["several shapes", () => ui.canvas.select(["rect", "named"]), "整列 グループ化 | 塗り 線 | 書式のコピー | そのほか"],
     ["several with text", () => ui.canvas.select(["text", "named"]), `整列 グループ化 | 塗り 線 | ${TEXT} | 書式のコピー | そのほか`],
     ["a shape and a table", () => ui.canvas.select(["rect", "table"]), "整列 グループ化 | 書式のコピー | そのほか"],
@@ -154,22 +156,22 @@ it("formats the text, and shows the values that hold", { timeout: HEAVY_TEST_TIM
   await change(field(root, "文字の大きさ(pt)"), "9999");
   expect(popover(root).querySelector(".pg-field-problem")).not.toBeNull();
   expect(run()).toMatchObject({ style: { size: 1050 } });
-  [...popover(root).querySelectorAll<HTMLButtonElement>("[role=option]")].find((node) => node.textContent === "24")!.click();
+  option(root, "24 pt").click();
   expect(run()).toMatchObject({ style: { size: 2400 } });
 
   button(root, "揃え").click();
   field(root, "右揃え").click();
   await frame();
-  field(root, "下端揃え").click();
+  field(root, "下に寄せる").click();
   await frame();
   expect(element("text").text).toMatchObject({ anchor: "bottom", paragraphs: [{ align: "right" }] });
   expect(field(root, "右揃え").getAttribute("aria-checked")).toBe("true");
   expect(button(root, "揃え").title).toContain("右揃え");
 
   button(root, "箇条書き").click();
-  field(root, "番号の箇条書き").click();
+  field(root, "番号").click();
   await frame();
-  field(root, "箇条書きの階層を下げる").click();
+  field(root, "段を下げる").click();
   expect(element("text").text!.paragraphs[0]).toMatchObject({ bullet: { kind: "number" }, level: 1 });
 });
 
@@ -177,23 +179,23 @@ it("changes the fill and the line, and takes them away", { timeout: HEAVY_TEST_T
   const root = setup();
   ui.canvas.select(["rect"]);
   const swatch = (label: string) => button(root, label).querySelector<HTMLElement>(".pg-bubble-swatch")!;
-  button(root, "塗り").click();
-  root.querySelector<HTMLButtonElement>(".pg-color-picker .pg-color-none")!.click();
+  const picker = await chooseFillKind(button(root, "塗り"), "なし");
   expect(element("rect").fill).toEqual({ kind: "none" });
   expect([swatch("塗り").dataset.none, button(root, "塗り").title]).toEqual(["true", "塗り（塗りなし）"]);
-  // The picker is still open, and shows what holds.
-  expect(root.querySelector(".pg-color-none")!.getAttribute("aria-pressed")).toBe("true");
-  root.querySelector<HTMLButtonElement>('[aria-label="テーマ色 アクセント 2"]')!.click();
+  // The popover is still open, and shows what holds.
+  const kind = () => picker.querySelector('[aria-label="塗りの種類"] [aria-checked="true"]')!.textContent;
+  expect([kind(), colorPickers()]).toEqual(["なし", [picker]]);
+  picker.querySelector<HTMLButtonElement>('[aria-label="テーマの色 アクセント 2"]')!.click();
+  await frame();
   expect(element("rect").fill).toEqual({ kind: "solid", color: { kind: "theme", value: "accent2" } });
-  expect(swatch("塗り").dataset.none).toBeUndefined();
-  expect(root.querySelector(".pg-color-none")!.getAttribute("aria-pressed")).toBe("false");
+  expect([swatch("塗り").dataset.none, kind()]).toEqual([undefined, "単色"]);
 
   button(root, "線").click();
   await change(field(root, "線の色"), "#445566");
   await change(field(root, "線の太さ(pt)"), "3");
-  await change(field<HTMLSelectElement>(root, "線の種類の値"), "dash");
+  await change(field<HTMLSelectElement>(root, "線の種類"), "dash");
   expect(element("rect").line).toMatchObject({ kind: "solid", color: { value: "445566" }, width: 38100, dash: "dash" });
-  await change(field(root, "線なし"), true);
+  await chooseFillKind(field(root, "線の色"), "なし");
   expect(element("rect").line).toEqual({ kind: "none" });
   expect(button(root, "線").title).toBe("線（線なし）");
 });
@@ -201,22 +203,22 @@ it("changes the fill and the line, and takes them away", { timeout: HEAVY_TEST_T
 it("changes the ends, the dash, the width and the path of a line", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const root = setup();
   ui.canvas.select(["line"]);
-  const choose = async (label: string, option: string) => {
+  const choose = async (label: string, name: string) => {
     button(root, label).click();
-    [...popover(root).querySelectorAll<HTMLButtonElement>("[role=option]")].find((node) => node.textContent === option)!.click();
+    option(root, name).click();
     await frame();
-    expect(popover(root).querySelector('[aria-selected="true"]')?.textContent, label).toBe(option);
+    expect(popover(root).querySelector('[aria-selected="true"]')?.textContent, label).toBe(name);
   };
   await choose("始点", "丸");
   await choose("終点", "三角");
   await choose("種類", "破線");
-  await choose("太さ", "3");
-  await choose("つなぎ方", "折れ線");
+  await choose("太さ", "3 pt");
+  await choose("経路", "折れ線");
   expect(element("line")).toMatchObject({
     routing: "elbow",
     line: { headEnd: { type: "oval" }, tailEnd: { type: "triangle" }, dash: "dash", width: 38100 },
   });
-  expect([button(root, "太さ").textContent, button(root, "つなぎ方").textContent]).toEqual(["3 pt", "折れ線"]);
+  expect([button(root, "太さ").textContent, button(root, "経路").textContent]).toEqual(["3 pt", "折れ線"]);
   expect(button(root, "終点").title).toBe("終点（三角）");
 });
 
@@ -276,7 +278,7 @@ it("tells why a control does nothing, and a press on it changes nothing", { time
   const items = [...popover(root).querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
   // An action closes the menu.
   items.find((node) => node.textContent === "行を削除")!.click();
-  expect(popover(root).dataset.open).toBeUndefined();
+  expect(popover(root)).toBeNull();
   button(root, "行と列").click();
   const last = [...popover(root).querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((node) => node.textContent === "行を削除")!;
   expect([last.getAttribute("aria-disabled"), last.title]).toEqual(["true", "行を削除（最後の1行は削除できません）"]);
@@ -337,7 +339,7 @@ it("moves with the arrows, and Escape goes back one step at a time", { timeout: 
   for (const press of ["ArrowLeft", "Delete"]) key(active(), press);
   expect(ui.canvas.editor.deck).toBe(before);
   key(active(), "Escape");
-  expect([name(), popover(root).dataset.open]).toEqual(["線", undefined]);
+  expect([name(), popover(root)]).toEqual(["線", null]);
   key(active(), "Escape");
   expect([active(), tip.hidden, ui.canvas.state.selection]).toEqual([canvas, true, ["rect"]]);
 
@@ -350,68 +352,111 @@ it("moves with the arrows, and Escape goes back one step at a time", { timeout: 
 it("shows the controls that an extension declares, and tells it of a choice", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const root = setup({ inspector: "closed" } as Partial<StandardEditorOptions>);
   ui.canvas.select(["chart"]);
-  expect(button(root, "グラフの種類").textContent).toBe("棒グラフ");
+  expect(button(root, "グラフの種類").textContent).toBe("棒");
   button(root, "グラフの種類").click();
-  [...popover(root).querySelectorAll<HTMLButtonElement>("[role=option]")].find((node) => node.textContent === "折れ線グラフ")!.click();
+  option(root, "折れ線").click();
   await frame();
   expect(element("chart")).toMatchObject({ data: { kind: "line" } });
-  expect(button(root, "グラフの種類").textContent).toBe("折れ線グラフ");
-  // Editing the data shows its tab, also when the panel is closed.
+  expect(button(root, "グラフの種類").textContent).toBe("折れ線");
+  // Editing the data goes to its section, also when the panel is closed.
   if (root.dataset.inspectorCollapsed !== "true") root.querySelector<HTMLButtonElement>(".pg-panel-toggle")!.click();
   expect(root.dataset.inspectorCollapsed).toBe("true");
   button(root, "データを編集").click();
   await frame();
   expect(root.dataset.inspectorCollapsed).not.toBe("true");
-  expect(root.querySelector('.pg-inspector [role="tab"][aria-selected="true"].pg-inspector-tab')!.textContent).toBe("データ");
+  expect(document.activeElement!.closest<HTMLElement>(".pg-section")!.querySelector(".pg-section-head")!.textContent).toBe("データ1項目");
 });
 
-it("sets the width and the length of each arrow apart, and keeps them through a PPTX", async () => {
-  const root = setup({}, [createShape("line", "line", createFrame(2000000, 2000000, 1000000, 0))]);
+it("sets the shape and the size of each end of a line from one list, in the panel and in the bubble", async () => {
+  const root = setup({}, [createLine("line", { x: 2000000, y: 2000000 }, { x: 3000000, y: 2000000 })]);
   ui.canvas.select(["line"]);
-  const inspector = root.querySelector(".pg-inspector")!;
-  const select = (label: string) => inspector.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!;
-  expect(select("終点の矢印の大きさの値")).toBeNull();
-  await change(select("終点の矢印の値"), "triangle");
-  const tail = select("終点の矢印の大きさの値");
-  expect(tail.options).toHaveLength(9);
-  expect(tail.value).toBe("med-med");
-  await change(tail, "lg-sm");
-  await change(select("始点の矢印の値"), "arrow");
-  await change(select("始点の矢印の大きさの値"), "sm-lg");
-  const expected = { headEnd: { type: "arrow", width: "sm", length: "lg" }, tailEnd: { type: "triangle", width: "lg", length: "sm" } };
-  expect(element("line").line).toMatchObject(expected);
-  const reopened = importPptx((await exportPptx(ui.canvas.editor.deck)).data);
-  expect(reopened.deck.slides[0]!.elements[0]).toMatchObject({ line: expected });
+  const field = (key: string) => root.querySelector<HTMLButtonElement>(`.pg-inspector [data-field-key="${key}"]`)!;
+  const shown = () => ["headEnd", "tailEnd"].map((key) => field(key).textContent);
+  const list = () => root.querySelector<HTMLElement>(".pg-fields-popover")!;
+  const choose = async (host: HTMLElement, name: string) => {
+    host.querySelector<HTMLElement>(`[role="option"][aria-label="${name}"]`)!.click();
+    await frame();
+  };
+  const size = () => list().querySelector<HTMLElement>('[aria-label="終点の大きさ"]');
+  expect(shown()).toEqual(["なし", "なし"]);
+  field("tailEnd").click();
+  expect(size()).toBeNull();
+  await choose(list(), "三角");
+  expect(shown()[1]).toBe("三角　中");
+  expect(size()!.querySelector('[aria-checked="true"]')!.textContent).toBe("中");
+  size()!.querySelector<HTMLElement>('[role="radio"]:last-child')!.click();
+  await frame();
+  expect(element("line").line).toMatchObject({ tailEnd: { type: "triangle", width: "lg", length: "lg" } });
+  expect(shown()[1]).toBe("三角　大");
+  button(root, "始点").click();
+  await choose(popover(root)!, "丸");
+  expect(shown()).toEqual(["丸　中", "三角　大"]);
 });
 
-it("配置のアイコンで、1個はスライドに、複数は選択要素どうしで揃える", async () => {
+it("keeps an end of a line that is wider than it is long, until a person chooses a size", async () => {
+  const line = createLine("line", { x: 2000000, y: 2000000 }, { x: 3000000, y: 2000000 });
+  if (line.line.kind === "solid") line.line.tailEnd = { type: "triangle", width: "lg", length: "sm" };
+  const root = setup({}, [line]);
+  ui.canvas.select(["line"]);
+  const end = root.querySelector<HTMLButtonElement>('.pg-inspector [data-field-key="tailEnd"]')!;
+  expect(end.textContent).toBe("三角　そのまま");
+  end.click();
+  const list = root.querySelector<HTMLElement>(".pg-fields-popover")!;
+  list.querySelector<HTMLElement>('[role="option"][aria-label="くさび"]')!.click();
+  await frame();
+  expect(element("line").line).toMatchObject({ tailEnd: { type: "stealth", width: "lg", length: "sm" } });
+  const reopened = importPptx((await exportPptx(ui.canvas.editor.deck)).data);
+  expect(reopened.deck.slides[0]!.elements[0]).toMatchObject({ line: { tailEnd: { type: "stealth", width: "lg", length: "sm" } } });
+  list.querySelector<HTMLElement>('[aria-label="終点の大きさ"] [role="radio"]')!.click();
+  await frame();
+  expect(element("line").line).toMatchObject({ tailEnd: { type: "stealth", width: "sm", length: "sm" } });
+  expect(list.querySelectorAll('[aria-label="終点の大きさ"] [role="radio"]')).toHaveLength(3);
+});
+
+it("calls an operation by the same name in the panel, the bubble and the menu of the selection", async () => {
+  const root = setup();
+  const menu = (id: string) =>
+    ui.canvas.menu
+      .items()
+      .find((item) => item?.id === id)!
+      .children!.flatMap((item) => item?.label ?? []);
+  const panel = () => [...root.querySelectorAll(".pg-inspector button")].map((node) => node.getAttribute("aria-label") ?? node.textContent);
+  ui.canvas.select(["rect", "other", "named"]);
+  await frame();
+  expect([menu("align").length, menu("order").length]).toEqual([8, 4]);
+  expect(panel()).toEqual(expect.arrayContaining([...menu("align"), ...menu("order")]));
+  button(root, "整列").click();
+  expect([...popover(root).querySelectorAll("button")].map((node) => node.getAttribute("aria-label"))).toEqual(menu("align"));
+  ui.canvas.select(["image"]);
+  await frame();
+  expect(menu("image")).toHaveLength(4);
+  expect(panel()).toEqual(expect.arrayContaining(menu("image")));
+});
+
+it("lines up one element with the slide, and several with each other", async () => {
   const root = setup();
   const action = (label: string) => root.querySelector<HTMLButtonElement>(`.pg-inspector button[aria-label="${label}"]`)!;
   ui.canvas.select(["other"]);
-  expect(action("左右に等間隔")).toBeNull();
-  action("スライドの右端に揃える").click();
+  expect(action("左右に等しく")).toBeNull();
+  action("右にそろえる").click();
   expect(element("other").frame.x).toBe(ui.canvas.editor.deck.slideSize.cx - 1000000);
   ui.canvas.select(["rect", "other"]);
-  action("上端に揃える").click();
+  action("上にそろえる").click();
   expect(element("other").frame.y).toBe(1000000);
   ui.canvas.select(["rect", "line", "other"]);
-  expect(action("左右に等間隔")).not.toBeNull();
+  expect(action("左右に等しく")).not.toBeNull();
 });
 
-it("位置とサイズ・余白は短い記号で並べても、正式な名前で操作できる", () => {
+it("shows short names beside the numbers, and gives a screen reader the full ones", () => {
   const root = setup();
   ui.canvas.select(["text"]);
   const inspector = root.querySelector(".pg-inspector")!;
   const x = inspector.querySelector<HTMLInputElement>('[aria-label="位置X(cm)"]')!;
-  expect(x.closest("label")!.querySelector(".pg-field-prefix")!.textContent).toBe("X");
-  expect(x.closest("label")!.title).toBe("位置X(cm)");
-  const box = inspector.querySelector('[role="group"][aria-label="テキストの余白(pt)"]')!;
-  expect([...box.querySelectorAll("input")].map((input) => input.getAttribute("aria-label"))).toEqual([
-    "上余白(pt)",
-    "左余白(pt)",
-    "右余白(pt)",
-    "下余白(pt)",
-  ]);
-  expect(inspector.querySelector('.pg-toggle [aria-label="太字"]')).not.toBeNull();
-  expect(inspector.querySelector('.pg-toggle [aria-label="左右反転"]')).not.toBeNull();
+  expect(x.closest(".pg-number")!.querySelector(".pg-field-prefix")!.textContent).toBe("X");
+  const insets = [...inspector.querySelectorAll('[data-section="text-box"] .pg-number input')];
+  expect(insets.map((input) => input.getAttribute("aria-label"))).toEqual(["横の余白(cm)", "縦の余白(cm)"]);
+  for (const label of ["太字", "左右に反転"]) {
+    const toggle = inspector.querySelector(`.pg-toggle [aria-label="${label}"]`)!;
+    expect(toggle.closest<HTMLElement>(".pg-toggle")!.title).toContain(label);
+  }
 });

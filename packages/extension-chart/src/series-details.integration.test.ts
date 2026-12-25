@@ -30,7 +30,7 @@ it("keeps each series' details open or closed when two series have the same name
   ui = new StandardEditor(root, { deck, sdk: createEditorSdk(officeEditorExtension) });
   const seriesDetails = () =>
     [...root.querySelectorAll<HTMLDetailsElement>(".pg-inspector details")].filter(
-      (details) => details.querySelector("summary")?.textContent === "Salesの設定",
+      (details) => details.querySelector("summary")?.textContent === "Sales",
     );
   const opened = () => seriesDetails().map((details) => details.open);
   ui.canvas.select(["c1"]);

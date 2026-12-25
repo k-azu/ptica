@@ -5,20 +5,16 @@ import {
   applyColorEdit,
   applyFillEdit,
   applyLineEdit,
-  type Bullet,
   type Color,
   changeListLevel,
   type Deck,
-  EMU_PER_POINT,
   type Fill,
   getTextBody,
   isLineGeometry,
   type Line,
-  type LineEnd,
   locateElement,
   type PaintEdit,
   patchLine,
-  points,
   resolveColor,
   type ShapeElement,
   type SlideElement,
@@ -31,17 +27,46 @@ import {
   underlineFor,
 } from "@ptica/core/engine";
 import { cssColor } from "@ptica/renderer/adapter";
-import { cssFill } from "@ptica/renderer/engine";
-import { actionGrid, actionList, type BubbleOption, optionList, segments, valueGrid } from "./bubble-popovers.ts";
-import type { ParagraphProps } from "./bullet-properties.ts";
+import { actionGrid, actionList, segments } from "./bubble-popovers.ts";
+import { BULLET_KINDS, LEVEL_NAMES, newBullet, type ParagraphProps } from "./bullet-properties.ts";
+import type { PaintSource } from "./color-field.ts";
 import type { IconName } from "./editor-shell.ts";
+import { descriptionField } from "./element-info.ts";
+import { isTextBox } from "./element-sections.ts";
 import type { EditorUiBubbleControl } from "./extensions.ts";
-import { type ControlKeys, glyph, type PropertyIconName, TEXT_ALIGN_ITEMS, TEXT_ANCHOR_ITEMS } from "./icon-controls.ts";
-import { linePreview } from "./line-picker.ts";
+import { elementFill, fillEdit, fillSource, sampleFill } from "./fill-properties.ts";
+import type { GradientStopState } from "./gradient-fields.ts";
+import { type ControlKeys, type PropertyIconName, TEXT_ALIGN_ITEMS, TEXT_ANCHOR_ITEMS } from "./icon-controls.ts";
+import {
+  dashPicture,
+  LINE_DASHES,
+  LINE_ENDS,
+  LINE_SIDES,
+  lineEdit,
+  lineEndChoices,
+  lineFields,
+  lineFormat,
+  lineSource,
+  linesOf,
+  lineWidthField,
+  ROUTINGS,
+  routingPicture,
+  WIDTH_ITEMS,
+} from "./line-properties.ts";
+import { type ListItem, listBox } from "./list.ts";
 import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
-import { fillEdit, LINE_DASHES, LINE_ENDS, lineEdit, lineFields, mixedLine } from "./shape-properties.ts";
-import { cellFills, editCellFill, type IconItem, type TableBorderPen, tableActions, tableBorderFields } from "./table-properties.ts";
+import {
+  cellFillSource,
+  cellFills,
+  editCellFill,
+  type IconItem,
+  type TableBorderPen,
+  tableActions,
+  tableBorderFields,
+} from "./table-properties.ts";
+import { SIZE_ITEMS, sizeField } from "./text-properties.ts";
+import { measure, shownNumber, storedNumber } from "./units.ts";
 
 /** What a button of the bubble shows. One that opens a popover also gets an arrow, except beside a swatch. */
 export interface BubbleFace {
@@ -62,9 +87,8 @@ export interface BubbleColor {
   /** The color with its opacity, or undefined when the paint is not one color. */
   readonly color?: Color | undefined;
   readonly mixed: boolean;
-  /** Offers to take the paint away, in these words. */
-  readonly none?: string;
-  readonly empty?: boolean;
+  /** What the color popover offers besides one color, as for the same field of the panel. */
+  readonly source?: PaintSource;
   change(edit: PaintEdit): void;
 }
 
@@ -107,6 +131,8 @@ export interface BubbleContext {
   extension(element: SlideElement): readonly EditorUiBubbleControl[] | undefined;
   /** Whether the element has a format of its own. An item of a SmartArt group takes it from the group. */
   styled(element: SlideElement): boolean;
+  /** The stop of a gradient that the person works on, in the panel and here. */
+  readonly gradientStop: GradientStopState;
 }
 
 type BubbleKind =
@@ -141,13 +167,6 @@ const CONTENTS: Readonly<Record<BubbleKind, readonly (readonly ControlName[])[]>
   other: [[...TEXT, "align", "bullets"], ["brush"]],
 };
 
-const SIZES = [10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 96];
-const LINE_WIDTHS = [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6, 8];
-const ROUTINGS = [
-  ["straight", "直線"],
-  ["elbow", "折れ線"],
-  ["auto", "自動折れ線"],
-] as const;
 const MIXED = "混在";
 
 /** What the builders read of the selection. */
@@ -163,10 +182,6 @@ interface Selection extends BubbleContext {
 }
 
 const isLine = (element: SlideElement): element is ShapeElement => element.type === "shape" && isLineGeometry(element.geometry);
-/** A box that is there for its text, also while it is empty. */
-const isTextBox = (element: SlideElement) =>
-  element.type === "shape" && !!element.text && (element.textBox === true || !!element.placeholder);
-
 function kindOf(canvas: SlideCanvas, elements: readonly SlideElement[], extended: boolean): BubbleKind {
   const { mode, cells } = canvas.state;
   if (mode.kind === "text" || mode.kind === "crop") return mode.kind;
@@ -244,16 +259,26 @@ function declaredControl({ id, label, icon, text, reason, options, run }: Editor
     reason,
     run: run && (() => run()),
     ...(options && {
-      popover: (host: HTMLElement) =>
-        optionList(
-          host,
-          label,
-          options.items.map(([value, text]) => ({ value, label: text })),
-          options.value,
-          (value) => options.choose(value),
-        ),
+      popover: (host: HTMLElement) => {
+        const { items, value, picture, columns } = options;
+        optionList(host, label, items, value, (value) => options.choose(value), picture, columns);
+      },
     }),
   };
+}
+
+/** Options of which one holds, in a popover that stays open. No option is marked when value is undefined. */
+function optionList(
+  host: HTMLElement,
+  label: string,
+  options: readonly (readonly [string, string])[],
+  value: string | undefined,
+  choose: (value: string) => void,
+  picture?: (value: string, doc: Document) => Node,
+  columns?: number,
+): void {
+  const items = options.map(([value, label]): ListItem => ({ value, label, ...(picture && { picture: (doc) => picture(value, doc) }) }));
+  listBox(host, { label, items, value, choose, columns });
 }
 
 /** A press of an item of the menu, as it is at that moment. */
@@ -276,18 +301,11 @@ interface Paint {
 const swatchOf = ([first, second]: readonly Paint[]) =>
   second ? `linear-gradient(135deg, ${first!.main} 50%, ${second.main} 50%)` : first!.css;
 
-const SWATCH = 16;
-
 function fillPaint(fill: Fill, { canvas, deck, theme }: Selection): Paint {
   if (fill.kind === "none") return { css: null, main: "transparent" };
   if (fill.kind === "solid") return { css: paintOf(fill.color, theme), main: cssColor(fill.color, theme) };
-  const asset = (id: string) => deck.assets.find((asset) => asset.id === id);
-  const url = (id: string) => {
-    const image = asset(id);
-    return image && canvas.view.renderOptions().resolveAssetUrl?.(image);
-  };
   return {
-    css: cssFill(fill, theme, SWATCH, SWATCH, 0.5, url, asset),
+    css: sampleFill(canvas, deck, fill),
     main: fill.kind === "image" ? "#bbb" : cssColor(fill.kind === "gradient" ? fill.stops[0]!.color : fill.foreground, theme),
   };
 }
@@ -299,7 +317,13 @@ const distinct = <T>(values: readonly T[]): T[] => [...new Map(values.map((value
 
 function fillControl(
   selection: Selection,
-  { id, label, fills, change }: { id: string; label: string; fills: readonly Fill[]; change: (edit: PaintEdit) => void },
+  {
+    id,
+    label,
+    fills,
+    source,
+    change,
+  }: { id: string; label: string; fills: readonly Fill[]; source: PaintSource; change: (edit: PaintEdit) => void },
 ): BubbleControl {
   const [fill] = fills;
   const mixed = fills.length > 1;
@@ -314,15 +338,11 @@ function fillControl(
       hex: color ? `#${resolveColor(color, selection.theme)}` : "#FFFFFF",
       color,
       mixed,
-      none: "塗りなし",
-      empty: !mixed && fill!.kind === "none",
+      source,
       change,
     },
   };
 }
-
-const linesOf = (elements: readonly SlideElement[]) =>
-  elements.flatMap((element) => (element.type === "shape" || element.type === "image" ? [element.line] : []));
 
 /** The line of an element that is a line, or undefined where the document gives it none. */
 const solid = ({ elements }: Selection) => {
@@ -359,33 +379,26 @@ function toggle(
   };
 }
 
-/** The line of a menu for each end or dash of a line, with a picture of it. */
-const lineOptions = (options: readonly (readonly [string, string])[], kind: "dash" | "headEnd" | "tailEnd"): BubbleOption[] =>
-  options.map(([value, label]) => ({ value, label, picture: (doc) => linePreview(doc, value, kind) }));
-
-function lineEndControl(selection: Selection, id: string, label: string, end: "headEnd" | "tailEnd"): BubbleControl | undefined {
+function lineEndControl(selection: Selection, id: string, end: "headEnd" | "tailEnd"): BubbleControl | undefined {
   const line = solid(selection);
   if (!line) return undefined;
+  const label = LINE_SIDES[end];
   return {
     id,
     label,
     state: LINE_ENDS.find(([type]) => type === line[end].type)?.[1],
     face: { text: label },
-    popover: (host) =>
-      optionList(host, label, lineOptions(LINE_ENDS, end), line[end].type, (type) =>
-        selection.edit(
-          lineEdit(selection.ids, (own) => patchLine(own, { [end]: type as LineEnd["type"] })),
-          "線の変更",
-        ),
-      ),
+    popover: (host) => lineEndChoices(host, line, end, (change) => selection.edit(lineEdit(selection.ids, change), "線の変更")),
   };
 }
 
 const CONTROLS = {
   fill(selection) {
-    const { deck, ids, elements, edit, styled } = selection;
-    if (!elements.every(styled) || !selectionFormat(deck, ids).fill) return undefined;
+    const { canvas, deck, ids, elements, edit, styled, gradientStop } = selection;
+    const target = elements.every(styled) ? elementFill(canvas, deck, ids, edit, gradientStop) : undefined;
+    if (!target) return undefined;
     return fillControl(selection, {
+      source: fillSource(target),
       id: "fill",
       label: "塗り",
       fills: distinct(elements.map((element) => (element as ShapeElement).fill)),
@@ -399,39 +412,35 @@ const CONTROLS = {
   line({ deck, ids, elements, theme, edit, styled }) {
     if (!elements.every(styled) || !selectionFormat(deck, ids).line) return undefined;
     const lines = linesOf(elements);
-    // With a line on some of the elements only, the fields start from the first of them.
-    const shown = lines.find((line) => line.kind === "solid") ?? lines[0]!;
-    const mixed = mixedLine(elements);
+    const own = lineFormat(lines);
     return {
       id: "line",
       label: "線",
-      state: mixed.size ? MIXED : shown.kind === "none" ? "線なし" : undefined,
+      state: own.mixed.size ? MIXED : own.shown.kind === "none" ? "線なし" : undefined,
       face: { swatch: { ring: true, paint: swatchOf(distinct(lines.map((line) => linePaint(line, theme)))) } },
-      popover: (host) => {
-        const fields = new PropertyFields(host);
-        const next = lineFields(fields, shown, deck, false, { mixed });
-        fields.onChange((event) => edit(lineEdit(ids, next(event)), "線の変更"));
-      },
+      popover: (host) => lineFields(new PropertyFields(host), own, deck, (change) => edit(lineEdit(ids, change), "線の変更")),
     };
   },
   size(selection) {
     const { text } = selection;
     if (!text) return undefined;
     const mixed = text.mixed.has("size");
-    const size = text.style.size / 100;
-    const set = (value: number) => format(selection, { size: Math.round(value * 100) });
+    const { size } = text.style;
+    const set = (size: number) => format(selection, { size });
     return {
       id: "size",
       label: "大きさ",
-      face: { text: mixed ? MIXED : String(size) },
+      face: { text: mixed ? MIXED : shownNumber(size, "textPt") },
       popover: (host) => {
         const fields = new PropertyFields(host);
-        const input = fields.input("size", "文字の大きさ(pt)", mixed ? "" : size, "number", { caption: "大きさ(pt)" });
-        input.min = "1";
-        input.max = "4000";
-        if (mixed) input.placeholder = MIXED;
-        fields.onChange(() => set(fields.number("size")));
-        valueGrid(host, "大きさの候補", SIZES, mixed ? undefined : size, set);
+        sizeField(fields, size, mixed, "大きさ", false);
+        fields.onChange(() => set(fields.stored("size")));
+        listBox(host, {
+          label: "大きさの候補",
+          items: SIZE_ITEMS.map((size) => ({ value: String(size), label: `${size} pt` })),
+          value: mixed ? undefined : shownNumber(size, "textPt"),
+          choose: (value) => set(storedNumber(Number(value), "textPt")),
+        });
       },
     };
   },
@@ -491,8 +500,8 @@ const CONTROLS = {
       state: mixed ? MIXED : TEXT_ALIGN_ITEMS[align].label,
       face: { icon: TEXT_ALIGN_ITEMS[mixed ? "left" : align].icon },
       popover: (host) => {
-        segments(host, "文字の横揃え", TEXT_ALIGN_ITEMS, mixed ? undefined : align, (value) => format(selection, {}, { align: value }));
-        segments(host, "文字の縦揃え", TEXT_ANCHOR_ITEMS, text.mixed.has("anchor") ? undefined : anchor, (value) =>
+        segments(host, "揃え", TEXT_ALIGN_ITEMS, mixed ? undefined : align, (value) => format(selection, {}, { align: value }));
+        segments(host, "上下", TEXT_ANCHOR_ITEMS, text.mixed.has("anchor") ? undefined : anchor, (value) =>
           format(selection, {}, {}, value),
         );
       },
@@ -503,11 +512,6 @@ const CONTROLS = {
     if (!text) return undefined;
     const { bullet } = text.paragraph;
     const mixed = text.mixed.has("bullet");
-    const bullets: Record<"none" | "char" | "number", Bullet> = {
-      none: { kind: "none" },
-      char: { kind: "char", char: "•", size: 100000, font: { kind: "name", value: "Arial" } },
-      number: { kind: "number", scheme: "arabicPeriod", startAt: 1 },
-    };
     const level = (id: string, label: string, icon: PropertyIconName, direction: -1 | 1): IconItem => ({
       id,
       label,
@@ -521,18 +525,12 @@ const CONTROLS = {
       face: { icon: "bullets" },
       pressed: mixed ? "mixed" : bullet.kind !== "none",
       popover: (host) => {
-        const letter = (text: string) => () => glyph(host.ownerDocument, text, { fontSize: "12px" });
-        const kinds = {
-          none: { icon: letter("なし"), label: "箇条書きなし" },
-          char: { icon: "bullets", label: "記号の箇条書き" },
-          number: { icon: letter("1."), label: "番号の箇条書き" },
-        } as const;
-        segments(host, "箇条書きの種類", kinds, mixed || bullet.kind === "image" ? undefined : bullet.kind, (kind) =>
-          format(selection, {}, { bullet: bullets[kind] }),
+        segments(host, "箇条書き", BULLET_KINDS, mixed || bullet.kind === "image" ? undefined : bullet.kind, (kind) =>
+          format(selection, {}, { bullet: newBullet(kind) }),
         );
         actionGrid(host, "箇条書きの階層", [
-          level("outdent", "箇条書きの階層を上げる", "outdent", -1),
-          level("indent", "箇条書きの階層を下げる", "indent", 1),
+          level("outdent", LEVEL_NAMES.up, "outdent", -1),
+          level("indent", LEVEL_NAMES.down, "indent", 1),
         ]);
       },
     };
@@ -562,33 +560,24 @@ const CONTROLS = {
   cover: (selection) => menuControl(selection, "cover-image", { text: "枠いっぱい" }),
   contain: (selection) => menuControl(selection, "contain-image", { text: "全体を表示" }),
   description({ elements, edit }) {
-    const { id, description } = elements[0]!;
+    const [element] = elements;
     return {
       id: "description",
       label: "代替テキスト",
-      state: description ? undefined : "未入力",
+      state: element!.description ? undefined : "未入力",
       face: { text: "代替テキスト" },
-      popover: (host) => {
-        const fields = new PropertyFields(host);
-        const field = fields.textarea("description", "代替テキスト", description, { rows: 3, wide: true });
-        field.maxLength = 4096;
-        field.placeholder = "画像や図形の内容を短く説明します";
-        fields.onChange(() =>
-          edit(
-            () => [{ type: "setElementProps", elementId: id, props: { description: fields.value("description") } }],
-            "代替テキストの変更",
-          ),
-        );
-      },
+      popover: (host) => descriptionField(new PropertyFields(host), element!, edit),
     };
   },
   cellFill(selection) {
     const [table] = selection.elements;
     if (table?.type !== "table") return undefined;
+    const fills = cellFills(selection.canvas, table);
     return fillControl(selection, {
       id: "cell-fill",
       label: "セルの塗り",
-      fills: cellFills(selection.canvas, table),
+      fills,
+      source: cellFillSource(selection.canvas, table.id, fills[0]!),
       change: (edit) => editCellFill(selection.canvas, table.id, edit),
     });
   },
@@ -623,7 +612,8 @@ const CONTROLS = {
       : menuControl(selection, "merge-cells", { icon: "mergeCells" });
   },
   lineColor(selection) {
-    const line = linesOf(selection.elements)[0]!;
+    const own = lineFormat(linesOf(selection.elements));
+    const line = own.shown;
     // A line without a color does not show, and a color brings it back.
     const color = line.kind === "solid" ? line.color : undefined;
     return {
@@ -636,7 +626,7 @@ const CONTROLS = {
         hex: color ? `#${resolveColor(color, selection.theme)}` : "#000000",
         color,
         mixed: false,
-        empty: !color,
+        source: lineSource(own, (change) => selection.edit(lineEdit(selection.ids, change), "線の変更")),
         change: (edit) =>
           selection.edit(
             lineEdit(selection.ids, (own) => applyLineEdit(own, edit)),
@@ -648,21 +638,26 @@ const CONTROLS = {
   lineWidth(selection) {
     const line = solid(selection);
     if (!line) return undefined;
-    const width = Math.round((line.width / EMU_PER_POINT) * 100) / 100;
-    const set = (value: number) =>
+    const { width } = line;
+    const set = (width: number) =>
       selection.edit(
-        lineEdit(selection.ids, (own) => patchLine(own, { width: points(value) })),
+        lineEdit(selection.ids, (own) => patchLine(own, { width })),
         "線の変更",
       );
     return {
       id: "line-width",
       label: "太さ",
-      face: { text: `${width} pt` },
+      face: { text: measure(width, "pt") },
       popover: (host) => {
         const fields = new PropertyFields(host);
-        fields.input("lineWidth", "線の太さ(pt)", width, "number", { caption: "太さ(pt)" }).min = "0";
-        fields.onChange(() => set(fields.number("lineWidth")));
-        valueGrid(host, "太さの候補", LINE_WIDTHS, width, set);
+        lineWidthField(fields, width, false, "太さ", false);
+        fields.onChange(() => set(fields.stored("lineWidth")));
+        listBox(host, {
+          label: "太さの候補",
+          items: WIDTH_ITEMS,
+          value: shownNumber(width, "pt"),
+          choose: (value) => set(storedNumber(Number(value), "pt")),
+        });
       },
     };
   },
@@ -675,16 +670,22 @@ const CONTROLS = {
       state: LINE_DASHES.find(([dash]) => dash === line.dash)?.[1],
       face: { icon: "lineStyle" },
       popover: (host) =>
-        optionList(host, "種類", lineOptions(LINE_DASHES, "dash"), line.dash, (dash) =>
-          selection.edit(
-            lineEdit(selection.ids, (own) => patchLine(own, { dash: dash as typeof line.dash })),
-            "線の変更",
-          ),
+        optionList(
+          host,
+          "線の種類",
+          LINE_DASHES,
+          line.dash,
+          (dash) =>
+            selection.edit(
+              lineEdit(selection.ids, (own) => patchLine(own, { dash: dash as typeof line.dash })),
+              "線の変更",
+            ),
+          dashPicture,
         ),
     };
   },
-  lineStart: (selection) => lineEndControl(selection, "line-start", "始点", "headEnd"),
-  lineEnd: (selection) => lineEndControl(selection, "line-end", "終点", "tailEnd"),
+  lineStart: (selection) => lineEndControl(selection, "line-start", "headEnd"),
+  lineEnd: (selection) => lineEndControl(selection, "line-end", "tailEnd"),
   routing({ elements, edit }) {
     const [line] = elements;
     // An imported connector of another geometry keeps its own path.
@@ -692,15 +693,16 @@ const CONTROLS = {
     const routing = line.routing ?? "straight";
     return {
       id: "routing",
-      label: "つなぎ方",
+      label: "経路",
       face: { text: ROUTINGS.find(([value]) => value === routing)![1] },
       popover: (host) =>
         optionList(
           host,
-          "つなぎ方",
-          ROUTINGS.map(([value, label]) => ({ value, label })),
+          "経路",
+          ROUTINGS,
           routing,
           (value) => edit(() => [{ type: "setElementProps", elementId: line.id, props: { routing: value as typeof routing } }], "線の変更"),
+          routingPicture,
         ),
     };
   },

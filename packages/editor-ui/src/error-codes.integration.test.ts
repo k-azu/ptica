@@ -70,6 +70,6 @@ it.each([
 
 it("names the code of a field that PropertyFields cannot read as a number", () => {
   const fields = new PropertyFields(document.body);
-  fields.input("size", "大きさ", "", "number");
-  expect(() => fields.number("size")).toThrow(coded("invalid-number"));
+  fields.number("size", "大きさ", undefined);
+  expect(() => fields.stored("size")).toThrow(coded("invalid-number"));
 });

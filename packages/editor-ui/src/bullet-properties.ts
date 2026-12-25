@@ -1,355 +1,365 @@
-import type { FontChoiceOptions } from "@ptica/canvas";
+// The marks and the indents of paragraphs.
 import {
+  applyColorEdit,
   type Bullet,
-  EMU_PER_POINT,
+  type FontRef,
   type ImageAsset,
   type Paragraph,
   points,
-  resolveColor,
   sameJson,
+  type TextFormat,
   type TextStyle,
+  type TextStylePatch,
   type Theme,
 } from "@ptica/core/engine";
-import { colorValue } from "./color-picker.ts";
-import { glyph, iconButton, iconSegments } from "./icon-controls.ts";
-import { detailsBlock, PropertyFields } from "./property-fields.ts";
-import { SPACING_UNITS } from "./units.ts";
+import { cssFontFamily } from "@ptica/renderer/adapter";
+import { choiceGrid } from "./choice-grid.ts";
+import { attachPaint, colorEdit } from "./color-field.ts";
+import { redrawControls } from "./control-places.ts";
+import { attachFields } from "./fields-popover.ts";
+import { type FontSources, fontOf, fontValue } from "./font-picker.ts";
+import { iconButton } from "./icon-controls.ts";
+import { PropertyFields } from "./property-fields.ts";
+import { storedNumber } from "./units.ts";
 
 export type ParagraphProps = Partial<Omit<Paragraph, "inlines" | "endStyle">>;
 
-const fontNameOf = (font: Extract<Bullet, { kind: "char" }>["font"], theme: Theme): string =>
-  font ? (font.kind === "name" ? font.value : theme.fonts[font.value].latin) : "";
+/** The paragraphs that the fields are for. */
+interface ParagraphTarget {
+  /** The format as it is at that moment, which can be newer than the one the fields show. */
+  format(): Pick<TextFormat, "style" | "paragraph"> | null;
+  readonly mixed: ReadonlySet<string>;
+  readonly theme: Theme;
+  readonly fonts?: FontSources | undefined;
+  apply(style: TextStylePatch, paragraph: ParagraphProps): void;
+}
+export interface BulletOptions {
+  /** The images of the document, for a bullet that is one of them. */
+  readonly images: readonly ImageAsset[];
+  imageUrl(image: ImageAsset): string | undefined;
+  /** Lets the person choose a file for the bullet. */
+  importImage(): void;
+  changeLevel(direction: -1 | 1): void;
+}
 
-/**
- * 箇条書きと段落配置は文字の書式とは独立して変更する。普段使う種類・記号・階層だけを見せ、
- * 記号のサイズ・色・フォントと、段落の間隔・インデント・タブは同じ節の詳細に入れる。
- */
-export function bulletProperties(
-  parent: HTMLElement,
-  /** The format of the text as it is at that moment, which can be newer than the one the fields show. */
-  format: () => { paragraph: Paragraph; style: TextStyle } | null,
-  theme: Theme,
-  apply: (props: ParagraphProps) => void,
-  images: readonly ImageAsset[] = [],
-  importImage?: () => void,
-  changeLevel?: (direction: -1 | 1) => void,
-  fonts: FontChoiceOptions = {},
-): void {
-  const drawn = format();
+const KINDS = { none: undefined, char: "記号", number: "番号", image: "画像の記号" } as const;
+/** What a closed section says of a bullet, or undefined for none. */
+export const bulletSummary = (bullet: Bullet): string | undefined => KINDS[bullet.kind];
+
+const DEFAULTS = {
+  none: { kind: "none" },
+  char: { kind: "char", char: "•", size: 100000, font: { kind: "name", value: "Arial" } },
+  number: { kind: "number", scheme: "arabicPeriod", startAt: 1 },
+} as const satisfies Record<string, Bullet>;
+export const newBullet = (kind: keyof typeof DEFAULTS): Bullet => ({ ...DEFAULTS[kind] });
+/** The icons of the kinds of bullets, for the panel and the bubble. */
+export const BULLET_KINDS = {
+  none: { icon: "noBullets", label: "なし" },
+  char: { icon: "bullets", label: "記号" },
+  number: { icon: "numbers", label: "番号" },
+} as const;
+
+export const LEVEL_NAMES = { up: "段を上げる", down: "段を下げる" } as const;
+
+type CharBullet = Extract<Bullet, { kind: "char" }>;
+const fontNameOf = (font: FontRef, theme: Theme): string => (font.kind === "name" ? font.value : theme.fonts[font.value].latin);
+const inFont = ({ font }: CharBullet, name: string, theme: Theme) => !!font && fontNameOf(font, theme).toLowerCase() === name;
+/** PowerPoint takes the large circle from Wingdings, where its code is that of the letter l. */
+const isCircle = (bullet: CharBullet, theme: Theme) => inFont(bullet, "wingdings", theme) && ["\uf06c", "l"].includes(bullet.char);
+const symbolOf = (bullet: CharBullet, theme: Theme) => (isCircle(bullet, theme) ? "●" : bullet.char);
+
+/** The bullet with another symbol, in the font that PowerPoint gives it. */
+function withSymbol(bullet: CharBullet, symbol: string, theme: Theme): Bullet {
+  if (symbol === "●") return { ...bullet, char: "l", font: { kind: "name", value: "Wingdings" } };
+  if (symbol === "•") return { ...bullet, char: symbol, font: { kind: "name", value: "Arial" } };
+  const { font, ...rest } = bullet;
+  // The font of these two was for them alone.
+  const preset = isCircle(bullet, theme) || (bullet.char === "•" && inFont(bullet, "arial", theme));
+  return { ...rest, char: symbol, ...(font && !preset && { font }) };
+}
+function withFont(bullet: Exclude<Bullet, { kind: "none" | "image" }>, font: FontRef | undefined, theme: Theme): Bullet {
+  const { font: _, ...rest } = bullet;
+  const next = { ...rest, ...(font && { font }) };
+  // The code of a symbol font would show as another character in a text font.
+  return bullet.kind === "char" && next.kind === "char" && isCircle(bullet, theme) && !isCircle(next, theme)
+    ? { ...next, char: "●" }
+    : next;
+}
+
+/** A change of the bullets, made from the paragraphs as they are when it applies. */
+type BulletEdit = (bullet: Bullet, style: TextStyle) => Bullet;
+const editBullet = (target: ParagraphTarget, edit: BulletEdit): void => {
+  const own = target.format();
+  if (!own) return;
+  const { bullet } = own.paragraph;
+  const next = edit(bullet, own.style);
+  if (!sameJson(next, bullet)) target.apply({}, { bullet: next });
+};
+
+/** The kind and the level of the bullets, and what opens the choices of a kind. */
+export function bulletFields(parent: HTMLElement, target: ParagraphTarget, options: BulletOptions): void {
+  const drawn = target.format();
   if (!drawn) return;
-  const { paragraph: p, style } = drawn;
   const doc = parent.ownerDocument;
-  const fields = new PropertyFields(parent, "箇条書き", fonts);
-  const b = p.bullet;
-  const isWingdingsCircle = (bullet: Bullet) =>
-    bullet.kind === "char" && fontNameOf(bullet.font, theme).toLowerCase() === "wingdings" && ["\uf06c", "l"].includes(bullet.char);
-  const wingdingsCircle = isWingdingsCircle(b);
-  const numeric = (key: string, label: string, value: number, min: number, max: number, step = "any", owner = fields) => {
-    const field = owner.input(key, label, value, "number");
-    field.min = String(min);
-    field.max = String(max);
-    field.step = step;
-    field.required = true;
-    return field;
-  };
-  fields.select(
-    "bullet",
-    "箇条書き",
-    [["none", "なし"], ["char", "記号"], ["number", "番号"], ...(images.length ? ([["image", "画像"]] as const) : [])],
-    b.kind,
-  );
-  const row = doc.createElement("div");
-  row.className = "pg-icon-row";
-  const kindLabel = fields.fields.get("bullet")!.closest("label")!;
-  row.append(
-    iconSegments(fields.fields.get("bullet") as HTMLSelectElement, {
-      none: { icon: () => glyph(doc, "なし", { fontSize: "12px" }), label: "箇条書きなし" },
-      char: { icon: () => glyph(doc, "•", { fontSize: "20px" }), label: "記号の箇条書き" },
-      number: { icon: () => glyph(doc, "1.", { fontSize: "12px", fontWeight: "600" }), label: "番号の箇条書き" },
-      image: { icon: "image", label: "画像の箇条書き" },
-    }),
-  );
-  kindLabel.remove();
-  if (changeLevel)
+  const fields = new PropertyFields(parent);
+  const { kind } = drawn.paragraph.bullet;
+  const row = fields.row("箇条書き", () => {
+    fields.segments("bullet", "箇条書き", BULLET_KINDS, target.mixed.has("bullet") || kind === "image" ? undefined : kind);
+    const more = iconButton(doc, "記号の種類・色・開始番号", "chevron");
+    more.dataset.fieldKey = "bulletChoices";
+    attachFields(more, { label: "箇条書き", draw: (host) => bulletChoices(host, target, options) });
+    fields.append(more);
     for (const [direction, label, icon] of [
-      [-1, "箇条書きの階層を上げる", "outdent"],
-      [1, "箇条書きの階層を下げる", "indent"],
-    ] as const) {
-      const button = iconButton(doc, label, icon, () => changeLevel(direction));
-      button.className = "pg-icon-action";
-      row.append(button);
+      [-1, LEVEL_NAMES.up, "outdent"],
+      [1, LEVEL_NAMES.down, "indent"],
+    ] as const)
+      fields.append(iconButton(doc, label, icon, () => options.changeLevel(direction)));
+  });
+  row.classList.add("pg-row-tight");
+  fields.onChange(() => editBullet(target, () => newBullet(fields.value("bullet") as keyof typeof DEFAULTS)));
+}
+
+const SYMBOLS = ["•", "–", "○", "●", "■", "□", "◆", "✓"] as const;
+const SCHEMES = [
+  ["arabicPeriod", "1."],
+  ["arabicParenR", "1)"],
+  ["circleNumDbPlain", "①"],
+  ["alphaUcPeriod", "A."],
+  ["alphaLcPeriod", "a."],
+  ["romanUcPeriod", "I."],
+  ["romanLcPeriod", "i."],
+] as const satisfies readonly (readonly [Extract<Bullet, { kind: "number" }>["scheme"], string])[];
+const MAX_SYMBOL = 2;
+
+/** The marks to choose from, by their kinds, and how the one that holds looks. */
+function bulletChoices(host: HTMLElement, target: ParagraphTarget, options: BulletOptions): void {
+  const drawn = target.format();
+  if (!drawn) return;
+  const { theme, mixed } = target;
+  const doc = host.ownerDocument;
+  const bullet: Bullet = mixed.has("bullet") ? { kind: "none" } : drawn.paragraph.bullet;
+  const fields = new PropertyFields(host, undefined, target.fonts);
+  const redraw = () =>
+    redrawControls(host, () => {
+      host.replaceChildren();
+      bulletChoices(host, target, options);
+    });
+  // An image is chosen among many, so its tab alone changes nothing yet. The popover remembers it while it is open.
+  const tab = host.dataset.tab === "image" ? "image" : bullet.kind === "none" ? undefined : bullet.kind;
+  const tabs = fields.segments("bulletKind", "箇条書きの種類", { char: "記号", number: "番号", image: "画像" }, tab, true);
+  tabs.addEventListener("change", (event) => {
+    event.stopPropagation();
+    if (tabs.value === "image") host.dataset.tab = "image";
+    else {
+      delete host.dataset.tab;
+      const kind = tabs.value as "char" | "number";
+      editBullet(target, (own) => (own.kind === kind ? own : newBullet(kind)));
     }
-  fields.parent.append(row);
-  // 種類ごとの主な選択肢（記号・番号形式・画像）は常に見せる。
-  if (b.kind === "char")
-    fields.select(
-      "symbol",
-      "記号の候補",
-      [
-        ["•", "• 小さい黒丸"],
-        ["●", "● 大きい黒丸"],
-        ["○", "○"],
-        ["■", "■"],
-        ["◆", "◆"],
-        ["✓", "✓"],
-        ["→", "→"],
-        ["custom", "独自の記号"],
-      ],
-      wingdingsCircle ? "●" : ["•", "○", "■", "◆", "✓", "→"].includes(b.char) ? b.char : "custom",
+    redraw();
+  });
+  const grid = (label: string, cells: readonly { label: string; checked: boolean; dress(cell: HTMLElement): void; edit: BulletEdit }[]) => {
+    const node = choiceGrid(
+      doc,
+      label,
+      4,
+      cells.map(({ edit, ...cell }) => ({ ...cell, choose: () => editBullet(target, edit) })),
     );
-  if (b.kind === "number")
-    fields.select(
-      "scheme",
-      "番号形式",
-      [
-        ["arabicPeriod", "1. 2. 3."],
-        ["arabicParenR", "1) 2) 3)"],
-        ["romanUcPeriod", "I. II. III."],
-        ["romanLcPeriod", "i. ii. iii."],
-        ["alphaUcPeriod", "A. B. C."],
-        ["alphaLcPeriod", "a. b. c."],
-        ["circleNumDbPlain", "① ② ③"],
-      ],
-      b.scheme,
-    );
-  if (b.kind === "image")
-    fields.select(
-      "asset",
+    node.classList.add("pg-mark-grid");
+    fields.append(node);
+  };
+
+  if (tab === "image")
+    grid(
       "箇条書きの画像",
-      images.map((a) => [a.id, a.uri.startsWith("asset:") ? a.id : a.uri]),
-      b.assetId,
+      options.images.map((image, index) => ({
+        label: `画像 ${index + 1}`,
+        checked: bullet.kind === "image" && bullet.assetId === image.id,
+        dress: (cell) => {
+          const url = options.imageUrl(image);
+          if (url) cell.style.backgroundImage = `url(${JSON.stringify(url)})`;
+        },
+        edit: (own) => ({ kind: "image", size: 100000, ...(own.kind === "image" && own), assetId: image.id }),
+      })),
     );
-  fields.details("記号の詳細", "bulletDetails");
-  if (b.kind === "char") {
-    const char = fields.input("char", "独自の記号", wingdingsCircle ? "●" : b.char);
-    char.required = true;
-    char.addEventListener("input", () => char.setCustomValidity(""));
+  else if (tab === "number")
+    grid(
+      "番号の形",
+      SCHEMES.map(([scheme, label]) => ({
+        label,
+        checked: bullet.kind === "number" && bullet.scheme === scheme,
+        dress: (cell) => cell.append(label),
+        edit: (own) => ({ ...(own.kind === "number" ? own : DEFAULTS.number), scheme }),
+      })),
+    );
+  else {
+    const symbol = bullet.kind === "char" ? symbolOf(bullet, theme) : undefined;
+    const choose =
+      (symbol: string): BulletEdit =>
+      (own) =>
+        withSymbol(own.kind === "char" ? own : DEFAULTS.char, symbol, theme);
+    grid(
+      "記号",
+      SYMBOLS.map((mark) => ({
+        label: mark,
+        checked: mark === symbol,
+        dress: (cell) => cell.append(mark),
+        edit: choose(mark),
+      })),
+    );
+    const other = symbol !== undefined && !(SYMBOLS as readonly string[]).includes(symbol) ? symbol : "";
+    const char = fields.input("char", "ほかの文字", other);
+    char.placeholder = "例　→";
+    char.addEventListener("input", () =>
+      char.setCustomValidity([...char.value].length > MAX_SYMBOL ? `${MAX_SYMBOL}文字までにしてください` : ""),
+    );
+    if (bullet.kind === "char" && bullet.font) char.style.fontFamily = cssFontFamily(fontNameOf(bullet.font, theme));
   }
-  if (b.kind === "number") {
-    fields.select(
-      "restart",
-      "番号の継続",
-      [
-        ["false", "前の番号から続ける"],
-        ["true", "この段落から振り直す"],
-      ],
-      String(b.restart ?? false),
-    );
-    numeric("startAt", "開始番号", b.startAt, 1, 32767, "1");
-  }
-  if (b.kind !== "none") {
-    fields.select(
-      "sizeKind",
-      "記号・番号の大きさの単位",
-      [
-        ["percent", "本文に対する割合 (%)"],
-        ["points", "固定の大きさ (pt)"],
-      ],
-      b.sizePoints ? "points" : "percent",
-    );
-    numeric(
-      "bulletSize",
-      "記号・番号の大きさ",
-      b.sizePoints ? b.sizePoints / 100 : (b.size ?? 100000) / 1000,
-      b.sizePoints ? 1 : 25,
-      b.sizePoints ? 4000 : 400,
-    );
-  }
-  if (b.kind === "char" || b.kind === "number") {
-    fields.select(
-      "colorMode",
-      "記号・番号の色",
-      [
-        ["text", "本文と同じ"],
-        ["custom", "色を指定"],
-      ],
-      b.color ? "custom" : "text",
-    );
-    fields.input("bulletColor", "記号・番号の指定色", `#${resolveColor(b.color ?? style.color, theme)}`, "color");
-    fields.select(
-      "fontMode",
-      "記号・番号のフォント",
-      [
-        ["text", "本文と同じ"],
-        ["custom", "フォントを指定"],
-      ],
-      b.font ? "custom" : "text",
-    );
-    const font = b.font ?? style.fonts.latin;
-    fields.font("bulletFont", "記号・番号の指定フォント", font.kind === "name" ? font.value : theme.fonts[font.value].latin);
-  }
-  if (importImage) fields.button("画像を箇条書きに使う…", importImage);
-  // 段落の間隔・インデント・タブは、同じ節の別の詳細にまとめる（記号と本文の位置は箇条書きと一緒に調整するため）。
-  const paragraphs = new PropertyFields(detailsBlock(fields.parent, "段落の間隔・インデント・タブ", "paragraphDetails"));
-  numeric("marginLeft", "本文位置 (pt)", p.marginLeft / EMU_PER_POINT, 0, 4032, "any", paragraphs);
-  numeric("marker", "記号・1行目の位置 (pt)", (p.marginLeft + p.indent) / EMU_PER_POINT, -12096, 16128, "any", paragraphs);
-  for (const [key, label] of [
-    ["spaceBefore", "段落前"],
-    ["spaceAfter", "段落後"],
-  ] as const) {
-    paragraphs.select(
-      `${key}Kind`,
-      `${label}の単位`,
-      [
-        ["points", "pt"],
-        ["percent", "%"],
-      ],
-      p[key].kind,
-    );
-    numeric(
-      key,
-      `${label}の間隔`,
-      p[key].value / (p[key].kind === "points" ? 100 : 1000),
-      0,
-      p[key].kind === "points" ? 1584 : 13200,
-      "any",
-      paragraphs,
-    );
-  }
-  fields.onChange(() => {
-    const own = format();
-    if (!own) return;
-    const { style } = own;
-    const b = own.paragraph.bullet;
-    const wingdingsCircle = isWingdingsCircle(b);
-    const presetFont = wingdingsCircle || (b.kind === "char" && b.char === "•" && fontNameOf(b.font, theme).toLowerCase() === "arial");
-    const dirty = fields.dirty;
-    let bullet: Bullet = { ...b };
-    if (dirty.has("bullet")) {
-      const kind = fields.value("bullet");
-      bullet =
-        kind === "char"
-          ? { kind, char: "•", size: 100000, font: { kind: "name", value: "Arial" } }
-          : kind === "number"
-            ? { kind, scheme: "arabicPeriod", startAt: 1 }
-            : kind === "image"
-              ? { kind, assetId: images[0]!.id, size: 100000 }
-              : { kind: "none" };
-    }
-    if (bullet.kind === "char") {
-      if (dirty.has("symbol") && fields.value("symbol") !== "custom") {
-        bullet.char = fields.value("symbol");
-        if (bullet.char === "●") {
-          bullet.char = "l";
-          bullet.font = { kind: "name", value: "Wingdings" };
-        } else if (bullet.char === "•") bullet.font = { kind: "name", value: "Arial" };
-        else if (presetFont) delete bullet.font;
-      }
-      if (dirty.has("char")) {
-        const value = fields.value("char");
-        const input = fields.fields.get("char") as HTMLInputElement;
-        input.setCustomValidity([...value].length > 2 ? "記号は2文字以内にしてください" : "");
-        if (!input.reportValidity()) return;
-        bullet.char = value;
-        if (presetFont) delete bullet.font;
-      }
-    }
+  if (tab === "image") fields.button("画像を選ぶ", options.importImage, "image");
+  // How the marks look, once there are some.
+  if (bullet.kind !== "none" && bullet.kind === tab) {
     if (bullet.kind === "number") {
-      if (dirty.has("scheme")) bullet.scheme = fields.value("scheme") as typeof bullet.scheme;
-      if (dirty.has("restart")) bullet.restart = fields.value("restart") === "true";
-      if (dirty.has("startAt")) {
-        bullet.startAt = fields.number("startAt");
-        bullet.restart = true;
-      }
+      const radio = `bullet-start-${crypto.randomUUID()}`;
+      const restart = bullet.restart === true;
+      fields.check("continue", "前の番号から続ける", !restart, { radio });
+      fields.row("", () => {
+        fields.check("restart", "番号を決める", restart, { radio, caption: "番号を決める" });
+        fields.number("startAt", "始めの番号", bullet.startAt, { min: 1, max: 32767, whole: true });
+      });
     }
-    if (bullet.kind === "image" && dirty.has("asset")) bullet.assetId = fields.value("asset");
-    if (bullet.kind !== "none" && (dirty.has("sizeKind") || dirty.has("bulletSize"))) {
-      if (fields.value("sizeKind") === "points")
-        bullet.sizePoints = dirty.has("sizeKind")
-          ? Math.max(100, Math.min(400000, Math.round((style.size * (bullet.size ?? 100000)) / 100000)))
-          : Math.round(fields.number("bulletSize") * 100);
-      else {
-        bullet.size = dirty.has("sizeKind")
-          ? Math.max(25000, Math.min(400000, Math.round(((bullet.sizePoints ?? style.size) / style.size) * 100000)))
-          : Math.round(fields.number("bulletSize") * 1000);
-        delete bullet.sizePoints;
-      }
-    }
-    if (bullet.kind === "char" || bullet.kind === "number") {
-      if (dirty.has("colorMode")) {
-        if (fields.value("colorMode") === "text") delete bullet.color;
-        else
-          bullet.color = colorValue(
-            fields.fields.get("bulletColor") as HTMLInputElement,
-            b.kind === "char" || b.kind === "number" ? (b.color ?? style.color) : style.color,
-            theme,
-          );
-      }
-      if (dirty.has("bulletColor")) bullet.color = colorValue(fields.fields.get("bulletColor") as HTMLInputElement, style.color, theme);
-      if (dirty.has("fontMode") && fields.value("fontMode") === "text") delete bullet.font;
-      else if (dirty.has("fontMode") || dirty.has("bulletFont")) bullet.font = { kind: "name", value: fields.value("bulletFont") };
-      // 記号フォント専用コードを通常のフォントへ持ち出すと、丸ではなく文字化けになる。
-      if (wingdingsCircle && bullet.kind === "char" && (dirty.has("fontMode") || dirty.has("bulletFont"))) {
-        if (fontNameOf(bullet.font, theme).toLowerCase() !== "wingdings") bullet.char = "●";
-      }
-    }
-    if (!sameJson(bullet, b)) apply({ bullet });
-    dirty.clear();
-  });
-  paragraphs.onChange(() => {
-    const own = format()?.paragraph;
-    if (!own) return;
-    const dirty = paragraphs.dirty;
-    const props: ParagraphProps = {};
-    if (dirty.has("marginLeft") || dirty.has("marker")) {
-      // The indent is the place of the marker from the text, and moving one of them leaves the other where it is.
-      const marginLeft = dirty.has("marginLeft") ? points(paragraphs.number("marginLeft")) : own.marginLeft;
-      if (dirty.has("marginLeft")) props.marginLeft = marginLeft;
-      props.indent = (dirty.has("marker") ? points(paragraphs.number("marker")) : own.marginLeft + own.indent) - marginLeft;
-    }
-    for (const key of ["spaceBefore", "spaceAfter"] as const) {
-      const kind = paragraphs.value(`${key}Kind`) as "points" | "percent";
-      // A new unit keeps the number, of the paragraph as it is by now unless the person typed another.
-      if (dirty.has(key)) props[key] = { kind, value: Math.round(paragraphs.number(key) * SPACING_UNITS[kind]) };
-      else if (dirty.has(`${key}Kind`))
-        props[key] = { kind, value: Math.round((own[key].value / SPACING_UNITS[own[key].kind]) * SPACING_UNITS[kind]) };
-    }
-    if (Object.keys(props).length) apply(props);
-    dirty.clear();
-  });
-  const tabs = new PropertyFields(paragraphs.parent.parentElement!, "タブ位置");
-  const step = tabs.input("step", "既定のタブ間隔 (pt)", (p.defaultTabSize ?? points(36)) / EMU_PER_POINT, "number");
-  step.min = "0.1";
-  step.max = "4032";
-  step.required = true;
-  for (const [i, tab] of (p.tabs ?? []).entries()) {
-    const pos = tabs.input(`pos${i}`, `タブ${i + 1}の位置 (pt)`, tab.position / EMU_PER_POINT, "number");
-    pos.min = "0";
-    pos.max = "4032";
-    pos.required = true;
-    tabs.select(
-      `align${i}`,
-      `タブ${i + 1}の揃え`,
-      [
-        ["left", "左"],
-        ["center", "中央"],
-        ["right", "右"],
-        ["decimal", "小数点"],
-      ],
-      tab.align,
-    );
-    tabs.button(`タブ${i + 1}を削除`, () => {
-      const own = format()?.paragraph.tabs;
-      if (own?.[i]) apply({ tabs: own.filter((_, index) => index !== i) });
+    const inherit = "本文と同じ";
+    if (bullet.kind !== "image")
+      fields.font("bulletFont", "箇条書きのフォント", bullet.font && fontValue(bullet.font), {
+        caption: "フォント",
+        inherit,
+        theme: { fonts: theme.fonts, script: "latin" },
+      });
+    const percent = { unit: "percent", min: 25, max: 400 } as const,
+      point = { unit: "textPt", min: 1, max: 4000 } as const;
+    fields.number("bulletSize", "箇条書きの大きさ", bullet.sizePoints ?? bullet.size ?? 100000, {
+      ...(bullet.sizePoints === undefined ? { ...percent, or: point } : { ...point, or: percent }),
+      caption: "大きさ",
     });
+    if (bullet.kind !== "image") {
+      const color = fields.color("bulletColor", "箇条書きの色", bullet.color ?? drawn.style.color, theme, { caption: "色" });
+      attachPaint(color, {
+        kind: bullet.color ? "solid" : "none",
+        kinds: ["none", "solid"],
+        none: inherit,
+        choose: (kind) =>
+          editBullet(target, (own, style) => {
+            if (own.kind !== "char" && own.kind !== "number") return own;
+            const { color: _, ...rest } = own;
+            return kind === "none" ? rest : { ...own, color: own.color ?? style.color };
+          }),
+      });
+    }
   }
-  tabs.button("タブ位置を追加", () => {
-    const own = format()?.paragraph;
-    if (!own || (own.tabs?.length ?? 0) >= 32) return;
-    const position = Math.min(points(4032), Math.max(0, ...(own.tabs ?? []).map((t) => t.position)) + (own.defaultTabSize ?? points(36)));
-    apply({ tabs: [...(own.tabs ?? []), { position, align: "left" }] });
-  });
-  tabs.onChange(() => {
-    const own = format()?.paragraph;
-    if (!own) return;
-    const { dirty } = tabs;
-    const changed = (own.tabs ?? []).map((tab, i) => ({
-      position: dirty.has(`pos${i}`) ? points(tabs.number(`pos${i}`)) : tab.position,
-      align: dirty.has(`align${i}`) ? (tabs.value(`align${i}`) as typeof tab.align) : tab.align,
-    }));
-    apply({
-      ...(dirty.has("step") && { defaultTabSize: points(tabs.number("step")) }),
-      ...(own.tabs && { tabs: changed.sort((a, b) => a.position - b.position) }),
+
+  fields.onChange((event) => {
+    const { dirty } = fields;
+    const input = fields.fields.get("bulletColor") as HTMLInputElement | undefined;
+    const paint = input && colorEdit(event, input);
+    editBullet(target, (own, style) => {
+      let next = own;
+      if (dirty.has("char") && fields.value("char"))
+        next = withSymbol(own.kind === "char" ? own : DEFAULTS.char, fields.value("char"), theme);
+      if (next.kind === "number") {
+        if (dirty.has("continue")) next = { ...next, restart: false };
+        if (dirty.has("restart")) next = { ...next, restart: true };
+        if (dirty.has("startAt")) next = { ...next, startAt: fields.stored("startAt"), restart: true };
+      }
+      if (next.kind !== "none" && dirty.has("bulletSize")) {
+        const { stored, unit } = fields.typed("bulletSize")!;
+        const { sizePoints: _, ...rest } = next;
+        next = unit === "percent" ? { ...rest, size: stored } : { ...next, sizePoints: stored };
+      }
+      if (next.kind === "char" || next.kind === "number") {
+        if (dirty.has("bulletFont"))
+          next = withFont(next, fields.value("bulletFont") ? fontOf(fields.value("bulletFont")) : undefined, theme);
+        if (paint && paint.kind !== "none" && next.kind !== "none" && next.kind !== "image")
+          next = { ...next, color: applyColorEdit(next.color ?? style.color, paint) };
+      }
+      return next;
     });
+    dirty.clear();
+  });
+}
+
+const DEFAULT_TAB = points(36);
+/** The most that PowerPoint takes for an indent and a tab stop, in cm. */
+const MAX_INDENT = 142.24;
+const MAX_TABS = 32;
+const TAB_ALIGNS = { left: "左", center: "中央", right: "右", decimal: "小数点" } as const;
+
+/** Where the lines of a paragraph start, and where the Tab key goes. */
+export function indentFields(parent: HTMLElement, target: ParagraphTarget): void {
+  const paragraph = target.format()?.paragraph;
+  if (!paragraph) return;
+  const own = () => target.format()?.paragraph;
+  const fields = new PropertyFields(parent);
+  fields.details("字下げと Tab", "paragraphDetails");
+  fields.number("first", "1行目の位置(cm)", paragraph.marginLeft + paragraph.indent, {
+    unit: "textCm",
+    min: -MAX_INDENT,
+    max: 2 * MAX_INDENT,
+    caption: "1行目",
+    mixed: target.mixed.has("marker"),
+  });
+  fields.number("others", "2行目からの位置(cm)", paragraph.marginLeft, {
+    unit: "textCm",
+    min: 0,
+    max: MAX_INDENT,
+    caption: "2行目から",
+    mixed: target.mixed.has("marginLeft"),
+  });
+  fields.number("step", "Tab の幅(cm)", paragraph.defaultTabSize ?? DEFAULT_TAB, {
+    unit: "textCm",
+    min: 0.01,
+    max: MAX_INDENT,
+    caption: "Tab の幅",
+  });
+  for (const [i, tab] of (paragraph.tabs ?? []).entries()) {
+    const name = `止まる位置${i + 1}`;
+    fields.row("止まる位置", () => {
+      fields.number(`pos${i}`, `${name}(cm)`, tab.position, { unit: "textCm", min: 0, max: MAX_INDENT });
+      fields.append(
+        iconButton(parent.ownerDocument, `${name}を消す`, "trash", () => {
+          const tabs = own()?.tabs;
+          if (tabs?.[i]) target.apply({}, { tabs: tabs.filter((_, index) => index !== i) });
+        }),
+      );
+    });
+    fields.segments(`align${i}`, `${name}の揃え`, TAB_ALIGNS, tab.align);
+  }
+  fields.button(
+    "止まる位置を足す",
+    () => {
+      const now = own();
+      if (!now || (now.tabs?.length ?? 0) >= MAX_TABS) return;
+      const last = Math.max(0, ...(now.tabs ?? []).map((tab) => tab.position));
+      const position = Math.min(storedNumber(MAX_INDENT, "textCm"), last + (now.defaultTabSize ?? DEFAULT_TAB));
+      target.apply({}, { tabs: [...(now.tabs ?? []), { position, align: "left" }] });
+    },
+    "plus",
+  );
+  fields.onChange(() => {
+    const now = own();
+    if (!now) return;
+    const { dirty } = fields;
+    const props: ParagraphProps = {};
+    if (dirty.has("others") || dirty.has("first")) {
+      // The document counts the first line from the others. Moving one of them leaves the other where it is.
+      const marginLeft = dirty.has("others") ? fields.stored("others") : now.marginLeft;
+      if (dirty.has("others")) props.marginLeft = marginLeft;
+      props.indent = (dirty.has("first") ? fields.stored("first") : now.marginLeft + now.indent) - marginLeft;
+    }
+    if (dirty.has("step")) props.defaultTabSize = fields.stored("step");
+    const changed = (now.tabs ?? []).map((tab, i) => ({
+      position: dirty.has(`pos${i}`) ? fields.stored(`pos${i}`) : tab.position,
+      align: dirty.has(`align${i}`) ? (fields.value(`align${i}`) as typeof tab.align) : tab.align,
+    }));
+    if (!sameJson(changed, now.tabs ?? [])) props.tabs = changed.sort((a, b) => a.position - b.position);
+    if (Object.keys(props).length) target.apply({}, props);
+    dirty.clear();
   });
 }

@@ -241,6 +241,21 @@ body.vscode-reduce-motion .pg-theme {
   height: 2px;
   background: var(--pg-on-primary);
 }
+.pg-theme input[type="radio"]:not(:where(.cx-slide *, .pg-overlay *)) {
+  flex: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  border-color: var(--pg-muted);
+  border-radius: 50%;
+  cursor: inherit;
+}
+.pg-theme input[type="radio"]:not(:where(.cx-slide *, .pg-overlay *)):checked {
+  border-color: var(--pg-primary);
+  background: radial-gradient(var(--pg-primary) 4px, transparent 5px);
+}
 .pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *)):disabled {
   border-color: var(--pg-disabled);
 }
@@ -250,7 +265,7 @@ body.vscode-reduce-motion .pg-theme {
 
 /* The colors that the person chose for the system replace the grounds, so the system draws the check boxes too. */
 @media (forced-colors: active) {
-  .pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *)) {
+  .pg-theme input:is([type="checkbox"], [type="radio"]):not(:where(.cx-slide *, .pg-overlay *)) {
     appearance: auto;
   }
   .pg-theme input[type="checkbox"]:not(:where(.cx-slide *, .pg-overlay *))::after {

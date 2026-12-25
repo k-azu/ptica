@@ -13,7 +13,14 @@ import {
 import type { Page } from "playwright";
 import { expect } from "playwright/test";
 import { PNG } from "pngjs";
-import { clickEditorButton, openMasterEditor, panelToggle } from "../../playwright/editor-controls.ts";
+import {
+  clickEditorButton,
+  expandPropertyDetails,
+  openMasterEditor,
+  panelField,
+  panelToggle,
+  setColorCode,
+} from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1280, height: 800 }, launchOptions: measurementFonts });
@@ -53,21 +60,32 @@ const closeWithEscape = async (page: Page) => page.keyboard.press("Escape");
 /** The parts of the UI, each opened as a person does. A part closes what it opened. */
 const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<void>> = {
   "the header, the slide list and the panel of a text": (_page, look) => look(),
-  "the panel of a shape, with every fold open": async (page, look) => {
+  "the panel of a shape, with every section and fold open": async (page, look) => {
     await select(page, "shape");
-    for (const tab of ["スタイル", "テキスト", "配置"]) {
-      await page.getByRole("tab", { name: tab, exact: true }).click();
-      const closed = page.locator(".pg-properties details:not([open]) > summary:visible");
-      while (await closed.count()) await closed.first().click();
+    await expandPropertyDetails(page);
+    const panel = page.locator(".pg-tab-panel:visible");
+    const height = await panel.evaluate((node) => node.clientHeight);
+    const all = await panel.evaluate((node) => node.scrollHeight);
+    for (let top = 0; top < all; top += height) {
+      await panel.evaluate((node, top) => node.scrollTo({ top }), top);
       await look();
+    }
+  },
+  "the lists of the panel, one with a search and one with pictures": async (page, look) => {
+    await select(page, "shape");
+    await setColorCode(page, "線の色", "112233");
+    for (const label of ["フォント", "線の種類"]) {
+      await (await panelField(page, label)).click();
+      await page.locator(".pg-list-popover").waitFor();
+      await look();
+      await closeWithEscape(page);
     }
   },
   "a value that a field cannot take, in the panel and in the bubble": async (page, look) => {
     await select(page, "shape");
-    await page.getByRole("tab", { name: "配置", exact: true }).click();
-    await page.getByLabel("回転(度)", { exact: true }).fill("999");
-    await page.getByLabel("位置X(cm)", { exact: true }).fill("");
-    await page.getByLabel("位置Y(cm)", { exact: true }).focus();
+    await (await panelField(page, "回転(度)")).fill("999");
+    await (await panelField(page, "位置X(cm)")).fill("");
+    await (await panelField(page, "位置Y(cm)")).focus();
     await expect(page.locator(".pg-field-problem")).toHaveCount(2);
     await look();
     await select(page, "text");
@@ -117,7 +135,11 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
   "the color picker": async (page, look) => {
     await select(page, "shape");
     await page.locator('.pg-bubble [aria-label="塗り"]').click();
-    await look();
+    const kinds = page.locator(".pg-color-picker").getByRole("radiogroup", { name: "塗りの種類" }).getByRole("radio");
+    for (const kind of ["単色", "グラデーション", "柄", "画像", "なし"]) {
+      await kinds.filter({ hasText: kind }).click();
+      await look();
+    }
     await closeWithEscape(page);
   },
   "the search": async (page, look) => {
@@ -326,17 +348,17 @@ for (const theme of Object.keys(THEMES))
     };
     await walk();
     await select(page, "shape");
-    for (const tab of ["スタイル", "テキスト"]) {
-      await page.getByRole("tab", { name: tab, exact: true }).click();
-      await walk();
-    }
+    await expandPropertyDetails(page);
+    await page.getByRole("tab", { name: "デザイン", exact: true }).focus();
+    await walk();
     const seen = [...rings].map(([ring, names]) => `${ring}: ${names.slice(0, 8).join(", ")}`);
     assert.equal(rings.size, 1, seen.join("\n"));
     const kinds = new Set([...rings.values()].flat().map((name) => name.split(":")[0]));
     const expected = [
       "button button",
       "button button tab",
-      "input number",
+      "button button radio",
+      "input text",
       "input color",
       "input checkbox button false",
       "select",

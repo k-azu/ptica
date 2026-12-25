@@ -1,5 +1,6 @@
 import { isNarrow, isSmall } from "./breakpoints.ts";
 import { type ControlKeys, nameIcon, strokeIcon } from "./icon-controls.ts";
+import { focusText } from "./property-edit.ts";
 import type { ViewChoices } from "./view-storage.ts";
 
 const paths = {
@@ -73,7 +74,6 @@ export class EditorShell {
   readonly design: HTMLElement;
   readonly notes: HTMLElement;
   readonly assistant: HTMLElement;
-  readonly context: HTMLElement;
   readonly count: HTMLElement;
   readonly position: HTMLElement;
   readonly #root: HTMLElement;
@@ -187,7 +187,7 @@ export class EditorShell {
     const tabs = el("div", "pg-tabs");
     tabs.setAttribute("role", "tablist");
     tabs.setAttribute("aria-label", "編集パネルの切替");
-    this.design = el("div", "pg-tab-panel");
+    this.design = el("div", "pg-tab-panel pg-design");
     this.notes = el("div", "pg-tab-panel pg-notes");
     this.assistant = el("div", "pg-tab-panel pg-aside");
     const unique = `pg-${crypto.randomUUID()}`;
@@ -226,8 +226,6 @@ export class EditorShell {
       this.#tabs.set(key, { button, panel });
       tabs.append(button);
     }
-    this.context = el("div", "pg-context-title", "スライド");
-    this.design.append(this.context);
     this.inspector.append(tabs, this.design, this.notes, this.assistant);
     this.#selectTab("design");
     this.#syncToggles();
@@ -563,7 +561,7 @@ export class EditorShell {
     panel.addEventListener("click", (event) => {
       if (!keepOpen && (event.target as Element).closest("button")) {
         details.open = false;
-        if (panel.contains(this.#doc.activeElement)) summary.focus();
+        if (panel.contains(this.#doc.activeElement) && !focusText(summary)) summary.focus();
       }
     });
     return panel;
@@ -651,7 +649,8 @@ export class EditorShell {
       event.preventDefault();
       event.stopPropagation();
       menu.open = false;
-      menu.querySelector("summary")!.focus();
+      const summary = menu.querySelector("summary")!;
+      if (!focusText(summary)) summary.focus();
       return;
     }
     if ((event.target as Element).closest(".pg-shape-gallery")) return;

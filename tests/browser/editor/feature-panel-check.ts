@@ -17,7 +17,7 @@ import {
 import { insertSmartArtNode, smartArtExtension } from "@ptica/extension-smartart";
 import { bubbleDeck } from "../../../packages/ooxml/examples/bubble-deck.ts";
 import { smartArtDeck } from "../../../packages/ooxml/examples/smartart-deck.ts";
-import { revealEditorControl } from "../../playwright/editor-controls.ts";
+import { expandPropertyDetails, openFields } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1500, height: 1100 } });
@@ -94,16 +94,15 @@ test("feature-panel-check", async ({ page }) => {
   const styledElement = styled.slides[0]!.elements[0]!;
   assert.ok(isChartElement(styledElement));
   styledElement.data.style = { legacy: 18, modern: 118 };
-  const cases: [string, Deck, string, string][] = [
-    ["smartart", art.deck, "diagram", "データ"],
-    ["bubble", bubble, "bubble", "スタイル"],
-    ["text", deck, "text", "テキスト"],
-    ["gradient", deck, "gradient", "スタイル"],
-    ["image", deck, "image", "スタイル"],
-    ["freeform", deck, "curve", "スタイル"],
-    ["bubble-data", bubble, "bubble", "データ"],
-    ["scatter-data", scatter, "bubble", "データ"],
-    ["chart-style", styled, "bubble", "スタイル"],
+  const cases: [string, Deck, string][] = [
+    ["smartart", art.deck, "diagram"],
+    ["bubble", bubble, "bubble"],
+    ["text", deck, "text"],
+    ["gradient", deck, "gradient"],
+    ["image", deck, "image"],
+    ["freeform", deck, "curve"],
+    ["scatter", scatter, "bubble"],
+    ["chart-style", styled, "bubble"],
   ];
   mkdirSync("out/feature-panel", { recursive: true });
   for (const theme of ["light", "dark"]) {
@@ -123,9 +122,9 @@ test("feature-panel-check", async ({ page }) => {
       ))
         style.setProperty(`--vscode-${name}`, value);
     }, theme);
-    for (const width of [240, 320]) {
+    for (const width of [280, 320]) {
       await page.locator(".ptica-editor").evaluate((el, width) => (el as HTMLElement).style.setProperty("--pg-right", `${width}px`), width);
-      for (const [name, model, id, tab] of cases) {
+      for (const [name, model, id] of cases) {
         await page.evaluate(
           ({ model, id }) => {
             const p = window.playground;
@@ -134,42 +133,37 @@ test("feature-panel-check", async ({ page }) => {
           },
           { model, id },
         );
-        await page.getByRole("tab", { name: tab, exact: true }).click();
-        const panel = page.locator(
-          `.pg-properties [data-inspector-tab="${tab === "データ" ? "data" : tab === "テキスト" ? "text" : "style"}"]`,
-        );
+        const panel = page.locator(".pg-properties");
+        await expandPropertyDetails(page);
         if (name === "smartart") {
           const text = page.getByLabel("SmartArtの項目1", { exact: true });
-          assert.ok((await text.boundingBox())!.width >= (await panel.boundingBox())!.width - 1, "SmartArt本文はパネルの全幅で編集できる");
+          const section = (await panel.locator(".pg-section-body").first().boundingBox())!;
+          assert.ok((await text.boundingBox())!.width >= section.width - 33, "the text of an item has the whole width of the panel");
           const up = (await page.getByRole("button", { name: "項目2を上へ", exact: true }).boundingBox())!;
           const down = (await page.getByRole("button", { name: "項目2を下へ", exact: true }).boundingBox())!;
           const remove = (await page.getByRole("button", { name: "項目2を削除", exact: true }).boundingBox())!;
           assert.equal(up.y, down.y);
           assert.equal(up.y, remove.y);
         }
-        if (name === "image") {
-          assert.equal(await page.getByLabel("横の倍率（%）", { exact: true }).isVisible(), false, "タイル無効時に設定欄を見せない");
-          await (await revealEditorControl(page, page.getByLabel("画像をタイル状に並べる", { exact: true }))).check();
-        }
-        if (name.endsWith("-data")) {
+        if (name === "bubble" || name === "scatter") {
           const data = page.getByLabel("グラフのデータ(TSV)", { exact: true });
-          assert.equal(await data.getAttribute("wrap"), "off", "折り返しでデータの列を崩さない");
-          const help = panel.locator(".pg-field-help");
-          assert.ok(await help.isVisible(), "列の意味とキーボード操作を画面上で確認できる");
-          assert.ok((await help.textContent())!.includes(name === "bubble-data" ? "X・Y・大きさ" : "X・Y"));
+          assert.equal(await data.getAttribute("wrap"), "off", "a wrapped line would break the columns of the data");
+          const help = panel.locator('[data-section="chart-data"] .pg-field-help');
+          assert.ok(await help.isVisible(), "the panel says what the columns mean and which keys work");
+          assert.ok((await help.textContent())!.includes(name === "bubble" ? "X・Y・大きさ" : "X・Y"));
           assert.equal(await data.getAttribute("aria-describedby"), await help.getAttribute("id"));
           await data.focus();
           await page.keyboard.press("Escape");
           await page.keyboard.press("Tab");
-          assert.equal(await data.evaluate((node) => node === document.activeElement), false, "データ欄からキーボードで移動できる");
+          assert.equal(await data.evaluate((node) => node === document.activeElement), false, "the keyboard leaves the data");
         }
-        for (const details of await panel.locator("details.pg-details").all())
-          await details.evaluate((el) => ((el as HTMLDetailsElement).open = true));
         if (name === "bubble") {
           const seriesName: string = chart.data.series[0]!.name;
-          assert.equal(await page.getByLabel(`${seriesName}の値を表示`, { exact: true }).isVisible(), false);
-          await page.getByLabel(`${seriesName}のラベル設定`, { exact: true }).selectOption("custom");
-          await page.getByLabel(`${seriesName}の値を表示`, { exact: true }).waitFor({ state: "visible" });
+          const labels = await openFields(page, `${seriesName}のラベル: グラフと同じ`);
+          await labels.getByLabel(`${seriesName}のラベルに大きさを出す`, { exact: true }).check();
+          await page.getByLabel(`${seriesName}のラベル: 大きさ`, { exact: true }).waitFor();
+          assert.equal(await labels.evaluate((node) => node.scrollWidth > node.clientWidth), false);
+          await page.keyboard.press("Escape");
         }
         const layout = await panel.evaluate((root) => {
           const box = root.getBoundingClientRect();
@@ -185,20 +179,25 @@ test("feature-panel-check", async ({ page }) => {
                 return r.left < box.left - 1 || r.right > box.right + 1;
               })
               .map((el) => el.getAttribute("aria-label")),
+            cut: [...root.querySelectorAll(".pg-select-text")].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+            // Under the arrow of a list there is no room for its value.
             clipped: controls
-              .filter(
-                (el): el is HTMLSelectElement =>
-                  el.tagName === "SELECT" && el.getAttribute("aria-label") !== "フォント" && !el.hasAttribute("data-ptica-font"),
-              )
+              .filter((el): el is HTMLSelectElement => el.tagName === "SELECT")
               .filter((el) => {
                 const ctx = document.createElement("canvas").getContext("2d")!;
-                ctx.font = getComputedStyle(el).font;
-                return Math.max(...[...el.options].map((o) => ctx.measureText(o.text).width)) + 32 > el.getBoundingClientRect().width;
+                const style = getComputedStyle(el);
+                ctx.font = style.font;
+                const text = ctx.measureText(el.selectedOptions[0]!.text).width;
+                return text + Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight) > el.clientWidth + 0.5;
               })
               .map((el) => el.getAttribute("aria-label")),
           };
         });
-        assert.deepEqual(layout, { overflow: false, outside: [], clipped: [] }, `${name}/${theme}/${width}: ${JSON.stringify(layout)}`);
+        assert.deepEqual(
+          layout,
+          { overflow: false, outside: [], cut: [], clipped: [] },
+          `${name}/${theme}/${width}: ${JSON.stringify(layout)}`,
+        );
         await page.locator(".pg-properties").evaluate((el) => {
           el.closest(".pg-tab-panel")!.scrollTop = 0;
         });

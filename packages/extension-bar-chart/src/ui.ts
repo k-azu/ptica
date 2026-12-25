@@ -22,26 +22,31 @@ const barChartUi: EditorUiExtension = {
         "棒グラフの挿入",
       ),
   },
-  bubble: (element, ui) => [{ id: "data", label: "データを編集", icon: "table", run: () => ui.selectTab(element.id, "data") }],
-  customElement: {
-    version: 1,
-    tabs: [{ id: "data", label: "データ" }],
-    properties(host, element, { canvas }) {
-      const data = barChartData(element);
-      const fields = new PropertyFields(host, data.seriesName || "系列の値");
-      const inputs = data.points.map((point, i) => {
-        const input = fields.input(String(i), point.label || `項目 ${i + 1}`, point.value, "number");
-        input.required = true;
-        return input;
-      });
-      fields.onChange(() => {
-        const current = locateElement(canvas.editor.deck, element.id)?.element;
-        if (current?.type !== "custom") return;
-        // The other values stay as the chart has them by now, which can be newer than what their fields show.
-        const values = barChartData(current).points.map(({ value }, i) => (fields.dirty.has(String(i)) ? inputs[i]!.valueAsNumber : value));
-        canvas.executeCommand("barChart.setValues", { elementId: element.id, values }, "棒グラフの値を変更");
-      });
-    },
+  bubble: (element, ui) => [{ id: "data", label: "データを編集", icon: "table", run: () => ui.showSection(element.id, "bar-chart") }],
+  customElement: { version: 1 },
+  sections(element, { canvas }) {
+    if (element.type !== "custom") return undefined;
+    const data = barChartData(element);
+    return [
+      {
+        id: "bar-chart",
+        title: data.seriesName || "系列の値",
+        open: true,
+        render(host) {
+          const fields = new PropertyFields(host);
+          for (const [i, point] of data.points.entries()) fields.number(String(i), point.label || `項目 ${i + 1}`, point.value);
+          fields.onChange(() => {
+            const current = locateElement(canvas.editor.deck, element.id)?.element;
+            if (current?.type !== "custom") return;
+            // The other values stay as the chart has them by now, which can be newer than what their fields show.
+            const values = barChartData(current).points.map(({ value }, i) =>
+              fields.dirty.has(String(i)) ? fields.stored(String(i)) : value,
+            );
+            canvas.executeCommand("barChart.setValues", { elementId: element.id, values }, "棒グラフの値を変更");
+          });
+        },
+      },
+    ];
   },
 };
 

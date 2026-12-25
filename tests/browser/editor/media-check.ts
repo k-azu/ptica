@@ -62,14 +62,17 @@ test("media-check", async ({ context }) => {
       ) as ImageElement;
     });
   const beforeProperties = await state();
-  await (await panelField(page, "幅(cm)")).fill("8");
-  await (await panelField(page, "幅(cm)")).press("Enter");
-  assert.equal((await state()).frame.cx, 2880000, "画像の幅はEnterで適用する");
+  await (await panelField(page, "横幅(cm)")).fill("8");
+  await (await panelField(page, "横幅(cm)")).press("Enter");
+  assert.equal((await state()).frame.cx, 2880000, "Enter applies the width of the image");
   await clickEditorButton(page, "元に戻す");
   assert.deepEqual(await state(), beforeProperties);
+  // The numbers of the four sides are in the panel while the person crops.
+  await clickEditorButton(page, "切り抜き");
   await setEditorProperty(page, "左の切り抜き(%)", "20");
   assert.equal((await state()).crop.left, 20000);
   await clickEditorButton(page, "元に戻す");
+  await clickEditorButton(page, "切り抜きを終了");
   assert.deepEqual(await state(), beforeProperties);
   const dragHandle = async (label: string, dx: number, dy: number, cancel = false) => {
     const node = page.getByRole("button", { name: label, exact: true });
@@ -113,7 +116,7 @@ test("media-check", async ({ context }) => {
   assert.deepEqual(Object.values((await state()).crop), [0, 0, 0, 0]);
   assert.ok(Math.abs((await state()).frame.cx / (await state()).frame.cy - 2) < 0.00001);
   await clickEditorButton(page, "元に戻す");
-  await clickEditorButton(page, "枠を画像で埋める");
+  await clickEditorButton(page, "枠いっぱいに表示");
   assert.deepEqual((await state()).frame, image.frame);
   const download = page.waitForEvent("download");
   await clickEditorButton(page, "PowerPoint（.pptx）");

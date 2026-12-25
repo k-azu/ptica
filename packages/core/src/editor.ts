@@ -486,6 +486,23 @@ export class Editor {
     return result.public;
   }
 
+  /**
+   * Takes back the last edit when it has this mergeKey, for an operation that the person gives up, such as a drag that
+   * ends with Escape. It leaves nothing to redo. Returns null when others changed the document since.
+   */
+  cancel(mergeKey: string): TransactionResult | null {
+    this.#hookGuard.assertOutside();
+    const entry = this.#undo.at(-1);
+    if (entry?.mergeKey !== mergeKey || entry.version !== this.#version) return null;
+    const applied = this.#applyAll(this.#deck, entry.inverse, "replay");
+    // The key tells a host with an undo history of its own that the change belongs to the step it takes back.
+    const result = applied.ok ? this.#commit(applied, "undo", entry.origin, { restores: entry.before, mergeKey }) : applied;
+    if (!result.ok) return result;
+    this.#undo.pop();
+    this.#notify(result.event);
+    return result.public;
+  }
+
   redo(): TransactionResult | null {
     this.#hookGuard.assertOutside();
     const entry = this.#redo.pop();

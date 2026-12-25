@@ -431,6 +431,8 @@ export class SlideCanvas {
   private readonly _pointed: PointedOutline;
   /** The text host attached at the last render, used to find the edited element without searching the slide. */
   private _editingHost: HTMLElement | undefined;
+  /** What the text had of the keyboard when a new Editor ended its editing, for the editing that goes on in its place. */
+  private _heldByText: TextEditing["held"];
   private _gridLayer: HTMLElement;
   private _rulers: CanvasRulers;
   private _viewGuides: ViewGuides = { rulers: false, grid: false, snapToGrid: false, gridSpacing: 180000 };
@@ -590,6 +592,8 @@ export class SlideCanvas {
     this._keys = new CanvasKeys(host);
     this._rulers = new CanvasRulers(this._marqueeLayer, (marginLeft, indent) => {
       if (this._editable()) this._editing?.formatParagraph({ marginLeft, indent });
+      // The person goes on in the text, also after they set a value in a panel.
+      this._focusEditing();
     });
     if (options.findPanel !== false) this._marqueeLayer.append(this._finder.panel);
     this._surface.addEventListener("scroll", () => this._updateRulers(), { passive: true });
@@ -872,8 +876,10 @@ export class SlideCanvas {
     });
   }
 
+  /** Gives the focus to the text being edited, or else to the slide. */
   focus(): void {
-    this._canvas.focus({ preventScroll: true });
+    if (this._editing) this._focusEditing();
+    else this._canvas.focus({ preventScroll: true });
   }
   /** Tells the subscribers about a change once the state is shown, after the view. */
   private _notify(change: CanvasChangeKind): void {
@@ -1201,11 +1207,9 @@ export class SlideCanvas {
     }
   }
 
-  /** 編集中の文字へフォーカスと文字範囲を戻す（書式パネルで値を選んだ後など）。 */
+  /** Gives the focus and the selection to the text being edited. */
   private _focusEditing(): void {
-    if (!this._editing || this._editing.busy) return;
-    const text = findTextHost(this._canvas, this._editing, this._editingHost);
-    if (text) this._editing.attach(text);
+    if (this._editing && !this._editing.busy) this._editing.focus();
   }
   /**
    * Starts editing the text of an element: of a cell with cellId, or of a text slot of a custom element with textSlot.
@@ -1226,8 +1230,11 @@ export class SlideCanvas {
       this._update((model, deck) =>
         enterMode(model, deck, { kind: "text", elementId: id, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) }),
       );
-      // The caret is placed in the drawn text, so wait until the text box is attached.
-      if (point) this._afterCommit(() => this._editing?.placeCaretAt(point.x, point.y));
+      // The focus and the caret go to the drawn text, so wait until the text box is attached.
+      this._afterCommit(() => {
+        this._focusEditing();
+        if (point) this._editing?.placeCaretAt(point.x, point.y);
+      });
     });
   }
 
@@ -1235,7 +1242,10 @@ export class SlideCanvas {
   private _setEditingSelection(anchor: number, focus: number): void {
     if (!this._editing || !this._movable()) return;
     this._editing.selection = { anchor, focus };
-    this._render();
+    this._batch(() => {
+      this._render();
+      this._afterCommit(() => this._focusEditing());
+    });
   }
 
   private _stopEditing(): void {
@@ -1382,6 +1392,11 @@ export class SlideCanvas {
     // During a change the message waits until the change is drawn, which shows the guidance.
     if (this._store.busy) this._afterCommit(send);
     else send();
+  }
+
+  /** Takes back the edits just made with this mergeKey, without a redo, as when Escape ends a drag. Returns whether it did. */
+  cancelEdits(mergeKey: string): boolean {
+    return this._batch(() => this.canExecute("edit") && this.editor.cancel(mergeKey)?.ok === true);
   }
 
   /** ブラウザでの文字の実測。LLMの配置の計算などに渡す（単位はEMU）。 */
@@ -1985,6 +2000,7 @@ export class SlideCanvas {
     const text = mode.kind === "text" ? mode : undefined;
     const editing = this._editing;
     if (editing && !editing.busy && !(text && this._editingSession === text.session && this._editingConnection === this._connection)) {
+      if (text) this._heldByText = editing.held;
       editing.detach();
       // Editing rewrote the DOM, for example the width of punctuation. Draw the element as it was.
       this._stage.invalidate(editing.elementId);
@@ -2089,7 +2105,10 @@ export class SlideCanvas {
 
   /** Draws the state. Returns false when the text being edited is no longer drawn. */
   private _renderView(): boolean {
-    this._contextMenu.close(false);
+    // The menu gives back the focus before the text is asked whether it has it.
+    this._contextMenu.close();
+    const held = this._heldByText ?? this._editing?.held;
+    this._heldByText = undefined;
     if (this._pointer.gesture !== "marquee") this._gesture.removeMarquee();
     const deck = this.shownDeck();
     const slide = deck.slides[this._slideIndex];
@@ -2115,7 +2134,7 @@ export class SlideCanvas {
         const text = findTextHost(content, this._editing, this._editingHost);
         this._editingHost = text;
         if (text) {
-          this._editing.attach(text);
+          this._editing.attach(text, held);
           this._measureEditingText(deck);
         } else textShown = false;
       }

@@ -1,7 +1,8 @@
 import type { Editor, Slide } from "@ptica/core/app-api";
 import type { InspectorIssues, InspectorScope, InspectorScopeBar } from "./inspector-parts.ts";
 import { openLayoutPicker, openMasterLibrary } from "./master-library.ts";
-import { PROPERTY_EDIT_END, propertyEditing } from "./property-edit.ts";
+import { openPopovers } from "./popover.ts";
+import { applyEdit, connectPropertyEdits, holdDuringPress, PROPERTY_EDIT_END, propertyEditing } from "./property-edit.ts";
 import { shapeGallery } from "./shape-gallery.ts";
 
 // プレイグラウンドの画面。描画は @ptica/renderer に任せ、文書の変更はすべて Editor に Operation を渡して行う。
@@ -60,6 +61,7 @@ import { SelectionBubble } from "./selection-bubble.ts";
 import { SlideCheck } from "./slide-check.ts";
 import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
+import { TextFocus } from "./text-focus.ts";
 import { pageStorage, ViewChoices, type ViewStorage } from "./view-storage.ts";
 import { clampZoom, ZoomControl, zoomForKey, zoomKeys } from "./zoom-control.ts";
 
@@ -142,7 +144,9 @@ const PLACE = "place";
 export class StandardEditor {
   private _disposed = false;
   private _propertySettled = () => {
-    if (!this._disposed) this._format?.propertyEditEnded();
+    if (this._disposed) return;
+    this._format?.propertyEditEnded();
+    this._bubble?.propertyEditEnded();
   };
   private _format!: FormatPanel;
   private _list!: SlideListPanel;
@@ -169,8 +173,10 @@ export class StandardEditor {
   showScope(scope: InspectorScope): void {
     this._format.showScope(scope);
   }
-  showInspectorTab(id: string): void {
-    this._format.showInspectorTab(id);
+  /** Opens a section of the format panel, such as "arrange", for what is selected, and moves the focus to it. */
+  showSection(id: string): void {
+    this._shell.showTab("design");
+    this._format.showSection(id);
   }
 
   /** 編集領域。選択・書式・履歴などの操作はここから行う。 */
@@ -201,6 +207,8 @@ export class StandardEditor {
   private _keptPlace: string | undefined;
   private _closePresentation: (() => void) | undefined;
   private _colorPicker!: ColorPicker;
+  private _textFocus: TextFocus | undefined;
+  private _releasePresses: (() => void) | undefined;
   private _shell!: EditorShell;
   private _shapeMenu!: HTMLElement;
   private _shapeGalleryReady = false;
@@ -281,6 +289,8 @@ export class StandardEditor {
       this._closePresentation?.();
       this._list?.dispose();
       this._slideImport?.dispose();
+      this._textFocus?.dispose();
+      this._releasePresses?.();
       this._colorPicker?.dispose();
       this._shell?.dispose();
     }
@@ -591,11 +601,10 @@ export class StandardEditor {
     });
     this._ui = {
       canvas: this.canvas,
-      edit: (run, label) =>
-        this.canvas.editStructure(() => this.canvas.editor.storeDrawingOperations(run(this.canvas.editor.drawingDeck())), { label }),
-      selectTab: (id, tab) => {
-        this._shell.showTab("design");
-        this._format.selectElementTab(id, tab);
+      edit: (run, label) => applyEdit(this.canvas, run, label),
+      showSection: (id, section) => {
+        this.canvas.select([id]);
+        this.showSection(section);
       },
     };
     this.canvas.subscribe((change) => this._canvasChanged(change));
@@ -759,17 +768,18 @@ export class StandardEditor {
       options: this._options,
       fonts: () => this._fonts,
       shell,
-      colorPicker: () => this._colorPicker,
+      choices: this._choices,
       propertyEditing: () => propertyEditing(root),
       openLayoutChange: () => this._openLayoutChange?.(),
       openMasters: () => this._openMasters?.(),
       failed: this._failed,
+      failureText: (what, error) => {
+        this._log(what, error);
+        return failureText(what, error, ...this._advice);
+      },
       ui: this._ui,
       uiExtensions: this._sdk.ui,
     });
-    // 範囲の階層が対象の名前を示すので、パネルの見出しは出さない。
-    shell.context.hidden = true;
-
     if (!options.designMode) {
       shell.actions.append(this._el("span", "pg-header-separator"));
       this._button(shell.actions, "発表", "", () => {
@@ -853,12 +863,14 @@ export class StandardEditor {
         },
         extension: (element) => this._format.bubbleControls(element),
         styled: (element) => this._format.styled(element),
+        gradientStop: this._format.gradientStop,
       };
       this._bubble = new SelectionBubble({
         canvas: this.canvas,
         workspace: shell.workspace,
         contents: () => (this._compare?.showing ? undefined : bubbleContents(context)),
         colorPicker: () => this._colorPicker,
+        propertyEditing: () => propertyEditing(root),
         dockHeight: () => (options.designMode ? 0 : shell.dockHeight),
         covers: () => [this.canvas.find.panel, ...this._notices.element.children],
       });
@@ -901,8 +913,14 @@ export class StandardEditor {
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
     for (const type of ["compositionstart", "compositionend"]) root.addEventListener(type, this._onComposition);
     root.addEventListener("focusout", this._onCompositionFocusOut);
+    connectPropertyEdits(root, {
+      merge: (key, run) => this.canvas.batch(run, { mergeKey: key }),
+      cancel: (key) => this.canvas.cancelEdits(key),
+      focusText: () => this._textFocus?.take() ?? false,
+    });
+    this._releasePresses = holdDuringPress(root);
     this._colorPicker = new ColorPicker(root, () => themedDeck(this.canvas.editor.deck, this.canvas.state.slideId).theme, {
-      mergeEdits: (key, run) => this.canvas.batch(run, { mergeKey: key }),
+      choices: this._choices,
       subject: () =>
         JSON.stringify([
           this._documentGeneration,
@@ -911,13 +929,8 @@ export class StandardEditor {
           this.canvas.state.cells,
           this._format.inspectorScope,
         ]),
-      // Escape goes back to the text that the color is for, as after any other field of the panel.
-      takeFocus: (opener) => {
-        if (this.canvas.state.mode.kind !== "text" || !this._format.element.contains(opener)) return false;
-        this.canvas.text.focus();
-        return true;
-      },
     });
+    this._textFocus = new TextFocus({ canvas: this.canvas, root, area: this._canvasArea, panel: this._format.element });
     const loadSource = options.files?.loadDocumentSource?.bind(options.files);
     const loadDocumentSource =
       loadSource &&
@@ -1044,10 +1057,7 @@ export class StandardEditor {
     if (this.canvas.state.busy || this._compare?.showing) return;
     this._shell.showTab("design");
     this._format.showScope(section === "page-numbering" ? "document" : "slide");
-    const target = section && this._format.element.querySelector<HTMLElement>(`[data-section="${section}"]`);
-    if (!target) return;
-    target.scrollIntoView({ block: "start" });
-    target.querySelector<HTMLElement>("input:not(:disabled),select,button")?.focus({ preventScroll: true });
+    if (section) this._format.showSection(section);
   }
 
   /**
@@ -1182,6 +1192,8 @@ export class StandardEditor {
   private _comparisonChanged(): void {
     if (this._disposed) return;
     const comparing = this._compare?.showing === true;
+    // Its panel hides, and Escape is for the comparison.
+    if (comparing) for (const popover of [...openPopovers(this._root)]) if (this._shell.design.contains(popover.opener)) popover.close();
     if (comparing && !this.canvas.state.busy) this.canvas.exitMode("text");
     // Nothing the person does may change the document that the comparison hides, whichever menu or list they reach for.
     // The canvas refuses the edits itself, so every way to edit through it stops at once.
@@ -1256,7 +1268,8 @@ export class StandardEditor {
         this._changes?.seen();
         this._conflict?.documentChanged();
         this._list?.update(deck, !change.orderOnly);
-        if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
+        if (change.orderOnly) this._format?.showPlace();
+        else if (!change.dragging) this._format?.renderPanels();
         this._check?.update();
         this._showOverflow();
         this._bubble?.update();
@@ -1288,6 +1301,7 @@ export class StandardEditor {
         return;
       case "find-match":
         if (change.notes) this._shell.showTab("notes");
+        this._format.notes.showMatch(change.state.slideId, change.notes);
         return;
       case "state":
         this._updateCommands();
@@ -1315,8 +1329,13 @@ export class StandardEditor {
     if (this._noSlides) this._noSlides.hidden = comparing || this.canvas.editor.deck.slides.length > 0;
     if (this._findButton) setDisabled(this._findButton, comparing);
     if (!this._history) return;
-    setDisabled(this._history.undo, comparing || !this.canvas.canExecute("undo"));
-    setDisabled(this._history.redo, comparing || !this.canvas.canExecute("redo"));
+    for (const name of ["undo", "redo"] as const) {
+      const button = this._history[name];
+      const focused = button === this._doc.activeElement;
+      setDisabled(button, comparing || !this.canvas.canExecute(name));
+      // A browser gives the keys to nothing once the button cannot be used.
+      if (focused && button.disabled && !comparing) this.canvas.focus();
+    }
   }
 
   private _addHistoryButtons(): void {

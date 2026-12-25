@@ -116,12 +116,13 @@ const api = {
       let slideIndex = 0;
       const render = () => {
         if (editing?.busy) return;
+        const held = editing?.held;
         if (first) view.update(next.deck, next.deck.slides[slideIndex]!);
         if (editing) {
           const node = view.element.querySelector<HTMLElement>(
             `[data-element-id="${editing.elementId}"] ${editing.cellId ? `[data-cell-id="${editing.cellId}"] ` : ""}.cx-text`,
           );
-          if (node) editing.attach(node);
+          if (node) editing.attach(node, held);
         }
       };
       selectCurrentSlide = (index) => {
@@ -149,6 +150,7 @@ const api = {
           onSettled: render,
         });
         render();
+        editing.focus();
       };
       await frame();
       await frame();

@@ -15,8 +15,10 @@ import {
 } from "@ptica/extension-office/model";
 import { officeRenderExtension } from "@ptica/extension-office/renderer";
 import { afterEach, expect, it } from "vitest";
+import { chooseFillKind, colorPickers, nextFrame, openPopover, press, setField, setOpacity } from "../../../tests/fixtures/panel.ts";
 import { createEditorSdk } from "./editor-sdk.ts";
 import { StandardEditor } from "./standard-editor.ts";
+import { textBoxFields } from "./text-box-properties.ts";
 
 // Renders the full editor in happy-dom, where style updates take most of the time.
 // It takes over a second in a full run, so give it room under concurrent load.
@@ -43,92 +45,75 @@ function setup(office = false) {
   });
   return root;
 }
-const field = <T extends HTMLElement = HTMLInputElement>(root: ParentNode, label: string) =>
-  root.querySelector<T>(`.pg-inspector [aria-label="${label}"]`)!;
-/** パネルは変更の次のフレームで描き直す。 */
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-async function change(root: ParentNode, label: string, value: string | boolean) {
-  const node = field(root, label);
-  if (typeof value === "boolean") (node as HTMLInputElement).checked = value;
-  else (node as HTMLInputElement).value = value;
-  node.dispatchEvent(new Event("input", { bubbles: true }));
-  node.dispatchEvent(new Event("change", { bubbles: true }));
-  await frame();
-}
-/** 色のパネルを開いて不透明度を入力し、閉じる。 */
-async function setOpacity(root: ParentNode, label: string, value: string) {
-  field(root, label).click();
-  const node = document.querySelector<HTMLInputElement>('.pg-color-picker [aria-label="不透明度(%)"]')!;
-  node.value = value;
-  node.dispatchEvent(new Event("change", { bubbles: true }));
-  node.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await frame();
-}
+/** A field of the panel or of the innermost popover, which lies over it. */
+const field = <T extends HTMLElement = HTMLInputElement>(root: ParentNode, label: string) => {
+  const places = [...colorPickers().reverse(), root.querySelector<HTMLElement>(".pg-inspector")!];
+  return places.map((place) => place.querySelector<T>(`[aria-label="${label}"]`)).find(Boolean) ?? null!;
+};
+const change = (root: ParentNode, label: string, value: string | boolean) => setField(field(root, label), value);
 const button = (root: ParentNode, label: string) =>
-  [...root.querySelectorAll<HTMLButtonElement>(".pg-inspector button")].find(
+  [...root.querySelectorAll<HTMLButtonElement>(".pg-inspector button, .pg-color-picker button")].find(
     (b) => b.textContent === label || b.getAttribute("aria-label") === label,
   )!;
-/** 帯の幅を固定して、帯の割合の位置を押す。 */
+/** Presses the bar of a gradient at a place, with a width of its own since happy-dom has no layout. */
 async function clickTrack(root: ParentNode, percent: number) {
   const track = root.querySelector<HTMLElement>(".pg-gradient-track")!;
   track.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 20 }) as DOMRect;
   track.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: percent * 2 }));
-  await frame();
+  await nextFrame();
 }
-/** 帯のつまみを選ぶ。Tabで移ったときと同じくフォーカスで選択が変わる。 */
+/** Selects a stop by the focus, as Tab does. */
 const pickStop = (root: ParentNode, index: number) => root.querySelectorAll<HTMLElement>(".pg-gradient-stop")[index]!.focus();
 
-it("図形の線形グラデーションを設定し分岐点を編集・追加・削除・Undoできる", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
+it("gives a shape a gradient, changes, adds and removes its stops, and undoes all of it", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
   const root = setup();
   ui.canvas.select(["r0"]);
   const fill = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).fill;
   const original = fill();
-  await change(root, "塗りの種類", "gradient");
+  await chooseFillKind(field(root, "塗りの色"), "グラデーション");
   expect(fill()).toMatchObject({ kind: "gradient", angle: 0, scaled: true });
   await change(root, "グラデーションの角度(度)", "-45");
-  await change(root, "図形の縦横比に合わせる", false);
-  await setOpacity(root, "分岐点の色", "37.125");
+  await setOpacity(field(root, "分岐点の色"), "37.125");
   pickStop(root, 1);
   await change(root, "分岐点の色", "#12ab34");
   const edited = fill();
   expect(edited).toMatchObject({
     kind: "gradient",
     angle: 18900000,
-    scaled: false,
     stops: [
       { position: 0, color: { kind: "theme", value: "accent1", alpha: 37125 } },
       { position: 100000, color: { kind: "rgb", value: "12AB34" } },
     ],
   });
-  button(root, "分岐点を追加").click();
-  await frame();
+  button(root, "色を追加").click();
+  await nextFrame();
   await change(root, "分岐点の位置(%)", "75");
   expect(fill()).toMatchObject({ stops: [{ position: 0 }, { position: 75000 }, { position: 100000 }] });
   const beforeInvalid = fill();
   await change(root, "分岐点の位置(%)", "101");
   expect(fill()).toEqual(beforeInvalid);
   await change(root, "分岐点の位置(%)", "75");
-  button(root, "分岐点を削除").click();
-  await frame();
+  button(root, "色を削除").click();
+  await nextFrame();
   expect(fill()).toEqual(edited);
-  expect(button(root, "分岐点を削除")).toBeUndefined();
-  await change(root, "塗りの種類", "solid");
+  expect(button(root, "色を削除")).toBeUndefined();
+  await chooseFillKind(field(root, "塗りの色"), "単色");
   expect(fill()).toEqual({ kind: "solid", color: { kind: "theme", value: "accent1", alpha: 37125 } });
   ui.canvas.undo();
-  await frame();
+  await nextFrame();
   expect(fill()).toEqual(edited);
   while (ui.canvas.editor.canUndo) ui.canvas.undo();
   expect(fill()).toEqual(original);
 });
 
-it("塗りを円形グラデーション・柄へ切り替え、形・柄・色を編集し、元の色を引き継いで単色へ戻せる", {
+it("changes a fill to a circular gradient and a pattern, edits them, and goes back to one color with the color it had", {
   timeout: HEAVY_TEST_TIMEOUT,
 }, async () => {
   const root = setup(true);
   ui.canvas.select(["r0"]);
   const fill = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).fill;
   const original = fill();
-  await change(root, "塗りの種類", "gradient");
+  await chooseFillKind(field(root, "塗りの色"), "グラデーション");
   await change(root, "グラデーションの形", "circle");
   expect(fill()).toMatchObject({
     kind: "gradient",
@@ -137,100 +122,103 @@ it("塗りを円形グラデーション・柄へ切り替え、形・柄・色�
   expect(field(root, "グラデーションの角度(度)")).toBeNull();
   await change(root, "グラデーションの形", "rect");
   expect(fill()).toMatchObject({ kind: "gradient", path: { kind: "rect" } });
-  button(root, "焦点: 右下").click();
-  await frame();
+  button(root, "中心: 右下").click();
+  await nextFrame();
   expect(fill()).toMatchObject({ path: { kind: "rect", focus: { left: 100000, top: 100000, right: 0, bottom: 0 } } });
-  expect(button(root, "焦点: 右下").getAttribute("aria-pressed")).toBe("true");
+  expect(button(root, "中心: 右下").getAttribute("aria-checked")).toBe("true");
   await change(root, "グラデーションの形", "shape");
   expect(fill()).toMatchObject({ path: { kind: "shape", focus: { left: 100000 } } });
   await change(root, "グラデーションの形", "linear");
   expect(fill()).toMatchObject({ kind: "gradient" });
   expect("path" in fill()).toBe(false);
-  await change(root, "塗りの種類", "pattern");
+  await chooseFillKind(field(root, "塗りの色"), "柄");
   expect(fill()).toMatchObject({ kind: "pattern", preset: "pct50" });
-  await change(root, "柄", "smCheck");
-  await change(root, "背景の色", "#12ab34");
+  button(root, "市松（小）").click();
+  await nextFrame();
+  await change(root, "地の色", "#12ab34");
   expect(fill()).toMatchObject({ kind: "pattern", preset: "smCheck", background: { kind: "rgb", value: "12AB34" } });
   const pattern = fill();
-  await change(root, "塗りの種類", "solid");
+  await chooseFillKind(field(root, "塗りの色"), "単色");
   expect(fill()).toEqual({ kind: "solid", color: pattern.kind === "pattern" ? pattern.foreground : undefined });
   ui.canvas.undo();
-  await frame();
+  await nextFrame();
   expect(fill()).toEqual(pattern);
   while (ui.canvas.editor.canUndo) ui.canvas.undo();
   expect(fill()).toEqual(original);
 });
 
-it("帯のクリックで補間色の分岐点を足して選び、選択は描き直しと並べ替えの後も同じ分岐点に残る", async () => {
+it("adds a stop between two colors where the bar is pressed, and stays on the same stop through a redraw and a new order", async () => {
   const root = setup();
   ui.canvas.select(["r0"]);
   const fill = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).fill as Extract<Fill, { kind: "gradient" }>;
-  await change(root, "塗りの種類", "gradient");
+  await chooseFillKind(field(root, "塗りの色"), "グラデーション");
   await change(root, "分岐点の色", "#000000");
   pickStop(root, 1);
   await change(root, "分岐点の色", "#ffffff");
   await clickTrack(root, 25);
   expect(fill().stops).toMatchObject([{ position: 0 }, { position: 25000, color: { kind: "rgb", value: "404040" } }, { position: 100000 }]);
   expect(field(root, "分岐点の位置(%)").value).toBe("25");
-  // 右端を追い越しても、編集を続ける対象は同じ分岐点のまま。
+  // A stop that passes another one stays the one that is edited.
   pickStop(root, 0);
   await change(root, "分岐点の位置(%)", "40");
   expect(fill().stops.map((stop) => stop.position)).toEqual([25000, 40000, 100000]);
   expect(field(root, "分岐点の位置(%)").value).toBe("40");
-  await setOpacity(root, "分岐点の色", "50");
+  await setOpacity(field(root, "分岐点の色"), "50");
   expect(fill().stops[1]).toMatchObject({ position: 40000, color: { value: "000000", alpha: 50000 } });
-  button(root, "色の順序を反転").click();
-  await frame();
+  button(root, "色を逆に").click();
+  await nextFrame();
   expect(fill().stops.map((stop) => stop.position)).toEqual([0, 60000, 75000]);
   expect(field(root, "分岐点の位置(%)").value).toBe("60");
-  // 別の要素へ移ると、選択は先頭に戻る。
+  // Another selection closes the popover, and starts again at the first stop.
   ui.canvas.select(["t0"]);
-  await frame();
+  await nextFrame();
+  expect(colorPickers()).toEqual([]);
   ui.canvas.select(["r0"]);
-  await frame();
+  await nextFrame();
+  openPopover(field(root, "塗りの色"));
   expect(field(root, "分岐点の位置(%)").value).toBe("0");
 });
 
-it("分岐点のつまみの矢印キーで位置を変え、図形は動かさず、Deleteで分岐点だけ消す", async () => {
+it("moves a stop by the arrow keys and removes it by Delete, and leaves the shape alone", async () => {
   const root = setup();
   ui.canvas.select(["r0"]);
   const element = () => ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement;
-  await change(root, "塗りの種類", "gradient");
-  button(root, "分岐点を追加").click();
-  await frame();
+  await chooseFillKind(field(root, "塗りの色"), "グラデーション");
+  button(root, "色を追加").click();
+  await nextFrame();
   const frameBefore = element().frame;
   pickStop(root, 1);
-  const press = async (key: string, shiftKey = false) => {
-    root.querySelector(`[aria-label="選択中の分岐点"]`)!.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true }));
-    await frame();
+  const key = async (name: string, shiftKey = false) => {
+    press(root.querySelector(`[aria-label="選択中の分岐点"]`)!, name, { shiftKey });
+    await nextFrame();
   };
-  await press("ArrowRight");
-  await press("ArrowRight", true);
+  await key("ArrowRight");
+  await key("ArrowRight", true);
   expect(element().fill).toMatchObject({ stops: [{ position: 0 }, { position: 61000 }, { position: 100000 }] });
-  await press("Delete");
+  await key("Delete");
   expect(element().fill).toMatchObject({ stops: [{ position: 0 }, { position: 100000 }] });
   expect(element().frame).toEqual(frameBefore);
   expect(ui.canvas.editor.drawingDeck().slides[0]!.elements).toHaveLength(2);
 });
 
-it("スライド背景と複数選択の図形でも帯で分岐点を足せる", async () => {
+it("adds stops to the background of the slide and to several shapes at once", async () => {
   const root = setup();
   ui.showSlideSettings();
-  await frame();
-  await change(root, "塗りの種類", "gradient");
+  await nextFrame();
+  await chooseFillKind(field(root, "背景の色"), "グラデーション");
   await clickTrack(root, 30);
   expect(ui.canvas.editor.drawingDeck().slides[0]!.background).toMatchObject({
     stops: [{ position: 0 }, { position: 30000 }, { position: 100000 }],
   });
   ui.canvas.select(["r0", "t0"]);
-  await frame();
-  await change(root, "塗りの種類", "gradient");
+  await nextFrame();
+  await chooseFillKind(field(root, "塗りの色"), "グラデーション");
   await clickTrack(root, 60);
   for (const element of ui.canvas.editor.drawingDeck().slides[0]!.elements)
     expect((element as ShapeElement).fill).toMatchObject({ stops: [{ position: 0 }, { position: 60000 }, { position: 100000 }] });
 });
 
-it("取り込んだ任意の焦点は9点のどれも選ばず、別の書式変更で保つ", async () => {
+it("marks none of the nine centers for an imported one, and keeps it through another change", async () => {
   const root = setup(true);
   ui.canvas.select(["r0"]);
   const focus = { left: 12000, top: 34000, right: 56000, bottom: 7000 };
@@ -244,59 +232,65 @@ it("取り込んだ任意の焦点は9点のどれも選ばず、別の書式変
     ],
     path: { kind: "circle", focus },
   };
-  // 描画用の値で作った操作は、保存用の文書へ戻してから渡す。
+  // The operations hold values for drawing, and go back to those that the document stores.
   const operations = ui.canvas.editor.storeDrawingOperations([{ type: "setElementProps", elementId: "r0", props: { fill: gradient } }]);
   expect(ui.canvas.editor.transact({ operations }).ok).toBe(true);
-  await frame();
-  expect(root.querySelectorAll('.pg-gradient-focus [aria-pressed="true"]')).toHaveLength(0);
+  await nextFrame();
+  const picker = openPopover(field(root, "塗りの色"));
+  expect(picker.querySelectorAll('[aria-label="中心の位置"] [role="radio"]')).toHaveLength(9);
+  expect(picker.querySelectorAll('[aria-label="中心の位置"] [aria-checked="true"]')).toHaveLength(0);
   await change(root, "グラデーションの形", "rect");
-  await setOpacity(root, "分岐点の色", "50");
+  await setOpacity(field(root, "分岐点の色"), "50");
   expect((ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).fill).toMatchObject({ path: { kind: "rect", focus } });
 });
 
-it("取り込んだグラデーションの未編集の分岐点を別の書式変更で失わない", async () => {
+it("keeps the stops of a gradient through a change of another setting", async () => {
   const root = setup();
   ui.canvas.select(["r0"]);
-  await change(root, "塗りの種類", "gradient");
+  await chooseFillKind(field(root, "塗りの色"), "グラデーション");
   const before = (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).fill;
   await change(root, "横幅(cm)", "4");
   expect((ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).fill).toEqual(before);
 });
 
-it("ページ番号は文書の範囲で全体を、スライドの範囲でこのスライドの表示を設定する", async () => {
+it("sets the page numbers of the whole document in 文書, and whether this slide shows its number in the slide", async () => {
   const root = setup();
-  // 文書で番号を使っていない間は、スライドの範囲に欄を出さず、文書の設定へ移るボタンだけを置く。
+  // Without numbers in the document, the slide only leads there.
   ui.showSlideSettings();
-  expect(field(root, "このスライドに番号を表示")).toBeNull();
+  expect(field(root, "ページ番号")).toBeNull();
   button(root, "ページ番号を設定").click();
   expect(ui.inspectorScope).toBe("document");
   expect(root.querySelector("dialog[open]")).toBeNull();
-  await change(root, "ページ番号を表示", true);
+  await change(root, "ページ番号を付ける", true);
   expect(ui.canvas.editor.deck.pageNumbering).toEqual({ enabled: true, start: 1 });
   await change(root, "1枚目の番号", "0");
   expect(ui.canvas.editor.deck.pageNumbering?.start).toBe(0);
   ui.canvas.selectSlide(1);
   ui.showScope("slide");
-  expect(root.querySelector('[data-section="slide-page-number"]')!.textContent).toContain("番号: 1");
-  await change(root, "このスライドに番号を表示", false);
+  expect(field(root, "ページ番号").closest("label")!.title).toBe("番号: 1");
+  await change(root, "ページ番号", false);
   expect(pageNumberElement(ui.canvas.editor.drawingDeck().slides[1]!)!.pageNumber?.visible).toBe(false);
   ui.showSlideSettings("page-numbering");
-  const section = root.querySelector('[data-section="page-numbering"]')!;
-  expect(section.textContent).toContain("1枚目: 0 / 2枚目: なし / 3枚目: 2");
-  button(root, "表紙の番号を隠し、2枚目を1にする").click();
-  expect(pageNumberElement(ui.canvas.editor.drawingDeck().slides[0]!)!.pageNumber?.visible).toBe(false);
-  expect(button(root, "表紙の番号を隠し、2枚目を1にする（設定済み）").disabled).toBe(true);
+  const section = () => root.querySelector('[data-section="page-numbering"]')!.textContent;
+  expect(section()).toContain("1枚目: 0 / 2枚目: なし / 3枚目: 2");
+  const cover = () => pageNumberElement(ui.canvas.editor.drawingDeck().slides[0]!)!.pageNumber?.visible;
+  await change(root, "表紙の番号を隠す", true);
+  expect([cover(), ui.canvas.editor.deck.pageNumbering?.start]).toEqual([false, 0]);
+  expect(section()).toContain("1枚目: なし");
+  await change(root, "表紙の番号を隠す", false);
+  expect(cover()).toBe(true);
 });
 
-it("番号枠を選ぶと、スタイルにこのスライドの番号の表示を出す", async () => {
+it("shows whether the slide shows its number when the number is selected", async () => {
   const root = setup();
   ui.showSlideSettings("page-numbering");
-  await change(root, "ページ番号を表示", true);
+  await change(root, "ページ番号を付ける", true);
   ui.canvas.select([pageNumberElement(ui.canvas.editor.drawingDeck().slides[0]!)!.id]);
-  expect(root.querySelector('.pg-inspector [data-inspector-tab="style"] [data-section="slide-page-number"]')).not.toBeNull();
+  expect(root.querySelector(".pg-inspector .pg-section")!.getAttribute("data-section")).toBe("page-number");
+  expect(field(root, "ページ番号").checked).toBe(true);
 });
 
-it("スライドの範囲で背景を、文書の範囲で配色を変更でき、範囲の階層で切り替える", async () => {
+it("goes by the path from an element to the slide with its background and to the document with its colors", async () => {
   const root = setup();
   ui.canvas.select(["r0"]);
   const scopes = () => [...root.querySelectorAll<HTMLButtonElement>(".pg-scope-bar button")].map((b) => b.textContent);
@@ -310,17 +304,18 @@ it("スライドの範囲で背景を、文書の範囲で配色を変更でき�
   expect(scopes()).toEqual(["文書", "スライド1"]);
   await change(root, "アクセント 1", "#123456");
   expect(ui.canvas.editor.deck.theme.colors.accent1).toBe("123456");
-  // 要素を選ぶと、文書の範囲から要素の範囲に戻る。
+  // Selecting an element leaves the document for it.
   ui.canvas.select(["r0"]);
   expect(ui.inspectorScope).toBe("element");
 });
 
-it("文字の取り消し線・上付き・文字間隔・リンクを設定・解除できる", async () => {
+it("sets and takes away the strike-through, superscript, spacing and link of text", async () => {
   const root = setup();
   ui.canvas.select(["t0"]);
   await change(root, "取り消し線", true);
-  await change(root, "上付き・下付き", "30000");
-  await change(root, "文字間隔(pt)", "-1.5");
+  root.querySelector<HTMLElement>('.pg-properties [aria-label="上付き"]')!.click();
+  await nextFrame();
+  await change(root, "文字の間隔(pt)", "-1.5");
   await change(root, "リンク(URL)", "https://example.com/");
   const style = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[0] as ShapeElement).text!.paragraphs[0]!.inlines[0]!.style;
   expect(style()).toMatchObject({ strike: true, baseline: 30000, characterSpacing: -150, link: { url: "https://example.com/" } });
@@ -328,26 +323,59 @@ it("文字の取り消し線・上付き・文字間隔・リンクを設定・�
   expect(style().link).toBeUndefined();
 });
 
-it("回転角度と反転を数値とチェックで指定し、テキストの余白を変更できる", async () => {
+it("turns and flips a shape, and changes the insets of a text box", async () => {
   const root = setup();
   ui.canvas.select(["r0"]);
   await change(root, "回転(度)", "-90");
-  await change(root, "左右反転", true);
+  await change(root, "左右に反転", true);
   const shape = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).frame;
   expect(shape()).toMatchObject({ rot: 270 * 60000, flipH: true, flipV: false });
   ui.canvas.select(["t0"]);
-  await change(root, "左余白(pt)", "10");
-  expect((ui.canvas.editor.drawingDeck().slides[0]!.elements[0] as ShapeElement).text!.insets.left).toBe(127000);
+  const insets = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[0] as ShapeElement).text!.insets;
+  const { top, bottom } = insets();
+  await change(root, "横の余白(cm)", "0.5");
+  expect(insets()).toEqual({ left: 180000, top, right: 180000, bottom });
 });
 
-it("要素の名前と代替テキストを編集できる", async () => {
+it("has a field for each side of the text on request, and always while the two sides of a pair differ", async () => {
+  const root = setup();
+  ui.canvas.select(["t0"]);
+  const labels = () =>
+    [...root.querySelectorAll('.pg-properties [data-section="text-box"] .pg-number input')].map((input) =>
+      input.getAttribute("aria-label"),
+    );
+  const insets = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[0] as ShapeElement).text!.insets;
+  expect(labels()).toEqual(["横の余白(cm)", "縦の余白(cm)"]);
+  await change(root, "辺ごとに変える", true);
+  expect(labels()).toEqual(["左の余白(cm)", "右の余白(cm)", "上の余白(cm)", "下の余白(cm)"]);
+  await change(root, "辺ごとに変える", false);
+  expect(labels()).toHaveLength(2);
+  await change(root, "辺ごとに変える", true);
+  const before = insets();
+  await change(root, "左の余白(cm)", "1");
+  // The others keep their exact values, which two digits of a cm cannot say.
+  expect(insets()).toEqual({ ...before, left: 360000 });
+  ui.canvas.select([]);
+  ui.canvas.select(["t0"]);
+  expect(labels()).toHaveLength(4);
+  expect(field<HTMLInputElement>(root, "辺ごとに変える")).toMatchObject({ checked: true, disabled: true });
+});
+
+it("tells how much of the size is left of text that shrinks to fit", () => {
+  const note = (fontScale: number) => {
+    const text = createTextBody([], { autofit: { kind: "shrinkText", fontScale } });
+    const host = document.createElement("div");
+    textBoxFields(host, createTextBox("t", createFrame(0, 0, 1, 1), text), () => {}, { eachSide: false, setEachSide: () => {} });
+    expect(host.querySelector<HTMLSelectElement>('[aria-label="自動調整"]')!.selectedOptions[0]!.textContent).toBe("はみ出す文字を縮める");
+    return host.querySelector(".pg-field-note")?.textContent;
+  };
+  expect([note(80000), note(100000)]).toEqual(["今は 80 %", undefined]);
+});
+
+it("changes the alternative text, and has no field for the name, which nothing on the screen shows", async () => {
   const root = setup();
   ui.canvas.select(["r0"]);
-  const name = field(root, "名前");
-  name.value = "強調枠";
-  name.dispatchEvent(new Event("change"));
-  const alt = field<HTMLTextAreaElement>(root, "代替テキスト");
-  alt.value = "重要な数値を囲む枠";
-  alt.dispatchEvent(new Event("change"));
-  expect(ui.canvas.editor.drawingDeck().slides[0]!.elements[1]).toMatchObject({ name: "強調枠", description: "重要な数値を囲む枠" });
+  expect(field(root, "名前")).toBeNull();
+  await change(root, "代替テキスト", "重要な数値を囲む枠");
+  expect(ui.canvas.editor.drawingDeck().slides[0]!.elements[1]).toMatchObject({ description: "重要な数値を囲む枠" });
 });

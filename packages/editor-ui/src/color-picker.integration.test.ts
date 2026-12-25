@@ -1,11 +1,12 @@
-import { solidLine } from "@ptica/core/engine";
 // @vitest-environment happy-dom
+import { solidLine } from "@ptica/core/engine";
 import {
   createEmptyDeck,
   createFrame,
   createParagraph,
   createShape,
   createSlide,
+  createTable,
   createTextBody,
   createTextBox,
   createTextRun,
@@ -13,6 +14,7 @@ import {
   type ShapeElement,
 } from "@ptica/extension-office/model";
 import { afterEach, expect, it } from "vitest";
+import { chooseFillKind, colorPickers, nextFrame as frame, openPopover, press, setField } from "../../../tests/fixtures/panel.ts";
 import { ColorPicker } from "./color-picker.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
@@ -25,11 +27,16 @@ afterEach(() => {
   document.body.replaceChildren();
   localStorage.clear();
 });
-const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
-const field = (label: string) =>
-  document.querySelector<HTMLInputElement>(`:is(.pg-inspector, .pg-color-picker) input[aria-label="${label}"]`)!;
+/** In the innermost popover first, which lies over the panel. */
+function find<T extends HTMLElement>(selector: string): T {
+  const places = [...colorPickers().reverse(), document.querySelector<HTMLElement>(".pg-inspector")!];
+  return places.map((place) => place.querySelector<T>(selector)).find(Boolean) ?? null!;
+}
+const button = (label: string) => find<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const field = (label: string) => find<HTMLInputElement>(`input[aria-label="${label}"]`);
+const pick = (label: string) => button(`テーマの色 ${label}`).click();
 
-it("テーマ色を参照として適用し、最近使った色を別の設定でも選び、Undoで戻す", async () => {
+it("applies a color of the theme as a reference, offers it as a recent one for another field, and undoes both", async () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", [createShape("shape", "rect", createFrame(0, 0, 1000000, 1000000))]));
   const root = document.createElement("div");
@@ -37,32 +44,37 @@ it("テーマ色を参照として適用し、最近使った色を別の設定�
   ui = new StandardEditor(root, { deck });
   ui.canvas.select(["shape"]);
   field("塗りの色").click();
-  button("テーマ色 アクセント 2").click();
+  pick("アクセント 2");
   const shape = () => ui!.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement;
   expect(shape().fill).toEqual({ kind: "solid", color: { kind: "theme", value: "accent2" } });
-  // 線のない図形では、見出しの＋で線を追加してから色を選ぶ。
-  button("線を追加").click();
-  await new Promise((resolve) => requestAnimationFrame(resolve));
+  await closePanel();
+  // A color gives a shape without a line one.
   field("線の色").click();
   expect(button("最近使った色 アクセント 2")).not.toBeNull();
   button("最近使った色 アクセント 2").click();
   expect(shape().line.kind === "solid" && (shape().line as { color: unknown }).color).toEqual({ kind: "theme", value: "accent2" });
   ui.canvas.undo();
   ui.canvas.undo();
-  ui.canvas.undo();
   expect(ui.canvas.editor.deck).toEqual(deck);
 });
 
-const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-const slide = (value: number) => {
+/** Moves the bar of the opacity through some values without letting go, and then lets go. */
+async function slide(...values: number[]) {
   const range = field("不透明度");
-  range.value = String(value);
-  range.dispatchEvent(new Event("input", { bubbles: true }));
-};
-const closePanel = async () => {
-  field("不透明度(%)").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  for (const value of values) {
+    range.value = String(value);
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+    await frame();
+  }
+  range.dispatchEvent(new Event("change", { bubbles: true }));
   await frame();
-};
+}
+/** Closes the popovers that are open, one Escape for each. */
+async function closePanel() {
+  while (colorPickers().length) press(colorPickers().at(-1)!, "Escape");
+  await frame();
+}
+const nameOf = (label: string) => document.querySelector(`.pg-inspector input[aria-label="${label}"]`)!.closest(".pg-color")!.textContent;
 function open(...elements: NonNullable<Parameters<typeof createSlide>[1]>) {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s", elements));
@@ -72,7 +84,7 @@ function open(...elements: NonNullable<Parameters<typeof createSlide>[1]>) {
   return { deck, root };
 }
 
-it("パネルの不透明度はテーマ参照を保ったまま即時に反映し、開いている間の変更を1回のUndoで戻す", async () => {
+it("changes the opacity of a color of the theme as the bar moves, and undoes one drag at once", async () => {
   const { deck } = open(createShape("shape", "rect", createFrame(0, 0, 1000000, 1000000)));
   ui!.canvas.select(["shape"]);
   await frame();
@@ -80,19 +92,59 @@ it("パネルの不透明度はテーマ参照を保ったまま即時に反映�
   const before = shape().fill;
   const input = field("塗りの色");
   input.click();
+  const range = field("不透明度");
   for (const value of [80, 60, 40]) {
-    slide(value);
+    range.value = String(value);
+    range.dispatchEvent(new Event("input", { bubbles: true }));
     await frame();
-    expect(document.querySelector(".pg-color-picker")).not.toBeNull();
-    expect(field("塗りの色")).toBe(input);
+    expect(shape().fill).toMatchObject({ kind: "solid", color: { ...(before as { color: object }).color, alpha: value * 1000 } });
+    // The panel and the popover wait until the drag ends.
+    expect([field("不透明度"), document.querySelector('.pg-inspector [aria-label="塗りの色"]')]).toEqual([range, input]);
+    expect(field("不透明度(%)").value).toBe(String(value));
   }
-  expect(shape().fill).toMatchObject({ kind: "solid", color: { ...(before as { color: object }).color, alpha: 40000 } });
-  expect(field("不透明度(%)").value).toBe("40");
-  expect(input.parentElement!.querySelector(".pg-color-code")!.textContent).toMatch(/^#[0-9A-F]{6} 40%$/);
-  await closePanel();
-  expect(field("塗りの色").parentElement!.querySelector(".pg-color-code")!.textContent).toMatch(/ 40%$/);
+  range.dispatchEvent(new Event("change", { bubbles: true }));
+  await frame();
+  expect(nameOf("塗りの色")).toBe("アクセント 1 40%");
   ui!.canvas.undo();
   expect(ui!.canvas.editor.deck).toEqual(deck);
+  expect(field("不透明度(%)").value).toBe("100");
+});
+
+it("applies a typed value by Enter with the focus still in the popover, which Escape then closes", async () => {
+  open(
+    createShape("shape", "rect", createFrame(0, 0, 1000000, 1000000), { fill: { kind: "solid", color: { kind: "rgb", value: "112233" } } }),
+  );
+  ui!.canvas.select(["shape"]);
+  openPopover(field("塗りの色"));
+  const code = field("色コード");
+  code.focus();
+  code.value = "#ABCDEF";
+  // A browser tells of the change when the field is left, and happy-dom does not.
+  code.addEventListener("blur", () => code.dispatchEvent(new Event("change", { bubbles: true })), { once: true });
+  code.dispatchEvent(new Event("input", { bubbles: true }));
+  press(code, "Enter");
+  await frame();
+  expect(ui!.canvas.editor.deck.slides[0]!.elements[0]).toMatchObject({ fill: { color: { value: "ABCDEF" } } });
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("色コード");
+  press(document.activeElement!, "Escape");
+  expect(colorPickers()).toEqual([]);
+});
+
+it("puts the opacity back that a drag began with on Escape, and the popover stays", async () => {
+  const { deck } = open(createShape("shape", "rect", createFrame(0, 0, 1000000, 1000000)));
+  ui!.canvas.select(["shape"]);
+  field("塗りの色").click();
+  const range = field("不透明度");
+  range.value = "20";
+  range.dispatchEvent(new Event("input", { bubbles: true }));
+  await frame();
+  expect(ui!.canvas.editor.deck).not.toEqual(deck);
+  press(range, "Escape");
+  await frame();
+  expect(ui!.canvas.editor.deck).toEqual(deck);
+  expect(ui!.canvas.editor.canUndo).toBe(false);
+  expect(colorPickers()).toHaveLength(1);
+  expect(field("不透明度(%)").value).toBe("100");
 });
 
 it("keeps the opacity with another color, and has no alpha at 100%", async () => {
@@ -101,15 +153,15 @@ it("keeps the opacity with another color, and has no alpha at 100%", async () =>
   await frame();
   const color = () => ((ui!.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).fill as { color: object }).color;
   field("塗りの色").click();
-  slide(30);
-  button("テーマ色 アクセント 2").click();
+  await slide(30);
+  pick("アクセント 2");
   await frame();
   expect(color()).toEqual({ kind: "theme", value: "accent2", alpha: 30000 });
   // The picker stays open for the field that the panel drew again.
   expect(document.querySelector(".pg-color-picker")).not.toBeNull();
   expect(field("塗りの色").getAttribute("aria-expanded")).toBe("true");
   expect(field("不透明度(%)").value).toBe("30");
-  slide(100);
+  await slide(100);
   await closePanel();
   expect(color()).toEqual({ kind: "theme", value: "accent2" });
 });
@@ -120,8 +172,7 @@ it("changes the opacity of the fill from the bubble as one step of Undo", async 
   await frame();
   const before = ui!.canvas.editor.deck;
   document.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="塗り"]')!.click();
-  slide(80);
-  slide(35);
+  await slide(80, 35);
   await closePanel();
   expect(((ui!.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).fill as { color: { alpha?: number } }).color.alpha).toBe(35000);
   ui!.canvas.undo();
@@ -129,7 +180,7 @@ it("changes the opacity of the fill from the bubble as one step of Undo", async 
   expect(ui!.canvas.editor.deck).toEqual(deck);
 });
 
-it("色の違う図形をまとめて選んでも、不透明度だけを変えて色と線の太さを要素ごとに保つ", async () => {
+it("changes only the opacity of shapes with different colors, and keeps each color and width", async () => {
   const solid = (value: string) => ({ kind: "solid", color: { kind: "rgb", value } }) as const;
   const line = (value: string, width: number) => ({ ...solidLine({ kind: "none" }), color: { kind: "rgb", value } as const, width });
   const { deck } = open(
@@ -140,29 +191,27 @@ it("色の違う図形をまとめて選んでも、不透明度だけを変え�
   ui!.canvas.select(["a", "b", "c"]);
   await frame();
   const shapes = () => ui!.canvas.editor.deck.slides[0]!.elements as ShapeElement[];
-  const code = (label: string) => field(label).parentElement!.querySelector(".pg-color-code")!.textContent;
-  expect(code("塗りの色")).toBe("混在");
+  expect(nameOf("塗りの色")).toBe("混在");
   field("塗りの色").click();
-  slide(70);
-  slide(40);
+  await slide(70, 40);
   await closePanel();
   expect(shapes().map((shape) => shape.fill)).toEqual([
     { kind: "solid", color: { kind: "rgb", value: "112233", alpha: 40000 } },
     { kind: "solid", color: { kind: "rgb", value: "445566", alpha: 40000 } },
     { kind: "none" },
   ]);
-  expect(code("塗りの色")).toBe("混在");
+  expect(nameOf("塗りの色")).toBe("混在");
   field("線の色").click();
-  slide(60);
+  await slide(60);
   await closePanel();
   expect(shapes().map((shape) => shape.line)).toEqual([
     { ...line("AA0000", 12700), color: { kind: "rgb", value: "AA0000", alpha: 60000 } },
     { ...line("00AA00", 25400), color: { kind: "rgb", value: "00AA00", alpha: 60000 } },
     { kind: "none" },
   ]);
-  // 色を選んだときは、これまでどおり全体に同じ色を適用する。
+  // A color goes to all of them.
   field("塗りの色").click();
-  button("テーマ色 アクセント 2").click();
+  pick("アクセント 2");
   await frame();
   expect(shapes()[1]!.fill).toEqual({ kind: "solid", color: { kind: "theme", value: "accent2", alpha: 40000 } });
   ui!.canvas.undo();
@@ -171,7 +220,7 @@ it("色の違う図形をまとめて選んでも、不透明度だけを変え�
   expect(ui!.canvas.editor.deck).toEqual(deck);
 });
 
-it("複数選択で線の色や太さを変えても、変えていない項目は要素ごとに保つ", async () => {
+it("changes only the color or the width of several lines, and keeps the rest of each", async () => {
   const dashed = { ...solidLine({ kind: "none" }), color: { kind: "rgb", value: "AA0000" } as const, width: 12700, dash: "dash" as const };
   const thick = { ...solidLine({ kind: "none" }), color: { kind: "rgb", value: "00AA00" } as const, width: 25400 };
   open(
@@ -182,7 +231,7 @@ it("複数選択で線の色や太さを変えても、変えていない項目�
   await frame();
   const lines = () => (ui!.canvas.editor.deck.slides[0]!.elements as ShapeElement[]).map((shape) => shape.line);
   field("線の色").click();
-  button("テーマ色 アクセント 2").click();
+  pick("アクセント 2");
   await frame();
   const color = { kind: "theme", value: "accent2" };
   expect(lines()).toEqual([
@@ -200,7 +249,7 @@ it("複数選択で線の色や太さを変えても、変えていない項目�
   ]);
 });
 
-it("複数選択のグラデーションでは、分岐点の不透明度だけを変えて色と他の塗りを保つ", async () => {
+it("changes only the opacity of a stop in several gradients, and keeps the colors and the other fills", async () => {
   const gradient = (first: string, second: string, angle: number): Fill => ({
     kind: "gradient",
     angle,
@@ -218,12 +267,12 @@ it("複数選択のグラデーションでは、分岐点の不透明度だけ�
   );
   ui!.canvas.select(["a", "b", "c"]);
   await frame();
-  document.querySelectorAll<HTMLElement>(".pg-inspector .pg-gradient-stop")[1]!.focus();
-  field("分岐点の色").click();
-  slide(30);
+  const gradients = openPopover(field("塗りの色"));
+  gradients.querySelectorAll<HTMLElement>(".pg-gradient-stop")[1]!.focus();
+  await setField(field("分岐点の不透明度(%)"), "30");
   await closePanel();
   const withAlpha = (fill: Fill) => {
-    if (fill.kind !== "gradient") throw new Error("グラデーションではありません");
+    if (fill.kind !== "gradient") throw new Error("Not a gradient");
     return { ...fill, stops: [fill.stops[0]!, { ...fill.stops[1]!, color: { ...fill.stops[1]!.color, alpha: 30000 } }] };
   };
   expect((ui!.canvas.editor.deck.slides[0]!.elements as ShapeElement[]).map((shape) => shape.fill)).toEqual([
@@ -233,7 +282,7 @@ it("複数選択のグラデーションでは、分岐点の不透明度だけ�
   ]);
 });
 
-it("複数選択で色を選んでも、不透明度は要素ごとに保つ", async () => {
+it("keeps the opacity of each shape when they get one color", async () => {
   const solid = (value: string, alpha?: number): Fill => ({
     kind: "solid",
     color: { kind: "rgb", value, ...(alpha ? { alpha } : {}) },
@@ -247,14 +296,15 @@ it("複数選択で色を選んでも、不透明度は要素ごとに保つ", a
   await frame();
   const shapes = () => ui!.canvas.editor.deck.slides[0]!.elements as ShapeElement[];
   field("塗りの色").click();
-  button("テーマ色 アクセント 2").click();
+  pick("アクセント 2");
   await frame();
   expect(shapes().map((shape) => shape.fill)).toEqual([
     { kind: "solid", color: { kind: "theme", value: "accent2", alpha: 30000 } },
     { kind: "solid", color: { kind: "theme", value: "accent2" } },
   ]);
+  await closePanel();
   field("線の色").click();
-  button("テーマ色 アクセント 3").click();
+  pick("アクセント 3");
   await frame();
   expect(shapes().map((shape) => (shape.line as { color: unknown }).color)).toEqual([
     { kind: "theme", value: "accent3", alpha: 20000 },
@@ -262,7 +312,7 @@ it("複数選択で色を選んでも、不透明度は要素ごとに保つ", a
   ]);
 });
 
-it("色の混ざった文字に色を選んでも、不透明度はランごとに保つ", async () => {
+it("keeps the opacity of each run when text gets one color", async () => {
   const style = (alpha: number) => ({ color: { kind: "rgb", value: "FF0000", alpha } as const });
   open(
     createTextBox(
@@ -274,7 +324,7 @@ it("色の混ざった文字に色を選んでも、不透明度はランごと�
   ui!.canvas.select(["text"]);
   await frame();
   field("文字の色").click();
-  button("テーマ色 アクセント 2").click();
+  pick("アクセント 2");
   await frame();
   const runs = (ui!.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).text!.paragraphs[0]!.inlines;
   expect(runs.map((run) => run.style.color)).toEqual([
@@ -283,7 +333,7 @@ it("色の混ざった文字に色を選んでも、不透明度はランごと�
   ]);
 });
 
-it("先頭に線がない複数選択でも、線のある要素の線を編集できる", async () => {
+it("changes the lines of a selection whose first shape has none", async () => {
   const solid = { ...solidLine({ kind: "none" }), color: { kind: "rgb", value: "00AA00" } as const, width: 25400 };
   open(
     createShape("a", "rect", createFrame(0, 0, 1000000, 1000000), { line: { kind: "none" } }),
@@ -293,7 +343,7 @@ it("先頭に線がない複数選択でも、線のある要素の線を編集�
   await frame();
   const lines = () => (ui!.canvas.editor.deck.slides[0]!.elements as ShapeElement[]).map((shape) => shape.line);
   field("線の色").click();
-  slide(50);
+  await slide(50);
   await closePanel();
   expect(lines()).toEqual([{ kind: "none" }, { ...solid, color: { ...solid.color, alpha: 50000 } }]);
   const width = field("線の太さ(pt)");
@@ -305,7 +355,7 @@ it("先頭に線がない複数選択でも、線のある要素の線を編集�
   expect(lines()[0]).toMatchObject({ kind: "solid", width: 38100 });
 });
 
-it("複数選択のグラデーションでは、角度・分岐点の色・反転を要素ごとに適用し、他の項目と塗りを保つ", async () => {
+it("changes the angle, a color and the order of several gradients, and keeps the rest and the other fills", async () => {
   const gradient = (first: string, second: string, angle: number): Fill => ({
     kind: "gradient",
     angle,
@@ -324,21 +374,22 @@ it("複数選択のグラデーションでは、角度・分岐点の色・反�
   ui!.canvas.select(["a", "b", "c"]);
   await frame();
   const fills = () => (ui!.canvas.editor.deck.slides[0]!.elements as ShapeElement[]).map((shape) => shape.fill);
-  const angle = field("グラデーションの角度(度)");
-  angle.value = "45";
-  angle.dispatchEvent(new Event("input", { bubbles: true }));
-  angle.dispatchEvent(new Event("change", { bubbles: true }));
-  await frame();
+  openPopover(field("塗りの色"));
+  await setField(field("グラデーションの角度(度)"), "45");
   expect(fills()).toEqual([{ ...gradient("111111", "222222", 2700000) }, { ...gradient("333333", "444444", 2700000) }, solid]);
   field("分岐点の色").click();
-  button("テーマ色 アクセント 2").click();
+  pick("アクセント 2");
   await frame();
   const accent = { kind: "theme", value: "accent2", alpha: 40000 };
   expect(fills().slice(0, 2)).toMatchObject([
     { stops: [{ color: accent }, { color: { value: "222222" } }] },
     { stops: [{ color: accent }, { color: { value: "444444" } }] },
   ]);
-  button("色の順序を反転").click();
+  // Escape goes back from the color of the stop to the gradient.
+  press(colorPickers()[1]!, "Escape");
+  expect(colorPickers()).toHaveLength(1);
+  expect(document.activeElement).toBe(field("分岐点の色"));
+  button("色を逆に").click();
   await frame();
   expect(fills().slice(0, 2)).toMatchObject([
     {
@@ -357,7 +408,7 @@ it("複数選択のグラデーションでは、角度・分岐点の色・反�
   expect(fills()[2]).toEqual(solid);
 });
 
-it("複数選択の柄では、変えた項目だけを要素ごとの柄に重ね、他の塗りを保つ", async () => {
+it("changes only one setting of several patterns, and keeps the rest and the other fills", async () => {
   const pattern = (preset: "pct50" | "dkHorz", foreground: string, background: string, alpha?: number): Fill => ({
     kind: "pattern",
     preset,
@@ -373,17 +424,17 @@ it("複数選択の柄では、変えた項目だけを要素ごとの柄に重�
   ui!.canvas.select(["a", "b", "c"]);
   await frame();
   const fills = () => (ui!.canvas.editor.deck.slides[0]!.elements as ShapeElement[]).map((shape) => shape.fill);
-  field("前景の色").click();
-  button("テーマ色 アクセント 2").click();
+  openPopover(field("塗りの色"));
+  find<HTMLElement>('input[aria-label="線の色"]').click();
+  pick("アクセント 2");
   await frame();
   expect(fills()).toEqual([
     { ...pattern("pct50", "111111", "222222"), foreground: { kind: "theme", value: "accent2" } },
     { ...pattern("dkHorz", "333333", "444444"), foreground: { kind: "theme", value: "accent2", alpha: 40000 } },
     solid,
   ]);
-  const preset = document.querySelector<HTMLSelectElement>('.pg-inspector select[aria-label="柄"]')!;
-  preset.value = "dkHorz";
-  preset.dispatchEvent(new Event("change", { bubbles: true }));
+  press(colorPickers()[1]!, "Escape");
+  button("横線（太）").click();
   await frame();
   expect(fills()).toMatchObject([
     { preset: "dkHorz", background: { value: "222222" } },
@@ -392,7 +443,7 @@ it("複数選択の柄では、変えた項目だけを要素ごとの柄に重�
   ]);
 });
 
-it("色の混ざった文字の不透明度を変えても、色をランごとに保つ", async () => {
+it("keeps the color of each run when the opacity of text changes", async () => {
   const style = (value: string) => ({ ...createTextRun("").style, color: { kind: "rgb", value } as const });
   open(
     createTextBox(
@@ -404,7 +455,7 @@ it("色の混ざった文字の不透明度を変えても、色をランごと�
   ui!.canvas.select(["text"]);
   await frame();
   field("文字の色").click();
-  slide(50);
+  await slide(50);
   await closePanel();
   const runs = (ui!.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).text!.paragraphs[0]!.inlines;
   expect(runs.map((run) => (run as { style: { color: unknown } }).style.color)).toEqual([
@@ -417,12 +468,12 @@ it("色の混ざった文字の不透明度を変えても、色をランごと�
   });
 });
 
-it("文字色に不透明度を設定でき、テーマの定義の欄には不透明度を出さない", async () => {
+it("offers an opacity for the color of text, and none for a field that takes only a color", async () => {
   open(createTextBox("text", createFrame(0, 0, 3000000, 1000000), createTextBody([createParagraph([createTextRun("文字")])])));
   ui!.canvas.select(["text"]);
   await frame();
   field("文字の色").click();
-  slide(70);
+  await slide(70);
   await closePanel();
   const run = (ui!.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).text!.paragraphs[0]!.inlines[0]!;
   expect(run.style.color.alpha).toBe(70000);
@@ -437,8 +488,7 @@ it("文字色に不透明度を設定でき、テーマの定義の欄には不�
   expect(document.querySelector('[aria-label="不透明度"]')).toBeNull();
 });
 
-it("セル背景の不透明度を調整した直後に塗りなしを選ぶ", async () => {
-  const { createTable } = await import("@ptica/extension-office/model");
+it("takes the fill of a cell away right after its opacity changed", async () => {
   const table = createTable("table", createFrame(0, 0, 3000000, 1000000), 1, 1);
   table.cells[0]!.fill = { kind: "solid", color: { kind: "rgb", value: "FF0000" } };
   open(table);
@@ -446,15 +496,13 @@ it("セル背景の不透明度を調整した直後に塗りなしを選ぶ", a
   ui!.canvas.exitMode("text");
   await frame();
   field("セルの塗りの色").click();
-  slide(30);
-  document.querySelector<HTMLButtonElement>(".pg-color-none")!.click();
-  await frame();
+  await slide(30);
+  await chooseFillKind(document.querySelector<HTMLElement>('.pg-inspector [aria-label="セルの塗りの色"]')!, "なし");
   const result = ui!.canvas.editor.deck.slides[0]!.elements[0];
   expect(result?.type === "table" && result.cells[0]!.fill).toEqual({ kind: "none" });
 });
 
 it("keeps a theme color chosen for table borders as a reference when a border button draws it", async () => {
-  const { createTable } = await import("@ptica/extension-office/model");
   const table = createTable("table", createFrame(0, 0, 3000000, 1000000), 1, 1);
   const line = (width: number) => ({
     kind: "solid" as const,
@@ -474,7 +522,7 @@ it("keeps a theme color chosen for table borders as a reference when a border bu
   const before = borders();
   // 罫線色 sets the line to draw, so choosing a color changes no border.
   field("罫線の色").click();
-  button("テーマ色 アクセント 2").click();
+  pick("アクセント 2");
   await frame();
   expect(borders()).toEqual(before);
   // The pen started as the cell's first line, its top, and only its color changed.
@@ -484,8 +532,8 @@ it("keeps a theme color chosen for table borders as a reference when a border bu
   expect(borders()).toEqual({ left: drawn, right: drawn, top: drawn, bottom: drawn });
 });
 
-it("does not make a gradient one color when only the opacity changes in the bubble", async () => {
-  const fill: Fill = {
+it("opens the gradient of a shape from the bubble, where the opacity is that of a stop", async () => {
+  const fill = {
     kind: "gradient",
     angle: 0,
     scaled: false,
@@ -493,29 +541,30 @@ it("does not make a gradient one color when only the opacity changes in the bubb
       { position: 0, color: { kind: "rgb", value: "FF0000" } },
       { position: 100000, color: { kind: "rgb", value: "0000FF" } },
     ],
-  };
+  } satisfies Fill;
   open(createShape("shape", "rect", createFrame(0, 0, 1000000, 1000000), { fill }));
   ui!.canvas.select(["shape"]);
   await frame();
   document.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="塗り"]')!.click();
-  slide(50);
+  await slide(50);
   await closePanel();
-  expect((ui!.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).fill).toEqual(fill);
+  expect((ui!.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement).fill).toEqual({
+    ...fill,
+    stops: [{ ...fill.stops[0], color: { kind: "rgb", value: "FF0000", alpha: 50000 } }, fill.stops[1]],
+  });
 });
 
-it("パネルを開き直した不透明度変更は前の操作と別のUndoになる", async () => {
+it("undoes each drag of the opacity on its own", async () => {
   open(createShape("shape", "rect", createFrame(0, 0, 1000000, 1000000)));
   ui!.canvas.select(["shape"]);
   await frame();
   const before = ui!.canvas.editor.deck;
   field("塗りの色").click();
-  slide(70);
-  slide(60);
+  await slide(70, 60);
   await closePanel();
   const first = ui!.canvas.editor.deck;
   field("塗りの色").click();
-  slide(40);
-  slide(20);
+  await slide(40, 20);
   await closePanel();
   ui!.canvas.undo();
   expect(ui!.canvas.editor.deck).toEqual(first);
@@ -523,7 +572,7 @@ it("パネルを開き直した不透明度変更は前の操作と別のUndoに
   expect(ui!.canvas.editor.deck).toEqual(before);
 });
 
-it("複数グラデーションの不透明度を調整した直後に色を選んでも調整を保つ", async () => {
+it("keeps an opacity just set for several gradients when their color changes", async () => {
   const gradient = (value: string, alpha: number): Fill => ({
     kind: "gradient",
     angle: 0,
@@ -539,14 +588,15 @@ it("複数グラデーションの不透明度を調整した直後に色を選�
   );
   ui!.canvas.select(["a", "b"]);
   await frame();
+  openPopover(field("塗りの色"));
   field("分岐点の色").click();
-  slide(40);
-  button("テーマ色 アクセント 2").click();
+  await slide(40);
+  pick("アクセント 2");
   await frame();
   const fills = (ui!.canvas.editor.deck.slides[0]!.elements as ShapeElement[]).map((el) => el.fill);
   for (const fill of fills) {
     expect(fill.kind).toBe("gradient");
-    if (fill.kind !== "gradient") throw new Error("グラデーションではありません");
+    if (fill.kind !== "gradient") throw new Error("Not a gradient");
     expect(fill.stops[0]!.color).toEqual({ kind: "theme", value: "accent2", alpha: 40000 });
     expect(fill.stops[1]!.color).toEqual({ kind: "rgb", value: "FFFFFF" });
   }

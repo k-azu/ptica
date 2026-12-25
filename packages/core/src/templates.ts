@@ -1,7 +1,7 @@
 import { applyOperation, locateElement, OperationError } from "./apply.ts";
 import { mapFillAssets } from "./asset-references.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck } from "./drawing-view.ts";
+import type { Deck, TableCell, TableElement } from "./drawing-view.ts";
 import { pasteElements } from "./element-clipboard.ts";
 import { copier } from "./element-copy.ts";
 import { createSlide } from "./factory.ts";
@@ -70,36 +70,45 @@ export function insertTemplateSlide(
 }
 
 export type TablePreset = "plain" | "header" | "banded";
-/** 結合セルと内容を保ち、テーマ参照の色・文字色・罫線だけを適用する。 */
+const PRESET_BORDER = { kind: "solid", color: { kind: "theme", value: "lt2" }, width: 9525, dash: "solid" } as const;
+const isHeader = (preset: TablePreset, row: number): boolean => preset !== "plain" && row === 0;
+
+/** The color of the theme that a preset fills the cells of a row with. */
+export const tablePresetFill = (preset: TablePreset, row: number): "accent1" | "lt1" | "lt2" =>
+  isHeader(preset, row) ? "accent1" : preset === "banded" && row % 2 === 0 ? "lt2" : "lt1";
+
+function presetLook(preset: TablePreset, row: number): Pick<TableCell, "fill" | "borders"> {
+  const line = PRESET_BORDER;
+  return {
+    fill: { kind: "solid", color: { kind: "theme", value: tablePresetFill(preset, row) } },
+    borders: { left: line, right: line, top: line, bottom: line },
+  };
+}
+
+/**
+ * Whether all cells of the table have the fills and the borders of the preset. The table does not keep which one it was
+ * given, and one of two rows looks the same with and without bands.
+ */
+export const hasTablePreset = (table: TableElement, preset: TablePreset): boolean =>
+  table.cells.every(({ row, fill, borders }) => sameJson({ fill, borders }, presetLook(preset, row)));
+
+/** Gives the table the fills and the borders of a preset, and text that is readable on them. */
 export function applyTablePreset(deck: Deck, id: string, preset: TablePreset): Operation[] {
   const table = locateElement(deck, id)?.element;
   if (table?.type !== "table" || !["plain", "header", "banded"].includes(preset))
     throw new OperationError("invalid-target", "Specify a table and valid formatting.");
   const cells = table.cells.map((cell) => {
-    const header = preset !== "plain" && cell.row === 0;
-    const color = { kind: "theme" as const, value: header ? ("lt1" as const) : ("dk1" as const) };
-    const border = {
-      kind: "solid" as const,
-      color: { kind: "theme" as const, value: "lt2" as const },
-      width: 9525,
-      dash: "solid" as const,
-    };
+    const bold = isHeader(preset, cell.row);
+    const color = { kind: "theme" as const, value: bold ? ("lt1" as const) : ("dk1" as const) };
     return {
       ...cell,
-      fill: {
-        kind: "solid" as const,
-        color: {
-          kind: "theme" as const,
-          value: header ? ("accent1" as const) : preset === "banded" && cell.row % 2 === 0 ? ("lt2" as const) : ("lt1" as const),
-        },
-      },
-      borders: { left: border, right: border, top: border, bottom: border },
+      ...presetLook(preset, cell.row),
       text: {
         ...cell.text,
         paragraphs: cell.text.paragraphs.map((p) => ({
           ...p,
-          endStyle: { ...p.endStyle, color, bold: header },
-          inlines: p.inlines.map((i) => ({ ...i, style: { ...i.style, color, bold: header } })),
+          endStyle: { ...p.endStyle, color, bold },
+          inlines: p.inlines.map((i) => ({ ...i, style: { ...i.style, color, bold } })),
         })),
       },
     };

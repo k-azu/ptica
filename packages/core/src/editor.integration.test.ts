@@ -230,6 +230,37 @@ describe("undo / redo", () => {
     }
   });
 
+  it("takes back all the edits of an operation that the person gives up, and leaves nothing to redo", () => {
+    const editor = new Editor(sampleDeck());
+    editor.transact({ operations: moveBy(editor.deck, ["b"], 5, 0) });
+    const before = editor.deck;
+    const events: ChangeEvent[] = [];
+    editor.subscribe((event) => events.push(event));
+    const drag = () => editor.transact({ operations: moveBy(editor.deck, ["a"], 10, 0), mergeKey: "drag" });
+    drag();
+    drag();
+    expect(editor.cancel("another")).toBeNull();
+    expect(editor.cancel("drag")?.ok).toBe(true);
+    expect(editor.deck).toEqual(before);
+    expect([editor.canUndo, editor.canRedo]).toEqual([true, false]);
+    // A host with an undo history of its own learns which version is back, and that the change belongs to the same step.
+    expect(events.at(-1)).toMatchObject({ kind: "undo", restores: 1, mergeKey: "drag" });
+    expect(editor.cancel("drag")).toBeNull();
+    // The next drag is a step of its own.
+    drag();
+    editor.undo();
+    expect(editor.deck).toEqual(before);
+  });
+
+  it("keeps the edits of an operation when others changed the document since", () => {
+    const editor = new Editor(sampleDeck());
+    editor.transact({ operations: moveBy(editor.deck, ["a"], 10, 0), mergeKey: "drag" });
+    editor.transact({ operations: moveBy(editor.deck, ["b"], 1, 0), origin: "external" });
+    const after = editor.deck;
+    expect(editor.cancel("drag")).toBeNull();
+    expect(editor.deck).toBe(after);
+  });
+
   it("clears redo after a new transaction", () => {
     const editor = new Editor(sampleDeck());
     editor.transact({ operations: moveBy(editor.deck, ["a"], 1, 0) });

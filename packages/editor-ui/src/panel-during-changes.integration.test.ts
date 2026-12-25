@@ -23,6 +23,7 @@ import {
   setPageNumbering,
 } from "@ptica/extension-office/model";
 import { afterEach, describe, expect, it } from "vitest";
+import { nextFrame as frame, openPopover, setField } from "../../../tests/fixtures/panel.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 let ui: StandardEditor;
@@ -89,25 +90,35 @@ const agent = {
     ui.canvas.setDocument(createDocumentEditor(next, { document }), ui.canvas.images.store, { preserveView: true });
   },
 };
-const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+/** A field of the panel, or of the popover that is open. */
 const field = (label: string) => {
-  const node = root.querySelector<HTMLInputElement | HTMLSelectElement>(`.pg-properties [aria-label="${label}"]`);
+  const places: Element[] = [...document.querySelectorAll(".pg-popover")].reverse().concat(root.querySelector(".pg-properties")!);
+  const node = places
+    .map((place) =>
+      place.querySelector<HTMLInputElement | HTMLSelectElement>(
+        `input[aria-label="${label}"], select[aria-label="${label}"], button[aria-label="${label}"]`,
+      ),
+    )
+    .find(Boolean);
   if (!node) throw new Error(`No field: ${label}`);
   return node;
 };
 /** The person types a value, the agent writes, and the person presses Enter. */
 async function apply(label: string, value: string | boolean, during: () => void): Promise<void> {
   const input = field(label);
-  // happy-dom rejects a decimal step such as 0.1 for values that fit it.
-  if (input instanceof HTMLInputElement) input.step = "any";
+  if (input.type === "color") {
+    // A color applies as it is chosen, so nothing of it waits.
+    during();
+    await setField(field(label), value);
+    return;
+  }
   input.focus();
   if (typeof value === "boolean") (input as HTMLInputElement).checked = value;
   else input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
   during();
   expect(field(label)).toBe(input);
-  input.dispatchEvent(new Event("change", { bubbles: true }));
-  await frame();
+  await setField(input, value);
 }
 const a = () => ui.canvas.editor.deck.slides[0]!.elements[0]!;
 const slide = () => ui.canvas.editor.deck.slides[0]!;
@@ -118,6 +129,10 @@ interface Case {
   elements: SlideElement[];
   prepare?: (deck: Deck) => Operation[];
   scope?: "slide" | "document";
+  /** The field whose popover has the field. */
+  popover?: string;
+  /** What the person does before. */
+  before?: () => void;
   label: string;
   value: string | boolean;
   /** What the agent writes meanwhile. */
@@ -166,6 +181,7 @@ const cases: Case[] = [
   {
     what: "the angle of a gradient",
     elements: [shape({ fill: gradient("FFFFFF") })],
+    popover: "塗りの色",
     label: "グラデーションの角度(度)",
     value: "90",
     writes: setA({ fill: gradient("FF0000") }),
@@ -175,6 +191,7 @@ const cases: Case[] = [
   {
     what: "a field of a gradient that the agent replaced with a color",
     elements: [shape({ fill: gradient("FFFFFF") })],
+    popover: "塗りの色",
     label: "グラデーションの角度(度)",
     value: "90",
     writes: setA({ fill: { kind: "solid", color: rgb("FF0000") } }),
@@ -184,7 +201,8 @@ const cases: Case[] = [
   {
     what: "a color of a pattern",
     elements: [shape({ fill: pattern("pct50") })],
-    label: "前景の色",
+    popover: "塗りの色",
+    label: "線の色",
     value: "#00ff00",
     writes: setA({ fill: pattern("cross") }),
     read: () => (a() as { fill: unknown }).fill,
@@ -193,7 +211,8 @@ const cases: Case[] = [
   {
     what: "the opacity of a picture fill",
     elements: [shape({ fill: picture() })],
-    label: "不透明度（%）",
+    popover: "塗りの色",
+    label: "不透明度(%)",
     value: "50",
     writes: setA({ fill: { ...picture(), crop: { left: 25000, top: 0, right: 0, bottom: 0 } } }),
     read: () => (a() as { fill: unknown }).fill,
@@ -202,15 +221,17 @@ const cases: Case[] = [
   {
     what: "a tile of a picture fill",
     elements: [shape({ fill: picture({ x: 0, y: 0, scaleX: 100000, scaleY: 100000, alignment: "tl", flip: "none" }) })],
-    label: "横の倍率（%）",
+    popover: "塗りの色",
+    label: "大きさ(%)",
     value: "50",
     writes: setA({ fill: picture({ x: 0, y: 0, scaleX: 100000, scaleY: 25000, alignment: "tl", flip: "none" }) }),
     read: () => (a() as { fill: unknown }).fill,
-    expected: { tile: { scaleX: 50000, scaleY: 25000 } },
+    expected: { tile: { scaleX: 50000, scaleY: 12500 } },
   },
   {
     what: "the crop of an image",
     elements: [createImage("a", "photo", box)],
+    before: () => ui.canvas.startCropping("a"),
     label: "左の切り抜き(%)",
     value: "10",
     writes: setA({ crop: { left: 0, top: 0, right: 30000, bottom: 0 }, frame: { ...box, cx: 1500000 } }),
@@ -220,16 +241,17 @@ const cases: Case[] = [
   {
     what: "a margin of a text box",
     elements: [createTextBox("a", box, paragraph({}))],
-    label: "上余白(pt)",
-    value: "10",
+    label: "縦の余白(cm)",
+    value: "1",
     writes: { type: "setTextBodyProps", elementId: "a", props: { insets: { left: 1, top: 2, right: 3, bottom: 4 } } },
     read: () => text()!.insets,
-    expected: { left: 1, top: 127000, right: 3, bottom: 4 },
+    expected: { left: 1, top: 360000, right: 3, bottom: 360000 },
   },
   {
     what: "the number that a list starts at",
     elements: [createTextBox("a", box, paragraph({ bullet: { kind: "number", scheme: "arabicPeriod", startAt: 1 } }))],
-    label: "開始番号",
+    popover: "記号の種類・色・開始番号",
+    label: "始めの番号",
     value: "5",
     writes: setParagraph({ bullet: { kind: "number", scheme: "alphaUcPeriod", startAt: 1 } }),
     read: () => text()!.paragraphs[0]!.bullet,
@@ -238,26 +260,26 @@ const cases: Case[] = [
   {
     what: "the place of a bullet",
     elements: [createTextBox("a", box, paragraph({ marginLeft: 254000, indent: 0 }))],
-    label: "記号・1行目の位置 (pt)",
-    value: "10",
+    label: "1行目の位置(cm)",
+    value: "1",
     writes: setParagraph({ marginLeft: 508000 }),
     read: () => text()!.paragraphs[0],
-    expected: { marginLeft: 508000, indent: -381000 },
+    expected: { marginLeft: 508000, indent: -148000 },
   },
   {
-    what: "the unit of the space before a paragraph",
+    what: "a space before a paragraph in another unit",
     elements: [createTextBox("a", box, paragraph({ spaceBefore: { kind: "points", value: 1000 } }))],
-    label: "段落前の単位",
-    value: "percent",
+    label: "段落前の間隔",
+    value: "50 %",
     writes: setParagraph({ spaceBefore: { kind: "points", value: 5000 } }),
     read: () => text()!.paragraphs[0]!.spaceBefore,
     expected: { kind: "percent", value: 50000 },
   },
   {
-    what: "the unit of the line spacing",
+    what: "a line spacing in another unit",
     elements: [createTextBox("a", box, paragraph({ lineSpacing: { kind: "percent", value: 100000 } }))],
-    label: "行間の単位",
-    value: "points",
+    label: "行間",
+    value: "20 pt",
     writes: setParagraph({ lineSpacing: { kind: "percent", value: 20000 } }),
     read: () => text()!.paragraphs[0]!.lineSpacing,
     expected: { kind: "points", value: 2000 },
@@ -265,16 +287,17 @@ const cases: Case[] = [
   {
     what: "the default space between tabs",
     elements: [createTextBox("a", box, paragraph({ tabs: [{ position: 127000, align: "left" }] }))],
-    label: "既定のタブ間隔 (pt)",
-    value: "10",
+    label: "Tab の幅(cm)",
+    value: "1",
     writes: setParagraph({ tabs: [{ position: 254000, align: "right" }] }),
     read: () => text()!.paragraphs[0],
-    expected: { defaultTabSize: 127000, tabs: [{ position: 254000, align: "right" }] },
+    expected: { defaultTabSize: 360000, tabs: [{ position: 254000, align: "right" }] },
   },
   {
     what: "the background of a slide",
     elements: [],
     prepare: () => [setSlide({ background: gradient("FFFFFF") })],
+    popover: "背景の色",
     label: "グラデーションの角度(度)",
     value: "90",
     writes: setSlide({ background: gradient("FF0000") }),
@@ -282,14 +305,14 @@ const cases: Case[] = [
     expected: { ...gradient("FF0000"), angle: 5400000 },
   },
   {
-    what: "the name of the theme",
+    what: "a color of the theme",
     elements: [],
     scope: "document",
-    label: "テーマ名",
-    value: "Mine",
+    label: "アクセント 2",
+    value: "#654321",
     writes: ({ theme }) => [{ type: "setDeckProps", props: { theme: { ...theme, colors: { ...theme.colors, accent1: "123456" } } } }],
     read: () => deck().theme,
-    expected: { name: "Mine", colors: { accent1: "123456" } },
+    expected: { colors: { accent1: "123456", accent2: "654321" } },
   },
   {
     what: "the first page number",
@@ -316,20 +339,25 @@ const cases: Case[] = [
 ];
 
 describe.each(["edit", "document"] as const)("a change that arrives as a new %s", (as) => {
-  it.each(cases)("stays when the person then applies $what", async ({ elements, prepare, scope, label, value, writes, read, expected }) => {
-    open(elements, prepare);
-    if (scope === "document") ui.showScope("document");
-    else if (elements.length) ui.canvas.select(["a"]);
-    await apply(label, value, () => agent[as](...(typeof writes === "function" ? writes(deck()) : [writes])));
-    expect(read()).toMatchObject(expected);
-  });
+  it.each(cases)(
+    "stays when the person then applies $what",
+    async ({ elements, prepare, scope, popover, before, label, value, writes, read, expected }) => {
+      open(elements, prepare);
+      if (scope === "document") ui.showScope("document");
+      else if (elements.length) ui.canvas.select(["a"]);
+      before?.();
+      if (popover) openPopover(field(popover));
+      await apply(label, value, () => agent[as](...(typeof writes === "function" ? writes(deck()) : [writes])));
+      expect(read()).toMatchObject(expected);
+    },
+  );
 });
 
 it("changes only the side of a table cell that the person typed", async () => {
   const table = createTable("a", box, 2, 2);
   open([table]);
   ui.canvas.selectCells({ tableId: "a", anchor: table.cells[0]!.id, focus: table.cells[0]!.id });
-  await apply("列幅(cm)", "2", () =>
+  await apply("列の幅(cm)", "2", () =>
     agent.edit(setA({ rows: table.rows.map((row) => ({ ...row, height: 720000 })), frame: { ...box, cy: 1440000 } })),
   );
   expect(cell()!.columns[0]!.width).toBe(720000);
@@ -357,7 +385,7 @@ it.each(["edit", "document"] as const)(
     ui.canvas.select(["a"]);
     field("線の色").click();
     agent[as](setA({ line: line(50800) }));
-    root.querySelector<HTMLElement>('.pg-color-picker [aria-label^="テーマ色 アクセント 1"]')!.click();
+    root.querySelector<HTMLElement>('.pg-color-picker [aria-label="テーマの色 アクセント 1"]')!.click();
     await frame();
     expect(a()).toMatchObject({ line: { color: { kind: "theme", value: "accent1" }, width: 50800 } });
   },

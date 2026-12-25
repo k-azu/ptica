@@ -56,13 +56,13 @@ test("the swatches of the bubble show a color, a gradient, an opacity of 0% and 
 
   const choose = async (name: string, color: string) => {
     await page.locator(`.pg-bubble [aria-label="${name}"]`).click();
-    await page.getByRole("button", { name: color, exact: true }).click();
+    await page.locator(".pg-color-picker").getByRole("radio", { name: color, exact: true }).click();
     await page.keyboard.press("Escape");
   };
-  await choose("塗り", "テーマ色 アクセント 2");
+  await choose("塗り", "テーマの色 アクセント 2");
   const accent = await swatch("塗り");
   assert.deepEqual([accent.light, accent.dark], [accent.middle, accent.middle], "one color fills it");
-  await choose("塗り", "塗りなし");
+  await choose("塗り", "なし");
   assert.deepEqual(await swatch("塗り"), none);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await swatch("塗り"), accent, "undo brings the color back");
@@ -91,6 +91,10 @@ test("the swatches of the bubble show a color, a gradient, an opacity of 0% and 
   // A line is a ring: the middle keeps the ground of the bubble.
   const noLine = await swatch("線");
   await page.locator('.pg-bubble [aria-label="線"]').click();
+  // A color brings a line, and with it the field for its width.
+  await page.locator('.pg-bubble-popover [aria-label="線の色"]').click();
+  await page.locator(".pg-color-picker").getByRole("radio", { name: "テーマの色 濃色 1", exact: true }).click();
+  await page.keyboard.press("Escape");
   await page.locator('.pg-bubble-popover [aria-label="線の太さ(pt)"]').fill("2");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
@@ -161,7 +165,7 @@ test("表示・グラフメニューの文字と入力欄が揃い、重なら�
     await chart.locator("summary").click();
     const kind = chart.getByRole("combobox", { name: "グラフの種類" });
     const button = chart.getByRole("button", { name: "グラフを挿入" });
-    const kindBox = (await kind.boundingBox())!;
+    const kindBox = (await chart.locator(".pg-field").boundingBox())!;
     const buttonBox = (await button.boundingBox())!;
     const panelBox = (await chart.locator(".pg-menu-panel").boundingBox())!;
     const fields = await chart.locator(".pg-fields").evaluate((node) => ({
@@ -591,7 +595,7 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
   assert.equal(await host.locator(".pg-save-state").textContent(), "未保存");
 });
 
-test("ノートはパネル全体に収まり、長文でもスクロールを二重にしない", async ({ page }) => {
+test("the notes fill the panel under the number of their slide, and long ones scroll in their field alone", async ({ page }) => {
   await page.goto(serverURL("playground"));
   await page.getByRole("tab", { name: "ノート", exact: true }).click();
   const panel = page.getByRole("tabpanel", { name: "ノート", exact: true });
@@ -599,8 +603,16 @@ test("ノートはパネル全体に収まり、長文でもスクロールを�
   const fits = async () => {
     const panelBox = (await panel.boundingBox())!;
     const inputBox = (await notes.boundingBox())!;
+    const titleBox = (await panel.getByRole("heading").boundingBox())!;
+    const side = 16;
+    const under = {
+      x: panelBox.x + side,
+      y: panelBox.y + titleBox.height,
+      width: panelBox.width - 2 * side,
+      height: panelBox.height - titleBox.height - side,
+    };
     for (const key of ["x", "y", "width", "height"] as const)
-      assert.ok(Math.abs(inputBox[key] - panelBox[key]) <= 1, `入力面の${key}がパネルに一致する`);
+      assert.ok(Math.abs(inputBox[key] - under[key]) <= 1, `the ${key} of the field: ${inputBox[key]}, ${under[key]}`);
     const outer = await panel.evaluate((node) => {
       const inspector = node.closest(".pg-inspector")!;
       return {
@@ -640,6 +652,7 @@ test("ノートはパネル全体に収まり、長文でもスクロールを�
   await fits();
   await page.screenshot({ path: "out/ui-notes-long.png" });
   await page.evaluate(() => window.playground.canvas.selectSlide(1));
+  await expect(panel.getByRole("heading")).toHaveText("スライド2 のノート");
   await notes.fill("2枚目のノート");
   await page.evaluate(() => window.playground.canvas.selectSlide(0));
   assert.equal(await notes.inputValue(), longNote, "スライドごとのノートを保持する");
@@ -648,7 +661,26 @@ test("ノートはパネル全体に収まり、長文でもスクロールを�
   assert.equal(await notes.inputValue(), longNote, "入力をUndoできる");
   await page.getByRole("tab", { name: "デザイン", exact: true }).click();
   await panel.waitFor({ state: "hidden" });
-  await page.getByRole("tab", { name: "ノート", exact: true }).click();
+  // A search that finds words in the notes opens them there, and marks the words under those of the field.
+  await page.evaluate(() => window.playground.canvas.find.open());
+  await page.keyboard.type("150行目：長い発表者");
+  const mark = panel.locator("mark");
+  await expect(mark).toHaveText("150行目：長い発表者");
+  await expect(mark).toBeInViewport();
+  assert.equal(
+    await notes.evaluate((node) => (node as HTMLTextAreaElement).selectionEnd! - (node as HTMLTextAreaElement).selectionStart!),
+    11,
+  );
+  const layers = await panel.evaluate((node) =>
+    ["textarea", ".pg-notes-found"].map((name) => {
+      const { scrollTop, scrollHeight, clientWidth } = node.querySelector(name)!;
+      return { scrollTop, scrollHeight, clientWidth };
+    }),
+  );
+  assert.deepEqual(layers[0], layers[1]);
+  assert.ok(layers[0]!.scrollTop > 0);
+  await page.keyboard.press("Escape");
+  await expect(mark).toHaveCount(0);
   assert.equal(await notes.inputValue(), longNote);
   await fits();
 });

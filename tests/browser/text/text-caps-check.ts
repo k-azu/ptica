@@ -103,7 +103,7 @@ test("text-caps-check", async ({ page }) => {
   await page.evaluate(() => window.playground.canvas.select(["text"]));
   const state = () => page.evaluate(() => window.playground.canvas.editor.deck);
   const before = await state();
-  await setEditorProperty(page, "大文字・小型大文字", "small");
+  await setEditorProperty(page, "大文字", "small");
   const changed = await state(),
     run = (changed.slides[0]!.elements[0] as ShapeElement).text!.paragraphs[0]!.inlines[0]!;
   assert.equal(run.style.caps, "small");

@@ -40,6 +40,8 @@ function mount(sdk?: EditorSdk) {
   return { ui, root };
 }
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+const problemOf = (root: HTMLElement, label: string) =>
+  document.getElementById(field(root, label).getAttribute("aria-describedby") ?? "")?.textContent;
 const field = (root: HTMLElement, label: string) => root.querySelector<HTMLInputElement>(`.pg-inspector input[aria-label="${label}"]`)!;
 /** Types a value into a field and commits it, as Enter does. */
 function commit(input: HTMLInputElement, value: string): void {
@@ -52,13 +54,13 @@ it("says below a field of the format panel why its value cannot be taken, until 
   const { ui, root } = mount();
   ui.canvas.select(["rect"]);
   const before = ui.canvas.editor.deck;
-  const problem = (label: string) => field(root, label).closest("label")!.querySelector('[role="alert"]')?.textContent;
+  const problem = (label: string) => problemOf(root, label);
   commit(field(root, "位置X(cm)"), "");
   expect(problem("位置X(cm)")).toBe("数値を入力してください");
   commit(field(root, "回転(度)"), "999");
-  expect(problem("回転(度)")).toBe("-360〜360 の範囲で入力してください");
+  expect(problem("回転(度)")).toBe("-360〜360° の範囲で入力してください");
   commit(field(root, "横幅(cm)"), "0");
-  expect(problem("横幅(cm)")).toBe("0.00001 以上の値を入力してください");
+  expect(problem("横幅(cm)")).toBe("0.01 cm 以上の値を入力してください");
   expect(ui.canvas.editor.deck).toBe(before);
   expect(ui.notice).toBeUndefined();
 
@@ -68,7 +70,7 @@ it("says below a field of the format panel why its value cannot be taken, until 
   const { frame: moved } = ui.canvas.editor.deck.slides[0]!.elements[0]!;
   expect(moved).toEqual({ ...before.slides[0]!.elements[0]!.frame, y: 1800000 });
   expect([field(root, "位置X(cm)").value, field(root, "回転(度)").value]).toEqual(["", "999"]);
-  expect(problem("回転(度)")).toBe("-360〜360 の範囲で入力してください");
+  expect(problem("回転(度)")).toBe("-360〜360° の範囲で入力してください");
 
   commit(field(root, "回転(度)"), "90");
   await frame();
@@ -88,22 +90,27 @@ it("says below a field of an extension why it was not applied, without running i
       {
         id: "test:card",
         label: "Card",
-        customElement: {
-          version: 1,
-          properties(host) {
-            const fields = new PropertyFields(host, "Card");
-            fields.input("title", "Title", "a").required = true;
-            fields.input("count", "Count", 1, "number");
-            fields.onChange(changed);
+        customElement: { version: 1 },
+        sections: () => [
+          {
+            id: "card",
+            title: "Card",
+            open: true,
+            render(host) {
+              const fields = new PropertyFields(host);
+              fields.input("title", "Title", "a").required = true;
+              fields.number("count", "Count", 1);
+              fields.onChange(changed);
+            },
           },
-        },
+        ],
       },
     ],
   });
   const { ui, root } = mount(sdk);
   ui.canvas.select(["card"]);
   commit(field(root, "Title"), "");
-  const problem = (label: string) => field(root, label).closest("label")!.querySelector('[role="alert"]')?.textContent;
+  const problem = (label: string) => problemOf(root, label);
   expect(problem("Title")).toBe("値を入力してください");
   commit(field(root, "Title"), "b");
   expect(problem("Title")).toBeUndefined();
@@ -114,8 +121,8 @@ it("says below a field of an extension why it was not applied, without running i
 
 it("throws an English error with a code when a host reads a field that holds no number", () => {
   const fields = new PropertyFields(document.body);
-  fields.input("size", "大きさ", "", "number");
-  expect(() => fields.number("size")).toThrow(new OperationError("invalid-number", "The field size holds no number."));
+  fields.number("size", "大きさ", undefined);
+  expect(() => fields.stored("size")).toThrow(new OperationError("invalid-number", "The field size holds no number."));
 });
 
 it("tells of a master that was edited into more than one slide", () => {

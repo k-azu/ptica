@@ -38,11 +38,11 @@ body {
   color: var(--pg-disabled);
 }
 /* A field inside a frame of its own passes the focus ring on to the frame. */
-.ptica-editor :is(.pg-number-control, .pg-color-control, .pg-toggle):has(input:focus-visible) {
+.ptica-editor :is(.pg-control, .pg-toggle):has(:is(input, select):focus-visible) {
   outline: 2px solid var(--pg-focus);
   outline-offset: 1px;
 }
-.ptica-editor :is(.pg-number-control, .pg-color-control, .pg-toggle) input:focus-visible {
+.ptica-editor :is(.pg-control, .pg-toggle) > :is(input, select):focus-visible {
   outline: none;
 }
 
@@ -92,17 +92,13 @@ body {
 }
 /* These have the frame of a pg-outline button without its class. */
 .ptica-editor
-  :is(
-    .pg-apply,
-    .pg-properties > button,
-    .pg-issue-action,
-    .pg-color-none,
-    .pg-select-button,
-    .pg-line-trigger,
-    .pg-notice-action:first-child,
-    .pg-page-actions > button:not(.pg-primary)
-  ) {
+  :is(.pg-button, .pg-issue-action, .pg-select-button, .pg-notice-action:first-child, .pg-page-actions > button:not(.pg-primary)) {
   border-color: var(--pg-border-control);
+}
+.ptica-editor
+  :is(.pg-button, .pg-issue-action, .pg-select-button, .pg-notice-action:first-child, .pg-page-actions > button:not(.pg-primary)):not(
+    [aria-pressed="true"]
+  ) {
   background-color: var(--pg-field);
 }
 .pg-template-library {
@@ -255,18 +251,7 @@ body {
   clip-path: inset(50%);
 }
 /* What floats over the editor has one look. A dialog and the notices take it as well. */
-:is(
-  .pg-title-error,
-  .pg-menu-panel,
-  .pg-toolbar,
-  .pg-line-options,
-  .pg-color-picker,
-  .pg-popover,
-  .pg-bubble,
-  .pg-bubble-tip,
-  .pg-notice,
-  .pg-export-report
-) {
+:is(.pg-title-error, .pg-menu-panel, .pg-toolbar, .pg-popover, .pg-bubble, .pg-bubble-tip, .pg-notice, .pg-export-report) {
   border: 1px solid var(--pg-border-control);
   border-radius: var(--pg-radius-float);
   background: var(--pg-raised);
@@ -362,17 +347,40 @@ body {
 .ptica-editor details:not(.pg-menu) > summary::-webkit-details-marker {
   display: none;
 }
+/* A chevron */
 .ptica-editor details:not(.pg-menu) > summary::before {
-  content: "›";
-  width: 10px;
-  line-height: 1;
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 5px 0 2px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
 }
 .ptica-editor details:not(.pg-menu)[open] > summary::before {
-  transform: rotate(90deg);
+  transform: rotate(135deg);
 }
 .ptica-editor details:not(.pg-menu) > summary:hover {
   background: none;
   text-decoration: underline;
+}
+/* A fold with a control at the start of its title */
+.pg-details-row {
+  position: relative;
+}
+.pg-fields:not(:last-child) > .pg-details-row:has(> details[open]) {
+  padding-bottom: var(--pg-space-8);
+  border-bottom: 1px solid var(--pg-border);
+}
+.ptica-editor .pg-details-row > details > summary {
+  width: auto;
+  min-height: var(--pg-size-control);
+  padding-left: 24px;
+  color: inherit;
+}
+.ptica-editor .pg-details-row > details:where([open]) > summary {
+  font: var(--pg-font-title);
 }
 .pg-menu-panel {
   position: absolute;
@@ -667,259 +675,15 @@ body {
   min-height: 0;
   flex: 1;
 }
-.pg-context-title {
-  font: var(--pg-font-title);
-  margin-bottom: var(--pg-space-12);
-}
-.pg-properties > :is(section, details, p, span, textarea, button),
-.pg-fields > :is(h3, p, button) {
-  grid-column: 1 / -1;
-}
-.pg-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--pg-space-8);
-  padding: var(--pg-space-12) 0;
-  border-bottom: 1px solid var(--pg-border);
-  min-width: 0;
-}
-.pg-fields.pg-autofit-fields {
-  grid-template-columns: minmax(0, 1fr);
-}
 .pg-field-help {
   margin: 0;
   color: var(--pg-muted);
   font: var(--pg-font-label);
   overflow-wrap: anywhere;
 }
-.pg-fields h3 {
-  margin: 0;
-  font: var(--pg-font-title);
-}
-.pg-properties > .pg-fields:first-child {
-  padding-top: 0;
-}
-.pg-fields label,
-.pg-properties > label {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: var(--pg-space-4);
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
-}
-.pg-fields label:has(input[type="text"]) {
-  grid-column: 1 / -1;
-}
-.pg-fields label.pg-field-wide {
-  grid-column: 1 / -1;
-}
-.pg-fields label.pg-unit-field {
-  grid-column: 1 / -1;
-}
-.pg-fields label.pg-check {
-  flex-direction: row-reverse;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--pg-space-8);
-  min-height: var(--pg-size-control);
-  color: var(--pg-text);
-  font: var(--pg-font-body);
-  cursor: pointer;
-}
-:is(.pg-fields, .pg-properties > label) :is(input:not([type="checkbox"]), select, textarea) {
-  width: 100%;
-  font: var(--pg-font-body);
-}
+
 .ptica-editor textarea {
   padding: var(--pg-space-4) var(--pg-space-8);
-}
-.ptica-editor input[type="color"] {
-  padding: var(--pg-space-4);
-  cursor: pointer;
-}
-.pg-number-control,
-.pg-color-control,
-.pg-line-control {
-  min-width: 0;
-  width: 100%;
-}
-.pg-number-control,
-.pg-color-control {
-  display: flex;
-  align-items: center;
-  height: var(--pg-size-control);
-  border: 1px solid var(--pg-border-control);
-  border-radius: var(--pg-radius-control);
-  background: var(--pg-field);
-}
-.pg-number-control input::-webkit-inner-spin-button,
-.pg-number-control input::-webkit-outer-spin-button {
-  appearance: none;
-  margin: 0;
-}
-.pg-number-steps {
-  display: flex;
-  flex-direction: column;
-  align-self: stretch;
-  width: 20px;
-  flex-shrink: 0;
-}
-.ptica-editor .pg-number-steps button {
-  display: grid;
-  place-items: center;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--pg-radius-sample);
-  color: var(--pg-muted);
-}
-.pg-number-steps svg {
-  width: 12px;
-  height: 8px;
-}
-.pg-number-control:has(input:disabled) .pg-number-steps,
-.pg-number-control:has(input[readonly]) .pg-number-steps {
-  visibility: hidden;
-}
-.pg-color-control {
-  gap: var(--pg-space-8);
-  padding: 0 var(--pg-space-4);
-  cursor: pointer;
-}
-.ptica-editor .pg-color-control input[type="color"] {
-  width: 18px;
-  height: 18px;
-  min-height: 0;
-  flex-shrink: 0;
-  border: 1px solid var(--pg-muted);
-  border-radius: var(--pg-radius-sample);
-  padding: 0;
-  overflow: hidden;
-}
-.pg-color-control input::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-.pg-color-control input::-webkit-color-swatch {
-  border: 0;
-}
-/* 透ける色は市松模様の上に重ねて示す。 */
-.ptica-editor .pg-color-control input[data-color-alpha] {
-  background: repeating-conic-gradient(#c8c8c8 0 25%, #fff 0 50%) 0 0 / 10px 10px;
-}
-input[data-color-alpha]::-webkit-color-swatch {
-  opacity: var(--pg-color-alpha, 1);
-}
-input[data-color-alpha]::-moz-color-swatch {
-  opacity: var(--pg-color-alpha, 1);
-}
-/* 等幅フォントは細く読みにくいので、UIのフォントを太めにして数字の幅だけ揃える */
-.pg-color-code {
-  min-width: 0;
-  font: var(--pg-font-body);
-  font-variant-numeric: tabular-nums;
-  color: var(--pg-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pg-fields label:has(select[data-ptica-font]),
-.pg-properties > label:has(select[data-ptica-font]) {
-  grid-column: 1 / -1;
-}
-.ptica-editor select[data-ptica-font] {
-  width: 100%;
-  min-width: 0;
-  text-overflow: ellipsis;
-}
-.ptica-editor .pg-line-trigger {
-  display: flex;
-  width: 100%;
-  justify-content: flex-start;
-  color: var(--pg-text);
-  font: var(--pg-font-body);
-}
-.pg-line-trigger::after {
-  content: "⌄";
-  margin-left: auto;
-  color: var(--pg-muted);
-}
-.pg-line-trigger span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pg-line-trigger svg,
-.pg-line-options svg {
-  flex-shrink: 0;
-  width: 40px;
-  height: 18px;
-}
-.pg-line-options {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  width: 210px;
-  max-width: calc(100vw - 16px);
-  max-height: calc(100vh - 16px);
-  overflow: auto;
-  padding: var(--pg-space-4);
-}
-.ptica-editor .pg-line-options button {
-  display: flex;
-  justify-content: flex-start;
-  gap: var(--pg-space-8);
-  width: 100%;
-  text-align: left;
-}
-.pg-color-picker {
-  position: fixed;
-  z-index: 1000;
-  width: 288px;
-  max-width: calc(100vw - 16px);
-  max-height: calc(100vh - 16px);
-  overflow: auto;
-  padding: var(--pg-space-12);
-}
-.pg-color-picker h3 {
-  margin: 0 0 var(--pg-space-4);
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
-}
-.pg-color-swatches {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 3px;
-  margin-bottom: var(--pg-space-12);
-}
-
-.pg-color-swatches p {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
-}
-.pg-color-picker label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.ptica-editor .pg-color-picker input[type="color"] {
-  width: 48px;
-}
-.pg-color-alpha {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 64px;
-  align-items: center;
-  gap: var(--pg-space-8);
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
-}
-.ptica-editor .pg-color-alpha input[type="number"] {
-  font: var(--pg-font-body);
 }
 /* A slider: a track that is filled up to the value, which the script gives in --pg-range. */
 .ptica-editor input[type="range"] {
@@ -964,14 +728,29 @@ input[data-color-alpha]::-moz-color-swatch {
   padding: 0;
   overflow: hidden;
 }
-.ptica-editor .pg-notes > textarea:focus-visible {
-  outline-offset: -2px;
+.pg-notes-title {
+  margin: 0;
+  font: var(--pg-font-title);
+  padding: var(--pg-space-12) var(--pg-space-16) var(--pg-space-8);
 }
-.pg-menu-panel .pg-fields {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--pg-space-8);
-  padding: var(--pg-space-8);
-  border: 0;
+.pg-notes-text {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  margin: 0 var(--pg-space-16) var(--pg-space-16);
+}
+/* The words that the search found, under the field that has the same text. */
+.pg-notes-found {
+  position: absolute;
+  inset: 0;
+  color: transparent;
+}
+.pg-notes-found > mark {
+  outline: 1px solid var(--pg-accent-text);
+  background: var(--pg-selected);
+  color: inherit;
+  forced-color-adjust: none;
 }
 .pg-master-slots label {
   display: flex;
@@ -983,12 +762,6 @@ input[data-color-alpha]::-moz-color-swatch {
   gap: var(--pg-space-4);
   margin-top: var(--pg-space-12);
 }
-.pg-menu-panel .pg-fields label {
-  grid-column: 1 / -1;
-}
-.pg-menu-panel .pg-fields > .pg-apply {
-  margin: 0;
-}
 .pg-aside h2 {
   font: var(--pg-font-title);
   margin: var(--pg-space-12) 0 var(--pg-space-8);
@@ -998,24 +771,34 @@ input[data-color-alpha]::-moz-color-swatch {
   min-height: 100px;
   resize: vertical;
 }
-.pg-fields label > textarea {
-  resize: vertical;
-}
-.ptica-editor .pg-notes > textarea {
-  flex: 1;
+.ptica-editor .pg-notes-text > :is(textarea, .pg-notes-found) {
+  box-sizing: border-box;
   width: 100%;
   min-height: 0;
   margin: 0;
-  padding: var(--pg-space-16);
-  border: 0;
-  border-radius: 0;
+  padding: var(--pg-space-8) var(--pg-space-12);
+  border: 1px solid var(--pg-border-control);
   background: transparent;
+  font: var(--pg-font-body);
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
   resize: none;
+  scrollbar-gutter: stable;
 }
-.pg-row {
+.pg-notes-text > textarea {
+  position: relative;
+  flex: 1;
+}
+.pg-notes-text > .pg-notes-found {
+  overflow: hidden;
+  border-radius: var(--pg-radius-control);
+  background: var(--pg-field);
+}
+.pg-aside .pg-row {
   display: flex;
-  gap: var(--pg-space-8);
   flex-wrap: wrap;
+  gap: var(--pg-space-8);
   margin: var(--pg-space-8) 0;
 }
 .pg-log {
@@ -1136,16 +919,6 @@ input[data-color-alpha]::-moz-color-swatch {
   min-width: 0;
 }
 
-.ptica-editor .pg-color-swatches button {
-  min-width: 0;
-  min-height: 0;
-  width: 100%;
-  height: 20px;
-  padding: 0;
-  border: 1px solid var(--pg-muted);
-  border-radius: var(--pg-radius-sample);
-}
-
 /* The renderer sets display inline, so hide the prompt with visibility. It is positioned absolutely and takes no space. */
 .cx-element:has([data-composing="true"]) > .cx-placeholder-prompt {
   visibility: hidden;
@@ -1163,6 +936,10 @@ input[data-color-alpha]::-moz-color-swatch {
   padding: var(--pg-space-4) 0;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.ptica-editor .pg-section-toggle {
+  width: var(--pg-size-control);
+  padding: 0;
 }
 .ptica-editor .pg-section-title {
   flex: 1;
@@ -1420,15 +1197,6 @@ input[data-color-alpha]::-moz-color-swatch {
   background: var(--pg-field);
   border-color: var(--pg-border-control);
 }
-.ptica-editor .pg-number-control input {
-  flex: 1;
-  width: 0;
-  height: 100%;
-  min-height: 0;
-  border: 0;
-  background: transparent;
-  appearance: textfield;
-}
 .pg-master-scope {
   margin: 0;
   padding: var(--pg-space-4) var(--pg-space-12);
@@ -1486,49 +1254,12 @@ input[data-color-alpha]::-moz-color-swatch {
   padding: var(--pg-space-8);
   pointer-events: auto;
 }
-
-/* UI拡張: 節と欄は書式パネルと共通（PropertyFields）。状態の表示・強調のボタン・エラーだけを持つ */
-.pg-extension-mode {
-  padding: 0 var(--pg-space-8);
-  border-radius: var(--pg-radius-control);
-  color: var(--pg-muted);
-  background: var(--pg-surface);
-  font: var(--pg-font-label);
-}
-.pg-fields[data-interacting="true"] .pg-extension-mode {
-  color: var(--pg-accent-text);
-  background: var(--pg-selected);
-}
-/* Why the value of a field cannot be taken, below the field. */
-.pg-field-problem {
-  color: var(--pg-danger);
-  font: var(--pg-font-label);
-  overflow-wrap: anywhere;
-}
-.ptica-editor :is(input, textarea)[aria-invalid="true"],
-.pg-number-control:has(input[aria-invalid="true"]) {
-  border-color: var(--pg-danger);
-}
-
-/* アイコンの行・セグメント・トグル（サイドパネルとバブルで共通） */
-.pg-icon-row {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--pg-space-4);
-  min-width: 0;
-}
-.pg-icon-row.pg-icon-row-inline {
-  grid-column: auto;
-  align-self: end;
-}
-:is(.pg-segments, .pg-border-targets, .pg-inspector-tablist, .pg-compare-sides) {
+:is(.pg-segments, .pg-joined, .pg-border-targets, .pg-compare-sides) {
   border: 1px solid var(--pg-border-control);
   border-radius: var(--pg-radius-control);
   background: var(--pg-field);
 }
-.ptica-editor :is(.pg-segments, .pg-border-targets, .pg-inspector-tablist, .pg-compare-sides) > button {
+.ptica-editor :is(.pg-segments, .pg-joined, .pg-border-targets, .pg-compare-sides) > button {
   min-width: 27px;
   min-height: 26px;
   padding: 0 var(--pg-space-4);
@@ -1541,9 +1272,6 @@ input[data-color-alpha]::-moz-color-swatch {
 .ptica-editor .pg-icon-action {
   width: var(--pg-size-control);
   padding: 0;
-}
-.pg-arrange {
-  gap: 2px;
 }
 .ptica-editor label.pg-toggle {
   position: relative;
@@ -1606,38 +1334,6 @@ input[data-color-alpha]::-moz-color-swatch {
   font-size: 13px;
   line-height: 1;
 }
-
-/* 位置とサイズは、Figmaと同じく欄の中に短い記号を置く */
-.ptica-editor label.pg-field-inline {
-  position: relative;
-  justify-content: flex-end;
-}
-.pg-field-prefix {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: var(--pg-size-control);
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
-  pointer-events: none;
-}
-.pg-field-prefix svg {
-  width: 14px;
-  height: 14px;
-}
-/* The fields of one row stay in line when one of them has a problem below it. */
-.ptica-editor label.pg-field-inline:is(:has(.pg-field-problem), :has(+ label .pg-field-problem), :has(.pg-field-problem) + label) {
-  justify-content: flex-start;
-}
-.pg-field-inline:is(:has(.pg-field-problem), :has(+ label .pg-field-problem), :has(.pg-field-problem) + label) .pg-field-prefix {
-  top: 0;
-  bottom: auto;
-}
 .pg-shape-grid button svg {
   width: 100%;
   height: 100%;
@@ -1645,47 +1341,6 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-title-indicator[data-pending] > svg {
   visibility: hidden;
-}
-.ptica-editor .pg-field-inline input {
-  padding-left: var(--pg-space-24);
-}
-
-/* テキストの余白は、上下左右の位置に欄を置いた図で示す */
-.pg-inset-box {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr);
-  grid-template-areas:
-    ". top ."
-    "left center right"
-    ". bottom .";
-  align-items: center;
-  gap: var(--pg-space-8);
-  padding: var(--pg-space-8);
-  border: 1px dashed var(--pg-border-control);
-  border-radius: var(--pg-radius-card);
-}
-.pg-inset-top {
-  grid-area: top;
-}
-.pg-inset-left {
-  grid-area: left;
-}
-.pg-inset-right {
-  grid-area: right;
-}
-.pg-inset-bottom {
-  grid-area: bottom;
-}
-.pg-inset-center {
-  grid-area: center;
-  display: grid;
-  place-items: center;
-  height: 44px;
-  border-radius: var(--pg-radius-sample);
-  background: var(--pg-surface);
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
 }
 
 .pg-master-import .pg-template-gallery label > input {
@@ -1798,28 +1453,6 @@ input[data-color-alpha]::-moz-color-swatch {
   top: auto;
   bottom: calc(100% + var(--pg-space-4));
 }
-.pg-popover {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  width: 240px;
-  max-width: calc(100vw - 16px);
-  padding: var(--pg-space-12);
-}
-.pg-popover .pg-fields {
-  padding: 0;
-  border: 0;
-}
-.pg-bubble-popover:not([data-open]) {
-  display: none;
-}
-.pg-bubble-popover:not(:has(.pg-fields)) {
-  width: max-content;
-  padding: var(--pg-space-4);
-}
-.pg-bubble-fields > .pg-segments {
-  align-self: start;
-}
 .pg-bubble-fields {
   display: flex;
   flex-direction: column;
@@ -1841,24 +1474,11 @@ input[data-color-alpha]::-moz-color-swatch {
 .ptica-editor .pg-bubble-list > button:focus-visible {
   outline-offset: -2px;
 }
-.pg-bubble-list > [role="option"] > svg {
-  flex: none;
-  width: 48px;
-  height: 18px;
-}
 .pg-bubble-list hr {
   width: 100%;
   margin: var(--pg-space-4) 0;
   border: 0;
   border-top: 1px solid var(--pg-border);
-}
-.pg-bubble-values {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 2px;
-}
-.ptica-editor .pg-bubble-values > button {
-  padding: 0;
 }
 .pg-bubble-actions {
   display: flex;
@@ -1868,15 +1488,8 @@ input[data-color-alpha]::-moz-color-swatch {
 .ptica-editor .pg-bubble-actions > button {
   padding: 0;
 }
-.ptica-editor .pg-color-none {
-  width: 100%;
-  margin-bottom: var(--pg-space-12);
-}
-
-/* 節の中の詳細設定（折りたたみ） */
-/* グラデーションの帯。透明な部分が分かるよう、市松模様の上に重ねる。 */
+/* The colors of a gradient. The checks show where it is not opaque. */
 .pg-gradient-editor {
-  grid-column: 1 / -1;
   padding: 0 var(--pg-space-8);
 }
 .pg-gradient-track {
@@ -1911,157 +1524,6 @@ input[data-color-alpha]::-moz-color-swatch {
   z-index: 1;
   box-shadow: 0 0 0 2px var(--pg-accent-text);
 }
-.pg-gradient-actions {
-  grid-column: 1 / -1;
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--pg-space-4);
-}
-.ptica-editor .pg-gradient-actions > button {
-  width: var(--pg-size-control);
-  padding: 0;
-}
-.pg-gradient-stop-fields {
-  display: contents;
-}
-.pg-gradient-dial {
-  position: relative;
-  align-self: end;
-  width: var(--pg-size-control);
-  height: var(--pg-size-control);
-  box-sizing: border-box;
-  border: 1px solid var(--pg-muted);
-  border-radius: 50%;
-  background: var(--pg-field);
-  cursor: grab;
-  touch-action: none;
-}
-.pg-gradient-dial > span {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 12px;
-  height: 2px;
-  margin-top: -1px;
-  background: var(--pg-accent-text);
-  transform: rotate(var(--pg-gradient-angle));
-  transform-origin: 0 50%;
-}
-.pg-gradient-focus-field {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
-}
-.pg-gradient-focus {
-  display: grid;
-  grid-template-columns: repeat(3, 16px);
-  gap: var(--pg-space-4);
-}
-.ptica-editor .pg-gradient-focus button {
-  width: 16px;
-  min-width: 0;
-  height: 16px;
-  min-height: 0;
-  padding: 0;
-  border: 1px solid var(--pg-muted);
-  border-radius: var(--pg-radius-sample);
-  background-color: var(--pg-field);
-}
-.pg-fields .pg-details {
-  grid-column: 1 / -1;
-  padding: 0;
-  border: 0;
-}
-.pg-details-body {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--pg-space-8);
-  padding-top: var(--pg-space-8);
-}
-.pg-details-body > :is(h3, p, button, small, .pg-fields, .pg-inset-box) {
-  grid-column: 1 / -1;
-}
-.pg-chart-label-fields,
-.pg-details-group {
-  grid-column: 1 / -1;
-  padding-top: 0;
-}
-.pg-details-body > .pg-fields {
-  padding: var(--pg-space-4) 0 0;
-  border: 0;
-}
-
-/* 書式パネル: 範囲の階層・問題の通知・要素のタブ */
-.pg-properties {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-.pg-scope-body,
-.pg-inspector-tabs,
-.pg-inspector-tabpanel {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.pg-inspector-tabpanel[hidden] {
-  display: none;
-}
-.pg-scope-body > .pg-fields:first-child,
-.pg-inspector-tabpanel > .pg-fields:first-child {
-  padding-top: var(--pg-space-4);
-}
-.pg-scope-bar ol {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-  margin: 0 0 var(--pg-space-8) calc(-1 * var(--pg-space-4));
-  padding: 0;
-  list-style: none;
-}
-.pg-scope-bar li {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
-.ptica-editor .pg-scope-bar .pg-scope {
-  min-width: 0;
-  min-height: 24px;
-  padding: 0 var(--pg-space-4);
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
-}
-.ptica-editor .pg-scope-bar .pg-scope[aria-current="page"] {
-  color: var(--pg-text);
-  font-weight: 600;
-}
-.pg-scope-separator {
-  color: var(--pg-muted);
-}
-.pg-issues {
-  display: flex;
-  flex-direction: column;
-  gap: var(--pg-space-4);
-  margin-bottom: var(--pg-space-8);
-}
-.pg-issues[hidden] {
-  display: none;
-}
-.pg-issue {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--pg-space-4) var(--pg-space-8);
-  padding: var(--pg-space-4) var(--pg-space-8);
-  border: 1px solid transparent;
-  border-radius: var(--pg-radius-card);
-  background: var(--pg-warning-soft);
-}
 /* What failed or needs a look has a mark, so that its color is not all that says so. */
 .pg-issue::before,
 .pg-notice-error::before,
@@ -2076,133 +1538,21 @@ input[data-color-alpha]::-moz-color-swatch {
   forced-color-adjust: none;
 }
 .pg-issue::before {
+  position: absolute;
+  top: 12px;
+  left: var(--pg-space-16);
   background: var(--pg-warning);
 }
-.pg-issue-message {
-  flex: 1 1 120px;
-  min-width: 0;
-}
-.pg-inspector-tablist {
-  display: flex;
-  margin-bottom: var(--pg-space-4);
-}
-.pg-inspector-tablist[hidden] {
-  display: none;
-}
-.ptica-editor .pg-inspector-tab {
-  flex: 1;
-}
-
-/* 見出しの右の追加・削除（塗り・線・背景） */
-.pg-fields h3.pg-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: var(--pg-size-control);
-}
-.ptica-editor .pg-section-toggle {
-  width: var(--pg-size-control);
-  padding: 0;
-}
-.pg-fields.pg-fields-empty {
-  padding-bottom: var(--pg-space-8);
-}
-.pg-fields.pg-fields-empty h3 {
-  color: var(--pg-muted);
-}
-
-/* 値と単位を1つの欄に */
-.pg-unit-row {
-  display: flex;
-  align-items: stretch;
-  gap: 0;
-  min-width: 0;
-}
-.pg-unit-row > .pg-number-control {
-  flex: 1;
-  min-width: 0;
-  border-radius: var(--pg-radius-control) 0 0 var(--pg-radius-control);
-}
-.pg-fields .pg-unit-row .pg-unit-select {
-  flex: 0 0 56px;
-  width: 56px;
-  min-width: 0;
-  padding: 0 var(--pg-space-4);
-  border-left: 0;
-  border-radius: 0 var(--pg-radius-control) var(--pg-radius-control) 0;
-}
-
-/* 1つにまとめたフォント欄 */
-.pg-font-row {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: var(--pg-space-8);
-  min-width: 0;
-}
-.ptica-editor :is(.pg-link-button, .pg-compare-link) {
+.ptica-editor :is(.pg-link, .pg-compare-link) {
   justify-self: start;
   min-height: 0;
   padding: 0;
   border: 0;
   color: var(--pg-accent-text);
 }
-.ptica-editor :is(.pg-link-button, .pg-compare-link):hover:not(:disabled) {
+.ptica-editor :is(.pg-link, .pg-compare-link):hover:not(:disabled) {
   background: none;
   text-decoration: underline;
-}
-.pg-field-status {
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
-}
-.ptica-editor .pg-select-button {
-  grid-column: 1 / -1;
-  justify-content: space-between;
-}
-.pg-button-row {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--pg-space-8);
-}
-.ptica-editor .pg-chart-data {
-  grid-column: 1 / -1;
-  font-family: ui-monospace, monospace;
-  tab-size: 4;
-}
-.pg-icon-row.pg-icon-row-wrap {
-  gap: 2px;
-}
-.pg-color-control[data-mixed] .pg-color-code,
-.pg-fields input[data-mixed]::placeholder {
-  color: var(--pg-muted);
-}
-
-/* 欄の前の記号をドラッグして数値を変える */
-.pg-field-prefix.pg-scrub {
-  pointer-events: auto;
-  cursor: ew-resize;
-  user-select: none;
-  touch-action: none;
-}
-
-/* 配色の見本（テーマ） */
-.pg-theme-colors {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--pg-space-8);
-}
-.pg-fields label.pg-theme-swatch {
-  min-width: 0;
-}
-.pg-theme-swatch .pg-color-control {
-  justify-content: center;
-  padding: 0;
-}
-.pg-theme-colors .pg-theme-swatch .pg-color-code {
-  display: none;
 }
 
 /* 発表者ビュー */
@@ -2276,21 +1626,7 @@ input[data-color-alpha]::-moz-color-swatch {
   content: "✓" / "";
   margin-left: auto;
 }
-.ptica-editor .pg-gradient-focus button[aria-pressed="true"],
-.ptica-editor .pg-gradient-focus button[aria-pressed="true"]:hover {
-  border-color: var(--pg-accent-text);
-  background: var(--pg-accent-text);
-}
-
-/* Buttons that draw table borders, five to a row like the borders menu of Google Sheets */
-.pg-fields .pg-border-draw {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: var(--pg-space-4);
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
-}
+/* The buttons that draw borders, five to a row */
 .pg-border-targets {
   display: inline-grid;
   grid-template-columns: repeat(5, auto);
@@ -2972,6 +2308,789 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-export-loss > strong {
   font: var(--pg-font-label);
   font-weight: 600;
+}
+
+/* The format panel: the path to what is edited, its problem, and a column of sections */
+.pg-design {
+  padding: 0;
+}
+.pg-scope-bar {
+  padding: var(--pg-space-4) var(--pg-space-12);
+  overflow: hidden;
+}
+.pg-scope-bar ol {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pg-scope-bar li {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.ptica-editor .pg-scope {
+  min-width: 0;
+  padding: 0 var(--pg-space-4);
+  color: var(--pg-muted);
+}
+.ptica-editor .pg-scope[aria-current="page"] {
+  color: var(--pg-text);
+  font-weight: 600;
+}
+.pg-scope-separator {
+  color: var(--pg-muted);
+}
+/* The buttons have a line of their own when they do not fit beside the message. */
+.pg-issue {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pg-space-4) var(--pg-space-8);
+  padding: 6px var(--pg-space-8) 6px calc(var(--pg-space-16) + var(--pg-size-icon) + var(--pg-space-8));
+  border-block: 1px solid transparent;
+  background: var(--pg-warning-soft);
+}
+:where(body.vscode-high-contrast) .pg-issue {
+  border-color: var(--pg-warning);
+}
+.pg-issue-message {
+  display: flex;
+  flex: 1 1 120px;
+  align-items: center;
+  min-height: var(--pg-size-control);
+}
+.pg-issue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pg-space-4) var(--pg-space-8);
+}
+.ptica-editor .pg-issues-others {
+  margin: var(--pg-space-4) var(--pg-space-8);
+}
+.pg-section {
+  padding: var(--pg-space-4) var(--pg-space-16);
+  border-top: 1px solid var(--pg-border);
+}
+.pg-section[data-open] {
+  padding-bottom: var(--pg-space-12);
+}
+.ptica-editor .pg-section > h3 {
+  margin: 0;
+  font: var(--pg-font-title);
+}
+.ptica-editor .pg-section-head {
+  justify-content: flex-start;
+  width: calc(100% + 6px);
+  min-height: 30px;
+  margin-left: -6px;
+  padding: 0;
+  white-space: nowrap;
+}
+.ptica-editor .pg-section-head[aria-expanded="true"] {
+  background-color: transparent;
+  color: inherit;
+}
+/* The chevron tells that a section is open, so high contrast needs no outline for that. */
+.pg-theme :where(.pg-section-head[aria-expanded="true"]) {
+  outline: none;
+}
+.pg-section-chevron {
+  flex: none;
+  transform: rotate(-90deg);
+}
+.pg-section[data-open] .pg-section-chevron {
+  transform: none;
+}
+.pg-section-value {
+  min-width: 0;
+  margin-left: auto;
+  padding-left: var(--pg-space-8);
+  overflow: hidden;
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+  text-overflow: ellipsis;
+}
+.pg-section-colors {
+  display: flex;
+  flex-shrink: 1;
+  gap: var(--pg-space-4);
+  min-width: 0;
+  margin-left: auto;
+  padding-left: var(--pg-space-8);
+  overflow: hidden;
+}
+.pg-section-colors + .pg-section-value {
+  flex: none;
+  margin-left: 0;
+}
+.pg-section[data-open] :is(.pg-section-value, .pg-section-colors) {
+  display: none;
+}
+
+/* The fields of the panel, the popovers and the extensions: a name, and the value beside it */
+:is(.pg-section-body, .pg-fields, .pg-details-body, .pg-gradient-stop-fields) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pg-space-8);
+  min-width: 0;
+}
+.pg-details-body {
+  padding-top: var(--pg-space-8);
+}
+.pg-fields:empty {
+  display: none;
+}
+.pg-fields h4 {
+  margin: 0;
+  font: var(--pg-font-title);
+}
+.pg-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pg-space-4) var(--pg-space-8);
+  min-width: 0;
+  min-height: var(--pg-size-control);
+}
+.pg-details-row > .pg-field {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.pg-field-name {
+  flex: none;
+  width: 64px;
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+  overflow-wrap: anywhere;
+}
+.pg-field > :is(input:not([type="checkbox"], [type="radio"]), textarea, .pg-control) {
+  flex: 1 1 0;
+}
+/* A choice that is too long to stand beside the name has a line of its own. */
+.pg-field > .pg-control:is(.pg-select, .pg-select-button) {
+  flex: 1 1 max-content;
+}
+/* The name stands above a field that needs the whole width. */
+.pg-field-wide > .pg-field-name {
+  width: 100%;
+}
+.ptica-editor .pg-field > textarea {
+  flex: 1 0 100%;
+  resize: vertical;
+}
+.pg-check > .pg-field-name {
+  flex: 1;
+  width: auto;
+  color: var(--pg-text);
+  font: var(--pg-font-body);
+}
+.pg-check {
+  cursor: pointer;
+}
+.pg-scrub {
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+.pg-field-problem {
+  flex: 1 0 calc(100% - 72px);
+  margin: 0;
+  color: var(--pg-danger);
+  font: var(--pg-font-label);
+  overflow-wrap: anywhere;
+}
+.pg-field:not(.pg-field-wide, .pg-check):has(> .pg-field-name) > .pg-field-problem {
+  margin-left: 72px;
+}
+:is(.pg-field-status, .pg-field-note) {
+  margin: 0;
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+}
+.pg-field-note {
+  margin: calc(-1 * var(--pg-space-4)) 0 0 72px;
+}
+
+/* Several fields or buttons behind one name */
+.pg-row-fields {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pg-space-8);
+  min-width: 0;
+}
+.pg-row-fields > .pg-field {
+  flex: 1 1 0;
+}
+.pg-row-fields > .pg-field:has(> .pg-select) {
+  flex-basis: max-content;
+}
+.pg-row-fields > .pg-field:has(> .pg-control > .pg-field-list) {
+  min-width: 76px;
+}
+.pg-row-fields > .pg-check {
+  flex: none;
+}
+.pg-row-fields > .pg-number-short {
+  flex: 0 0 64px;
+}
+.pg-row-fields > .pg-range {
+  flex: 1 1 0;
+}
+.pg-row-even > .pg-row-fields {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+}
+.ptica-editor .pg-row-even button {
+  padding: 0;
+  white-space: nowrap;
+}
+.pg-row-pairs > .pg-row-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.pg-row-links > .pg-row-fields {
+  gap: var(--pg-space-4);
+  justify-content: space-between;
+}
+.pg-row-tight > .pg-row-fields {
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+.pg-joined {
+  display: inline-flex;
+}
+.pg-joined-wide {
+  display: grid;
+  flex: 1;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+}
+:is(.pg-fields, .pg-details-body) > :is(.pg-joined, .pg-segments) {
+  align-self: flex-start;
+}
+.pg-fields > .pg-joined-wide {
+  align-self: stretch;
+}
+
+/* The frame of a field */
+.pg-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: var(--pg-size-control);
+  padding: 0 var(--pg-space-8);
+  border: 1px solid var(--pg-border-control);
+  border-radius: var(--pg-radius-control);
+  background: var(--pg-field);
+  color: var(--pg-text);
+  font: var(--pg-font-body);
+  white-space: nowrap;
+}
+.pg-control:has(:disabled) {
+  color: var(--pg-disabled);
+}
+:is(.pg-select, .pg-color):hover:not(:has(:disabled)) {
+  background-image: linear-gradient(var(--pg-hover), var(--pg-hover));
+}
+.ptica-editor .pg-control > :is(input, select) {
+  flex: 1;
+  width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.ptica-editor :is(input, textarea)[aria-invalid="true"],
+.pg-control:has([aria-invalid="true"]) {
+  border-color: var(--pg-danger);
+}
+.pg-chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--pg-muted);
+  pointer-events: none;
+}
+.pg-control:has(input) > .pg-field-prefix {
+  width: auto;
+}
+.pg-number {
+  font-variant-numeric: tabular-nums;
+}
+.pg-number-unit {
+  flex: none;
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+  pointer-events: none;
+}
+.ptica-editor .pg-field-list {
+  flex: none;
+  width: 20px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  margin-right: -6px;
+  padding: 0;
+  color: var(--pg-muted);
+}
+.pg-control:has(> .pg-field-list) {
+  gap: 2px;
+}
+/* The control lies over all of the frame, so that a press anywhere on it counts. */
+.pg-select {
+  --pg-picture: 0px;
+}
+.pg-select:has(> .pg-select-picture:not(:empty)) {
+  --pg-picture: 34px;
+}
+.ptica-editor .pg-control.pg-select > select {
+  flex: 1 1 auto;
+  field-sizing: content;
+  width: auto;
+  min-width: 0;
+  appearance: none;
+  max-width: none;
+  margin: 0 -26px 0 calc(-8px - var(--pg-picture));
+  padding: 0 26px 0 calc(8px + var(--pg-picture));
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.pg-select-picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  pointer-events: none;
+}
+.pg-line-picture {
+  width: 100%;
+  height: 18px;
+}
+.pg-row-fields .pg-select {
+  gap: var(--pg-space-4);
+}
+.pg-row-fields .pg-select-picture {
+  width: 18px;
+}
+.pg-row-fields .pg-select:has(> .pg-select-picture:not(:empty)) {
+  --pg-picture: 22px;
+}
+.pg-color {
+  cursor: pointer;
+}
+.ptica-editor .pg-control.pg-color > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.pg-color-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The checks show through a paint that is not opaque. */
+.pg-color-sample {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  overflow: hidden;
+  border: 1px solid var(--pg-muted);
+  border-radius: var(--pg-radius-sample);
+  background: repeating-conic-gradient(#c8c8c8 0 25%, #ffffff 0 50%) 0 0 / 8px 8px;
+}
+.pg-color-paint {
+  position: absolute;
+  inset: 0;
+}
+.pg-color-sample[data-none] {
+  background: linear-gradient(135deg, transparent calc(50% - 1px), var(--pg-danger) 0 calc(50% + 1px), transparent 0);
+}
+.pg-color-sample[data-mixed] {
+  background: linear-gradient(var(--pg-text) 0 0) center / 8px 2px no-repeat;
+}
+/* Beside other fields a color is its sample alone. */
+.pg-row-fields > .pg-field:has(> .pg-color) {
+  flex: 0 0 52px;
+}
+.pg-row-fields .pg-color-name {
+  display: none;
+}
+.pg-row-fields .pg-color {
+  justify-content: space-between;
+}
+.pg-theme-colors > .pg-row-fields > .pg-field {
+  flex: none;
+  min-height: 0;
+}
+.pg-theme-colors .pg-color {
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  border: 0;
+}
+.pg-details-row > .pg-field > .pg-color {
+  width: 24px;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+}
+:is(.pg-theme-colors, .pg-details-row > .pg-field) :is(.pg-chevron, .pg-color-name) {
+  display: none;
+}
+.pg-theme-colors .pg-color-sample {
+  width: 100%;
+  height: 100%;
+}
+.ptica-editor .pg-select-button {
+  justify-content: space-between;
+  width: 100%;
+}
+.ptica-editor button.pg-control {
+  min-width: 0;
+  padding: 0 var(--pg-space-8);
+  border: 1px solid var(--pg-border-control);
+  background-color: var(--pg-field);
+  text-align: start;
+}
+.pg-select-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.pg-fields, .pg-details-body) > :is(.pg-button, .pg-link) {
+  align-self: flex-start;
+}
+.pg-menu-panel > .pg-fields {
+  padding: var(--pg-space-8);
+}
+.pg-menu-panel > .pg-fields > .pg-button {
+  align-self: stretch;
+}
+.ptica-editor .pg-chart-data {
+  font-family: ui-monospace, monospace;
+  tab-size: 4;
+}
+.pg-children {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ptica-editor .pg-children button {
+  justify-content: flex-start;
+  gap: var(--pg-space-8);
+  width: calc(100% + 16px);
+  margin-left: -8px;
+}
+.pg-children button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What opens at a field or a button: a list, a color, or the fields of a control of the bubble */
+.pg-popover {
+  position: fixed;
+  inset: auto;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  margin: 0;
+  padding: var(--pg-space-12);
+  overflow: auto;
+}
+.pg-bubble-popover:has(.pg-field) {
+  width: 264px;
+}
+.pg-bubble-popover:has(.pg-list):has(.pg-field) {
+  width: 200px;
+}
+.pg-bubble-popover:has(.pg-list) .pg-field-name {
+  width: auto;
+}
+/* A menu, a list or icons alone take the width that they need. */
+.pg-bubble-popover:not(:has(.pg-field)) {
+  padding: var(--pg-space-4);
+}
+.pg-list-popover {
+  padding: var(--pg-space-4);
+  overflow: hidden;
+}
+.pg-fields-popover {
+  width: 264px;
+}
+/* What goes with the choice above it, such as the size of an end of a line */
+.pg-list + .pg-fields,
+.pg-fields-popover > .pg-fields + .pg-fields {
+  margin-top: var(--pg-space-8);
+  padding-top: var(--pg-space-8);
+  border-top: 1px solid var(--pg-border);
+}
+.pg-list {
+  position: relative;
+  max-height: min(312px, calc(100vh - 32px));
+  overflow-y: auto;
+}
+.ptica-editor .pg-list:focus-visible {
+  outline: none;
+}
+.pg-list-search {
+  margin-bottom: var(--pg-space-4);
+}
+.pg-list-search + .pg-list {
+  max-height: min(280px, calc(100vh - 64px));
+}
+.pg-list-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--pg-space-8);
+  min-height: var(--pg-size-control);
+  padding: 0 var(--pg-space-8);
+  border-radius: var(--pg-radius-control);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pg-list:not(.pg-list-grid) .pg-list-item > svg:first-child {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.pg-list:not(.pg-list-grid) .pg-list-item[aria-selected="false"] > svg:first-child {
+  visibility: hidden;
+}
+.pg-list-name {
+  flex: 1;
+}
+.pg-list-item[data-unlisted]:not(:last-child) {
+  margin-bottom: 9px;
+}
+.pg-list-item[data-unlisted]:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -5px;
+  left: 0;
+  border-top: 1px solid var(--pg-border);
+}
+/* Pictures of which one is chosen, each above its name */
+.pg-list-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--pg-columns), 60px);
+  gap: var(--pg-space-4);
+  padding: var(--pg-space-8);
+}
+.pg-list-grid > .pg-list-item {
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: var(--pg-space-4) 0;
+  border: 1px solid var(--pg-border-control);
+}
+.pg-list-grid .pg-list-name {
+  flex: none;
+  font: var(--pg-font-label);
+}
+.pg-list-item > .pg-shape-picture {
+  flex: none;
+  width: 28px;
+  height: 24px;
+}
+.pg-select-picture > .pg-shape-picture {
+  width: 24px;
+  height: 20px;
+}
+.pg-list-item > .pg-line-picture {
+  flex: none;
+  width: 48px;
+  height: 18px;
+}
+.pg-list-item[data-active] {
+  background: var(--pg-hover);
+}
+.pg-list-item[aria-selected="true"] {
+  background: var(--pg-selected);
+  color: var(--pg-accent-text);
+}
+.pg-list:focus-visible .pg-list-item[data-active],
+.pg-list-search:focus-within + .pg-list .pg-list-item[data-active] {
+  outline: 2px solid var(--pg-focus);
+  outline-offset: -2px;
+}
+.pg-list-heading {
+  padding: var(--pg-space-4) var(--pg-space-8);
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+}
+.pg-list-group:not(:first-child) {
+  margin-top: var(--pg-space-4);
+  padding-top: var(--pg-space-4);
+  border-top: 1px solid var(--pg-border);
+}
+@media (forced-colors: active) {
+  .pg-list-item[aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .pg-chevron {
+    color: ButtonText;
+  }
+  .ptica-editor input[type="range"]::-webkit-slider-runnable-track {
+    background: ButtonText;
+  }
+  .ptica-editor input[type="range"]::-moz-range-track {
+    background: ButtonText;
+  }
+}
+
+/* The color popover */
+.pg-color-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pg-space-8);
+  width: 290px;
+}
+.ptica-editor .pg-color-picker h3 {
+  margin: 0;
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+}
+.ptica-editor .pg-color-picker > .pg-link {
+  align-self: flex-start;
+  background: none;
+  outline-color: transparent;
+}
+.pg-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--pg-columns), minmax(0, 1fr));
+  gap: 3px;
+}
+.ptica-editor .pg-choice-grid > button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--pg-muted);
+  border-radius: var(--pg-radius-sample);
+}
+.ptica-editor .pg-choice-grid > button[aria-checked="true"] {
+  outline: 2px solid var(--pg-focus);
+  outline-offset: 1px;
+}
+/* Marks and pictures to choose from, such as those of a bullet */
+.ptica-editor .pg-mark-grid > button {
+  height: 34px;
+  border-color: var(--pg-border-control);
+  border-radius: var(--pg-radius-control);
+  background: var(--pg-field) center / 24px 24px no-repeat;
+}
+.ptica-editor .pg-mark-grid > button[aria-checked="true"] {
+  background-color: var(--pg-selected);
+  color: var(--pg-accent-text);
+}
+.ptica-editor .pg-mark-grid > button[aria-checked="true"]:not(:focus-visible) {
+  outline: none;
+}
+.ptica-editor .pg-color-samples > button {
+  height: 21px;
+}
+.ptica-editor .pg-theme-samples > button:nth-child(n + 11) {
+  height: 16px;
+}
+.ptica-editor .pg-pattern-samples > button {
+  aspect-ratio: 1;
+}
+.ptica-editor .pg-paint-kinds {
+  display: flex;
+  gap: 0;
+  border: 1px solid var(--pg-border-control);
+  border-radius: var(--pg-radius-control);
+  background: var(--pg-field);
+}
+.ptica-editor .pg-paint-kinds > button {
+  flex: 1 1 auto;
+  height: 26px;
+  border: 0;
+  border-radius: calc(var(--pg-radius-control) - 1px);
+}
+.ptica-editor .pg-paint-kinds > button[aria-checked="true"]:not(:focus-visible) {
+  outline: none;
+}
+:where(body.vscode-high-contrast) .ptica-editor .pg-paint-kinds > button[aria-checked="true"]:not(:focus-visible) {
+  outline: 1px solid var(--pg-accent-text);
+  outline-offset: -1px;
+}
+@media (forced-colors: active) {
+  .ptica-editor .pg-paint-kinds > button[aria-checked="true"]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  /* These show a color, which is what they are for. */
+  :is(.pg-color-samples, .pg-pattern-samples) > button,
+  .pg-color-sample,
+  .pg-color-area,
+  .pg-color-hue,
+  .pg-gradient-track,
+  .pg-gradient-stop {
+    forced-color-adjust: none;
+  }
+}
+:is(.pg-color-area, .pg-color-hue) {
+  position: relative;
+  border: 1px solid var(--pg-muted);
+  cursor: crosshair;
+  touch-action: none;
+}
+.pg-color-area {
+  height: 112px;
+  border-radius: var(--pg-radius-control);
+  background: linear-gradient(0deg, #000000, transparent), linear-gradient(90deg, #ffffff, var(--pg-hue));
+}
+.pg-color-hue {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+}
+:is(.pg-color-area, .pg-color-hue) > i {
+  position: absolute;
+  top: var(--pg-y, 50%);
+  left: var(--pg-x);
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #000000;
+  pointer-events: none;
+}
+.pg-color-theme-name {
+  flex: 1 0 calc(100% - 72px);
+  margin: var(--pg-space-4) 0 0 72px;
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+}
+.ptica-editor .pg-choice-grid > .pg-point {
+  width: 16px;
+  height: 16px;
+}
+.ptica-editor .pg-choice-grid > .pg-point[aria-checked="true"] {
+  background-color: var(--pg-accent-text);
+}
+.pg-choice-grid:has(> .pg-point) {
+  grid-template-columns: repeat(3, 16px);
 }
 
 /* A narrow and a small editor. breakpoints.ts holds the widths. */

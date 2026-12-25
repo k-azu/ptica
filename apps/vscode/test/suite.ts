@@ -356,7 +356,7 @@ async function openMasterEditor(frame: Frame): Promise<void> {
   if ((await frame.locator(".pg-panel-toggle").getAttribute("aria-expanded")) === "false") await frame.locator(".pg-panel-toggle").click();
   await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
   await frame.locator('.pg-scope-bar [data-scope="document"]').click();
-  await frame.getByRole("button", { name: "マスター編集", exact: true }).click();
+  await frame.getByRole("button", { name: "マスターを編集", exact: true }).click();
 }
 
 async function checkRename(root: vscode.Uri, browser: import("playwright").Browser): Promise<void> {
@@ -986,7 +986,7 @@ export async function run(): Promise<void> {
     await keyboard.press("Control+Shift+z");
     assert.ok((await readShape()).text!.paragraphs[0]!.inlines.every((i) => i.style.underline === "single"));
     const beforeList = await readShape();
-    await frame.getByRole("radio", { name: "記号の箇条書き", exact: true }).click();
+    await frame.getByRole("radio", { name: "記号", exact: true }).click();
     await frame.locator('[contenteditable="true"]').focus();
     await keyboard.press("Control+Home");
     await keyboard.press("Tab");

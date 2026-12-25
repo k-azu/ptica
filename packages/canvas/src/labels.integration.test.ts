@@ -48,7 +48,7 @@ it("shows the handles and the prompts of empty placeholders in the Japanese of t
   expect(shown()).toEqual({
     prompt: "タイトルを入力",
     resize: "表の左上を拡大縮小",
-    border: ["1列目の右境界", "1列目の右境界をドラッグして列幅を変更"],
+    border: ["1列目の右境界", "1列目の右境界をドラッグして列の幅を変更"],
     move: "外枠をドラッグして表を移動",
   });
 });
@@ -58,7 +58,7 @@ it("translates the handles and the prompts of empty placeholders with the host's
     タイトルを入力: "Click to add title",
     表の左上を拡大縮小: "Resize the table from the top left",
     "1列目の右境界": "Right border of column 1",
-    "1列目の右境界をドラッグして列幅を変更": "Drag the right border of column 1 to change its width",
+    "1列目の右境界をドラッグして列の幅を変更": "Drag the right border of column 1 to change its width",
     外枠をドラッグして表を移動: "Drag the edge to move the table",
   };
   expect(shown({ translate: (text) => english[text] ?? text })).toEqual({

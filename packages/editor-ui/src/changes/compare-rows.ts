@@ -4,7 +4,8 @@
 
 import type { ChangePart, Color, Deck, Fill, FontRef, Paragraph, Slide, SlideElement, TextBody, TextStyle } from "@ptica/core/app-api";
 import { sameJson, slideTheme } from "@ptica/core/engine";
-import { THEME_COLOR_LABELS } from "../color-picker.ts";
+import { THEME_COLOR_LABELS } from "../color-field.ts";
+import { TEXT_BOX_TITLE } from "../text-box-properties.ts";
 import { OPAQUE } from "../units.ts";
 
 /**
@@ -334,11 +335,11 @@ const PARAGRAPH_NAMES: { [K in keyof Omit<Paragraph, "inlines" | "endStyle">]-?:
 
 const BODY_NAMES: { [K in keyof Omit<TextBody, "paragraphs">]-?: ValueName<NonNullable<TextBody[K]>> } = {
   anchor: { name: "縦揃え", write: (anchor) => ({ top: "上", middle: "中央", bottom: "下" })[anchor] },
-  insets: { name: "テキストボックスの設定" },
-  wrap: { name: "テキストボックスの設定" },
-  vertical: { name: "テキストボックスの設定" },
-  autofit: { name: "テキストボックスの設定" },
-  paragraphSpacingAtEdges: { name: "テキストボックスの設定" },
+  insets: { name: TEXT_BOX_TITLE },
+  wrap: { name: TEXT_BOX_TITLE },
+  vertical: { name: TEXT_BOX_TITLE },
+  autofit: { name: TEXT_BOX_TITLE },
+  paragraphSpacingAtEdges: { name: TEXT_BOX_TITLE },
 };
 
 /** The values the element itself has that a line names with its values. The rest is named as 書式や位置. */

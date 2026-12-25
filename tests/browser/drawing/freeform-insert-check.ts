@@ -50,7 +50,7 @@ test("freeform-insert-check", async ({ page }) => {
       return { x: screen.x, y: screen.y };
     });
   await page.mouse.click(hit.x, hit.y);
-  await clickEditorButton(page, "頂点を編集");
+  await clickEditorButton(page, "点を編集");
   assert.ok(await page.locator('[data-handle^="adjust:"]').count());
   await page.keyboard.press("Escape");
   assert.deepEqual(loadDocument(officeSdk.saveDocument(made, {})).deck, made);

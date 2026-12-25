@@ -26,6 +26,7 @@ import {
 } from "@ptica/core/engine";
 import { measureTableCellHeights } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
+import { COMMAND_NAMES } from "./command-names.ts";
 import type { MenuItem, MenuPlace } from "./context-menu.ts";
 import { REFUSALS } from "./failure.ts";
 
@@ -101,6 +102,10 @@ export class CanvasMenu {
       ...state(disabled),
       run: () => this._h.editStructure(run, { label }),
     });
+    const named = (id: keyof typeof COMMAND_NAMES, run: () => Operation[], disabled?: string | false): MenuItem => ({
+      id,
+      ...action(COMMAND_NAMES[id], run, disabled),
+    });
     const items: (MenuItem | null)[] = [
       { id: "undo", label: "元に戻す", disabled: !this._h.editor.canUndo, run: () => this._h.undo() },
       { id: "redo", label: "やり直す", disabled: !this._h.editor.canRedo, run: () => this._h.redo() },
@@ -154,38 +159,24 @@ export class CanvasMenu {
         id: "order",
         label: "重なり順",
         children: [
-          action("最前面へ", () => reorderElements(this._h.editor.deck, ids, "front")),
-          action("前面へ", () => stepElements(this._h.editor.deck, ids, "forward")),
-          action("背面へ", () => stepElements(this._h.editor.deck, ids, "backward")),
-          action("最背面へ", () => reorderElements(this._h.editor.deck, ids, "back")),
+          named("order-front", () => reorderElements(this._h.editor.deck, ids, "front")),
+          named("order-forward", () => stepElements(this._h.editor.deck, ids, "forward")),
+          named("order-backward", () => stepElements(this._h.editor.deck, ids, "backward")),
+          named("order-back", () => reorderElements(this._h.editor.deck, ids, "back")),
         ],
       },
       {
         id: "align",
         label: "整列",
         children: [
-          ...(
-            [
-              ["left", "左揃え"],
-              ["center", "左右中央揃え"],
-              ["right", "右揃え"],
-              ["top", "上揃え"],
-              ["middle", "上下中央揃え"],
-              ["bottom", "下揃え"],
-            ] as const
-          ).map(([edge, label]) => ({
-            id: `align-${edge}`,
-            ...action(label, () => align(this._h.editor.deck, ids, edge, ids.length === 1 ? { x: 0, y: 0, ...deck.slideSize } : undefined)),
-          })),
-          ...(
-            [
-              ["horizontal", "左右に等間隔"],
-              ["vertical", "上下に等間隔"],
-            ] as const
-          ).map(([axis, label]) => ({
-            id: `distribute-${axis}`,
-            ...action(label, () => distribute(this._h.editor.deck, ids, axis), ids.length < 3 && "3つ以上選んでください"),
-          })),
+          ...(["left", "center", "right", "top", "middle", "bottom"] as const).map((edge) =>
+            named(`align-${edge}`, () =>
+              align(this._h.editor.deck, ids, edge, ids.length === 1 ? { x: 0, y: 0, ...deck.slideSize } : undefined),
+            ),
+          ),
+          ...(["horizontal", "vertical"] as const).map((axis) =>
+            named(`distribute-${axis}`, () => distribute(this._h.editor.deck, ids, axis), ids.length < 3 && "3つ以上選んでください"),
+          ),
         ],
       },
       {
@@ -236,7 +227,7 @@ export class CanvasMenu {
         id: "image",
         label: "画像",
         children: [
-          { id: "replace-image", label: "画像を差し替え", run: () => this._h.chooseImage(single.id) },
+          { id: "replace-image", label: COMMAND_NAMES["replace-image"], run: () => this._h.chooseImage(single.id) },
           {
             id: "crop-image",
             label: "切り抜き",
@@ -244,42 +235,40 @@ export class CanvasMenu {
               this._h.startCropping(single.id);
             },
           },
-          { id: "contain-image", ...action("画像全体を表示", () => fitImage(this._h.editor.deck, single.id, "contain")) },
-          { id: "cover-image", ...action("枠いっぱいに表示", () => fitImage(this._h.editor.deck, single.id, "cover")) },
+          named("contain-image", () => fitImage(this._h.editor.deck, single.id, "contain")),
+          named("cover-image", () => fitImage(this._h.editor.deck, single.id, "cover")),
         ],
       });
     if (single?.type === "table") {
       const selected = this._h.selectedTable(),
         range = selected?.range,
         cell = single.cells.find((c) => c.id === this._h.model.cells?.focus);
-      const rows = range?.rowSpan ?? single.rows.length,
-        columns = range?.columnSpan ?? single.columns.length;
+      // One row or column has nothing to be even with, so the whole table is meant.
+      const evenOut = (axis: "row" | "column", start: number, span: number) =>
+        distributeTableAxis(this._h.editor.deck, single.id, axis, ...(span > 1 ? ([start, span] as const) : []));
       const children: (MenuItem | null)[] = [
-        {
-          id: "fit-rows",
-          ...action("内容に合わせて行高を調整", () =>
-            fitTableRows(
-              this._h.editor.deck,
-              single.id,
-              measureTableCellHeights(themedDeck(this._h.editor.deck, this._h.model.slideId), single, { document: this._h.doc }),
-              "fit",
-            ),
+        named("fit-rows", () =>
+          fitTableRows(
+            this._h.editor.deck,
+            single.id,
+            measureTableCellHeights(themedDeck(this._h.editor.deck, this._h.model.slideId), single, { document: this._h.doc }),
+            "fit",
           ),
-        },
+        ),
         {
           id: "distribute-rows",
           ...action(
-            "行高を均等に",
-            () => distributeTableAxis(this._h.editor.deck, single.id, "row", range?.row ?? 0, rows),
-            rows < 2 && "2行以上のセルを選んでください",
+            "行の高さを均等に",
+            () => evenOut("row", range?.row ?? 0, range?.rowSpan ?? 1),
+            single.rows.length < 2 && "行が2つ以上ある表で使えます",
           ),
         },
         {
           id: "distribute-columns",
           ...action(
-            "列幅を均等に",
-            () => distributeTableAxis(this._h.editor.deck, single.id, "column", range?.column ?? 0, columns),
-            columns < 2 && "2列以上のセルを選んでください",
+            "列の幅を均等に",
+            () => evenOut("column", range?.column ?? 0, range?.columnSpan ?? 1),
+            single.columns.length < 2 && "列が2つ以上ある表で使えます",
           ),
         },
       ];

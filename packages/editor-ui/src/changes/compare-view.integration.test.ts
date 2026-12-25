@@ -14,6 +14,7 @@ import {
 } from "@ptica/extension-office/model";
 import { afterEach, expect, it, vi } from "vitest";
 import { type EditedByAi, editedByAi } from "../../../../tests/fixtures/edited-by-ai.ts";
+import { askForBulletImage } from "../../../../tests/fixtures/panel.ts";
 
 let root: HTMLElement;
 let app: EditedByAi;
@@ -239,7 +240,7 @@ it("keeps the slide list and the menus from changing the document it hides", asy
   setup();
   await look([notes("s1", "一つ目")]);
   const before = deck();
-  for (const label of ["スライドを追加", "マスター編集"]) {
+  for (const label of ["スライドを追加", "マスターを編集"]) {
     expect(buttonIn(root, label), label).toBeTruthy();
     buttonIn(root, label).click();
   }
@@ -264,14 +265,12 @@ it("keeps an image bullet whose file the person chose before it opened from chan
   vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
   vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(4);
   vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(4);
-  const choose = () =>
-    [...root.querySelectorAll<HTMLButtonElement>(".pg-properties button")].find((b) => b.textContent === "画像を箇条書きに使う…")!.click();
   const chosen = () => {
     const file = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], "bullet.png");
     Object.defineProperty(chooser, "files", { value: [file] });
     chooser!.onchange!(new Event("change"));
   };
-  choose();
+  await askForBulletImage(root);
   expect(chooser?.type).toBe("file");
   await look([notes("s1", "一つ目")]);
   const before = deck();
@@ -282,7 +281,7 @@ it("keeps an image bullet whose file the person chose before it opened from chan
   // Once the comparison closes, the same choice applies.
   press("Escape");
   canvas().select(["s1-text"]);
-  choose();
+  await askForBulletImage(root);
   chosen();
   await vi.waitFor(() => expect((deck().slides[0]!.elements[0] as { text: TextBody }).text.paragraphs[0]!.bullet.kind).toBe("image"));
 });
@@ -555,7 +554,7 @@ it("gives the editor back when the host connects the changes again while it show
   app.ui.followChanges({ subscribe: () => () => {}, list: () => [], compare: () => undefined });
   expect(root.dataset.comparing).toBeUndefined();
   expect(app.ui.aside.hasAttribute("data-comparing")).toBe(false);
-  expect([tab("デザイン").disabled, buttonIn(root, "マスター編集").disabled]).toEqual([false, false]);
+  expect([tab("デザイン").disabled, buttonIn(root, "マスターを編集").disabled]).toEqual([false, false]);
   expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(false);
   expect(canvas().canExecute("edit")).toBe(true);
   expect(root.querySelectorAll(".pg-compare-pane, .pg-compare-details")).toHaveLength(1);

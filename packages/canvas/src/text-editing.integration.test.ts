@@ -142,3 +142,70 @@ it("keeps the caret out of an emoji that a change from elsewhere puts around it,
   expect(plain(canvas)).toBe("X😀Zllo world");
   expect(canvas.editor.version).toBe(version + 1);
 });
+
+/** A control beside the canvas that has the focus, as a field of a panel. */
+function focusedControl() {
+  const button = document.body.appendChild(document.createElement("button"));
+  button.focus();
+  return button;
+}
+const edited = () => document.querySelector('.cx-text[contenteditable="true"]');
+
+it.each([
+  ["at a caret", "Hello", 2, 2],
+  ["in an empty text", "", 0, 0],
+  ["for a selection", "Hello", 1, 3],
+])("leaves the focus on a control of the host that formats the text %s", (_, text, anchor, focus) => {
+  const canvas = mount();
+  external(canvas, 0, 11, text);
+  canvas.text.setSelection(anchor, focus);
+  const control = focusedControl();
+  canvas.text.format({ bold: true });
+  expect(document.activeElement).toBe(control);
+  expect(canvas.text.currentFormat()?.style.bold).toBe(true);
+  // The control gives the focus back, and the selection is still there.
+  canvas.text.focus();
+  expect(document.activeElement).toBe(edited());
+  expect(selection(canvas)).toEqual({ anchor, focus });
+});
+
+it("leaves the focus on a control of the host when a change draws the text again", () => {
+  const canvas = mount();
+  const control = focusedControl();
+  external(canvas, 0, 0, "Say: ");
+  expect(document.activeElement).toBe(control);
+  canvas.setDocument(new Editor(canvas.editor.deck), {}, { preserveView: true });
+  expect(canvas.state.mode.kind).toBe("text");
+  expect(document.activeElement).toBe(control);
+});
+
+it("keeps the focus in the text when a change draws it again", () => {
+  const canvas = mount();
+  external(canvas, 0, 0, "Say: ");
+  expect(document.activeElement).toBe(edited());
+  const before = edited();
+  canvas.setDocument(new Editor(canvas.editor.deck), {}, { preserveView: true });
+  expect(edited()).not.toBe(before);
+  expect(document.activeElement).toBe(edited());
+  // The menu had the focus, and closes with the change.
+  canvas.menu.open({ x: 0, y: 0 });
+  expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
+  external(canvas, 0, 0, "I ");
+  expect(document.activeElement).toBe(edited());
+});
+
+it("gives the focus to the text for a host that focuses the canvas or sets the selection", () => {
+  const canvas = mount();
+  focusedControl();
+  canvas.focus();
+  expect(document.activeElement).toBe(edited());
+  focusedControl();
+  canvas.text.setSelection(1, 2);
+  expect(document.activeElement).toBe(edited());
+  focusedControl();
+  canvas.startEditing("u");
+  expect(document.activeElement).toBe(edited());
+  canvas.exitMode("text");
+  canvas.focus();
+  expect(document.activeElement).toBe(document.querySelector(".pg-canvas"));
+});

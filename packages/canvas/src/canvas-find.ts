@@ -95,6 +95,7 @@ export class CanvasFind {
     this._find = { query: "", options: {}, matches: [], index: -1, source: null };
     this.layer.replaceChildren();
     this._h.slideElement.focus({ preventScroll: true });
+    this._h.notify({ kind: "find-match", notes: null });
     this._h.notify({ kind: "layout" });
   }
 
@@ -164,6 +165,7 @@ export class CanvasFind {
     if (!this._panel.isOpen || !this._findAgain()) return;
     this._panel.show(-1, this._find.matches.length, this._find.query);
     this.layer.replaceChildren();
+    if (this._shownMatch?.notes) this._h.notify({ kind: "find-match", notes: null });
   }
 
   /**
@@ -187,13 +189,16 @@ export class CanvasFind {
     this.layer.replaceChildren();
     const match = matches[index];
     this._shownMatch = match;
-    if (!match) return;
+    if (!match) {
+      this._h.notify({ kind: "find-match", notes: null });
+      return;
+    }
     this._h.batch(() => {
       const slide = this._h.shownDeck().slides.findIndex((s) => s.id === match.slideId);
       if (slide !== this._h.model.slideIndex) this._h.selectSlide(slide);
       if (match.notes) {
         this._h.select([]);
-        this._h.notify({ kind: "find-match", notes: true });
+        this._h.notify({ kind: "find-match", notes: { from: match.from, to: match.to } });
         return;
       }
       this._h.select([topLevelId(this._h.shownDeck(), this._h.model.slideIndex, match.elementId)]);
@@ -201,7 +206,7 @@ export class CanvasFind {
         // Another match may have been shown in the meantime.
         if (this._find.matches[this._find.index] === match) this._drawMatch(match);
       });
-      this._h.notify({ kind: "find-match", notes: false });
+      this._h.notify({ kind: "find-match", notes: null });
     });
   }
 

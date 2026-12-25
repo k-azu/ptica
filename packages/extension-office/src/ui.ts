@@ -5,7 +5,7 @@ import { smartArtEditorExtension } from "@ptica/extension-smartart/ui";
 import { drawFreeform, freeformKeys } from "./freeform-drawing.ts";
 import { officeRenderExtension } from "./renderer.ts";
 
-/** 自由曲線の作図と頂点の編集、Officeのプリセット図形。文書のモデルがOfficeの描画に対応するときだけ出す。 */
+/** Drawing freeforms, editing their points and the preset shapes of Office, for a document that can draw them. */
 const officeShapesUi: EditorUiExtension = {
   id: "ptica.office.shapes",
   label: "Officeの図形",
@@ -34,23 +34,24 @@ const officeShapesUi: EditorUiExtension = {
         ]
       : [],
   geometries: ({ canvas }) => (canvas.editor.drawingCapabilities.geometries === "full" ? PRESET_NAMES : []),
-  elementTabs: [
-    {
-      tab: { id: "style", label: "スタイル" },
-      when: (element) => element.type === "shape" && !!element.customGeometry,
-      render(host, element, ui) {
-        const fields = new PropertyFields(host, "自由曲線");
-        const editing = () => {
-          const { mode } = ui.canvas.state;
-          return mode.kind === "vertices" && mode.elementId === element.id;
-        };
-        fields.button(editing() ? "頂点の編集を終了" : "頂点を編集", () => {
-          if (editing()) ui.canvas.exitMode("vertices");
-          else ui.canvas.startVertexEditing(element.id);
-        });
+  sections(element, { canvas }) {
+    if (element.type !== "shape" || !element.customGeometry) return undefined;
+    const { mode } = canvas.state;
+    const editing = mode.kind === "vertices" && mode.elementId === element.id;
+    return [
+      {
+        id: "freeform",
+        title: "自由曲線",
+        open: true,
+        render(host) {
+          new PropertyFields(host).button(editing ? "編集を終える" : "点を編集", () => {
+            if (editing) canvas.exitMode("vertices");
+            else canvas.startVertexEditing(element.id);
+          });
+        },
       },
-    },
-  ],
+    ];
+  },
 };
 
 /**

@@ -45,7 +45,7 @@ test("connector-check", async ({ context }) => {
     );
     await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
     await select("c");
-    if (kind === "autoConnector") await setEditorProperty(page, "接続線の経路", "auto");
+    if (kind === "autoConnector") await setEditorProperty(page, "経路", "auto");
     assert.equal(await page.locator('.pg-canvas [data-handle^="shape:"]').count(), 0);
     assert.equal(await page.locator('.pg-canvas [data-handle="rotate"]').count(), 0);
     assert.equal(await page.locator('.pg-canvas .pg-selection[data-element-id="c"]').count(), 0);

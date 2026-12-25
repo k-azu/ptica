@@ -322,6 +322,26 @@ describe("notifications", () => {
     expect(() => canvas.batch((async () => {}) as () => void)).toThrow(/synchronous/);
   });
 
+  it("takes back the edits of a control that the person gives up, but not while the document cannot be edited", () => {
+    const { canvas } = mount();
+    const x = () => canvas.editor.deck.slides[0]!.elements[1]!.frame.x;
+    const start = x();
+    const drag = (to: number) =>
+      canvas.batch(
+        () => canvas.execute([{ type: "setElementProps", elementId: "t", props: { frame: createFrame(to, 0, 3000000, 1000000) } }]),
+        {
+          mergeKey: "drag",
+        },
+      );
+    drag(1);
+    drag(2);
+    canvas.lockEditing(true);
+    expect([canvas.cancelEdits("drag"), x()]).toEqual([false, 2]);
+    canvas.lockEditing(false);
+    expect([canvas.cancelEdits("drag"), x()]).toEqual([true, start]);
+    expect([canvas.canExecute("undo"), canvas.canExecute("redo")]).toEqual([false, false]);
+  });
+
   it("treats one DOM event as one change", () => {
     const { canvas, root } = mount();
     canvas.startEditing("t");

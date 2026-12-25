@@ -12,11 +12,14 @@ import {
   shownControls,
   staysPlaced,
 } from "./bubble-place.ts";
-import { type ColorPicker, colorEdit, enableColorAlpha, markColorMixed } from "./color-picker.ts";
-import { controlPlaces, placeOf } from "./control-places.ts";
+import { attachPaint, colorEdit, enableColorAlpha, markColorMixed } from "./color-field.ts";
+import type { ColorPicker } from "./color-picker.ts";
+import { redrawControls } from "./control-places.ts";
 import { icon } from "./editor-shell.ts";
+import { fieldProblem, showFieldProblem } from "./field-problem.ts";
 import { glyph, isPropertyIcon, propertyIcon, tooltip } from "./icon-controls.ts";
-import { fieldProblem, showFieldProblem } from "./property-fields.ts";
+import { openPopovers, Popover } from "./popover.ts";
+import { editorRoot } from "./property-edit.ts";
 
 interface BubbleHost {
   readonly canvas: SlideCanvas;
@@ -25,6 +28,8 @@ interface BubbleHost {
   /** What the bubble shows for the selection, or undefined while there is no bubble. */
   contents(): BubbleContents | undefined;
   colorPicker(): ColorPicker;
+  /** The person drags a value, such as an opacity. A redraw would take the control out of the hand. */
+  propertyEditing(): boolean;
   /** The height of the toolbar at the foot of the canvas. */
   dockHeight(): number;
   /** What lies over the canvas besides the toolbar, such as a notice. The bubble stays clear of it. */
@@ -61,9 +66,6 @@ const LETTERS = {
 
 export class SelectionBubble {
   readonly element: HTMLElement;
-  readonly #popover: HTMLElement;
-  /** What a refill of the popover replaces. The color picker lies beside it. */
-  readonly #fields: HTMLElement;
   /** The name, the keys and the state of the control that the keyboard is on, which a pointer reads in a tooltip. */
   readonly #tip: HTMLElement;
   readonly #h: BubbleHost;
@@ -84,7 +86,8 @@ export class SelectionBubble {
   #measured: { key: string; all: number; ends: number[][]; rest: number } | undefined;
   #folded: string[][] = [];
 
-  #open: { id: string; anchor: HTMLElement } | undefined;
+  /** The popover of a control, and in it what a change of the values fills again. A list of a field lies beside that. */
+  #open: { readonly id: string; readonly popover: Popover; readonly fields: HTMLElement } | undefined;
   /** The field of the popover whose value is not applied yet. */
   #typing: HTMLElement | null = null;
   #refillOwed = false;
@@ -114,15 +117,7 @@ export class SelectionBubble {
     this.#tip.className = "pg-bubble-tip";
     this.#tip.setAttribute("aria-hidden", "true");
     this.#tip.hidden = true;
-    this.#popover = this.#doc.createElement("div");
-    this.#popover.className = "pg-popover pg-bubble-popover";
-    this.#popover.id = `pg-bubble-popover-${crypto.randomUUID()}`;
-    this.#popover.setAttribute("popover", "manual");
-    this.#popover.setAttribute("role", "dialog");
-    this.#fields = this.#doc.createElement("div");
-    this.#fields.className = "pg-bubble-fields";
-    this.#popover.append(this.#fields);
-    host.workspace.append(this.element, this.#popover);
+    host.workspace.append(this.element);
     const { surface } = host.canvas.view.layout;
 
     // A press on the bubble leaves the focus where it is, so that the person goes on typing or moving the selection.
@@ -132,49 +127,7 @@ export class SelectionBubble {
       this.#tip.hidden = true;
       this.#settle();
     });
-    for (const node of [this.element, this.#popover]) {
-      // Only a pointer that moves uses the bubble. One at rest is over it when the bubble comes up below it.
-      node.addEventListener("pointermove", () => {
-        this.#hovered = true;
-      });
-      node.addEventListener("pointerleave", () => {
-        this.#hovered = false;
-        this.#settle();
-      });
-    }
-    // Text that is edited takes the focus each time it is drawn, so also after a change that the person made here.
-    for (const type of ["click", "change"])
-      for (const node of [this.element, this.#popover]) {
-        let active: Element | null = null;
-        node.addEventListener(
-          type,
-          () => {
-            active = this.#doc.activeElement;
-          },
-          true,
-        );
-        node.addEventListener(type, () => {
-          if (node.contains(active) && surface.contains(this.#doc.activeElement)) (active as HTMLElement).focus({ preventScroll: true });
-        });
-      }
-    this.#popover.addEventListener("keydown", this.#popoverKey);
-    this.#fields.addEventListener("input", (event) => {
-      const field = event.target as HTMLInputElement;
-      this.#typing = field;
-      if (field.hasAttribute("aria-invalid") && !fieldProblem(field)) showFieldProblem(field, undefined);
-    });
-    this.#fields.addEventListener("change", (event) => {
-      this.#typing = null;
-      showFieldProblem(event.target as HTMLInputElement, fieldProblem(event.target as HTMLInputElement));
-      this.#refillLater();
-    });
-    this.#fields.addEventListener("focusout", () => {
-      this.#typing = null;
-      this.#later();
-    });
-    // A list inside the popover closed. The event does not bubble.
-    this.#fields.addEventListener("toggle", () => this.#later(), true);
-
+    this.#watch(this.element);
     // The bubble keeps its side while text is edited, also when typing scrolls the text into view.
     surface.addEventListener("scroll", () => this.#placeLater(host.canvas.state.mode.kind === "text" ? "follow" : "again"), {
       passive: true,
@@ -185,16 +138,26 @@ export class SelectionBubble {
     });
     surface.addEventListener("pointerdown", this.#press, true);
     for (const type of ["pointerup", "pointercancel"]) this.#doc.addEventListener(type, this.#release, true);
-    this.#doc.addEventListener("pointerdown", this.#outside, true);
+  }
+
+  /** Notes whether the person uses the bubble or its popover. */
+  #watch(node: HTMLElement): void {
+    // Only a pointer that moves uses the bubble. One at rest is over it when the bubble comes up below it.
+    node.addEventListener("pointermove", () => {
+      this.#hovered = true;
+    });
+    node.addEventListener("pointerleave", () => {
+      this.#hovered = false;
+      this.#settle();
+    });
   }
 
   dispose(): void {
     if (this.#animationFrame !== undefined) this.#view.cancelAnimationFrame(this.#animationFrame);
     this.#animationFrame = undefined;
     for (const type of ["pointerup", "pointercancel"]) this.#doc.removeEventListener(type, this.#release, true);
-    this.#doc.removeEventListener("pointerdown", this.#outside, true);
+    this.#closePopover();
     this.element.remove();
-    this.#popover.remove();
   }
 
   /** The keyboard goes to the bubble. Returns false when there is none. */
@@ -237,7 +200,7 @@ export class SelectionBubble {
     this.#closePopover();
     this.element.hidden = true;
     this.#hovered = false;
-    if (focused) this.#leave();
+    if (focused) this.#h.canvas.focus();
   }
 
   #clear(): void {
@@ -252,14 +215,9 @@ export class SelectionBubble {
   }
 
   #contains(node: Node | null): boolean {
-    return this.element.contains(node) || this.#popover.contains(node);
-  }
-
-  /** The keyboard goes back to the text being edited, or to the slide. */
-  #leave(): void {
-    const { canvas } = this.#h;
-    if (canvas.state.mode.kind === "text") canvas.text.focus();
-    else canvas.focus();
+    return (
+      this.element.contains(node) || (!!this.#open && openPopovers(editorRoot(this.element)).some(({ element }) => element.contains(node)))
+    );
   }
 
   readonly #press = (): void => {
@@ -352,9 +310,9 @@ export class SelectionBubble {
 
   /** Gives the field of the color picker the color of the document. */
   #drawColor(shown: Shown, color: BubbleColor): void {
-    const { change, ...values } = color;
-    const next = JSON.stringify(values);
-    if (next === shown.drawn.color) return;
+    const { change, source, ...values } = color;
+    const next = JSON.stringify([values, source?.kind]);
+    const drawn = next === shown.drawn.color;
     shown.drawn.color = next;
     let { input } = shown;
     if (!input) {
@@ -370,14 +328,15 @@ export class SelectionBubble {
         if (shown.control.color) this.#drawColor(shown, shown.control.color);
       });
     }
-    input.setAttribute("aria-label", color.label);
-    input.value = color.hex;
-    if (color.none !== undefined) input.dataset.colorNone = color.none;
-    if (color.empty) input.dataset.empty = "true";
-    else delete input.dataset.empty;
-    delete input.dataset.mixed;
-    enableColorAlpha(input, color.color);
-    if (color.mixed) markColorMixed(input);
+    if (!drawn) {
+      input.setAttribute("aria-label", color.label);
+      input.value = color.hex;
+      delete input.dataset.mixed;
+      enableColorAlpha(input, color.color);
+      if (color.mixed) markColorMixed(input);
+    }
+    // It changes the document as it is at that moment, and shows the fill that the document has by now.
+    if (source) attachPaint(input, source);
   }
 
   /** What a press of a control does. anchor is the button that shows for it. */
@@ -388,8 +347,8 @@ export class SelectionBubble {
     if (id === MORE) this.#openMenu(anchor, byKey);
     else if (control.popover) {
       const open = this.#open?.id === id;
-      this.#closePopover(open);
-      if (!open) this.#openPopover(id, anchor);
+      if (open) this.#closePopover(true);
+      else this.#openPopover(id, anchor);
     } else if (input) {
       const picker = this.#h.colorPicker();
       if (picker.target === input) picker.close(true);
@@ -445,7 +404,7 @@ export class SelectionBubble {
     const moves: Record<string, number> = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: ids.length - 1 };
     const next = moves[event.key];
     if (next !== undefined) this.#focusControl(ids[(next + ids.length) % ids.length]);
-    else if (event.key === "Escape") this.#leave();
+    else if (event.key === "Escape") this.#h.canvas.focus();
     else if (event.key === "ArrowDown") {
       const { control, button } = this.#controls.get(id)!;
       if (control.popover || control.color || id === MORE) this.#activate(id, button, true);
@@ -461,48 +420,66 @@ export class SelectionBubble {
   // The popover
 
   #openPopover(id: string, anchor: HTMLElement): void {
-    this.#open = { id, anchor };
+    const popover = new Popover(anchor, {
+      label: this.#controls.get(id)!.control.label,
+      role: "dialog",
+      className: "pg-bubble-popover",
+      place: (size) => this.#placeAt(anchor, size),
+      focusOpener: () => this.#focusControl(anchor.dataset.control),
+      onClose: () => {
+        this.#open = undefined;
+        this.#typing = null;
+        this.#refillOwed = false;
+        // The pointer does not leave a popover that is taken away below it.
+        if (!this.element.matches(":hover")) this.#hovered = false;
+        this.#settle();
+      },
+    });
+    const fields = this.#doc.createElement("div");
+    fields.className = "pg-bubble-fields";
+    popover.element.append(fields);
+    this.#open = { id, popover, fields };
+    this.#watch(popover.element);
+    fields.addEventListener("input", (event) => {
+      const field = event.target as HTMLInputElement;
+      this.#typing = field;
+      if (field.hasAttribute("aria-invalid") && !fieldProblem(field)) showFieldProblem(field, undefined);
+    });
+    fields.addEventListener("change", (event) => {
+      this.#typing = null;
+      showFieldProblem(event.target as HTMLInputElement, fieldProblem(event.target as HTMLInputElement));
+      this.#refillLater();
+    });
+    fields.addEventListener("focusout", () => {
+      this.#typing = null;
+      this.#later();
+    });
+    fields.addEventListener("keydown", (event) => {
+      const field = this.#typing;
+      if (event.isComposing || !field || (event.key !== "Tab" && event.key !== "Enter")) return;
+      // The value applies before the focus moves on, since a change on the way would keep it from moving.
+      field.blur();
+      field.focus({ preventScroll: true });
+      if (event.key === "Enter") event.preventDefault();
+    });
     this.#fill();
-    this.#popover.setAttribute("aria-label", this.#controls.get(id)!.control.label);
-    anchor.setAttribute("aria-expanded", "true");
-    anchor.setAttribute("aria-controls", this.#popover.id);
-    this.#popover.dataset.open = "true";
-    this.#popover.showPopover?.();
-    const { left, top } = this.#placeAt(anchor, this.#popover.getBoundingClientRect());
-    this.#popover.style.left = `${Math.round(left)}px`;
-    this.#popover.style.top = `${Math.round(top)}px`;
+    popover.position();
     const first =
-      this.#fields.querySelector<HTMLElement>("input, textarea") ??
-      this.#fields.querySelector<HTMLElement>('[aria-selected="true"], [aria-checked="true"]') ??
-      this.#fields.querySelector<HTMLElement>("button:not([aria-disabled])");
+      fields.querySelector<HTMLElement>("input, textarea") ??
+      fields.querySelector<HTMLElement>('[role="listbox"], [aria-checked="true"]') ??
+      fields.querySelector<HTMLElement>("button:not([aria-disabled])");
     first?.focus({ preventScroll: true });
-    if (first instanceof this.#view.HTMLInputElement && first.type === "number") first.select();
   }
 
   /** back gives the focus to the button that opened the popover. */
   #closePopover(back = false): void {
-    if (!this.#open) return;
-    // A field that is left applies its value, but not once it is hidden.
-    if (this.#fields.contains(this.#doc.activeElement)) (this.#doc.activeElement as HTMLElement).blur();
-    const { anchor } = this.#open;
-    this.#open = undefined;
-    this.#typing = null;
-    this.#refillOwed = false;
-    const picker = this.#h.colorPicker();
-    if (picker.target && this.#fields.contains(picker.target)) picker.close();
-    anchor.setAttribute("aria-expanded", "false");
-    anchor.removeAttribute("aria-controls");
-    delete this.#popover.dataset.open;
-    this.#popover.hidePopover?.();
-    this.#fields.replaceChildren();
-    if (back) this.#focusControl(anchor.dataset.control);
-    this.#settle();
+    this.#open?.popover.close(back);
   }
 
   #fill(): void {
-    const { popover } = this.#controls.get(this.#open!.id)!.control;
-    this.#fields.replaceChildren();
-    popover?.(this.#fields, () => this.#closePopover(this.#popover.contains(this.#doc.activeElement)));
+    const { id, popover, fields } = this.#open!;
+    fields.replaceChildren();
+    this.#controls.get(id)!.control.popover?.(fields, () => this.#closePopover(popover.element.contains(this.#doc.activeElement)));
   }
 
   /** Fills the popover again before the next frame, once the event that changed the value has moved the focus on. */
@@ -515,38 +492,12 @@ export class SelectionBubble {
   /** Shows the values that the document has now. The control that the person was on keeps the focus. */
   #refill(): void {
     if (!this.#open || !this.#refillOwed) return;
-    // A list or a drag of the opacity goes on, a value is not applied yet, or a field says why it cannot be.
-    if (this.#typing || this.#fields.querySelector('[role="combobox"][aria-expanded="true"], [aria-invalid]')) return;
+    const { fields } = this.#open;
+    // The person drags something, a value is not applied yet, or a field says why it cannot be.
+    if (this.#h.propertyEditing() || this.#typing || fields.querySelector("[aria-invalid]")) return;
     this.#refillOwed = false;
-    const picker = this.#h.colorPicker();
-    const coloring = picker.target && this.#fields.contains(picker.target);
-    const active = placeOf(this.#fields, this.#doc.activeElement),
-      colored = placeOf(this.#fields, picker.target);
-    this.#fill();
-    const places = controlPlaces(this.#fields);
-    if (coloring) picker.follow(colored === undefined ? undefined : (places.get(colored) as HTMLInputElement | undefined));
-    const next = active === undefined ? undefined : places.get(active);
-    next?.focus({ preventScroll: true });
-    if (next instanceof this.#view.HTMLInputElement && next.type === "number") next.select();
+    redrawControls(fields, () => this.#fill());
   }
-
-  readonly #popoverKey = (event: KeyboardEvent): void => {
-    // The slide would take an arrow or Delete for the selection. Undo and the like go on to the editor.
-    if (!event.ctrlKey && !event.metaKey && !event.altKey) event.stopPropagation();
-    const field = this.#typing;
-    if (event.key === "Tab" && field) {
-      // The value applies before the focus moves on, since a change on the way would keep it from moving.
-      field.blur();
-      field.focus({ preventScroll: true });
-    }
-    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-    event.preventDefault();
-    this.#closePopover(true);
-  };
-
-  readonly #outside = ({ target }: PointerEvent): void => {
-    if (this.#open && !this.#popover.contains(target as Node) && !this.#open.anchor.contains(target as Node)) this.#closePopover();
-  };
 
   // The place
 
@@ -567,6 +518,11 @@ export class SelectionBubble {
   /** What lies over the canvas changed, such as a notice that came. */
   surroundingsChanged(): void {
     this.#placeLater("stay");
+  }
+
+  /** The person let go of a value that they dragged. */
+  propertyEditEnded(): void {
+    if (this.#refillOwed) this.#later();
   }
 
   #settle(): void {

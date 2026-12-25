@@ -5,7 +5,7 @@ import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { strFromU8, unzipSync } from "fflate";
 import type { Page } from "playwright";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
-import { clickEditorButton, pinSlideSidebar, revealProperty } from "../../playwright/editor-controls.ts";
+import { chooseFromMenu, clickEditorButton, pinSlideSidebar, revealProperty } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 declare global {
@@ -132,10 +132,10 @@ test("vega-lite-check", async ({ context }) => {
     });
   const initial = await state();
   await page.getByRole("tab", { name: "デザイン", exact: true }).click();
-  assert.equal(await page.getByRole("button", { name: "現在の状態を保存", exact: true }).isDisabled(), true);
-  assert.equal(await page.getByRole("button", { name: "保存した状態に戻す", exact: true }).isDisabled(), true);
+  assert.equal(await page.getByRole("button", { name: "今の表示を保つ", exact: true }).isDisabled(), true);
+  assert.equal(await page.getByRole("button", { name: "保った表示に戻す", exact: true }).isDisabled(), true);
   assert.equal(await page.getByLabel("Vega-Lite仕様JSON", { exact: true }).isVisible(), false);
-  // 範囲の階層の現在の範囲に、UI拡張の名前を出す。
+  // The path names the chart as its extension does.
   assert.equal(await page.locator('.pg-scope-bar [aria-current="page"]').textContent(), "Vega-Liteグラフ");
   assert.equal(initial.element.type, "custom");
   // 実際のマウス入力でリサイズと移動を確認する。
@@ -158,13 +158,13 @@ test("vega-lite-check", async ({ context }) => {
   await page.evaluate(() => window.playground.canvas.undo());
   await clickEditorButton(page, "グラフを操作");
   assert.equal(await page.getByRole("button", { name: "グラフを操作", exact: true }).count(), 0);
-  assert.equal(await page.getByRole("button", { name: "グラフの操作を終了", exact: true }).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.getByRole("button", { name: "グラフの操作を終える", exact: true }).getAttribute("aria-pressed"), "true");
   const range = page.locator('.pg-canvas input[type="range"]');
   await range.fill("30");
   await range.dispatchEvent("input");
   assert.equal((await state()).version, initial.version + 4);
   await page.getByRole("tab", { name: "デザイン", exact: true }).click();
-  await clickEditorButton(page, "現在の状態を保存");
+  await clickEditorButton(page, "今の表示を保つ");
   await page.waitForFunction(() => {
     const p = window.playground;
     const element = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.at(-1)!;
@@ -173,7 +173,7 @@ test("vega-lite-check", async ({ context }) => {
   const filterSaved = await state();
   await range.fill("10");
   await range.dispatchEvent("input");
-  await clickEditorButton(page, "保存した状態に戻す");
+  await clickEditorButton(page, "保った表示に戻す");
   await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.pg-canvas input[type="range"]')?.value === "30");
   assert.deepEqual(await state(), filterSaved, "保存状態へ戻す操作は文書を変更しない");
   await range.press("Escape");
@@ -235,7 +235,7 @@ test("vega-lite-check", async ({ context }) => {
   assert.ok(await brush.count(), "範囲選択の描画が存在する");
   assert.ok((await brush.first().getAttribute("d"))!.length > 10);
   const selectedBounds = (await brush.first().boundingBox())!;
-  await clickEditorButton(page, "現在の状態を保存");
+  await clickEditorButton(page, "今の表示を保つ");
   await page.waitForFunction((version) => window.playground.canvas.editor.version > version, beforeBrush.version);
   const savedBrush = await state();
   assert.ok(
@@ -251,7 +251,7 @@ test("vega-lite-check", async ({ context }) => {
   assert.deepEqual((await state()).element, savedBrush.element);
   assert.ok((await downloadPptx(page)).length > 1000);
   await chart.dblclick({ position: { x: 150, y: 150 } });
-  await clickEditorButton(page, "現在の状態を保存");
+  await clickEditorButton(page, "今の表示を保つ");
   await page.waitForFunction(() => {
     const p = window.playground;
     const element = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.at(-1)!;
@@ -281,7 +281,7 @@ test("vega-lite-check", async ({ context }) => {
   await page.mouse.move(zoomBox.x + zoomBox.width / 2 + 35, zoomBox.y + zoomBox.height / 2 + 20, { steps: 5 });
   await page.mouse.up();
   assert.deepEqual(await state(), beforeZoom, "ズームとパンは保存するまで文書を変更しない");
-  await clickEditorButton(page, "現在の状態を保存");
+  await clickEditorButton(page, "今の表示を保つ");
   await page.waitForFunction((version) => window.playground.canvas.editor.version > version, beforeZoom.version);
   const zoomSaved = await state();
   assert.equal(zoomSaved.element.type, "custom");
@@ -289,11 +289,11 @@ test("vega-lite-check", async ({ context }) => {
     .params[0]!.value;
   assert.ok(extent.x[1]! - extent.x[0]! < 9 && extent.y[1]! - extent.y[0]! < 81, "表示範囲が初期状態より拡大されている");
   await page.screenshot({ path: "out/vega-lite-ui.png" });
-  await clickEditorButton(page, "グラフの操作を終了");
-  assert.equal(await page.getByRole("button", { name: "現在の状態を保存", exact: true }).isDisabled(), true);
+  await clickEditorButton(page, "グラフの操作を終える");
+  assert.equal(await page.getByRole("button", { name: "今の表示を保つ", exact: true }).isDisabled(), true);
   const specInput = page.getByLabel("Vega-Lite仕様JSON", { exact: true });
   assert.equal(await specInput.isVisible(), false);
-  // 仕様のJSONは「データ」のタブにある。
+  // The specification has a section of its own, closed at first.
   await revealProperty(specInput);
   const valid = await specInput.inputValue();
   await specInput.fill("{");
@@ -308,15 +308,15 @@ test("vega-lite-check", async ({ context }) => {
     const element = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.at(-1)!;
     return element.type === "custom" && (element.data as { spec: { title?: string } }).spec.title === "仕様編集の確認";
   });
-  assert.equal(await specInput.isVisible(), true, "適用後もデータのタブを開いたままにする");
-  // グラフと図形を選ぶと、図形同士と同じく矢印で接続でき、グラフを動かすと線が追従する。
+  assert.equal(await specInput.isVisible(), true, "the section stays open after applying");
+  // An arrow connects a chart and a shape as it does two shapes, and follows the chart.
   const shapeId = await page.evaluate(() => {
     const p = window.playground;
     p.canvas.insertBasic("rect");
     return p.canvas.state.selection[0]!;
   });
   await page.evaluate((ids) => window.playground.canvas.select(ids), ["vega-test", shapeId]);
-  await clickEditorButton(page, "図形を矢印で接続");
+  await chooseFromMenu(page, "図形を矢印で接続");
   const connected = await page.evaluate(() => {
     const p = window.playground;
     const line = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.type === "shape" && el.connections)!;
@@ -330,7 +330,7 @@ test("vega-lite-check", async ({ context }) => {
     return { connections: line.type === "shape" ? line.connections : undefined, followed: moved.y !== frame.y || moved.cy !== frame.cy };
   });
   assert.deepEqual(connected.connections?.start, { elementId: "vega-test", side: "right" });
-  assert.ok(connected.followed, "グラフの移動に線が追従する");
+  assert.ok(connected.followed, "the line follows the chart");
   await checkComposite(page);
   assert.deepEqual(errors, []);
   console.log("Vega-Liteの描画・移動・リサイズ・フィルタ/選択/ズーム状態の保存・Undo・デザインパネル・PNG・PPTX: 合格");
@@ -394,7 +394,7 @@ async function checkComposite(page: Page) {
   const tooltip = host.locator(":scope > div").nth(2);
   await page.waitForFunction((el) => el?.style.display === "block", await tooltip.elementHandle());
   assert.match((await tooltip.textContent())!, /値: 7/);
-  await clickEditorButton(page, "グラフの操作を終了");
+  await clickEditorButton(page, "グラフの操作を終える");
   // The exported image has the aspect ratio of the frame, with the chart (its opaque part) where the canvas places it.
   const element = await page.evaluate(
     (id) => window.playground.canvas.editor.deck.slides.flatMap((slide) => slide.elements).find((el) => el.id === id)!,

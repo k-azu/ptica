@@ -142,7 +142,7 @@ export {
 } from "./schema.ts";
 export { addSection, deleteSection, moveSection, removeSection, renameSection } from "./sections.ts";
 export { resizeGroup } from "./selection-transform.ts";
-export { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
+export { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";
 export {
   changeTableAxis,
@@ -161,7 +161,7 @@ export {
 } from "./table.ts";
 export { clearTableCells, pasteTableTsv, tableToTsv } from "./table-clipboard.ts";
 export { createTemplateSet, insertTemplateLayout, validateTemplateSet } from "./template-set.ts";
-export * from "./templates.ts";
+export { applyTablePreset, insertTemplateSlide, type TablePreset } from "./templates.ts";
 export { extractText, formatText, replaceText, TextRangeError, type TextStylePatch } from "./text.ts";
 export { autoFitTextBox, fitTextBox, type TextExtent, type TextMeasurer } from "./text-fit.ts";
 export { changeListLevel, setParagraphStyle, setTextStyle, type TextLocation, type TextTarget } from "./text-format.ts";

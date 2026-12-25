@@ -2,7 +2,24 @@ import { type Deck, locateElement, type Operation, themedDeck } from "@ptica/cor
 import { changeChartKind, chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
 import { type EditorExtension, type EditorUiContext, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
 import { chartRenderExtension } from "./chart.ts";
-import { CHART_KIND_OPTIONS, chartFields, chartWithData, selectedOption } from "./chart-fields.ts";
+import {
+  type ApplyChart,
+  type AxisKey,
+  axisSummary,
+  CHART_KIND_COLUMNS,
+  CHART_KIND_OPTIONS,
+  chartAxisFields,
+  chartElementFields,
+  chartKindFields,
+  chartKindPicture,
+  chartSeriesFields,
+  chartWithData,
+  EDIT_DATA,
+  hasAxes,
+  hasSeriesFields,
+  selectedOption,
+  seriesColors,
+} from "./chart-fields.ts";
 import { CHART_ID, type ChartElement } from "./index.ts";
 
 /** An edit of the chart that has the ID, made from its data as it is when the edit applies. */
@@ -16,7 +33,6 @@ const editChart =
 
 function chartData(parent: HTMLElement, el: ChartElement, ui: EditorUiContext): void {
   const doc = parent.ownerDocument;
-  const fields = new PropertyFields(parent, "データ");
   const input = doc.createElement("textarea");
   input.className = "pg-chart-data";
   input.setAttribute("aria-label", "グラフのデータ(TSV)");
@@ -49,40 +65,75 @@ function chartData(parent: HTMLElement, el: ChartElement, ui: EditorUiContext): 
       "グラフの更新",
     ),
   );
-  fields.parent.append(input, help);
+  parent.append(input, help);
 }
 
-const chartKindName = (kind: ChartElement["data"]["kind"], label: string) => (kind === "scatter" ? label : `${label}グラフ`);
+/** The axis that the panel shows, for each editor. It is no part of the document. */
+const shownAxes = new WeakMap<EditorUiContext["canvas"], AxisKey>();
 
-/** ネイティブグラフ（extension-chart）の挿入メニューと、スタイル・データの欄。 */
+/** The toolbar menu, the bubble and the sections of the format panel for charts. */
 const chartUi: EditorUiExtension = {
   id: CHART_ID,
   label: "グラフ",
-  customElement: {
-    version: 1,
-    tabs: [
-      { id: "style", label: "スタイル" },
-      { id: "data", label: "データ" },
-    ],
-    properties(host, el: ChartElement, ui, tabs) {
-      chartFields(host, el, themedDeck(ui.canvas.editor.drawingDeck(), ui.canvas.state.slideId), (edit) =>
-        ui.edit(editChart(el.id, edit), "グラフの更新"),
-      );
-      if (tabs.data) chartData(tabs.data, el, ui);
-    },
+  customElement: { version: 1 },
+  sections(element, ui) {
+    const el = element as ChartElement;
+    const { data: chart } = el;
+    const apply: ApplyChart = (edit) => ui.edit(editChart(el.id, edit), "グラフの更新");
+    const { theme } = themedDeck(ui.canvas.editor.drawingDeck(), ui.canvas.state.slideId);
+    return [
+      {
+        id: "chart",
+        title: "グラフ",
+        summary: CHART_KIND_OPTIONS.find(([kind]) => kind === chart.kind)![1],
+        open: true,
+        render: (host) => chartKindFields(host, chart, apply, () => ui.showSection(el.id, "chart-data")),
+      },
+      {
+        id: "chart-elements",
+        title: "要素",
+        summary: chart.title,
+        open: true,
+        render: (host) => chartElementFields(host, chart, apply),
+      },
+      ...(hasSeriesFields(chart)
+        ? [
+            {
+              id: "chart-series",
+              title: "系列",
+              summary: `${chart.series.length}系列`,
+              colors: seriesColors(chart, theme),
+              render: (host: HTMLElement) => chartSeriesFields(host, chart, theme, apply),
+            },
+          ]
+        : []),
+      ...(hasAxes(chart)
+        ? [
+            {
+              id: "chart-axes",
+              title: "軸",
+              summary: axisSummary(chart),
+              render: (host: HTMLElement) =>
+                chartAxisFields(host, chart, shownAxes.get(ui.canvas), (key) => shownAxes.set(ui.canvas, key), apply),
+            },
+          ]
+        : []),
+      { id: "chart-data", title: "データ", summary: `${chart.categories.length}項目`, render: (host) => chartData(host, el, ui) },
+    ];
   },
   bubble(element, ui) {
     const { kind } = (element as ChartElement).data;
-    const items = CHART_KIND_OPTIONS.map(([value, label]) => [value, chartKindName(value, label)] as const);
     return [
       {
         id: "kind",
         label: "グラフの種類",
         icon: "chart",
-        text: items.find(([value]) => value === kind)![1],
+        text: CHART_KIND_OPTIONS.find(([value]) => value === kind)![1],
         options: {
           value: kind,
-          items,
+          items: CHART_KIND_OPTIONS,
+          picture: chartKindPicture,
+          columns: CHART_KIND_COLUMNS,
           choose: (value) =>
             ui.edit(
               editChart(element.id, (chart) => changeChartKind(chart, value as typeof kind)),
@@ -90,7 +141,7 @@ const chartUi: EditorUiExtension = {
             ),
         },
       },
-      { id: "data", label: "データを編集", icon: "table", run: () => ui.selectTab(element.id, "data") },
+      { id: "data", label: EDIT_DATA, icon: "table", run: () => ui.showSection(element.id, "chart-data") },
     ];
   },
   toolbarMenus: [
@@ -100,12 +151,7 @@ const chartUi: EditorUiExtension = {
       available: ({ canvas }) => !!canvas.editor.extensions.definition(CHART_ID),
       render(host, { canvas }) {
         const fields = new PropertyFields(host);
-        fields.select(
-          "chart",
-          "グラフの種類",
-          CHART_KIND_OPTIONS.map(([value, label]) => [value, chartKindName(value, label)] as const),
-          "bar",
-        );
+        fields.select("chart", "グラフの種類", CHART_KIND_OPTIONS, "bar", { picture: chartKindPicture, columns: CHART_KIND_COLUMNS });
         fields.button("グラフを挿入", () =>
           canvas.insertCustomElement(
             CHART_ID,

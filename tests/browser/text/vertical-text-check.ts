@@ -280,7 +280,7 @@ test("vertical-text-check", async ({ page }) => {
   }
   await page.evaluate(() => window.playground.canvas.select(["horz"]));
   const before = await state();
-  await setEditorProperty(page, "文字の方向", "eaVert");
+  await setEditorProperty(page, "文字の向き", "eaVert");
   assert.equal(((await state()).slides[0]!.elements[0] as ShapeElement).text!.vertical, "eaVert");
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), before);

@@ -1,15 +1,18 @@
-import { type Deck, OperationError } from "@ptica/core/app-api";
+import { OperationError, resolveColor, type Theme } from "@ptica/core/app-api";
 import {
   AXIS_CHART_KINDS,
+  CHART_LABEL_SEPARATOR,
   type ChartData,
   changeChartKind,
   chartLabelPositions,
   chartSeriesKind,
   chartSeriesLabels,
 } from "@ptica/drawingml/chart";
-import { detailsBlock, PropertyFields } from "@ptica/editor-ui";
-import type { ChartElement } from "./model.ts";
+import { PropertyFields, type PropertyIconName, propertyIcon } from "@ptica/editor-ui";
 
+export const EDIT_DATA = "データを編集";
+
+/** The kinds of charts, by the same names and pictures in the panel, the bubble and the toolbar. */
 export const CHART_KIND_OPTIONS = [
   ["bar", "棒"],
   ["line", "折れ線"],
@@ -20,9 +23,23 @@ export const CHART_KIND_OPTIONS = [
   ["scatter", "散布図"],
   ["bubble", "バブル"],
 ] as const satisfies readonly (readonly [ChartData["kind"], string])[];
+const CHART_KIND_ICONS: Record<string, PropertyIconName> = {
+  bar: "chartBar",
+  line: "chartLine",
+  area: "chartArea",
+  pie: "chartPie",
+  doughnut: "chartDoughnut",
+  radar: "chartRadar",
+  scatter: "chartScatter",
+  bubble: "chartBubble",
+} satisfies Record<ChartData["kind"], PropertyIconName>;
+export const CHART_KIND_COLUMNS = 4;
+export const chartKindPicture = (kind: string, doc: Document): Node => propertyIcon(doc, CHART_KIND_ICONS[kind]!);
 
+/** What a series says of a setting that it does not have for itself. */
+const AS_CHART = "グラフと同じ";
 const SERIES_KIND_OPTIONS = [
-  ["", "グラフと同じ"],
+  ["", AS_CHART],
   ["bar", "棒"],
   ["line", "折れ線"],
   ["area", "面"],
@@ -37,11 +54,11 @@ export function selectedOption<T extends string>(fields: PropertyFields, key: st
 }
 
 const LEGEND_OPTIONS = [
+  ["none", "なし"],
   ["bottom", "下"],
   ["top", "上"],
   ["left", "左"],
   ["right", "右"],
-  ["none", "なし"],
 ] as const;
 
 const LABEL_POSITION_NAMES = {
@@ -64,435 +81,440 @@ const NUMBER_FORMAT_OPTIONS = [
   ["¥#,##0", "¥1,234"],
 ] as const;
 
-type Axis = NonNullable<ChartData["valueAxis"]>;
-/** 欄から作る途中の軸。undefined はその項目を省く。 */
-type AxisDraft = { [K in keyof Axis]: Axis[K] | undefined };
+/** Applies an edit to the chart as it is when the edit applies, which can be newer than the one the fields show. */
+export type ApplyChart = (edit: (chart: ChartData) => ChartData) => void;
+/** A chart keeps no setting that its kind has not, such as the direction of bars beside lines. */
+const applySettled =
+  (apply: ApplyChart): ApplyChart =>
+  (edit) =>
+    apply((chart) => {
+      const next = edit(chart);
+      if (next.direction && next.series.some((series) => series.kind)) delete next.direction;
+      return changeChartKind(next, next.kind);
+    });
 
-/** 空でない項目だけの軸。すべて空なら省く。 */
-function withAxis(chart: ChartData, key: "categoryAxis" | "valueAxis" | "secondaryValueAxis", axis: AxisDraft): ChartData {
+const isCircular = ({ kind }: ChartData) => kind === "pie" || kind === "doughnut";
+const hasXValues = ({ kind }: ChartData) => kind === "scatter" || kind === "bubble";
+/** The chart without a setting, or with the value of one that differs from what holds without it. */
+function withSetting<K extends keyof ChartData>(chart: ChartData, key: K, value: ChartData[K] | undefined): ChartData {
   const { [key]: _, ...rest } = chart;
-  const entries = Object.entries(axis).filter(([, value]) => value !== undefined && value !== "");
-  return entries.length ? { ...rest, [key]: Object.fromEntries(entries) } : rest;
+  return (value === undefined ? rest : { ...rest, [key]: value }) as ChartData;
 }
 
-/** 軸の欄。fieldsのキーは prefix で分ける。scale は範囲・間隔・表示形式の欄を出すか。 */
-function axisFields(
-  fields: PropertyFields,
-  prefix: string,
-  heading: string,
-  axis: Axis | undefined,
-  scale: boolean,
-  title: boolean,
-  grid: boolean | undefined,
-) {
-  fields.details(heading, `${prefix}AxisDetails`);
-  // Every axis has the same fields. Their accessible names include the axis, so that a screen reader tells the axes
-  // apart. The section heading names the axis on the screen.
-  const name = (label: string) => `${heading}の${label}`;
-  const input = (key: string, label: string, value: string | number | boolean, type: string) =>
-    fields.input(`${prefix}${key}`, name(label), value, type, { caption: label, mayBeEmpty: type === "number" });
-  if (title) input("Title", "軸ラベル", axis?.title ?? "", "text");
-  input("Hidden", "軸を隠す", !!axis?.hidden, "checkbox");
-  if (grid !== undefined) input("Grid", "目盛り線", axis?.gridlines ?? grid, "checkbox");
-  if (scale) {
-    input("Min", "最小値", axis?.min ?? "", "number").step = "any";
-    input("Max", "最大値", axis?.max ?? "", "number").step = "any";
-    input("Unit", "目盛りの間隔", axis?.majorUnit ?? "", "number").step = "any";
-    fields.select(`${prefix}Format`, name("表示形式"), NUMBER_FORMAT_OPTIONS, axis?.numberFormat ?? "", { caption: "表示形式" });
-  }
-}
-
-/** The axis with what the person changed in its fields. */
-function axisValue(fields: PropertyFields, prefix: string, axis: Axis | undefined, grid: boolean | undefined): AxisDraft {
-  const next: AxisDraft = { ...axis };
-  const has = (key: string) => fields.dirty.has(`${prefix}${key}`);
-  const optional = (value: string) => (value.trim() === "" ? undefined : Number(value));
-  if (has("Title")) next.title = fields.value(`${prefix}Title`);
-  if (has("Hidden")) next.hidden = fields.checked(`${prefix}Hidden`) || undefined;
-  if (has("Grid")) next.gridlines = fields.checked(`${prefix}Grid`) === grid ? undefined : fields.checked(`${prefix}Grid`);
-  if (has("Min")) next.min = optional(fields.value(`${prefix}Min`));
-  if (has("Max")) next.max = optional(fields.value(`${prefix}Max`));
-  if (has("Unit")) next.majorUnit = optional(fields.value(`${prefix}Unit`));
-  if (has("Format")) next.numberFormat = fields.value(`${prefix}Format`) || undefined;
-  return next;
-}
-
-type DataLabels = NonNullable<ChartData["dataLabels"]>;
-/** The fields of the data labels, of the chart and of each series, by the end of their keys. */
-const LABEL_FIELDS = ["Value", "Category", "Percent", "BubbleSize", "SeriesName", "LegendKey", "Separator", "Position", "Format"] as const;
-
-/** The labels with what the person changed in their fields, or undefined when they show nothing. */
-function changedLabels(
-  fields: PropertyFields,
-  key: (name: (typeof LABEL_FIELDS)[number]) => string,
-  own: DataLabels | undefined,
-): DataLabels | undefined {
-  const changed = (name: (typeof LABEL_FIELDS)[number]) => fields.dirty.has(key(name));
-  const shows = (name: (typeof LABEL_FIELDS)[number], current: boolean | undefined) =>
-    changed(name) ? fields.checked(key(name)) : !!current;
-  const text = (name: (typeof LABEL_FIELDS)[number], current: string | undefined) =>
-    changed(name) ? fields.value(key(name)) : (current ?? "");
-  const value = shows("Value", own?.value),
-    category = shows("Category", own?.category),
-    percent = shows("Percent", own?.percent),
-    bubbleSize = shows("BubbleSize", own?.bubbleSize),
-    seriesName = shows("SeriesName", own?.seriesName),
-    legendKey = shows("LegendKey", own?.legendKey);
-  if (!value && !category && !percent && !bubbleSize && !seriesName && !legendKey) return undefined;
-  const separator = changed("Separator") ? fields.value(key("Separator")) : (own?.separator ?? ", ");
-  const position = text("Position", own?.position) as DataLabels["position"] | "";
-  const numberFormat = text("Format", own?.numberFormat);
-  return {
-    value,
-    category,
-    percent,
-    ...(seriesName ? { seriesName } : {}),
-    ...(legendKey ? { legendKey } : {}),
-    ...(bubbleSize ? { bubbleSize } : {}),
-    ...(separator !== ", " ? { separator } : {}),
-    ...(position ? { position } : {}),
-    ...(numberFormat ? { numberFormat } : {}),
-  };
-}
-
-/** The fields of a chart. A change passes the edit that it makes, for the chart as it is when the edit applies. */
-export function chartFields(
-  parent: HTMLElement,
-  el: ChartElement,
-  deck: Deck,
-  apply: (edit: (chart: ChartData) => ChartData) => void,
-): void {
-  const chart = el.data;
-  const fields = new PropertyFields(parent, "グラフ");
-  // 系列名は節の見出しで示し、欄では用途だけを表示する。正式な名前は読み上げとツールチップに保つ。
-  const caption = (key: string, text: string, wide = false) => {
-    const input = fields.fields.get(key);
-    if (!input) return;
-    const label = input.closest("label")!;
-    label.firstChild!.textContent = text;
-    label.title = input.getAttribute("aria-label") ?? text;
-    if (wide) label.classList.add("pg-field-wide");
-  };
-  fields.input("title", "グラフのタイトル", chart.title, "text");
-  fields.select("kind", "グラフの形式", CHART_KIND_OPTIONS, chart.kind);
-  const axis = AXIS_CHART_KINDS.has(chart.kind);
-  if (chart.kind === "bar" && chart.series.every((s) => !s.kind))
-    fields.select(
-      "direction",
-      "棒の向き",
-      [
-        ["vertical", "縦"],
-        ["horizontal", "横"],
-      ],
-      chart.direction ?? "vertical",
-    );
-  if (axis)
-    fields.select(
-      "grouping",
-      "重ね方",
-      [
-        ["clustered", "並べる"],
-        ["stacked", "積み上げ"],
-        ["percentStacked", "100%積み上げ"],
-      ],
-      chart.grouping ?? "clustered",
-    );
-  if (chart.kind === "doughnut") {
-    const hole = fields.input("holeSize", "穴の大きさ(%)", chart.holeSize ?? 50, "number");
-    hole.min = "10";
-    hole.max = "90";
-  }
+/** The kind of the chart, and what only charts of that kind have. */
+export function chartKindFields(parent: HTMLElement, chart: ChartData, apply: ApplyChart, editData: () => void): void {
+  const fields = new PropertyFields(parent);
+  fields.select("kind", "グラフの種類", CHART_KIND_OPTIONS, chart.kind, {
+    caption: "種類",
+    picture: chartKindPicture,
+    columns: CHART_KIND_COLUMNS,
+  });
+  const direction = chart.kind === "bar" && chart.series.every((series) => !series.kind);
+  const grouping = AXIS_CHART_KINDS.has(chart.kind);
+  if (direction || grouping)
+    fields.row(direction ? "向き・重ね" : "重ね", () => {
+      if (direction)
+        fields.select(
+          "direction",
+          "棒の向き",
+          [
+            ["vertical", "縦"],
+            ["horizontal", "横"],
+          ],
+          chart.direction ?? "vertical",
+        );
+      fields.select(
+        "grouping",
+        "重ね方",
+        [
+          ["clustered", "並べる"],
+          ["stacked", "積み上げ"],
+          ["percentStacked", "100% 積み上げ"],
+        ],
+        chart.grouping ?? "clustered",
+      );
+    });
+  if (chart.kind === "doughnut")
+    fields.number("holeSize", "穴の大きさ(%)", (chart.holeSize ?? 50) * 1000, {
+      unit: "percent",
+      min: 10,
+      max: 90,
+      whole: true,
+      caption: "穴の大きさ",
+    });
   if (chart.kind === "radar")
     fields.select(
       "radarStyle",
       "レーダーの形",
       [
-        ["marker", "マーカー付きの線"],
-        ["standard", "線"],
+        ["marker", "点と線"],
+        ["standard", "線だけ"],
         ["filled", "塗りつぶし"],
       ],
       chart.radarStyle ?? "marker",
+      { caption: "形" },
     );
-  if (chart.kind === "scatter") fields.input("scatterLines", "点を線でつなぐ", !!chart.scatterLines, "checkbox");
-  const circular = chart.kind === "pie" || chart.kind === "doughnut";
-  fields.select("legend", "凡例", LEGEND_OPTIONS, chart.legend ?? (circular ? "right" : "bottom"));
-  const styleBody = detailsBlock(fields.parent, "PowerPointのスタイル", "styleDetails");
-  fields.within(styleBody, () => {
-    const note = parent.ownerDocument.createElement("p");
-    note.className = "pg-field-help";
-    note.textContent = "番号は保存とPowerPointへの書き出しに使います。スタイル番号による外観はプレビューに反映されません。";
-    styleBody.append(note);
-    fields.input("styleEnabled", "スタイル番号を指定", !!chart.style, "checkbox", { wide: true });
-    const settings = parent.ownerDocument.createElement("div");
-    settings.className = "pg-details-body pg-details-group";
-    settings.hidden = !chart.style;
-    styleBody.append(settings);
-    fields.within(settings, () => {
-      const legacy = fields.input("styleLegacy", "スタイル番号 (1〜48)", chart.style?.legacy ?? 2, "number");
-      legacy.min = "1";
-      legacy.max = "48";
-      legacy.step = "1";
-      fields.input("styleModernEnabled", "拡張スタイルを使う", chart.style?.modern !== undefined, "checkbox", { wide: true });
-      if (chart.style?.modern !== undefined) {
-        const modern = fields.input("styleModern", "拡張番号 (101〜148)", chart.style.modern, "number");
-        modern.min = "101";
-        modern.max = "148";
-        modern.step = "1";
-      }
+  if (chart.kind === "scatter") fields.check("scatterLines", "点を線でつなぐ", !!chart.scatterLines);
+  if (chart.kind === "bubble") {
+    fields.number("bubbleScale", "バブルの倍率(%)", (chart.bubbleScale ?? 100) * 1000, {
+      unit: "percent",
+      min: 0,
+      max: 300,
+      whole: true,
+      caption: "倍率",
     });
-  });
-  const bubble = chart.kind === "bubble";
-  if (bubble) {
-    const note = parent.ownerDocument.createElement("p");
-    note.className = "pg-field-help";
-    note.textContent = "プレビューの大きさは目安です。倍率・立体表示・負の値の塗りの反転はプレビューに反映されません。";
-    fields.parent.append(note);
-    fields.within(detailsBlock(fields.parent, "バブルの設定", "bubbleDetails"), () => {
-      const scale = fields.input("bubbleScale", "バブルの倍率(%)", chart.bubbleScale ?? 100, "number");
-      scale.min = "0";
-      scale.max = "300";
-      scale.step = "1";
-      fields.select(
-        "bubbleSizeRepresents",
-        "大きさの対応量",
-        [
-          ["area", "面積"],
-          ["w", "直径"],
-        ],
-        chart.bubbleSizeRepresents ?? "area",
-      );
-      fields.input("showNegativeBubbles", "負の大きさのバブルを表示", !!chart.showNegativeBubbles, "checkbox", { wide: true });
-    });
+    fields.select(
+      "bubbleSizeRepresents",
+      "大きさの対応量",
+      [
+        ["area", "面積"],
+        ["w", "直径"],
+      ],
+      chart.bubbleSizeRepresents ?? "area",
+    );
+    fields.check("showNegativeBubbles", "負の大きさのバブルを表示", !!chart.showNegativeBubbles);
   }
-  fields.within(detailsBlock(fields.parent, "データラベル", "labelDetails"), () => {
-    const labels = chart.dataLabels;
-    fields.input("labelValue", "値を表示", !!labels?.value, "checkbox");
-    fields.input("labelCategory", chart.kind === "scatter" || bubble ? "X値を表示" : "項目名を表示", !!labels?.category, "checkbox");
-    if (bubble) fields.input("labelBubbleSize", "大きさを表示", !!labels?.bubbleSize, "checkbox");
-    fields.input("labelSeriesName", "系列名を表示", !!labels?.seriesName, "checkbox");
-    fields.input("labelLegendKey", "ラベルに凡例マーカーを表示", !!labels?.legendKey, "checkbox", { wide: true });
-    fields.input("labelSeparator", "ラベルの区切り", labels?.separator ?? ", ");
-    if (circular) fields.input("labelPercent", "割合を表示", !!labels?.percent, "checkbox");
-    if (labels) {
-      const positions = chart.series
-        .map((s) => chartLabelPositions(chart, chartSeriesKind(chart, s)))
-        .reduce((all, list) => all.filter((p) => list.includes(p)));
-      if (positions.length)
-        fields.select(
-          "labelPosition",
-          "ラベルの位置",
-          [["", "自動"], ...positions.map((p) => [p, LABEL_POSITION_NAMES[p]] as const)],
-          labels.position ?? "",
-        );
-      if (labels.value || labels.bubbleSize)
-        fields.select("labelFormat", "ラベルの表示形式", NUMBER_FORMAT_OPTIONS, labels.numberFormat ?? "");
-    }
-  });
-  const scatter = chart.kind === "scatter" || bubble,
-    radar = chart.kind === "radar";
-  for (const [i, series] of chart.series.entries()) {
-    const name = series.name || `系列${i + 1}`;
-    const seriesBody = detailsBlock(fields.parent, `${name}の設定`, `seriesDetails${i}`);
-    fields.within(seriesBody, () => {
-      if (bubble) {
-        fields.input(`bubble3D${i}`, `${name}を立体表示`, !!series.bubble3D, "checkbox");
-        fields.select(
-          `bubbleInvert${i}`,
-          `${name}の負の値の塗り`,
-          [
-            ["auto", "自動"],
-            ["true", "反転する"],
-            ["false", "反転しない"],
-          ],
-          series.bubbleInvertIfNegative === undefined ? "auto" : String(series.bubbleInvertIfNegative),
-        );
-      }
-      fields.color(`series${i}`, `${name}の色`, series.color, deck.theme);
-      if (axis) {
-        fields.select(`seriesKind${i}`, `${name}の種類`, SERIES_KIND_OPTIONS, series.kind ?? "");
-        fields.input(`secondary${i}`, `${name}を第2軸に表示`, !!series.secondaryAxis, "checkbox");
-      }
-      const labelBody = seriesBody;
-      fields.within(labelBody, () => {
-        const labels = chartSeriesLabels(chart, series);
-        fields.select(
-          `seriesLabels${i}`,
-          `${name}のラベル設定`,
-          [
-            ["inherit", "全体の設定"],
-            ["hidden", "非表示"],
-            ["custom", "系列ごとに指定"],
-          ],
-          series.dataLabels === undefined ? "inherit" : series.dataLabels === null ? "hidden" : "custom",
-        );
-        caption(`seriesLabels${i}`, "データラベル", true);
-        const custom = parent.ownerDocument.createElement("div");
-        custom.className = "pg-details-body pg-chart-label-fields";
-        custom.hidden = !series.dataLabels;
-        labelBody.append(custom);
-        fields.within(custom, () => {
-          fields.input(`seriesLabelValue${i}`, `${name}の値を表示`, labels?.value ?? true, "checkbox");
-          fields.input(`seriesLabelCategory${i}`, `${name}の項目名を表示`, !!labels?.category, "checkbox");
-          if (circular) fields.input(`seriesLabelPercent${i}`, `${name}の割合を表示`, !!labels?.percent, "checkbox");
-          if (bubble) fields.input(`seriesLabelBubbleSize${i}`, `${name}の大きさを表示`, !!labels?.bubbleSize, "checkbox");
-          fields.input(`seriesLabelSeriesName${i}`, `${name}の系列名を表示`, !!labels?.seriesName, "checkbox");
-          fields.input(`seriesLabelLegendKey${i}`, `${name}の凡例マーカーを表示`, !!labels?.legendKey, "checkbox");
-          fields.input(`seriesLabelSeparator${i}`, `${name}の区切り`, labels?.separator ?? ", ");
-          fields.select(
-            `seriesLabelPosition${i}`,
-            `${name}のラベル位置`,
-            [["", "自動"], ...chartLabelPositions(chart, chartSeriesKind(chart, series)).map((p) => [p, LABEL_POSITION_NAMES[p]] as const)],
-            labels?.position ?? "",
-          );
-          fields.select(`seriesLabelFormat${i}`, `${name}のラベル表示形式`, NUMBER_FORMAT_OPTIONS, labels?.numberFormat ?? "");
-          for (const [key, text] of [
-            ["seriesLabelValue", "値を表示"],
-            ["seriesLabelCategory", scatter ? "X値を表示" : "項目名を表示"],
-            ["seriesLabelPercent", "割合を表示"],
-            ["seriesLabelBubbleSize", "大きさを表示"],
-            ["seriesLabelSeriesName", "系列名を表示"],
-            ["seriesLabelLegendKey", "凡例マーカーを表示"],
-            ["seriesLabelSeparator", "区切り"],
-            ["seriesLabelPosition", "位置"],
-            ["seriesLabelFormat", "表示形式"],
-          ] as const)
-            caption(`${key}${i}`, text, key === "seriesLabelLegendKey");
-        });
-      });
-      for (const [key, text] of [
-        ["bubble3D", "立体表示"],
-        ["bubbleInvert", "負の値の塗り"],
-        ["series", "色"],
-        ["seriesKind", "種類"],
-        ["secondary", "第2軸に表示"],
-      ] as const)
-        caption(`${key}${i}`, text, key === "bubbleInvert" || key === "series");
-    });
-  }
-  // 折りたたみの欄は以降の欄も入れるので、最後に置く。
-  if (!circular) {
-    if (!radar) axisFields(fields, "category", scatter ? "Xの軸" : "分類の軸", chart.categoryAxis, scatter, true, false);
-    axisFields(fields, "value", "値の軸", chart.valueAxis, true, !radar, true);
-    if (chart.series.some((s) => s.secondaryAxis)) axisFields(fields, "second", "第2軸", chart.secondaryValueAxis, true, true, undefined);
-  }
-  fields.onChange((event) => apply(edit(event)));
-  /** The edit that the changed fields make. The settings that the person did not touch stay as the chart has them by then. */
-  const edit =
-    (event: Event) =>
-    (chart: ChartData): ChartData => {
-      let next: ChartData = { ...chart };
-      if (["styleEnabled", "styleLegacy", "styleModernEnabled", "styleModern"].some((key) => fields.dirty.has(key))) {
-        const { style: _, ...rest } = next;
-        if (fields.dirty.has("styleEnabled") ? !fields.checked("styleEnabled") : !chart.style) next = rest;
-        else {
-          const modern = fields.dirty.has("styleModernEnabled")
-            ? fields.checked("styleModernEnabled")
-              ? (chart.style?.modern ?? 102)
-              : undefined
-            : fields.dirty.has("styleModern")
-              ? Math.round(fields.number("styleModern"))
-              : chart.style?.modern;
-          const legacy = fields.dirty.has("styleLegacy") ? Math.round(fields.number("styleLegacy")) : (chart.style?.legacy ?? 2);
-          next = { ...rest, style: { legacy, ...(modern !== undefined ? { modern } : {}) } };
-        }
-      }
-      if (fields.dirty.has("title")) next.title = fields.value("title");
-      if (fields.dirty.has("legend")) {
-        const { legend: _, ...rest } = next;
-        const value = fields.value("legend") as NonNullable<ChartData["legend"]>;
-        next = value === (circular ? "right" : "bottom") ? rest : { ...rest, legend: value };
-      }
-      if (LABEL_FIELDS.some((name) => fields.dirty.has(`label${name}`))) {
-        const { dataLabels: _, ...rest } = next;
-        const labels = changedLabels(fields, (name) => `label${name}`, chart.dataLabels);
-        if (labels && !labels.value && !labels.bubbleSize) delete labels.numberFormat;
-        next = labels ? { ...rest, dataLabels: labels } : rest;
-      }
-      if (!circular) {
-        if (!radar) next = withAxis(next, "categoryAxis", axisValue(fields, "category", chart.categoryAxis, false));
-        next = withAxis(next, "valueAxis", axisValue(fields, "value", chart.valueAxis, true));
-        if (chart.series.some((s) => s.secondaryAxis))
-          next = withAxis(next, "secondaryValueAxis", axisValue(fields, "second", chart.secondaryValueAxis, undefined));
-      }
-      if (fields.dirty.has("kind")) return changeChartKind(next, selectedOption(fields, "kind", CHART_KIND_OPTIONS));
-      if (fields.dirty.has("direction")) {
-        const { direction: _, ...rest } = next;
-        next = fields.value("direction") === "horizontal" ? { ...rest, direction: "horizontal" } : rest;
-      }
-      if (fields.dirty.has("grouping")) {
-        const { grouping: _, ...rest } = next;
+  fields.button(EDIT_DATA, editData, "table");
+  fields.onChange(() =>
+    applySettled(apply)((chart) => {
+      const changed = (key: string) => fields.dirty.has(key);
+      if (changed("kind")) return changeChartKind(chart, selectedOption(fields, "kind", CHART_KIND_OPTIONS));
+      let next = { ...chart };
+      if (changed("direction"))
+        next = withSetting(next, "direction", fields.value("direction") === "horizontal" ? "horizontal" : undefined);
+      if (changed("grouping")) {
         const value = fields.value("grouping");
-        next = value === "stacked" || value === "percentStacked" ? { ...rest, grouping: value } : rest;
+        next = withSetting(next, "grouping", value === "stacked" || value === "percentStacked" ? value : undefined);
       }
-      if (fields.dirty.has("holeSize")) next.holeSize = Math.round(fields.number("holeSize"));
-      if (fields.dirty.has("radarStyle")) {
-        const { radarStyle: _, ...rest } = next;
+      if (changed("holeSize")) next.holeSize = fields.stored("holeSize") / 1000;
+      if (changed("radarStyle")) {
         const value = fields.value("radarStyle");
-        next = value === "standard" || value === "filled" ? { ...rest, radarStyle: value } : rest;
+        next = withSetting(next, "radarStyle", value === "standard" || value === "filled" ? value : undefined);
       }
-      if (fields.dirty.has("scatterLines")) {
-        const { scatterLines: _, ...rest } = next;
-        next = fields.checked("scatterLines") ? { ...rest, scatterLines: true } : rest;
+      if (changed("scatterLines")) next = withSetting(next, "scatterLines", fields.checked("scatterLines") || undefined);
+      if (changed("bubbleScale")) {
+        const value = fields.stored("bubbleScale") / 1000;
+        next = withSetting(next, "bubbleScale", value === 100 ? undefined : value);
       }
-      if (fields.dirty.has("bubbleScale")) {
-        const { bubbleScale: _, ...rest } = next,
-          value = Math.round(fields.number("bubbleScale"));
-        next = value === 100 ? rest : { ...rest, bubbleScale: value };
-      }
-      if (fields.dirty.has("bubbleSizeRepresents")) {
-        const { bubbleSizeRepresents: _, ...rest } = next;
-        next = fields.value("bubbleSizeRepresents") === "w" ? { ...rest, bubbleSizeRepresents: "w" } : rest;
-      }
-      if (fields.dirty.has("showNegativeBubbles")) {
-        const { showNegativeBubbles: _, ...rest } = next;
-        next = fields.checked("showNegativeBubbles") ? { ...rest, showNegativeBubbles: true } : rest;
-      }
-      next.series = chart.series.map((series, i) => {
-        let s = series;
-        if (fields.dirty.has(`bubble3D${i}`)) {
-          const { bubble3D: _, ...rest } = s;
-          s = fields.checked(`bubble3D${i}`) ? { ...rest, bubble3D: true } : rest;
-        }
-        if (fields.dirty.has(`bubbleInvert${i}`)) {
-          const { bubbleInvertIfNegative: _, ...rest } = s;
-          const value = fields.value(`bubbleInvert${i}`);
-          s = value === "auto" ? rest : { ...rest, bubbleInvertIfNegative: value === "true" };
-        }
-        const color = fields.changedColor(`series${i}`, event, s.color);
-        if (color) s = { ...s, color };
-        if (fields.dirty.has(`seriesKind${i}`)) {
-          const { kind: _, ...rest } = s;
-          const value = selectedOption(fields, `seriesKind${i}`, SERIES_KIND_OPTIONS);
-          s = value && value !== next.kind ? { ...rest, kind: value } : rest;
-        }
-        if (fields.dirty.has(`secondary${i}`)) {
-          const { secondaryAxis: _, ...rest } = s;
-          s = fields.checked(`secondary${i}`) ? { ...rest, secondaryAxis: true } : rest;
-        }
-        if (
-          ["seriesLabels", ...LABEL_FIELDS.map((name) => `seriesLabel${name}`)].some(
-            (key) => event.target === fields.fields.get(`${key}${i}`),
-          )
-        ) {
-          const { dataLabels: _, ...rest } = s;
-          const mode = fields.value(`seriesLabels${i}`);
-          const changedMode = event.target === fields.fields.get(`seriesLabels${i}`);
-          if (mode === "inherit" && changedMode) s = rest;
-          else if (mode === "hidden" && changedMode) s = { ...rest, dataLabels: null };
-          else {
-            const own = chartSeriesLabels(chart, series) ?? { value: true, category: false, percent: false };
-            s = { ...rest, dataLabels: changedLabels(fields, (name) => `seriesLabel${name}${i}`, own) ?? null };
-          }
-        }
-        return s;
-      });
-      // 棒以外の系列を混ぜた複合グラフは縦棒で表す。
-      if (next.direction && next.series.some((s) => s.kind)) delete next.direction;
-      return changeChartKind(next, next.kind);
-    };
+      if (changed("bubbleSizeRepresents"))
+        next = withSetting(next, "bubbleSizeRepresents", fields.value("bubbleSizeRepresents") === "w" ? "w" : undefined);
+      if (changed("showNegativeBubbles"))
+        next = withSetting(next, "showNegativeBubbles", fields.checked("showNegativeBubbles") || undefined);
+      return next;
+    }),
+  );
 }
 
-/** TSVのデータを、種類・向き・系列ごとの指定を保ったまま差し替える。 */
+type DataLabels = NonNullable<ChartData["dataLabels"]>;
+type LabelPosition = NonNullable<DataLabels["position"]>;
+type LabelContent = "value" | "category" | "percent" | "bubbleSize" | "seriesName" | "legendKey";
+
+/** What the labels of a chart of this kind can show. */
+const labelContents = (chart: ChartData): (readonly [LabelContent, string])[] => [
+  ["value", hasXValues(chart) ? "Y の値" : "値"],
+  ["category", hasXValues(chart) ? "X の値" : "項目名"],
+  ...(isCircular(chart) ? ([["percent", "割合"]] as const) : []),
+  ...(chart.kind === "bubble" ? ([["bubbleSize", "大きさ"]] as const) : []),
+  ["seriesName", "系列名"],
+  ["legendKey", "凡例の色の印"],
+];
+const labelNames = (chart: ChartData, labels: DataLabels | undefined): string =>
+  labelContents(chart)
+    .flatMap(([content, name]) => (labels?.[content] ? [name] : []))
+    .join("、") || "なし";
+
+/** The texts between the parts of a label, by what the field says of them. The person can type others. */
+const SEPARATORS = [
+  [", ", ","],
+  ["; ", ";"],
+  [" / ", "/"],
+  [" ", "空白"],
+] as const;
+const separatorName = (separator: string): string =>
+  SEPARATORS.find(([own]) => own === separator)?.[1] ?? separator.replaceAll("\n", "改行");
+const separatorOf = (typed: string): string => SEPARATORS.find(([, name]) => name === typed)?.[0] ?? typed.replaceAll("改行", "\n");
+
+/** The labels with what the person changed in their fields, or undefined when they show nothing. */
+function changedLabels(fields: PropertyFields, own: DataLabels | undefined): DataLabels | undefined {
+  const shows = (content: LabelContent) => (fields.dirty.has(content) ? fields.checked(content) : !!own?.[content]);
+  const text = (key: "position" | "numberFormat") => (fields.dirty.has(key) ? fields.value(key) : own?.[key]) || undefined;
+  const optional = Object.fromEntries((["bubbleSize", "seriesName", "legendKey"] as const).filter(shows).map((content) => [content, true]));
+  const labels: DataLabels = { value: shows("value"), category: shows("category"), percent: shows("percent"), ...optional };
+  if (!Object.values(labels).some(Boolean)) return undefined;
+  const separator = fields.dirty.has("separator") ? separatorOf(fields.value("separator")) : (own?.separator ?? CHART_LABEL_SEPARATOR);
+  const position = text("position") as LabelPosition | undefined;
+  const numberFormat = labels.value || labels.bubbleSize ? text("numberFormat") : undefined;
+  return {
+    ...labels,
+    ...(separator !== CHART_LABEL_SEPARATOR && { separator }),
+    ...(position && { position }),
+    ...(numberFormat && { numberFormat }),
+  };
+}
+
+interface LabelsSource {
+  /** Names the field and the popover: ラベル, with the name of the series before it. */
+  readonly label: string;
+  /** The labels that the fields are for: of the chart, of one series, or of each series when all have their own. */
+  readonly held: readonly (DataLabels | undefined)[];
+  readonly positions: readonly LabelPosition[];
+  /** Whether the series has the labels of the chart, for a series. */
+  readonly follows?: boolean;
+  /** Undefined gives a series the labels of the chart again. */
+  apply(edit: ((labels: DataLabels | undefined) => DataLabels | undefined) | undefined): void;
+}
+/** A field that says what the labels show, with a popover to choose it. The chart and each series have the same one. */
+function labelsField(fields: PropertyFields, chart: ChartData, { label, held, positions, follows, apply }: LabelsSource): void {
+  const [labels] = held;
+  const differs = (key: keyof DataLabels) => held.some((other) => (other?.[key] || undefined) !== (labels?.[key] || undefined));
+  const contents = labelContents(chart);
+  const mixed = contents.some(([content]) => differs(content));
+  const draw = (host: HTMLElement) => {
+    if (follows !== undefined) {
+      const whose = new PropertyFields(host);
+      whose.check("follows", `${label}を${AS_CHART}にする`, follows, { caption: AS_CHART });
+      whose.onChange(() => apply(whose.checked("follows") ? undefined : (labels) => labels));
+    }
+    const own = new PropertyFields(host);
+    for (const [content, name] of contents)
+      own.check(content, `${label}に${name}を出す`, !!labels?.[content], { caption: name, mixed: differs(content) });
+    if (labels) {
+      if (positions.length)
+        own.select(
+          "position",
+          `${label}の位置`,
+          [["", "自動"], ...positions.map((position) => [position, LABEL_POSITION_NAMES[position]] as const)],
+          labels.position ?? "",
+          { caption: "位置", mixed: differs("position") },
+        );
+      if (labels.value || labels.bubbleSize)
+        own.select("numberFormat", `${label}の表示形式`, NUMBER_FORMAT_OPTIONS, labels.numberFormat ?? "", {
+          caption: "表示形式",
+          unlisted: labels.numberFormat ?? "",
+          mixed: differs("numberFormat"),
+        });
+      if (contents.filter(([content]) => labels[content]).length > 1)
+        own.input("separator", `${label}の区切り`, separatorName(labels.separator ?? CHART_LABEL_SEPARATOR), "text", {
+          caption: "区切り",
+          list: SEPARATORS.map(([, name]) => name),
+        });
+    }
+    own.onChange(() => apply((labels) => changedLabels(own, labels)));
+  };
+  fields.popover("labels", label, follows ? AS_CHART : labelNames(chart, labels), draw, { caption: "ラベル", mixed });
+}
+
+/** The positions in the order of the list. The middle comes last for points, though it is the first for bubbles. */
+const listedPositions = (positions: readonly LabelPosition[]): readonly LabelPosition[] =>
+  positions.includes("right") ? [...positions.filter((position) => position !== "center"), "center"] : positions;
+/** The series of a chart, each with the labels that edit makes of those that it has for itself. */
+const editSeriesLabels = (chart: ChartData, edit: (labels: DataLabels | undefined) => DataLabels | undefined): ChartData => ({
+  ...chart,
+  series: chart.series.map((series) => ({ ...series, dataLabels: edit(series.dataLabels ?? undefined) ?? null })),
+});
+
+/** The title, the legend and the labels. */
+export function chartElementFields(parent: HTMLElement, chart: ChartData, apply: ApplyChart): void {
+  const fields = new PropertyFields(parent);
+  const legend = isCircular(chart) ? "right" : "bottom";
+  fields.input("title", "グラフの題", chart.title, "text", { caption: "題" });
+  fields.select("legend", "凡例", LEGEND_OPTIONS, chart.legend ?? legend);
+  // The labels of the chart show nowhere when each series has its own, as in the files of some programs.
+  const ownLabels = ({ series }: ChartData) => series.every(({ dataLabels }) => dataLabels !== undefined);
+  labelsField(fields, chart, {
+    label: "ラベル",
+    held: ownLabels(chart) ? chart.series.map((series) => chartSeriesLabels(chart, series)) : [chart.dataLabels],
+    positions: listedPositions(
+      chart.series
+        .map((series) => chartLabelPositions(chart, chartSeriesKind(chart, series)))
+        .reduce((all, list) => all.filter((position) => list.includes(position))),
+    ),
+    apply: (edit) =>
+      applySettled(apply)((chart) => {
+        if (!edit) return chart;
+        return ownLabels(chart) ? editSeriesLabels(chart, edit) : withSetting(chart, "dataLabels", edit(chart.dataLabels));
+      }),
+  });
+  if (!isCircular(chart)) fields.check("grid", "目盛り線", chart.valueAxis?.gridlines ?? true);
+  fields.onChange(() =>
+    applySettled(apply)((chart) => {
+      let next = { ...chart };
+      if (fields.dirty.has("title")) next.title = fields.value("title");
+      if (fields.dirty.has("legend")) {
+        const value = selectedOption(fields, "legend", LEGEND_OPTIONS);
+        next = withSetting(next, "legend", value === legend ? undefined : value);
+      }
+      if (fields.dirty.has("grid"))
+        next = withAxis(next, "valueAxis", { ...chart.valueAxis, gridlines: fields.checked("grid") ? undefined : false });
+      return next;
+    }),
+  );
+}
+
+/** The slices of a pie have colors of their own, and its one series has no other settings than the chart. */
+export const hasSeriesFields = (chart: ChartData): boolean => !isCircular(chart);
+export const seriesColors = (chart: ChartData, theme: Theme): string[] => chart.series.map(({ color }) => `#${resolveColor(color, theme)}`);
+
+/** The color of each series, and in a fold its kind and its labels. */
+export function chartSeriesFields(parent: HTMLElement, chart: ChartData, theme: Theme, apply: ApplyChart): void {
+  for (const [i, series] of chart.series.entries()) {
+    const name = series.name || `系列${i + 1}`;
+    const fields = new PropertyFields(parent);
+    const change = (edit: (series: ChartData["series"][number], chart: ChartData) => ChartData["series"][number]) =>
+      applySettled(apply)((chart) => {
+        const own = chart.series[i];
+        return own ? { ...chart, series: chart.series.map((series, index) => (index === i ? edit(own, chart) : series)) } : chart;
+      });
+    fields.details(name, `seriesDetails${i}`, () => fields.color("color", `${name}の色`, series.color, theme, { caption: "" }));
+    if (AXIS_CHART_KINDS.has(chart.kind)) {
+      fields.select("kind", `${name}の種類`, SERIES_KIND_OPTIONS, series.kind ?? "", { caption: "種類" });
+      fields.check("secondary", `${name}を第2軸で見る`, !!series.secondaryAxis, { caption: "第2軸で見る" });
+    }
+    if (chart.kind === "bubble") {
+      fields.check("bubble3D", `${name}を立体表示`, !!series.bubble3D, { caption: "立体表示" });
+      fields.select(
+        "bubbleInvert",
+        `${name}の負の値の塗り`,
+        [
+          ["auto", "自動"],
+          ["true", "反転する"],
+          ["false", "反転しない"],
+        ],
+        series.bubbleInvertIfNegative === undefined ? "auto" : String(series.bubbleInvertIfNegative),
+        { caption: "負の値の塗り" },
+      );
+    }
+    labelsField(fields, chart, {
+      label: `${name}のラベル`,
+      held: [chartSeriesLabels(chart, series)],
+      positions: listedPositions(chartLabelPositions(chart, chartSeriesKind(chart, series))),
+      follows: series.dataLabels === undefined,
+      apply: (edit) =>
+        change((own, chart) => {
+          if (edit) return { ...own, dataLabels: edit(chartSeriesLabels(chart, own)) ?? null };
+          const { dataLabels: _, ...rest } = own;
+          return rest;
+        }),
+    });
+    fields.onChange((event) =>
+      change((own) => {
+        let next = { ...own };
+        const without = (key: keyof typeof next) => {
+          const { [key]: _, ...rest } = next;
+          return rest as typeof next;
+        };
+        const color = fields.changedColor("color", event, own.color);
+        if (color) next.color = color;
+        if (fields.dirty.has("kind")) {
+          const value = selectedOption(fields, "kind", SERIES_KIND_OPTIONS);
+          next = value && value !== chart.kind ? { ...next, kind: value } : without("kind");
+        }
+        if (fields.dirty.has("secondary")) next = fields.checked("secondary") ? { ...next, secondaryAxis: true } : without("secondaryAxis");
+        if (fields.dirty.has("bubble3D")) next = fields.checked("bubble3D") ? { ...next, bubble3D: true } : without("bubble3D");
+        if (fields.dirty.has("bubbleInvert")) {
+          const value = fields.value("bubbleInvert");
+          next = value === "auto" ? without("bubbleInvertIfNegative") : { ...next, bubbleInvertIfNegative: value === "true" };
+        }
+        return next;
+      }),
+    );
+  }
+}
+
+export type AxisKey = "categoryAxis" | "valueAxis" | "secondaryValueAxis";
+type Axis = NonNullable<ChartData["valueAxis"]>;
+/** The settings that are left, where undefined drops one. */
+type AxisDraft = { [K in keyof Axis]: Axis[K] | undefined };
+
+/** The chart with an axis of the settings that have a value, or without the axis when none has. */
+function withAxis(chart: ChartData, key: AxisKey, axis: AxisDraft): ChartData {
+  const entries = Object.entries(axis).filter(([, value]) => value !== undefined && value !== "");
+  return withSetting(chart, key, entries.length ? Object.fromEntries(entries) : undefined);
+}
+
+interface ChartAxisView {
+  readonly key: AxisKey;
+  /** Where the axis is on the slide, so that lying bars have their categories on the vertical one. */
+  readonly name: string;
+  readonly title: boolean;
+  /** Whether it has numbers. */
+  readonly scale: boolean;
+  /** Whether it has lines across the chart when nobody decided it, or undefined for an axis that cannot have them. */
+  readonly gridlines?: boolean;
+}
+/** The axes that the chart has, the horizontal one first. A pie has none. */
+function chartAxes(chart: ChartData): ChartAxisView[] {
+  if (isCircular(chart)) return [];
+  const [across, up] = ["横の軸", "縦の軸"];
+  if (chart.kind === "radar") return [{ key: "valueAxis", name: up, title: false, scale: true, gridlines: true }];
+  const lying = chart.direction === "horizontal";
+  const categories = { key: "categoryAxis", name: lying ? up : across, title: true, scale: hasXValues(chart), gridlines: false } as const;
+  const values = { key: "valueAxis", name: lying ? across : up, title: true, scale: true, gridlines: true } as const;
+  return [
+    ...(lying ? [values, categories] : [categories, values]),
+    ...(chart.series.some((series) => series.secondaryAxis)
+      ? [{ key: "secondaryValueAxis", name: "第2軸", title: true, scale: true } as const]
+      : []),
+  ];
+}
+export const hasAxes = (chart: ChartData): boolean => chartAxes(chart).length > 0;
+
+/** What a closed section says of the axes: the range that a person gave the values, or that the axes follow them. */
+export function axisSummary({ valueAxis }: ChartData): string {
+  const { min, max } = valueAxis ?? {};
+  return min === undefined && max === undefined ? "自動" : `${min ?? "自動"}〜${max ?? "自動"}`;
+}
+
+/** The settings of one axis, with a switch between the axes above them. The switch passes the axis to show, and draws again. */
+export function chartAxisFields(
+  parent: HTMLElement,
+  chart: ChartData,
+  shown: AxisKey | undefined,
+  show: (key: AxisKey) => void,
+  apply: ApplyChart,
+): void {
+  const axes = chartAxes(chart);
+  const view = axes.find(({ key }) => key === shown) ?? axes.find(({ key }) => key === "valueAxis")!;
+  if (axes.length > 1) {
+    const tabs = new PropertyFields(parent);
+    tabs.segments<string>("axis", "軸", Object.fromEntries(axes.map(({ key, name }) => [key, name])), view.key, true);
+    tabs.onChange(() => show(tabs.value("axis") as AxisKey));
+  }
+  const { key, name, title, scale, gridlines } = view;
+  const axis = chart[key] as Axis | undefined;
+  const fields = new PropertyFields(parent);
+  if (title) fields.input("title", `${name}の題`, axis?.title ?? "", "text", { caption: "題" });
+  fields.check("visible", `${name}を出す`, !axis?.hidden, { caption: "軸を出す" });
+  if (gridlines !== undefined) fields.check("gridlines", `${name}の目盛り線`, axis?.gridlines ?? gridlines, { caption: "目盛り線" });
+  if (scale) {
+    fields.row("範囲", () => {
+      fields.number("min", `${name}の最小`, axis?.min, { empty: "自動", caption: "小" });
+      fields.number("max", `${name}の最大`, axis?.max, { empty: "自動", caption: "大" });
+    });
+    fields.number("majorUnit", `${name}の間隔`, axis?.majorUnit, { empty: "自動", caption: "間隔" });
+    fields.select("numberFormat", `${name}の表示形式`, NUMBER_FORMAT_OPTIONS, axis?.numberFormat ?? "", {
+      caption: "表示形式",
+      unlisted: axis?.numberFormat ?? "",
+    });
+  }
+  fields.onChange(() =>
+    applySettled(apply)((chart) => {
+      const next: AxisDraft = { ...chart[key] };
+      const changed = (field: string) => fields.dirty.has(field);
+      if (changed("title")) next.title = fields.value("title");
+      if (changed("visible")) next.hidden = fields.checked("visible") ? undefined : true;
+      if (changed("gridlines")) {
+        const on = fields.checked("gridlines");
+        next.gridlines = on === gridlines ? undefined : on;
+      }
+      for (const field of ["min", "max", "majorUnit"] as const) if (changed(field)) next[field] = fields.typed(field)?.stored;
+      if (changed("numberFormat")) next.numberFormat = fields.value("numberFormat") || undefined;
+      return withAxis(chart, key, next);
+    }),
+  );
+}
+
+/** The chart with other data, which keeps its kind, its direction and the settings of each series. */
 export function chartWithData(chart: ChartData, data: ChartData): ChartData {
   const { xValues: _, ...rest } = chart;
   return {

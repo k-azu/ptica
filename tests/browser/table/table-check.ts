@@ -5,7 +5,7 @@ import type { TableElement } from "@ptica/extension-office/model";
 import { strFromU8, unzipSync } from "fflate";
 import { deck } from "../../../packages/ooxml/examples/table-deck.ts";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
-import { clickEditorButton, clickTableAction, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, clickTableAction, openSection, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -177,14 +177,15 @@ test("table-check", async ({ context }) => {
   assert.equal((await state()).rows.map((r) => r.height).length, 4);
   await clickTableAction(page, "列を削除");
   assert.equal((await state()).columns.map((c) => c.width).length, 2);
-  await setEditorProperty(page, "列幅(cm)", "5");
-  await setEditorProperty(page, "行高(cm)", "2");
+  await setEditorProperty(page, "列の幅(cm)", "5");
+  await setEditorProperty(page, "行の高さ(cm)", "2");
   assert.equal((await state()).columns.map((c) => c.width)[0], 1800000);
   assert.equal((await state()).rows.map((r) => r.height)[0], 720000);
   await setEditorProperty(page, "セルの塗りの色", "#abcdef");
   assert.deepEqual((await state()).cells[0]!.fill, { kind: "solid", color: { kind: "rgb", value: "ABCDEF" } });
   await setEditorProperty(page, "文字の大きさ(pt)", "16");
-  await page.locator(".pg-properties").getByRole("radio", { name: "縦中央揃え", exact: true }).click();
+  await openSection(page, "paragraph");
+  await page.locator('.pg-properties [data-section="paragraph"]').getByRole("radio", { name: "上下の中央", exact: true }).click();
   table = await state();
   assert.equal(table.cells[0]!.text.anchor, "middle");
   assert.equal(table.cells[0]!.text.paragraphs[0]!.inlines[0]!.style.size, 1600);

@@ -13,7 +13,15 @@ import {
   type ShapeElement,
   type TableElement,
 } from "@ptica/extension-office/model";
-import { openMasterEditor, panelField, revealProperty, setColorOpacity } from "../../playwright/editor-controls.ts";
+import {
+  chooseFillKind,
+  openColor,
+  openMasterEditor,
+  panelField,
+  revealProperty,
+  setColorOpacity,
+  settled,
+} from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1300, height: 900 } });
@@ -43,24 +51,23 @@ test("color-check", async ({ context }) => {
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
   const select = async (id: string) => page.evaluate((id) => window.playground.canvas.select(id ? [id] : []), id);
   const state = () => page.evaluate(() => window.playground.canvas.editor.deck);
-  const nextFrames = () =>
-    page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const picker = page.locator(".pg-color-picker");
+  const swatch = (name: string) => picker.last().getByRole("radio", { name, exact: true });
   /** 罫線色 sets the line to draw, as PowerPoint's pen does. A border button draws it. */
   const drawBorder = async (label: string) => {
     await (await revealProperty(page.locator(`.pg-inspector [aria-label="罫線の位置"] [aria-label="${label}"]`))).click();
-    await nextFrames();
+    await settled(page);
   };
   const choose = async (field: string, color: string, scope = page.locator(".pg-inspector").first()) => {
     await (await revealProperty(scope.getByLabel(field, { exact: true }))).click();
-    await page.getByRole("button", { name: color, exact: true }).click();
+    await swatch(color).click();
     // The picker stays open for another color until Escape.
     await page.keyboard.press("Escape");
-    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await settled(page);
   };
   await select("shape");
-  await choose("塗りの色", "テーマ色 アクセント 2");
-  // 線のない図形では、見出しの＋で線を追加してから色を選ぶ。
-  if (await page.getByLabel("線を追加", { exact: true }).count()) await (await panelField(page, "線を追加")).click();
+  await choose("塗りの色", "テーマの色 アクセント 2");
+  // A color chosen for a shape without a line gives it one.
   await choose("線の色", "最近使った色 アクセント 2");
   const shape = (await state()).slides[0]!.elements[0] as ShapeElement;
   assert.deepEqual(shape.fill, { kind: "solid", color: { kind: "theme", value: "accent2" } });
@@ -74,30 +81,29 @@ test("color-check", async ({ context }) => {
   });
   await page.locator('.pg-canvas [data-cell-id="table.r0c0"]').click();
   const cellFill = async () => ((await state()).slides[0]!.elements[2] as TableElement).cells[0]!.fill;
-  await (await panelField(page, "セルの塗りの色")).click();
-  await page.locator(".pg-color-none").click();
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  /** What the color field says beside its color. */
+  const shownColor = async (label: string) =>
+    (await panelField(page, label)).evaluate((node) => node.parentElement!.querySelector(".pg-color-name")!.textContent);
+  await openColor(page, "セルの塗りの色");
+  await swatch("なし").click();
+  await settled(page);
   assert.deepEqual(await cellFill(), { kind: "none" });
-  // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
-  assert.equal(await (await panelField(page, "セルの塗りの色")).locator("..").locator(".pg-color-code").innerText(), "塗りなし");
-  assert.ok(
-    await page.locator(".pg-color-picker").getByLabel("不透明度(%)", { exact: true }).isDisabled(),
-    "色なしの間は不透明度を変えられない",
-  );
+  assert.equal(await shownColor("セルの塗りの色"), "なし");
+  assert.ok(await picker.getByLabel("不透明度(%)", { exact: true }).isDisabled(), "there is no opacity without a color");
   await page.keyboard.press("Escape");
-  await choose("セルの塗りの色", "テーマ色 アクセント 3");
+  await choose("セルの塗りの色", "テーマの色 アクセント 3");
   await setColorOpacity(page, "セルの塗りの色", "25");
   assert.deepEqual(await cellFill(), { kind: "solid", color: { kind: "theme", value: "accent3", alpha: 25000 } });
   const leftBorder = async () => ((await state()).slides[0]!.elements[2] as TableElement).cells[0]!.borders.left;
   const tableBorder = await leftBorder();
   await setColorOpacity(page, "罫線の色", "50");
   assert.deepEqual(await leftBorder(), tableBorder, "changing the pen changes no border");
-  await drawBorder("左罫線");
+  await drawBorder("左");
   const cellBorder = await leftBorder();
   assert.ok(cellBorder.kind === "solid" && cellBorder.color.alpha === 50000);
-  // 色の違うセルをまとめて選んでも、不透明度だけを変えて色はセルごとに保つ。
+  // The opacity of cells with different colors changes on its own, and each keeps its color.
   await page.locator('.pg-canvas [data-cell-id="table.r0c1"]').click();
-  await choose("セルの塗りの色", "テーマ色 アクセント 5");
+  await choose("セルの塗りの色", "テーマの色 アクセント 5");
   const firstCell = (await page.locator('.pg-canvas [data-cell-id="table.r0c0"]').boundingBox())!;
   const secondCell = (await page.locator('.pg-canvas [data-cell-id="table.r0c1"]').boundingBox())!;
   await page.mouse.move(firstCell.x + 20, firstCell.y + 20);
@@ -113,7 +119,7 @@ test("color-check", async ({ context }) => {
       { kind: "solid", color: { kind: "theme", value: "accent5", alpha: 40000 } },
     ],
   );
-  // 色を選んでも、太さを変えても、変えていない項目はセルごとに保つ。
+  // A color keeps the opacity of each cell.
   await setColorOpacity(page, "セルの塗りの色", "60");
   await page.locator('.pg-canvas [data-cell-id="table.r0c1"]').click();
   await setColorOpacity(page, "セルの塗りの色", "30");
@@ -121,7 +127,7 @@ test("color-check", async ({ context }) => {
   await page.mouse.down();
   await page.mouse.move(secondCell.x + 20, secondCell.y + 20, { steps: 8 });
   await page.mouse.up();
-  await choose("セルの塗りの色", "テーマ色 アクセント 3");
+  await choose("セルの塗りの色", "テーマの色 アクセント 3");
   assert.deepEqual(
     ((await state()).slides[0]!.elements[2] as TableElement).cells.slice(0, 2).map((item) => item.fill),
     [
@@ -130,19 +136,19 @@ test("color-check", async ({ context }) => {
     ],
   );
   await setColorOpacity(page, "セルの塗りの色", "100");
-  await choose("罫線の色", "テーマ色 アクセント 4");
-  await drawBorder("左罫線");
+  await choose("罫線の色", "テーマの色 アクセント 4");
+  await drawBorder("左");
   const cell = ((await state()).slides[0]!.elements[2] as TableElement).cells[0]!;
   assert.deepEqual(cell.fill, { kind: "solid", color: { kind: "theme", value: "accent3" } });
   assert.ok(cell.borders.left.kind === "solid");
   assert.deepEqual(cell.borders.left.color, { kind: "theme", value: "accent4", alpha: 50000 }, "choosing a color keeps the pen's opacity");
   await select("");
-  await choose("背景の色", "テーマ色 淡色 2");
+  await choose("背景の色", "テーマの色 淡色 2");
   assert.deepEqual((await state()).slides[0]!.background, { kind: "solid", color: { kind: "theme", value: "lt2" } });
   await openMasterEditor(page);
-  // 原本編集の配色は、範囲の階層の「テーマ」で開く。
+  // The colors of the theme are in the settings of the whole document.
   await page.getByRole("dialog").locator('.pg-scope-bar button[data-scope="document"]').click();
-  await choose("アクセント 2", "テーマ色 アクセント 6", page.getByRole("dialog"));
+  await choose("アクセント 2", "テーマの色 アクセント 6", page.getByRole("dialog"));
   await page.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
   assert.equal((await state()).masters![0]!.theme!.colors.accent2, deck.theme.colors.accent6);
   assert.deepEqual(((await state()).slides[0]!.elements[0] as ShapeElement).fill, {
@@ -151,9 +157,10 @@ test("color-check", async ({ context }) => {
   });
   await select("shape");
   const before = await state();
-  await (await panelField(page, "塗りの色")).click();
-  await (await panelField(page, "その他の色")).fill("#123abc");
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await (await openColor(page, "塗りの色")).getByLabel("色コード", { exact: true }).fill("#123abc");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "色コード", "Enter keeps the focus");
+  await settled(page);
   assert.deepEqual(((await state()).slides[0]!.elements[0] as ShapeElement).fill, {
     kind: "solid",
     color: { kind: "rgb", value: "123ABC" },
@@ -163,16 +170,16 @@ test("color-check", async ({ context }) => {
   assert.deepEqual(await state(), before);
   await (await panelField(page, "塗りの色")).focus();
   await page.keyboard.press("ArrowDown");
-  await page.getByRole("button", { name: "最近使った色 #123ABC", exact: true }).waitFor();
+  await swatch("最近使った色 #123ABC").waitFor();
   await page.screenshot({ path: "out/color-picker.png" });
-  // つまみのドラッグ中はパネルを開いたままキャンバスへ反映し、閉じた後に1回のUndoで戻せる。
+  // The slide follows the drag of the opacity while the picker stays open, and one undo takes it back.
   const alphaOf = async () => {
     const fill = ((await state()).slides[0]!.elements[0] as ShapeElement).fill;
     assert.ok(fill.kind === "solid");
     return fill.color.alpha;
   };
   const alphaBefore = await alphaOf();
-  const slider = page.locator(".pg-color-picker").getByRole("slider", { name: "不透明度", exact: true });
+  const slider = picker.getByRole("slider", { name: "不透明度", exact: true });
   const box = (await slider.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.9, box.y + box.height / 2);
   await page.mouse.down();
@@ -183,7 +190,7 @@ test("color-check", async ({ context }) => {
   });
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 5 });
   await page.mouse.up();
-  assert.ok(await page.locator(".pg-color-picker").isVisible(), "不透明度の変更でパネルを閉じない");
+  assert.ok(await picker.isVisible(), "a change of the opacity does not close the picker");
   const alphaAfter = await alphaOf();
   assert.ok(alphaAfter !== undefined && alphaAfter > 40000 && alphaAfter < 60000);
   await page.screenshot({ path: "out/color-picker-alpha.png" });
@@ -193,7 +200,7 @@ test("color-check", async ({ context }) => {
   await page.evaluate(() => window.playground.canvas.redo());
   assert.equal(await alphaOf(), alphaAfter);
   await page.evaluate(() => window.playground.canvas.undo());
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await settled(page);
   assert.equal(await page.getByRole("dialog").count(), 0);
   assert.deepEqual(await state(), before);
   await page.evaluate(async () => {
@@ -203,9 +210,9 @@ test("color-check", async ({ context }) => {
   assert.deepEqual(await state(), before);
   await select("shape");
   await (await panelField(page, "塗りの色")).click();
-  await page.getByRole("button", { name: "最近使った色 #123ABC", exact: true }).waitFor();
+  await swatch("最近使った色 #123ABC").waitFor();
   await page.keyboard.press("Escape");
-  await choose("塗りの色", "テーマ色 アクセント 1・明るさ +40%");
+  await choose("塗りの色", "テーマの色 アクセント 1・明るさ +40%");
   const tone = ((await state()).slides[0]!.elements[0] as ShapeElement).fill;
   assert.deepEqual(tone, {
     kind: "solid",
@@ -221,9 +228,9 @@ test("color-check", async ({ context }) => {
   const beforeColor = await page.locator('.pg-canvas [data-element-id="shape"] svg > path').first().getAttribute("fill");
   await select("");
   await openMasterEditor(page);
-  // 原本編集の配色は、範囲の階層の「テーマ」で開く。
+  // The colors of the theme are in the settings of the whole document.
   await page.getByRole("dialog").locator('.pg-scope-bar button[data-scope="document"]').click();
-  await choose("アクセント 1", "テーマ色 アクセント 3", page.getByRole("dialog"));
+  await choose("アクセント 1", "テーマの色 アクセント 3", page.getByRole("dialog"));
   await page.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
   const afterColor = await page.locator('.pg-canvas [data-element-id="shape"] svg > path').first().getAttribute("fill");
   assert.notEqual(afterColor, beforeColor);
@@ -234,34 +241,39 @@ test("color-check", async ({ context }) => {
   });
   await select("shape");
   await (await panelField(page, "塗りの色")).click();
-  await page.getByRole("button", { name: "最近使った色 アクセント 1・明るさ +40%", exact: true }).waitFor();
-  const swatches = await page
-    .locator(".pg-color-swatches")
-    .first()
-    .locator("button")
-    .evaluateAll((nodes) =>
-      nodes.map((n) => {
-        const r = n.getBoundingClientRect();
-        return { left: r.left, right: r.right };
-      }),
-    );
-  for (let i = 1; i < 10; i++) assert.ok(swatches[i]!.left >= swatches[i - 1]!.right, "濃淡の色見本が重ならない");
+  await swatch("最近使った色 アクセント 1・明るさ +40%").waitFor();
+  const swatches = await picker
+    .locator(".pg-theme-samples [role=radio]")
+    .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).map(({ left, right }) => ({ left, right })));
+  for (let i = 1; i < 10; i++) assert.ok(swatches[i]!.left >= swatches[i - 1]!.right, "the shades do not overlap");
   await page.screenshot({ path: "out/color-picker.png" });
   await page.keyboard.press("Escape");
-  await (await panelField(page, "塗りの種類")).selectOption("gradient");
-  const stop = (name: string) => page.getByRole("slider", { name, exact: true });
+  await chooseFillKind(page, "塗りの色", "グラデーション");
+  const stop = (name: string) => picker.first().getByRole("slider", { name, exact: true });
+  /** Chooses a color for the selected stop. Its popover returns to that of the fill. */
+  const chooseStop = async (color: string) => {
+    await picker.first().getByLabel("分岐点の色", { exact: true }).click();
+    assert.equal(await picker.count(), 2);
+    await swatch(color).click();
+    await page.keyboard.press("Escape");
+    await settled(page);
+    assert.equal(await picker.count(), 1, "Escape closes only the inner popover");
+  };
   await page.locator(".pg-gradient-stop").nth(1).focus();
-  await choose("分岐点の色", "テーマ色 アクセント 2");
-  const angle = await panelField(page, "グラデーションの角度(度)");
+  await chooseStop("テーマの色 アクセント 2");
+  const angle = picker.getByLabel("グラデーションの角度(度)", { exact: true });
   await angle.fill("45");
   await angle.press("Tab");
   await page.locator(".pg-gradient-stop").first().focus();
-  await setColorOpacity(page, "分岐点の色", "50");
-  // 帯の中央を押すと、補間色の分岐点が足されて選ばれる。
+  const stopAlpha = picker.getByLabel("分岐点の不透明度(%)", { exact: true });
+  await stopAlpha.fill("50");
+  await stopAlpha.press("Enter");
+  await settled(page);
+  // A press in the middle of the bar adds a stop of the color there, and selects it.
   await page.locator(".pg-gradient-track").click();
-  const added = await panelField(page, "分岐点の位置(%)");
+  const added = picker.getByLabel("分岐点の位置(%)", { exact: true });
   assert.equal(await added.inputValue(), "50");
-  // つまみをドラッグしている間も図形は追従し、1回のUndoで戻せる。
+  // The shape follows the drag of a stop, and one undo takes it back.
   const track = (await page.locator(".pg-gradient-track").boundingBox())!;
   const handle = (await stop("選択中の分岐点").boundingBox())!;
   const positions = async () => {
@@ -277,30 +289,35 @@ test("color-check", async ({ context }) => {
     const shape = ui.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement;
     return shape.fill.kind === "gradient" && shape.fill.stops[1]!.position === 80000;
   });
-  assert.equal(await page.locator(".pg-gradient-stop").count(), 3, "ドラッグ中は書式パネルを作り直さない");
+  assert.equal(await page.locator(".pg-gradient-stop").count(), 3, "the picker does not draw itself again during the drag");
   await page.mouse.move(track.x + track.width * 0.3, handle.y, { steps: 5 });
   await page.mouse.up();
   assert.deepEqual(await positions(), [0, 30000, 100000]);
-  assert.equal(await stop("選択中の分岐点").getAttribute("aria-valuenow"), "30", "離した後も同じ分岐点を選んでいる");
+  assert.equal(await stop("選択中の分岐点").getAttribute("aria-valuenow"), "30", "the same stop stays selected");
   await page.evaluate(() => window.playground.canvas.undo());
   assert.deepEqual(await positions(), [0, 50000, 100000]);
   await page.evaluate(() => window.playground.canvas.redo());
   assert.deepEqual(await positions(), [0, 30000, 100000]);
-  // フォーカスは操作の後もつまみに残り、矢印キーを続けられる。図形は動かない。
+  // Escape during a drag puts the stop back, and leaves nothing to redo.
+  await settled(page);
+  const again = (await stop("選択中の分岐点").boundingBox())!;
+  await page.mouse.move(again.x + again.width / 2, again.y + again.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width * 0.6, handle.y, { steps: 5 });
+  await settled(page);
+  assert.notDeepEqual(await positions(), [0, 30000, 100000]);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await settled(page);
+  assert.deepEqual(await positions(), [0, 30000, 100000]);
+  assert.equal(await page.evaluate(() => window.playground.canvas.editor.canRedo), false);
+  assert.equal(await picker.count(), 1, "Escape ends the drag, not the picker");
+  // The focus stays on the stop, so the arrow keys go on. The shape does not move.
   await stop("選択中の分岐点").focus();
   await page.keyboard.press("ArrowRight");
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "選択中の分岐点");
   await page.keyboard.press("ArrowLeft");
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-valuenow") === "30");
-  // 角度のダイヤルは Shift で45度刻みになり、隣の数値欄に反映する。
-  const dial = await page.locator(".pg-gradient-dial").evaluate((node) => node.getBoundingClientRect().toJSON() as DOMRect);
-  await page.keyboard.down("Shift");
-  await page.mouse.move(dial.x + dial.width / 2, dial.y + dial.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(dial.x + dial.width, dial.y + dial.height, { steps: 3 });
-  await page.mouse.up();
-  await page.keyboard.up("Shift");
-  assert.equal(await (await panelField(page, "グラデーションの角度(度)")).inputValue(), "45");
   const gradient = ((await state()).slides[0]!.elements[0] as ShapeElement).fill;
   assert.ok(gradient.kind === "gradient");
   assert.equal(gradient.angle, 2700000);
@@ -312,12 +329,13 @@ test("color-check", async ({ context }) => {
   assert.deepEqual(gradient.stops[2]!.color, { kind: "theme", value: "accent2" });
   assert.equal(await page.locator('.pg-canvas [data-element-id="shape"] linearGradient stop').count(), 3);
   await page.screenshot({ path: "out/gradient-fill.png" });
+  await page.keyboard.press("Escape");
   await page.evaluate(async () => {
     const ui = window.playground;
     await ui.open(ui.save());
   });
   assert.deepEqual(((await state()).slides[0]!.elements[0] as ShapeElement).fill, gradient);
-  // 複数のグラデーションでは、分岐点のドラッグを同じ順番の分岐点へ適用し、色は要素ごとに保つ。
+  // With several gradients, the drag of a stop moves the stop of the same place in each, and each keeps its colors.
   const multi = createEmptyDeck();
   const stopsOf = (middle: number, value: string) => ({
     kind: "gradient" as const,
@@ -337,8 +355,8 @@ test("color-check", async ({ context }) => {
   );
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), multi);
   await page.evaluate(() => window.playground.canvas.select(["left", "right"]));
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  await revealProperty(page.locator(".pg-gradient-stop").nth(1));
+  await settled(page);
+  await openColor(page, "塗りの色");
   const multiTrack = (await page.locator(".pg-gradient-track").boundingBox())!;
   const multiHandle = (await page.locator(".pg-gradient-stop").nth(1).boundingBox())!;
   await page.mouse.move(multiHandle.x + multiHandle.width / 2, multiHandle.y + multiHandle.height / 2);
@@ -346,7 +364,7 @@ test("color-check", async ({ context }) => {
   await page.mouse.move(multiTrack.x + multiTrack.width * 0.6, multiHandle.y, { steps: 4 });
   await page.mouse.move(multiTrack.x + multiTrack.width * 0.8, multiHandle.y, { steps: 4 });
   await page.mouse.up();
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await settled(page);
   const middles = async () =>
     ((await state()).slides[0]!.elements as ShapeElement[]).map((shape) => {
       assert.ok(shape.fill.kind === "gradient");
@@ -362,5 +380,4 @@ test("color-check", async ({ context }) => {
     [30000, { kind: "rgb", value: "0000FF" }],
   ]);
   assert.deepEqual(errors, []);
-  console.log("色選択: テーマ参照・任意色・Undo・保存再読込・キーボード操作・線形グラデーションの編集が合格");
 });

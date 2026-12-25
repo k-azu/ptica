@@ -5,7 +5,7 @@ import type { renderSlidePng } from "@ptica/renderer/adapter";
 import { build } from "esbuild";
 import { PNG } from "pngjs";
 import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
-import { setEditorProperty } from "../../playwright/editor-controls.ts";
+import { openColor, settled } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1500, height: 1000 } });
@@ -89,9 +89,19 @@ test("gradient-tile-check", async ({ page }) => {
   await page.evaluate(() => window.playground.canvas.select(["paint"]));
   const state = () => page.evaluate(() => window.playground.canvas.editor.drawingDeck());
   const before = await state();
-  await setEditorProperty(page, "塗りの右からの距離(%)", "-50");
+  // The color popover has no field for the range of the gradient, and keeps it when another value changes.
+  const range = structuredClone(fill.tileRect);
+  assert.ok(range);
+  await openColor(page, "塗りの色");
+  const opacity = page.locator(".pg-color-picker").getByLabel("分岐点の不透明度(%)", { exact: true });
+  await opacity.fill("50");
+  await opacity.press("Enter");
+  await page.keyboard.press("Escape");
+  await settled(page);
   const changed = await state();
-  assert.equal(((changed.slides[0]!.elements[0] as ShapeElement).fill as typeof fill).tileRect!.right, -50000);
+  const after = (changed.slides[0]!.elements[0] as ShapeElement).fill as typeof fill;
+  assert.equal(after.stops[0]!.color.alpha, 50000);
+  assert.deepEqual(after.tileRect, range);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), before);
   const exported = await exportPptx(changed),

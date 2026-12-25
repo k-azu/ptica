@@ -1,10 +1,12 @@
 import { type FontCatalog, type FontCatalogEntry, OperationError, standardFontCatalog } from "@ptica/core/app-api";
 import { findCatalogFont, fontFamilyNames } from "@ptica/core/engine";
+/** A font that a field can offer. */
 export interface FontChoice {
   family: string;
+  /** The script that the catalog lists the font for. A font outside the catalog has none. */
+  script?: FontCatalogEntry["script"];
   /** 対応フォントの一覧にあるか。一覧に無い文書の現在値は false。 */
   supported: boolean;
-  group: string;
   /** この描画環境で読み込めるか。unavailable は未インストールとは限らない（名前の違いや許可の制限でも起こる）。 */
   status: "available" | "unavailable" | "unknown";
 }
@@ -19,16 +21,6 @@ const quoted = (text: string) =>
     .replace(/\\/gu, "\\\\")
     .replace(/"/gu, '\\"')
     .replace(/[\r\n\f]/gu, " ")}"`;
-
-function groupOf(entry: FontCatalogEntry | undefined): string {
-  if (!entry) return "一覧外";
-  const { bundled } = entry;
-  if (bundled.includes("office")) return "Office";
-  if (bundled.includes("windows") && bundled.includes("macos")) return "Windows / macOS";
-  if (bundled.includes("windows")) return "Windows";
-  if (bundled.includes("macos")) return "macOS";
-  return "追加フォント";
-}
 
 /** 選択欄ごとの候補。 */
 export interface FontChoiceOptions {
@@ -66,7 +58,7 @@ export async function getFontChoices(
   });
   return Promise.all(
     [...items].map(async ([family, { entry, names }]): Promise<FontChoice> => {
-      const base = { family, supported: !!entry, group: groupOf(entry) };
+      const base = { family, supported: !!entry, ...(entry && { script: entry.script }) };
       if (names.some((name) => loaded.has(name))) return { ...base, status: "available" };
       const key = names.join("\n");
       let probe = cache.get(key);

@@ -86,7 +86,7 @@ export { addSection, deleteSection, moveSection, removeSection, renameSection } 
 export type { PaintEdit, TableBorderTarget, TextFormat } from "./selection-format.ts";
 export { resizeGroup } from "./selection-transform.ts";
 export * from "./shape-adjustments.ts";
-export { type DescribedIssue, describeSlideIssues, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
+export { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";
 export type { SnapGuide } from "./snapping.ts";
 export { isSnapshot, sameJson } from "./snapshot.ts";
@@ -108,7 +108,7 @@ export {
 } from "./table.ts";
 export { clearTableCells, pasteTableTsv, tableToTsv } from "./table-clipboard.ts";
 export { createTemplateSet, insertTemplateLayout, validateTemplateSet } from "./template-set.ts";
-export * from "./templates.ts";
+export { applyTablePreset, insertTemplateSlide, type TablePreset } from "./templates.ts";
 export { extractText, formatText, normalizeDeck, replaceText, TextRangeError, type TextStylePatch, textLength } from "./text.ts";
 export { autoFitTextBox, fitTextBox, type TextExtent, type TextMeasurer } from "./text-fit.ts";
 export { changeListLevel, setParagraphStyle, setTextStyle, type TextLocation, type TextTarget } from "./text-format.ts";

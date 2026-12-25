@@ -35,7 +35,7 @@ it("exports PPTX and opens master editing with the fonts that setFonts gives, an
   expect(exportPptx.mock.lastCall![2]?.fonts).toEqual(fonts("Courier New"));
   expect(options.fonts).toEqual(fonts("Arial"));
 
-  [...root.querySelectorAll("button")].find((b) => b.textContent === "マスター編集")!.click();
+  [...root.querySelectorAll("button")].find((b) => b.textContent === "マスターを編集")!.click();
   const dialog = root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
   dialog.querySelector<HTMLButtonElement>('.pg-scope-bar button[data-scope="document"]')!.click();
   const font = dialog.querySelector<HTMLSelectElement>('[aria-label="本文 日本語フォント"]')!;

@@ -70,10 +70,11 @@ test("autofit-import-check", async ({ page }) => {
   assert.equal(changed.text!.paragraphs[0]!.lineSpacing.value, 150000);
   assert.equal(changed.text!.paragraphs[0]!.inlines[0]!.style.size, 2400);
   await page.evaluate((id) => window.playground.canvas.select([id]), shrink!.id);
-  await setEditorProperty(page, "行間の削減(%)", "10");
+  // The panel has no field for how much the lines come closer, and keeps it when another setting of the box changes.
+  await setEditorProperty(page, "横の余白(cm)", "0.2");
   const reconfigured = (await state()).slides[0]!.elements[1] as ShapeElement;
   assert.ok(reconfigured.text!.autofit.kind === "shrinkText");
-  assert.equal(reconfigured.text!.autofit.lineSpacingReduction, 10000);
+  assert.equal(reconfigured.text!.autofit.lineSpacingReduction, 20000);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), edited);
   await page.evaluate(async () => {

@@ -69,7 +69,7 @@ it("names every control that shows only an icon, and says the name in its toolti
     }
   }
   expect(seen.size).toBeGreaterThan(40);
-  for (const name of ["元に戻す", "太字", "左揃え", "セルの塗り", "分岐点を追加", "折りたたむ: はじめに", "拡大"])
+  for (const name of ["元に戻す", "太字", "左揃え", "セルの塗り", "左右に反転", "折りたたむ: はじめに", "拡大"])
     expect(seen).toContain(name);
 });
 
