@@ -27,7 +27,7 @@ import { MARKS } from "./marks.ts";
 const labels: HandleLabels = {
   handle: (handle) => `Drag ${formatHandle(handle)}`,
   adjustment: (index, vertex) => `${vertex ? "Point" : "Adjustment"} ${index + 1}`,
-  connectorAdjustment: "Drag to move the segment",
+  connectorAdjustment: (curved) => (curved ? "Drag to bend" : "Drag to move the segment"),
   connectorSegment: "Drag to add a detour",
   tableBorder: (axis, index) => ({ name: `Border after ${axis} ${index + 1}`, title: `Drag to resize ${axis} ${index + 1}` }),
   moveTable: "Drag the edge to move the table",

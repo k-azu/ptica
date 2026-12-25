@@ -4,6 +4,9 @@ import type { Connection, Frame, ShapeElement, SlideElement } from "./drawing-vi
 import { angleRadians } from "./geometry.ts";
 import { presetConnection, shapeGeometry } from "./preset-geometry.ts";
 
+/** The corners of the longest route that a curve can have: that of curvedConnector5, with its two ends. */
+export const MAX_CURVE_CORNERS = 6;
+
 export function connectorFramePoint(f: Frame, p: LinePoint): LinePoint {
   const r = angleRadians(f.rot);
   const x = (p.x - f.cx / 2) * (f.flipH ? -1 : 1),
@@ -21,7 +24,7 @@ export function connectorLocalPoints(shape: ShapeElement): LinePoint[] {
   const g = shapeGeometry(shape);
   return connectorPoints(g, shape.frame.cx, shape.frame.cy, shape.adjustments);
 }
-/** コネクタの直線部分の頂点。同じ親要素の座標で返す。曲線は含めない。 */
+/** The corners of the route of a connector, in the coordinates of its parent. A curve rounds them. */
 export function connectorPathPoints(shape: ShapeElement): LinePoint[] {
   return connectorLocalPoints(shape).map((p) => connectorFramePoint(shape.frame, p));
 }

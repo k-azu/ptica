@@ -425,7 +425,7 @@ it("子の辺だけでなく、グループ全体の中央への吸着も保つ"
   expect(preview.guides).toContainEqual({ axis: "x", position: 4500000 });
 });
 
-it.each([0, 1])("L字の辺%iのドラッグと初期化で両端を保ち、初期化をUndoできる", (segment) => {
+it.each([0, 1])("keeps the ends when a detour of segment %i goes back to the automatic route, and undoes that", (segment) => {
   const deck = createEmptyDeck();
   const original = createShape("c", "bentConnector2", { ...createFrame(1000000, 2000000, 4000000, 3000000), rot: 5400000, flipV: true });
   deck.slides.push(createSlide("s", [original]));
@@ -445,12 +445,15 @@ it.each([0, 1])("L字の辺%iのドラッグと初期化で両端を保ち、初
   expect(connectorPathPoints(changed)).toHaveLength(7);
   expect(lineEndpoints(changed)).toEqual(lineEndpoints(original));
   expect(editor.transact({ operations: resetConnectorRoute(changed) }).ok).toBe(true);
-  expect(editor.deck.slides[0]!.elements[0]).toEqual(original);
+  const reset = editor.deck.slides[0]!.elements[0] as ShapeElement;
+  expect(reset.routing).toBe("auto");
+  expect(connectorPathPoints(reset)).toHaveLength(3);
+  expect(lineEndpoints(reset)).toEqual(lineEndpoints(original));
   expect(editor.undo()?.ok).toBe(true);
   expect(editor.deck).toEqual(preview);
 });
 
-it("下辺から左辺に入る接続済みL字も、迂回を初期化すると元の向きへ戻る", () => {
+it("takes the way from the bottom to the left edge again when a connected elbow goes back to the automatic route", () => {
   const deck = createEmptyDeck();
   const c = createShape(
     "c",
@@ -475,5 +478,7 @@ it("下辺から左辺に入る接続済みL字も、迂回を初期化すると
   });
   expect(drag.commit({ x: 45, y: 0 })?.ok).toBe(true);
   expect(editor.transact({ operations: resetConnectorRoute(editor.deck.slides[0]!.elements[2] as ShapeElement) }).ok).toBe(true);
-  expect(editor.deck.slides[0]!.elements[2]).toEqual(c);
+  const reset = editor.deck.slides[0]!.elements[2] as ShapeElement;
+  expect(reset).toMatchObject({ routing: "auto", connections: c.connections });
+  expect(connectorPathPoints(reset)).toEqual(connectorPathPoints(c));
 });

@@ -95,8 +95,16 @@ export function autoConnectorRoute(
   end: LinePoint,
   from?: Port,
   to?: Port,
+  curved = false,
 ): { frame: Frame; connectorPath: ConnectorPath } {
   const points = routePoints(start, end, from, to);
+  // A curve with a free end is an S, whose bend a person can move. A quarter turn has none.
+  if (curved && points.length === 3 && !(from && to)) {
+    const [, corner] = points as [LinePoint, LinePoint, LinePoint];
+    const axis: Axis = (corner.y === start.y) === !to ? "x" : "y";
+    const middle = Math.round((start[axis] + end[axis]) / 2);
+    points.splice(1, 1, { ...start, [axis]: middle }, { ...end, [axis]: middle });
+  }
   const xs = points.map((p) => p.x),
     ys = points.map((p) => p.y);
   const x = Math.min(...xs),

@@ -2624,6 +2624,10 @@ body {
 .pg-control:has(input) > .pg-field-prefix {
   width: auto;
 }
+/* Two of them beside each other hold a number of four signs in the narrowest panel. */
+.pg-control:has(> .pg-field-prefix) {
+  gap: 4px;
+}
 .pg-number {
   font-variant-numeric: tabular-nums;
 }
@@ -2671,6 +2675,9 @@ body {
   place-items: center;
   width: 28px;
   pointer-events: none;
+}
+.pg-select-picture:empty {
+  display: none;
 }
 .pg-line-picture {
   width: 100%;
@@ -2919,6 +2926,25 @@ body {
   width: 48px;
   height: 18px;
 }
+/* The accents of a set of colors, which the field shows as one strip */
+.pg-set-picture {
+  --pg-width: 15px;
+  display: flex;
+  flex: none;
+  gap: 2px;
+  border-radius: var(--pg-radius-sample);
+}
+.pg-set-picture > i {
+  width: var(--pg-width);
+  height: 15px;
+  border-radius: inherit;
+  forced-color-adjust: none;
+}
+.pg-select-picture > .pg-set-picture {
+  --pg-width: 4px;
+  gap: 0;
+  border-radius: 0;
+}
 .pg-list-item[data-active] {
   background: var(--pg-hover);
 }
@@ -2973,6 +2999,12 @@ body {
   align-self: flex-start;
   background: none;
   outline-color: transparent;
+}
+/* A command below the choices, in line with their names */
+.ptica-editor .pg-list + .pg-fields > .pg-link {
+  justify-content: flex-start;
+  min-height: var(--pg-size-control);
+  padding: 0 var(--pg-space-8) 0 calc(14px + 2 * var(--pg-space-8));
 }
 .pg-choice-grid {
   display: grid;

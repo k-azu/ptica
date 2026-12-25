@@ -1,12 +1,25 @@
-import { connectorLocalPoints, createFrame, lineEndpoints, normalizeAngle, points, type ShapeElement } from "@ptica/core/engine";
+import {
+  connectorLocalPoints,
+  createFrame,
+  isCurvedConnector,
+  lineEndpoints,
+  normalizeAngle,
+  points,
+  type ShapeElement,
+} from "@ptica/core/engine";
 import { attrs } from "./xml.ts";
 
 export const CONNECTOR_NS = "urn:ptica:ooxml:connector:1";
 const CONNECTOR_EXT = "{E36E2B14-F92E-4F15-A38F-7D21BF4ECAB9}";
-const presets = ["bentConnector3", "bentConnector2", "bentConnector3", "bentConnector4", "bentConnector5"] as const;
+/** The preset for a route with each number of segments. A curve has the bends, adjustments and frame of the elbow. */
+const ELBOWS = ["bentConnector3", "bentConnector2", "bentConnector3", "bentConnector4", "bentConnector5"] as const;
+const CURVES = ["curvedConnector3", "curvedConnector2", "curvedConnector3", "curvedConnector4", "curvedConnector5"] as const;
 
-export function isElbowPreset(name: string | undefined): name is (typeof presets)[number] {
-  return presets.some((preset) => preset === name);
+export function isElbowPreset(name: string | undefined): name is (typeof ELBOWS)[number] {
+  return ELBOWS.some((preset) => preset === name);
+}
+export function isRoutePreset(name: string | undefined): name is (typeof ELBOWS | typeof CURVES)[number] {
+  return isElbowPreset(name) || CURVES.some((preset) => preset === name);
 }
 
 export function connectorExtension(attributes: Record<string, string | number | undefined>) {
@@ -107,7 +120,7 @@ export function nativeConnector(shape: ShapeElement) {
   if (!path || path.points.length > 6) return;
   // 標準プリセットは横方向に出発する。直線も伸ばした折れ線として保持し、縦始まりは90度回転する。
   const vertices = connectorLocalPoints(shape);
-  const geometry = presets[vertices.length - 2]!;
+  const geometry = (isCurvedConnector(shape) ? CURVES : ELBOWS)[vertices.length - 2]!;
   const vertical = path.axis === "y";
   const u = vertical ? "y" : "x",
     v = vertical ? "x" : "y";

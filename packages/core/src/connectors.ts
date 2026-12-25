@@ -1,13 +1,13 @@
 import { locateElement, OperationError } from "./apply.ts";
 import { autoConnectorRoute, outwardSide } from "./connector-auto.ts";
 import { connectorEndpointProps } from "./connector-edit.ts";
-import { connectionPoint, lineEndpoints } from "./connector-path.ts";
+import { connectionPoint, lineEndpoints, MAX_CURVE_CORNERS } from "./connector-path.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Connection, Connections, Deck, Frame, ShapeElement, SlideElement } from "./drawing-view.ts";
 import { isConnectionTarget } from "./element-traits.ts";
 import { createShape } from "./factory.ts";
-import { normalizeAngle, parentVectorToFrame, type Rect, visualBounds } from "./geometry.ts";
-import { isLineGeometry, shapeGeometry } from "./preset-geometry.ts";
+import { parentVectorToFrame, type Rect, visualBounds } from "./geometry.ts";
+import { isCurvedConnector, isLineGeometry, isRoutedConnector, shapeGeometry } from "./preset-geometry.ts";
 import { sameJson } from "./snapshot.ts";
 
 export interface LinePoint {
@@ -17,7 +17,7 @@ export interface LinePoint {
 export { connectionPoint, lineEndpoints } from "./connector-path.ts";
 
 function frameBetween(start: LinePoint, end: LinePoint, inverse = false, rotation = 0): Frame {
-  // 手動で選んだ折れ線の向きを、端点や接続先の移動でも保つ。
+  // The rotation holds the directions in which an elbow or a curve leaves and arrives, also after its ends move.
   if (rotation) {
     const local = parentVectorToFrame({ rot: rotation, flipH: false, flipV: false }, { x: end.x - start.x, y: end.y - start.y });
     const x = Math.round(local.x),
@@ -44,33 +44,57 @@ function frameBetween(start: LinePoint, end: LinePoint, inverse = false, rotatio
     flipV: start.y > end.y !== inverse,
   };
 }
-/** 現在の接続と端点を保ち、手動の迂回と調整値をプリセットの既定へ戻す。 */
-export function resetConnectorRoute(shape: ShapeElement, deck?: Deck): Operation[] {
-  if (!shapeGeometry(shape).startsWith("bentConnector")) return [];
+export type ConnectorKind = "straight" | "elbow" | "curved";
+/** What a person sees a line as, whatever preset or routing it has. */
+export function connectorKind(shape: ShapeElement): ConnectorKind {
+  if (isCurvedConnector(shape)) return "curved";
+  return isRoutedConnector(shape) ? "elbow" : "straight";
+}
+
+type LineProps = Extract<Operation, { type: "setElementProps" }>["props"];
+/** The properties of an elbow or a curve whose route the editor chooses, now and whenever the shapes at its ends move. */
+function automaticRoute(shape: ShapeElement, curved: boolean, deck?: Deck): LineProps {
   const { start, end } = lineEndpoints(shape);
-  // 頂点経路の解決は接続先を参照できるEditorで行う。枠外を回る線も実際の端点から引き直す。
-  if (shape.routing === "auto") {
-    if (deck || !shape.connections) {
-      const port = (ref?: Connection) => {
-        const element = ref && deck && locateElement(deck, ref.elementId)?.element;
-        return ref && element ? { element, side: ref.side } : undefined;
-      };
-      const route = autoConnectorRoute(start, end, port(shape.connections?.start), port(shape.connections?.end));
-      if (sameJson(route.frame, shape.frame) && sameJson(route.connectorPath, shape.connectorPath)) return [];
-      return [{ type: "setElementProps", elementId: shape.id, props: route }];
-    }
-    return [{ type: "setElementProps", elementId: shape.id, props: { frame: frameBetween(start, end), connectorPath: null } }];
+  const common = { geometry: curved ? "curvedConnector3" : "line", routing: "auto", adjustments: {} } as const;
+  // The editor finds the shapes at the ends, and the route around them, when it applies the change.
+  if (!deck && shape.connections) return { ...common, frame: frameBetween(start, end), connectorPath: null };
+  const port = (ref?: Connection) => {
+    const element = ref && deck && locateElement(deck, ref.elementId)?.element;
+    return element && { element, side: ref.side };
+  };
+  return { ...common, ...autoConnectorRoute(start, end, port(shape.connections?.start), port(shape.connections?.end), curved) };
+}
+/** Lets the editor choose the route of an elbow or a curve, in place of the bends that a person moved. */
+export function resetConnectorRoute(shape: ShapeElement, deck?: Deck): Operation[] {
+  if (!isRoutedConnector(shape)) return [];
+  const props = automaticRoute(shape, isCurvedConnector(shape), deck);
+  if (Object.entries(props).every(([key, value]) => sameJson(shape[key as keyof ShapeElement], value))) return [];
+  return [{ type: "setElementProps", elementId: shape.id, props }];
+}
+/**
+ * Makes a line straight, an elbow or a curve between the same ends. An elbow and a curve take over each other's bends,
+ * except that a curve has no route for an elbow with more segments than a preset. That one gets an automatic route.
+ */
+export function setConnectorKind(deck: Deck, shape: ShapeElement, kind: ConnectorKind): Operation[] {
+  const from = connectorKind(shape);
+  if (kind === from) return [];
+  const change = (props: LineProps): Operation[] => [{ type: "setElementProps", elementId: shape.id, props }];
+  if (kind === "straight") {
+    const { start, end } = lineEndpoints(shape);
+    return change({ geometry: "line", routing: null, connectorPath: null, adjustments: {}, frame: frameBetween(start, end) });
   }
-  const rotation =
-    shape.geometry === "line" && shape.connectorPath?.axis === "y" ? normalizeAngle(shape.frame.rot + 5400000) : shape.frame.rot;
-  if (!shape.connectorPath && !Object.keys(shape.adjustments).length) return [];
-  return [
-    {
-      type: "setElementProps",
-      elementId: shape.id,
-      props: { frame: frameBetween(start, end, false, rotation), connectorPath: null, adjustments: {} },
-    },
-  ];
+  const curved = kind === "curved";
+  const { connectorPath: path, frame, adjustments } = shape;
+  if (from === "straight" || shape.routing === "auto" || (curved && path && path.points.length > MAX_CURVE_CORNERS))
+    return change(automaticRoute(shape, curved, deck));
+  const bends = { frame, adjustments, ...(path && { connectorPath: path }) };
+  const preset = path ? "bentConnector3" : shapeGeometry(shape).replace("curved", "bent");
+  if (curved) return change({ ...bends, geometry: preset.replace("bent", "curved") as ShapeElement["geometry"], routing: null });
+  return change(
+    preset === "bentConnector3"
+      ? { ...bends, geometry: "line", routing: "elbow" }
+      : { ...bends, geometry: preset as ShapeElement["geometry"], routing: null },
+  );
 }
 
 function elbowRotation(from: Connection["side"], to: Connection["side"], start: LinePoint, end: LinePoint): number {
@@ -209,16 +233,11 @@ export function moveLineEnd(deck: Deck, id: string, end: "start" | "end", point:
       elementId: id,
       props: {
         ...(line.routing === "auto"
-          ? autoConnectorRoute(ends.start, ends.end, port(connections.start), port(connections.end))
+          ? autoConnectorRoute(ends.start, ends.end, port(connections.start), port(connections.end), isCurvedConnector(line))
           : line.connectorPath
             ? connectorEndpointProps(line, ends)
             : {
-                frame: frameBetween(
-                  ends.start,
-                  ends.end,
-                  line.geometry === "lineInv",
-                  shapeGeometry(line).startsWith("bentConnector") ? line.frame.rot : 0,
-                ),
+                frame: frameBetween(ends.start, ends.end, line.geometry === "lineInv", isRoutedConnector(line) ? line.frame.rot : 0),
               }),
         connections: Object.keys(connections).length ? connections : null,
       },
@@ -274,7 +293,7 @@ export function connectionOperations(before: Deck, deck: Deck, slideIds: readonl
       }
       if (el.routing === "auto") {
         const port = (ref?: Connection) => ref && { element: siblings.get(ref.elementId)!, side: ref.side };
-        const route = autoConnectorRoute(ends.start, ends.end, port(connections.start), port(connections.end));
+        const route = autoConnectorRoute(ends.start, ends.end, port(connections.start), port(connections.end), isCurvedConnector(el));
         const next = Object.keys(connections).length ? connections : undefined;
         if (!sameJson(route.frame, el.frame) || !sameJson(route.connectorPath, el.connectorPath) || !sameJson(next, el.connections))
           result.push({ type: "setElementProps", elementId: el.id, props: { ...route, connections: next ?? null } });
@@ -283,7 +302,7 @@ export function connectionOperations(before: Deck, deck: Deck, slideIds: readonl
       // 回転した枠は端点からの逆算で丸めが生じる。接続位置が既存の検証精度内なら
       // その枠を維持し、Redoや無関係な編集で繰り返し丸め直さない。
       const resolved =
-        shapeGeometry(el).startsWith("bentConnector") &&
+        isRoutedConnector(el) &&
         el.frame.rot !== 0 &&
         (["start", "end"] as const).every(
           (side) => Math.abs(ends[side].x - originalEnds[side].x) <= 1 && Math.abs(ends[side].y - originalEnds[side].y) <= 1,
@@ -303,7 +322,7 @@ export function connectionOperations(before: Deck, deck: Deck, slideIds: readonl
       }
       const frame = resolved
           ? el.frame
-          : frameBetween(ends.start, ends.end, el.geometry === "lineInv", shapeGeometry(el).startsWith("bentConnector") ? el.frame.rot : 0),
+          : frameBetween(ends.start, ends.end, el.geometry === "lineInv", isRoutedConnector(el) ? el.frame.rot : 0),
         next = Object.keys(connections).length ? connections : null;
       if (!sameJson(frame, el.frame) || !sameJson(connections, el.connections))
         result.push({ type: "setElementProps", elementId: el.id, props: { frame, connections: next } });

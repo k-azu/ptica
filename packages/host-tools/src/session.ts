@@ -351,6 +351,8 @@ function slideChanges(before: Slide, after: Slide): Operation[] | undefined {
         return;
       props[key] = next ?? null;
     }
+    // A new geometry or routing takes away the path of a connector, unless the operation names the path too.
+    if (el.type === "shape" && el.connectorPath && ("geometry" in props || "routing" in props)) props.connectorPath = el.connectorPath;
     if (Object.keys(props).length)
       operations.push({ type: "setElementProps", elementId: el.id, props: props as SettableElementProps, preserveLayout: true });
   }

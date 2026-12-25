@@ -75,6 +75,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
+  "connector-kind-check": { file: "tests/browser/drawing/connector-kind-check.ts", place: "A", servers: ["playground"] },
   "context-check": {
     file: "tests/browser/editor/context-check.ts",
     place: "A",
@@ -205,6 +206,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
+  "vertical-cell-check": { file: "tests/browser/table/vertical-cell-check.ts", place: "A", servers: ["playground"] },
   "table-measure-check": {
     file: "tests/browser/table/table-measure-check.ts",
     place: "A",
@@ -230,6 +232,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
+  "theme-sets-check": { file: "tests/browser/editor/theme-sets-check.ts", place: "A", servers: ["playground"] },
   "theme-check": { file: "tests/browser/editor/theme-check.ts", place: "A", servers: ["playground"] },
   "scroll-check": { file: "tests/browser/editor/scroll-check.ts", place: "A", servers: ["playground"] },
   "footer-check": { file: "tests/browser/editor/footer-check.ts", place: "A", servers: ["playground"] },

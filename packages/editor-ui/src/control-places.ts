@@ -46,7 +46,7 @@ function placeOf(root: HTMLElement, control: Element | null | undefined): string
 
 /**
  * Draws the controls of root again. The focus, the text cursor and the open popovers go to the controls that take the
- * places of those that had them. A popover whose control is gone closes.
+ * places of those that had them, or that come before one that is disabled now. A popover whose control is gone closes.
  */
 export function redrawControls(root: HTMLElement, draw: () => void): void {
   const doc = root.ownerDocument;
@@ -64,7 +64,12 @@ export function redrawControls(root: HTMLElement, draw: () => void): void {
     if (next) popover.follow(next);
     else popover.close();
   }
-  const next = focused === undefined ? undefined : places.get(focused);
+  let next = focused === undefined ? undefined : places.get(focused);
+  // A control that has nothing left to do, such as one that puts something back, leaves the focus to the one before it.
+  if (next?.matches(":disabled")) {
+    const controls = [...places.values()];
+    next = controls.slice(0, controls.indexOf(next)).findLast((control) => !control.matches(":disabled"));
+  }
   if (!next || next.contains(doc.activeElement)) return;
   next.focus({ preventScroll: true });
   if (next instanceof doc.defaultView!.HTMLInputElement && typeof cursor[0] === "number" && typeof cursor[1] === "number")

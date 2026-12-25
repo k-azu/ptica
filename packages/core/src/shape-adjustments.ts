@@ -1,11 +1,11 @@
 import { geometryGuideValues, presetDefinition } from "@ptica/drawingml/geometry";
 import { OperationError } from "./apply.ts";
-import { connectorBendAxis, connectorPathProps, moveConnectorBend } from "./connector-edit.ts";
+import { bentByHand, connectorBendAxis, connectorPathProps, moveConnectorBend } from "./connector-edit.ts";
 import { connectorLocalPoints } from "./connector-path.ts";
 import { customGeometryVertices, moveCustomGeometryVertex } from "./custom-geometry.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { ShapeElement } from "./drawing-view.ts";
-import { shapeAdjustmentValues, shapeGeometry } from "./preset-geometry.ts";
+import { isRoutedConnector, shapeAdjustmentValues, shapeGeometry } from "./preset-geometry.ts";
 
 export interface ShapeAdjustment {
   name: string;
@@ -78,7 +78,7 @@ export function setShapeAdjustments(shape: ShapeElement, values: Readonly<Record
       {
         type: "setElementProps",
         elementId: shape.id,
-        props: { ...connectorPathProps(shape, points), ...(shape.routing === "auto" && { routing: "elbow" }) },
+        props: { ...connectorPathProps(shape, points), ...bentByHand(shape) },
       },
     ];
   }
@@ -148,7 +148,7 @@ export function moveShapeAdjustment(shape: ShapeElement, index: number, point: {
   };
   const initial = shapeAdjustmentHandles(shape)[index]!;
   if (
-    shapeGeometry(shape).startsWith("bentConnector") &&
+    isRoutedConnector(shape) &&
     initial.controls.some((c) => (c.axis === "x" && shape.frame.cx === 0) || (c.axis === "y" && shape.frame.cy === 0))
   )
     return moveConnectorBend(shape, index, point);

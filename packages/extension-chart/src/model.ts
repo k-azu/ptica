@@ -14,15 +14,19 @@ export {
 } from "@ptica/drawingml/chart";
 
 export const CHART_ID = "ptica.chart";
+/** Version 2 adds pointColors, the colors of the slices of a pie or doughnut chart. */
+export const CHART_DATA_VERSION = 2;
 export type ChartElement = Omit<CustomElement, "data"> & { data: ChartData };
 
 export const chartModel: ExtensionOptions = {
   elements: [
     defineCustomElement({
       id: CHART_ID,
-      version: 1,
+      version: CHART_DATA_VERSION,
       frameConstraint: "axisAligned",
       schema: ChartData,
+      // Version 1 has the same shape without pointColors, which means the automatic colors that it had.
+      migrate: (data) => data as ChartData,
       validate: chartDataErrors,
       create: {
         description: "Native chart with editable series, axes, and labels in PowerPoint",
@@ -39,7 +43,7 @@ export function isChartElement(el: CustomElement | { type: "shape" | "table" | "
   return (
     el?.type === "custom" &&
     el.extension === CHART_ID &&
-    el.dataVersion === 1 &&
+    el.dataVersion === CHART_DATA_VERSION &&
     Value.Check(ChartData, el.data) &&
     chartDataErrors(el.data).length === 0
   );
@@ -50,7 +54,7 @@ export function createChart(id: string, frame: Frame, chart: ChartData): ChartEl
     id,
     type: "custom",
     extension: CHART_ID,
-    dataVersion: 1,
+    dataVersion: CHART_DATA_VERSION,
     references: { assets: {}, elements: {} },
     frameConstraint: "axisAligned",
     name: `グラフ ${id}`,

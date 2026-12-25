@@ -215,7 +215,7 @@ it("changes the ends, the dash, the width and the path of a line", { timeout: HE
   await choose("太さ", "3 pt");
   await choose("経路", "折れ線");
   expect(element("line")).toMatchObject({
-    routing: "elbow",
+    routing: "auto",
     line: { headEnd: { type: "oval" }, tailEnd: { type: "triangle" }, dash: "dash", width: 38100 },
   });
   expect([button(root, "太さ").textContent, button(root, "経路").textContent]).toEqual(["3 pt", "折れ線"]);

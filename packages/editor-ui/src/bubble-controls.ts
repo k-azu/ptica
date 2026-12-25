@@ -39,6 +39,7 @@ import type { GradientStopState } from "./gradient-fields.ts";
 import { type ControlKeys, type PropertyIconName, TEXT_ALIGN_ITEMS, TEXT_ANCHOR_ITEMS } from "./icon-controls.ts";
 import {
   dashPicture,
+  isConnector,
   LINE_DASHES,
   LINE_ENDS,
   LINE_SIDES,
@@ -49,8 +50,8 @@ import {
   lineSource,
   linesOf,
   lineWidthField,
-  ROUTINGS,
-  routingPicture,
+  routeChoices,
+  routeName,
   WIDTH_ITEMS,
 } from "./line-properties.ts";
 import { type ListItem, listBox } from "./list.ts";
@@ -160,7 +161,7 @@ const CONTENTS: Readonly<Record<BubbleKind, readonly (readonly ControlName[])[]>
   crop: [["cover", "contain"]],
   table: [["cellFill", "borders"], [...TEXT, "align"], ["rowsAndColumns"], ["brush"]],
   cells: [["cellFill", "borders"], [...TEXT, "align"], ["rowsAndColumns", "merge"], ["brush"]],
-  line: [["lineColor", "lineWidth", "lineDash"], ["lineStart", "lineEnd"], ["routing"], ["brush"]],
+  line: [["lineColor", "lineWidth", "lineDash"], ["lineStart", "lineEnd"], ["route"], ["brush"]],
   several: [["arrange", "group"], ["fill", "line"], [...TEXT], ["brush"]],
   group: [["ungroup", "arrange"]],
   extension: [["extension"], [...TEXT, "align", "bullets"], ["brush"]],
@@ -686,25 +687,10 @@ const CONTROLS = {
   },
   lineStart: (selection) => lineEndControl(selection, "line-start", "headEnd"),
   lineEnd: (selection) => lineEndControl(selection, "line-end", "tailEnd"),
-  routing({ elements, edit }) {
+  route({ deck, elements, edit }) {
     const [line] = elements;
-    // An imported connector of another geometry keeps its own path.
-    if (line?.type !== "shape" || line.geometry !== "line") return undefined;
-    const routing = line.routing ?? "straight";
-    return {
-      id: "routing",
-      label: "経路",
-      face: { text: ROUTINGS.find(([value]) => value === routing)![1] },
-      popover: (host) =>
-        optionList(
-          host,
-          "経路",
-          ROUTINGS,
-          routing,
-          (value) => edit(() => [{ type: "setElementProps", elementId: line.id, props: { routing: value as typeof routing } }], "線の変更"),
-          routingPicture,
-        ),
-    };
+    if (!isConnector(line)) return undefined;
+    return { id: "route", label: "経路", face: { text: routeName(line) }, popover: (host) => routeChoices(host, deck, line, edit) };
   },
   arrange({ item }) {
     const icons = {

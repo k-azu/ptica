@@ -97,6 +97,13 @@ export const ChartData = object({
       /** 負の値の塗りの反転。省略時はPowerPointの自動設定、falseは反転しない明示指定。 */
       bubbleInvertIfNegative: Type.Optional(Type.Boolean()),
       color: Color,
+      pointColors: Type.Optional(
+        Type.Array(Color, {
+          minItems: 1,
+          maxItems: 100,
+          description: "Colors of the slices of a pie or doughnut chart, one per category. Omit for the automatic theme colors.",
+        }),
+      ),
       /** 棒・折れ線・面のグラフで、この系列だけ別の種類で描く（複合グラフ）。省略時はグラフの種類。 */
       kind: Type.Optional(ChartSeriesKind),
       /** 第2の値の軸（横棒は上側、それ以外は右側）で描く。棒・折れ線・面の系列だけ。 */

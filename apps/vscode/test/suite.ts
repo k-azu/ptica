@@ -43,7 +43,17 @@ import { checkSavePoint } from "./save-point.ts";
 import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkSideBySide } from "./side-by-side.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
-import { chooseInMenu, editorFrame, enterFileDialogPath, keyboardOn, SLIDE, sleep, until, untilEqual } from "./wait.ts";
+import {
+  chooseInMenu,
+  clearVscodeMessages,
+  editorFrame,
+  enterFileDialogPath,
+  keyboardOn,
+  SLIDE,
+  sleep,
+  until,
+  untilEqual,
+} from "./wait.ts";
 
 async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promise<void> {
   const original = doc.getText();
@@ -353,6 +363,8 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
 
 /** Opens the editor of the masters, from the settings of the document in the right panel. */
 async function openMasterEditor(frame: Frame): Promise<void> {
+  // A message of VS Code lies over the lower part of the panel until it is closed.
+  await clearVscodeMessages();
   if ((await frame.locator(".pg-panel-toggle").getAttribute("aria-expanded")) === "false") await frame.locator(".pg-panel-toggle").click();
   await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
   await frame.locator('.pg-scope-bar [data-scope="document"]').click();

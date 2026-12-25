@@ -22,6 +22,7 @@ import {
 } from "./drawing-view.ts";
 import type { CreationSize } from "./extensions.ts";
 import { childrenBounds } from "./geometry.ts";
+import { isCurvedConnector, isRoutedConnector } from "./preset-geometry.ts";
 
 export { createFrame, degrees, EMU_PER_CM, EMU_PER_INCH, EMU_PER_POINT, EMU_PER_PX, inches, points } from "@ptica/drawingml";
 
@@ -171,9 +172,9 @@ export function createShape(
     text: null,
     ...overrides,
   };
-  if (shape.geometry === "line" && shape.routing === "auto" && !shape.connectorPath) {
+  if (isRoutedConnector(shape) && shape.routing === "auto" && !shape.connectorPath) {
     const { start, end } = lineEndpoints(shape);
-    Object.assign(shape, autoConnectorRoute(start, end));
+    Object.assign(shape, autoConnectorRoute(start, end, undefined, undefined, isCurvedConnector(shape)));
   }
   return shape;
 }

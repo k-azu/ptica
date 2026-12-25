@@ -1,6 +1,6 @@
 // 選択に対する書式の判断と変更。画面に依存しないので、どのUIからも同じ結果を得られる。
 // 文言は持たない。何を表示するかの判断と、変更をOperationへ変える処理だけを置く。
-import { getTextBody, locateElement, OperationError } from "./apply.ts";
+import { applyOperation, getTextBody, locateElement, OperationError } from "./apply.ts";
 import { applyColorEdit, type ColorEdit } from "./color.ts";
 import { moveBy } from "./commands.ts";
 import type { Operation, SettableElementProps } from "./drawing-operations.ts";
@@ -24,6 +24,7 @@ import type {
 import { supportsTransform } from "./element-traits.ts";
 import { contentFrame, normalizeAngle } from "./geometry.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
+import { scaleElement } from "./selection-transform.ts";
 import { sameJson } from "./snapshot.ts";
 import { resizeTable, type TableRange } from "./table.ts";
 import { inlineLength, paragraphLength, resolvePosition, styleAt, textLength } from "./text.ts";
@@ -47,8 +48,8 @@ interface SelectionFormat {
 interface FrameCapabilities {
   /** 始点と終点で指定する線か。 */
   line: boolean;
-  /** 幅と高さを変えられるか。グループは子の変形で決まる。 */
-  resize: boolean;
+  /** Whether the width and the height keep their ratio, as those of a group do with all that is in it. */
+  keepsRatio: boolean;
   /** 回転・反転できるか。表とグラフはPowerPointでもできない。 */
   rotate: boolean;
 }
@@ -93,7 +94,7 @@ export function selectionFormat(deck: Deck, ids: readonly string[]): SelectionFo
 export function frameCapabilities(el: SlideElement): FrameCapabilities {
   return {
     line: el.type === "shape" && isLineGeometry(el.geometry),
-    resize: el.type !== "group",
+    keepsRatio: el.type === "group",
     rotate: supportsTransform(el),
   };
 }
@@ -247,7 +248,8 @@ export function setTableBorders(
 
 /**
  * Changes the place, the size and the rotation of an element, and keeps what the patch leaves out. A table changes its
- * rows and columns. For a group these are the values of its contentFrame, and its children come along.
+ * rows and columns. For a group these are the values of its contentFrame, and its children come along. A group keeps its
+ * ratio, so its height follows from the width, or the width from a height alone.
  */
 export function setElementFrame(deck: Deck, id: string, patch: Partial<Frame>): Operation[] {
   const el = locateElement(deck, id)?.element;
@@ -256,6 +258,16 @@ export function setElementFrame(deck: Deck, id: string, patch: Partial<Frame>): 
   if (patch.rot !== undefined) frame.rot = normalizeAngle(patch.rot);
   if (el.type === "table") return resizeTable(deck, el.id, frame);
   if (el.type !== "group") return setProps([el], { frame });
+  const own = contentFrame(el);
+  const side = (["cx", "cy"] as const).find((side) => patch[side] !== undefined && own[side] > 0);
+  if (side) {
+    // The place of the frame stays, whatever its rotation.
+    const scaled = scaleElement(el, Math.max(1, patch[side]!) / own[side], own);
+    const { cx: _cx, cy: _cy, ...rest } = patch;
+    if (!Object.keys(rest).length) return scaled;
+    const next = scaled.reduce((current, operation) => applyOperation(current, operation).deck, deck);
+    return [...scaled, ...setElementFrame(next, id, rest)];
+  }
   const { rot, flipH, flipV } = frame,
     turned = { ...el.frame, rot, flipH, flipV };
   // What the group shows turns and flips around its own center, wherever the frame of the group is.

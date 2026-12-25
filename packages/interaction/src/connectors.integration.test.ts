@@ -8,7 +8,7 @@ import { createHandles, type DragLabels, DragSession, formatHandle, type HandleL
 const labels: HandleLabels = {
   handle: formatHandle,
   adjustment: (index) => `Adjustment ${index + 1}`,
-  connectorAdjustment: "Drag to move the segment",
+  connectorAdjustment: (curved) => (curved ? "Drag to bend" : "Drag to move the segment"),
   connectorSegment: "Drag to add a detour",
   tableBorder: (axis, index) => ({ name: `${axis} ${index + 1}`, title: `${axis} ${index + 1}` }),
   moveTable: "Move the table",

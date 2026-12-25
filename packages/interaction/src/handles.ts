@@ -3,9 +3,10 @@ import type { GroupElement, ImageElement, ShapeElement, TableCell, TableElement 
 import {
   connectorLocalPoints,
   contentFrame,
+  isCurvedConnector,
   isLineGeometry,
+  isRoutedConnector,
   type ResizeDirection,
-  shapeGeometry,
   supportsTransform,
 } from "@ptica/core/engine";
 import { type Corner, formatHandle, type HandleId } from "./handle-id.ts";
@@ -21,8 +22,8 @@ export interface HandleLabels {
   handle(handle: TransformHandle, several?: boolean): string;
   /** The name of the adjustment handle at index of a shape, also its tooltip. vertex is true for a point of a freeform. */
   adjustment(index: number, vertex: boolean): string;
-  /** The tooltip of an adjustment handle of a bent connector, which also reroutes the connector. */
-  readonly connectorAdjustment: string;
+  /** The tooltip of a handle that bends an elbow or a curve. That of an elbow also turns its route around. */
+  connectorAdjustment(curved: boolean): string;
   /** The name of the handle on an end segment of a bent connector, also its tooltip. */
   readonly connectorSegment: string;
   /** The name and the tooltip of the border after the row or column at index, which resizes it. */
@@ -385,9 +386,11 @@ export function createHandles(
       button.style.top = `calc(${height}px + ${units(AREA + 2)} - min(${units(AREA / 2)}, ${height / 3}px))`;
       mark.append(icon(doc, 16, "M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3", "2"));
     }
-    const bent = shapeGeometry(element).startsWith("bentConnector");
+    const curved = isCurvedConnector(element),
+      bent = isRoutedConnector(element) && !curved;
     const points = bent ? connectorLocalPoints(element) : [];
-    // An inner segment has an adjustment handle. The end segments get one too, which adds a detour.
+    // An inner segment has an adjustment handle. The end segments get one too, which adds a detour. A curve has the
+    // bends of its preset and no others.
     const segments = [...new Set(bent ? [0, points.length - 2] : [])].flatMap((index) => {
       const a = points[index]!,
         b = points[index + 1]!;
@@ -422,9 +425,9 @@ export function createHandles(
         round: true,
         mark: { background: MARKS.adjust, border: `${units(1)} solid ${MARKS.adjustEdge}` },
       });
-      if (bent) {
+      if (bent || curved) {
         button.dataset.connectorRoute = "";
-        button.title = labels.connectorAdjustment;
+        button.title = labels.connectorAdjustment(curved);
       }
     }
   }

@@ -1,6 +1,6 @@
 // The numbers that change the outline of a shape, which the yellow handles on the slide change too.
 import { createShape, type ShapeElement, type SlideElement, setShapeAdjustments, shapeAdjustmentHandles } from "@ptica/core/app-api";
-import { isLineGeometry, locateElement } from "@ptica/core/engine";
+import { isCurvedConnector, isLineGeometry, locateElement } from "@ptica/core/engine";
 import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
 import { measure, shownNumber, type UnitName } from "./units.ts";
@@ -13,7 +13,7 @@ const CALLOUT = /^(wedge.*|cloud|border|accent|accentBorder|)Callout\d?$|^callou
 
 function adjustmentName({ geometry, customGeometry }: ShapeElement, name: string): string | undefined {
   if (customGeometry) return undefined;
-  if (isLineGeometry(geometry)) return "折れる位置";
+  if (isLineGeometry(geometry)) return isCurvedConnector({ geometry }) ? "曲がる位置" : "折れる位置";
   if (geometry === "roundRect") return "角の丸み";
   if (ARROWS.test(geometry)) return name === "adj1" ? "軸の太さ" : "矢じりの長さ";
   if (STAR.test(geometry)) return "とがり具合";

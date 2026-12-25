@@ -1,4 +1,4 @@
-import type { Color } from "@ptica/core/app-api";
+import { type Color, sameJson } from "@ptica/core/app-api";
 import { AXIS_CHART_KINDS, ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
 import { CHART_LABEL_POSITION, isOneOf, LEGEND_POSITION, literals } from "../enums.ts";
 import { CHART_MODERN_NS, styleNumber } from "./chart-style.ts";
@@ -163,6 +163,38 @@ function readAxis(
   return Object.keys(axis).length ? axis : undefined;
 }
 
+/** The fill that gives a series or one of its points its color. A lined one shows the color of its line. */
+function colorSource(node: XmlNode, lined: boolean): XmlNode | undefined {
+  const spPr = c(node, "spPr");
+  const fill = drawing(spPr, "solidFill");
+  const line = drawing(drawing(spPr, "ln"), "solidFill");
+  return lined ? (line ?? drawing(c(c(node, "marker"), "spPr"), "solidFill") ?? fill) : (fill ?? line);
+}
+
+/** The colors of the slices of a pie or doughnut chart, or undefined when all are the automatic ones. */
+function readPointColors(
+  ser: XmlNode,
+  categories: readonly string[],
+  styles: { color(parent: XmlNode): Color },
+  varyColors: XmlNode | undefined,
+  seriesColor: Color,
+  warn: (code: ImportCode, message: string) => void,
+): Color[] | undefined {
+  const points = new Map(cs(ser, "dPt").map((point) => [integerOf(val(c(point, "idx"))), c(point, "spPr")]));
+  const varied = !varyColors || flag(varyColors);
+  const automatic = categories.map((_, i) => chartAutoColor(i));
+  let unsupported = false;
+  const colors = automatic.map((auto, i) => {
+    const spPr = points.get(i);
+    const fill = drawing(spPr, "solidFill");
+    if (fill) return styles.color(fill);
+    if (nodes(spPr).some((n) => n.namespace === NS.drawing && n.name !== "solidFill" && n.name.endsWith("Fill"))) unsupported = true;
+    return varied ? auto : seriesColor;
+  });
+  if (unsupported) warn("unsupported-chart-point", "Showing slices with a gradient, a pattern, a picture or no fill in a single color.");
+  return sameJson(colors, automatic) ? undefined : colors;
+}
+
 /**
  * グラフの部品（c:chartSpace）を、保存されたキャッシュの値から Core のグラフにする。埋め込みのワークブックは開かない。
  * 棒・折れ線・面の組み合わせは系列ごとの種類（複合グラフ）、別の値の軸を使う種類は第2軸にする。
@@ -263,16 +295,22 @@ export function readChart(
     const tx = c(ser, "tx");
     const name = label(points(tx)?.values[0] ?? textOf(c(tx, "v")) ?? "") || seriesName(index);
     const groupKind = KINDS[group.name]!.kind;
-    const spPr = c(ser, "spPr");
-    const fill = drawing(spPr, "solidFill");
-    const line = drawing(drawing(spPr, "ln"), "solidFill");
-    const markerFill = drawing(c(c(ser, "marker"), "spPr"), "solidFill");
     const lined = groupKind === "line" || groupKind === "scatter" || (groupKind === "radar" && val(c(group, "radarStyle")) !== "filled");
-    const source = lined ? (line ?? markerFill ?? fill) : (fill ?? line);
+    const source = colorSource(ser, lined);
     // 色の指定がなければ、PowerPointと同じく系列の番号（c:idx）の順にアクセント色を使い、一巡したら明度を変える。
     const idx = integerOf(val(c(ser, "idx")));
     const auto = chartAutoColor(idx !== undefined && idx >= 0 ? idx : index);
     const series: ChartData["series"][number] = { name, values: numbers, color: source ? styles.color(source) : auto };
+    if (kind === "pie" || kind === "doughnut") {
+      const colors = readPointColors(ser, result.categories, styles, c(base, "varyColors"), series.color, warn);
+      if (colors) series.pointColors = colors;
+    } else if (
+      cs(ser, "dPt").some((point) => {
+        const own = colorSource(point, lined);
+        return own && !sameJson(styles.color(own), series.color);
+      })
+    )
+      warn("unsupported-chart-point", "Showing points that have a color of their own in the color of their series.");
     if (kind === "bubble") {
       const sizes = points(c(ser, "bubbleSize"));
       series.bubbleSizes = Array.from({ length }, (_, i) => {
