@@ -8,8 +8,9 @@ import { Editor } from "./editor.ts";
 import { pasteElements } from "./element-clipboard.ts";
 import { createEmptyDeck, createFrame, createParagraph, createShape, createTextBody, createTextRun } from "./factory.ts";
 import { createMasterLayout, masterGraphics, masterPlaceholder, upsertSlideMaster } from "./masters.ts";
-import { addSlide } from "./object-commands.ts";
+import { addSlide, duplicateElements, reorderElements } from "./object-commands.ts";
 import { rebaseOver } from "./rebase-over.ts";
+import { deleteElements, stepElements } from "./sibling-commands.ts";
 import { snapMove } from "./snapping.ts";
 import { changeListLevel } from "./text-format.ts";
 
@@ -92,6 +93,25 @@ it("copies elements between a slide and a layout, and snaps to what is beside th
   expect(pasted.frame).toMatchObject({ x: 3000, y: 3000 });
   deck = apply(deck, [{ type: "insertElement", slideId: "l", parentId: null, index: 0, element: box("beside", 20000) }]);
   expect(snapMove(deck, ["beside"], -16980, 0, 50).dx).toBe(-17000);
+});
+
+it("duplicates, orders and deletes elements on a layout among those beside them", () => {
+  let deck = sample();
+  deck = apply(
+    deck,
+    ["one", "two"].map((id) => ({ type: "insertElement", slideId: "l", parentId: null, index: 9, element: box(id) }) as const),
+  );
+  const [title] = elementsOf(deck, "l");
+  const order = () => elementsOf(deck, "l").map(({ id }) => (id === title!.id ? "title" : id));
+  expect(order()).toEqual(["title", "one", "two"]);
+  deck = apply(deck, reorderElements(deck, ["two"], "back"));
+  deck = apply(deck, stepElements(deck, ["title", title!.id], "forward"));
+  expect(order()).toEqual(["two", "one", "title"]);
+  deck = apply(deck, duplicateElements(deck, ["one"]));
+  expect(elementsOf(deck, "l")).toHaveLength(4);
+  deck = apply(deck, deleteElements(deck, ["one", "two"]));
+  expect(elementsOf(deck, "l")).toHaveLength(2);
+  expect(elementsOf(deck, "a")).toHaveLength(1);
 });
 
 it("moves a bullet of a layout to the format that the master has for the level", () => {

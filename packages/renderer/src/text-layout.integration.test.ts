@@ -83,7 +83,11 @@ it("measures only the text that follows a layout, and all text when a master get
   measured(own(3000000));
   const one = measured(own(4000000));
   expect(one).toBeGreaterThan(0);
-  expect(measured(wider(2000000))).toBe(one);
+  // The box on the layout and the one that follows it.
+  expect(measured(wider(2000000))).toBe(2 * one);
+  expect(measured([{ type: "setElementProps", elementId: "source", props: { frame: { ...createFrame(5, 5, 2000000, 1000000) } } }])).toBe(
+    0,
+  );
   const theme = { ...editor.deck.theme, fonts: { ...editor.deck.theme.fonts, minor: { latin: "Courier New", eastAsian: "Courier New" } } };
   expect(measured(upsertSlideMaster(editor.deck, { ...editor.deck.masters![0]!, theme }))).toBe(3 * one);
 });
