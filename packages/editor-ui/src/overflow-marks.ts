@@ -22,6 +22,8 @@ const MENU_GAP = 12;
 const BESIDE_HANDLE = 26;
 /** The shortest edge that has room for the handles in its middle and at its end, and for the mark between them. */
 const ROOM = 88;
+/** From a shorter edge of a shape to the middle of the mark below it. On the edge it would hide most of a small shape. */
+const BELOW = 20;
 
 interface MarksHost {
   /** The root of the editor, which holds the menu. */
@@ -31,7 +33,7 @@ interface MarksHost {
   readonly edit: (run: (deck: Deck) => Operation[], label: string) => void;
 }
 
-/** Where the mark of a text stands on the lower edge of its frame. Undefined once the text is gone. scale is CSS px per EMU. */
+/** Where the mark of a text stands at the lower edge of its frame. Undefined once the text is gone. scale is CSS px per EMU. */
 function markPlace(deck: Deck, { elementId, cellId }: DescribedIssue, scale: number): { x: number; y: number } | undefined {
   if (!locateElement(deck, elementId)) return undefined;
   const { element } = locateElement(slideSpace(deck, [elementId]).deck, elementId)!;
@@ -39,8 +41,11 @@ function markPlace(deck: Deck, { elementId, cellId }: DescribedIssue, scale: num
   const frame: Frame = { ...element.frame, flipH: false, flipV: false };
   const cell = element.type === "table" ? element.cells.find(({ id }) => id === cellId) : undefined;
   const box = element.type === "table" && cell ? tableCellFrame(element, cell) : { x: 0, y: 0, cx: frame.cx, cy: frame.cy };
-  const aside = box.cx * scale >= ROOM ? BESIDE_HANDLE / scale : 0;
-  return framePointToParent(frame, { x: box.x + box.cx / 2 + aside, y: box.y + box.cy });
+  const room = box.cx * scale >= ROOM;
+  const aside = room ? BESIDE_HANDLE / scale : 0;
+  // Below a cell is the next one.
+  const below = room || cell ? 0 : BELOW / scale;
+  return framePointToParent(frame, { x: box.x + box.cx / 2 + aside, y: box.y + box.cy + below });
 }
 
 export class OverflowMarks {

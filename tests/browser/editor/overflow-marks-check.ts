@@ -54,6 +54,25 @@ test("overflow-marks-check", async ({ page }) => {
   await expect(page.locator(".pg-presentation .pg-overflow-mark")).toHaveCount(0);
 });
 
+test("overflow-marks: the mark of a shape too narrow for it hangs below, and leaves the shape to the pointer", async ({ page }) => {
+  await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), {
+    ...createEmptyDeck(),
+    slides: [createSlide("s", [createTextBox("small", createFrame(3000000, 2000000, 400000, 250000), text(LONG))])],
+  });
+  await expect(marks(page)).toHaveCount(1);
+  const mark = (await marks(page).boundingBox())!;
+  const frame = (await page.locator('.pg-canvas [data-element-id="small"]').first().boundingBox())!;
+  expect(mark.x + mark.width / 2).toBeCloseTo(frame.x + frame.width / 2, 0);
+  expect(mark.y - (frame.y + frame.height)).toBeCloseTo(9, 0);
+  const [x, y] = [frame.x + frame.width / 2, frame.y + frame.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 40, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(choices(page)).toHaveCount(0);
+  expect((await shape(page, "small")).frame.x).toBeGreaterThan(3000000);
+});
+
 test("overflow-marks: the menu sets how the text fits, as one step to undo", async ({ page }) => {
   const before = await shape(page, "long");
   await marks(page).first().click();
