@@ -1,11 +1,12 @@
 import { imageMatchesAsset, readImageFile } from "@ptica/canvas";
 import { type Deck, type Operation, OperationError, type SlideMaster } from "@ptica/core/app-api";
 import { importMasters } from "@ptica/core/engine";
-import { loadDocument } from "@ptica/document";
+import type { RenderSdk } from "@ptica/sdk/render";
 import type { DocumentData } from "./document-data.ts";
 import { FILE_ADVICE, type ShowFailure } from "./failure.ts";
 
 interface Options {
+  sdk: RenderSdk;
   deck(): Deck;
   load?: (() => Promise<DocumentData | undefined>) | undefined;
   preview(deck: Deck, master: SlideMaster, images: DocumentData["images"]): Element;
@@ -109,7 +110,7 @@ export function masterImportPanel(doc: Document, options: Options): HTMLElement 
     void run(async () => {
       clearSource();
       if (selected.size > 100 * 1024 * 1024) throw new OperationError("limit-exceeded", "The document file is larger than 100 MiB.");
-      show(loadDocument(new Uint8Array(await selected.arrayBuffer())));
+      show(options.sdk.loadDocument(new Uint8Array(await selected.arrayBuffer())));
     });
     file.value = "";
   };
