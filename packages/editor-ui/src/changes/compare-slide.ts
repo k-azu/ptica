@@ -195,14 +195,13 @@ export class CompareSlide {
     this.#viewport.addEventListener("lostpointercapture", this.#up);
     // Dragging pans the view, so images in the slide must not start a drag of their own.
     this.#viewport.addEventListener("dragstart", (event) => event.preventDefault());
-    this.#gesture = new CanvasZoom(
-      this.#viewport,
-      () => {
+    this.#gesture = new CanvasZoom(this.#viewport, {
+      begin: () => {
         this.#endPan();
         return true;
       },
-      (factor, point) => this.#zoomAt(this.#zoom * factor, point),
-    );
+      zoom: (factor, point) => this.#zoomAt(this.#zoom * factor, point),
+    });
     const Observer = doc.defaultView?.ResizeObserver;
     this.#resize = Observer
       ? new Observer(() => {

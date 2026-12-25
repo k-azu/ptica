@@ -646,14 +646,29 @@ export class SlideCanvas {
     this._canvasPan = new CanvasPan(this._surface);
     this._canvasZoom = new CanvasZoom(
       this._surface,
-      () => {
-        if (this._busy) return false;
-        this._contextMenu.close(false);
-        this._pointer.onPointerCancel();
-        return true;
+      {
+        begin: () => {
+          if (this._busy) return false;
+          this._contextMenu.close(false);
+          this._pointer.onPointerCancel();
+          return true;
+        },
+        zoom: (factor, point) => this._zoomAt(factor, point),
+        batch: (run) => this._batch(run),
       },
-      (factor, point) => this._zoomAt(factor, point),
-      (run) => this._batch(run),
+      {
+        owns: ({ target }) =>
+          this._model.mode.kind === "draw" || (target as Element).closest('[contenteditable="true"], .cx-plugin-layer') !== null,
+        drags: (event) => this._pointer.drags(event),
+        press: (event) => this._batch(() => this._pointer.onPointerDown(event)),
+        ...(options.contextMenu !== false && {
+          hold: (event) => {
+            if (this._pointer.grips(event)) return false;
+            this._batch(() => this._onContextMenu(event));
+            return true;
+          },
+        }),
+      },
     );
     this._canvasScroll = new CanvasScroll(
       this._surface,

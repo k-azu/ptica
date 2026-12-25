@@ -291,6 +291,25 @@ export class CanvasPointer {
     );
   }
 
+  /** Whether a press is only the start of a drag, as on a handle. The points of a freeform have a menu too. */
+  grips({ target }: PointerEvent): boolean {
+    const { kind } = this._h.model.mode;
+    if (kind === "place") return true;
+    if (kind === "select" && connectionStart(target)) return true;
+    return kind !== "vertices" && (target as Element).closest("[data-handle]") !== null;
+  }
+
+  /** Whether a drag from this press changes something. */
+  drags(e: PointerEvent): boolean {
+    if (this.grips(e)) return true;
+    const { mode, brush, elements } = this._h.model;
+    if (!this._h.editable()) return false;
+    if ((e.target as Element).closest("[data-handle]") || tableBandAt(e.target)) return true;
+    if (mode.kind === "vertices" || mode.kind === "crop" || brush) return false;
+    const id = this._h.hit(e.target);
+    return id !== undefined && elements.ids.includes(id);
+  }
+
   readonly onPointerDown = (e: PointerEvent): void => {
     this.#link = undefined;
     const { mode } = this._h.model;

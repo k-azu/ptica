@@ -1729,7 +1729,7 @@
     "export interface RenderSdk<View extends DrawingDeck = DrawingDeck> extends SlideSdk<View> { readonly customRenderers: CustomRendererRegistry; renderOptions(options?: RenderOptions): RenderOptions; renderSlide(deck: Deck, slideId: string, options?: RenderOptions): SlideView; exportPptx(deck: Deck, images?: Readonly<Record<string, Uint8Array>>, options?: ExportOptions & { drawStaticImages?: DrawStaticImages }): Promise< { data: Uint8Array; diagnostics: Diagnostic[] }> }"
   ],
   "@ptica/canvas#CanvasZoom": [
-    "constructor(surface: HTMLElement, begin: ()=> boolean, change: (factor: number, point: Point)=> void, batch?: <T>(run: ()=> T)=> T)",
+    "constructor(surface: HTMLElement, { begin, zoom, batch }: CanvasZoomHost, content?: FingerContent)",
     "dispose(): void"
   ],
   "@ptica/canvas#ContextMenu": [
