@@ -79,10 +79,10 @@ it("tells why the cells cannot be merged, split, spread or deleted", () => {
   expect(refused(canvas, "distribute-rows")).toBe(false);
   expect(refused(canvas, "distribute-columns")).toBe("列が2つ以上ある表で使えます");
   expect(refused(canvas, "delete-row")).toBe(false);
-  expect(refused(canvas, "delete-column")).toBe("最後の1列は削除できません");
+  expect(refused(canvas, "delete-column")).toBe("すべての列は削除できません");
   item(canvas, "delete-row").run!();
   expect(table().rows).toHaveLength(1);
-  expect(refused(canvas, "delete-row")).toBe("最後の1行は削除できません");
+  expect(refused(canvas, "delete-row")).toBe("すべての行は削除できません");
 });
 
 it("makes the selected rows even, or all rows when one is selected", () => {
@@ -160,7 +160,7 @@ it("tells where the handles are, and whether the selection turns while it shows 
   canvas.select(["i"]);
   expect([rects().turns, !!rects().rotateHandle, rects().handles.length]).toEqual([true, true, 4]);
   canvas.startCropping("i");
-  expect([rects().turns, !!rects().rotateHandle, rects().handles.length]).toEqual([true, false, 5]);
+  expect([rects().turns, !!rects().rotateHandle, rects().handles.length]).toEqual([true, false, 4]);
   canvas.select(["t"]);
   expect([rects().turns, !!rects().rotateHandle]).toEqual([false, false]);
   canvas.select(["i", "t"]);

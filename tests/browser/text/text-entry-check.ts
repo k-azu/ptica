@@ -1,11 +1,24 @@
 import assert from "node:assert/strict";
-import type { ShapeElement } from "@ptica/extension-office/model";
-import { clickEditorButton, insertWithTool, panelField } from "../../playwright/editor-controls.ts";
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTable,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  type ShapeElement,
+} from "@ptica/extension-office/model";
+import { expect } from "playwright/test";
+import { clickEditorButton, insertWithTool, panelField, settled } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
   viewport: { width: 1800, height: 1200 },
-  launchOptions: measurementFonts,
+  // Playwright hides the scroll bars, which a check below presses.
+  launchOptions: { ...measurementFonts, ignoreDefaultArgs: ["--hide-scrollbars"] },
 });
 
 test("空のテキストボックスの寸法・移動・書式・再入力", async ({ context }) => {
@@ -134,6 +147,135 @@ test("moves over and deletes a grapheme cluster as one character", async ({ cont
     await page.keyboard.press("Control+a");
     await page.keyboard.press("Backspace");
   }
+});
+
+test("starts the text of a text box, a shape and a cell with the same keys, and takes no letter for a tool or a zoom", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const deck = createEmptyDeck();
+  const text = createTextBody([createParagraph([createTextRun("前")])]);
+  deck.slides = [
+    createSlide("s", [
+      createTextBox("t", createFrame(400000, 400000, 3000000, 900000), structuredClone(text)),
+      createShape("round", "ellipse", createFrame(4000000, 400000, 3000000, 1500000), { text: structuredClone(text) }),
+      createTable("table", createFrame(400000, 3000000, 6000000, 1200000), 2, 2),
+    ]),
+  ];
+  await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+  const node = (id: string) => page.locator(`.pg-canvas .cx-slide [data-element-id="${id}"]`).first();
+  const cell = page.locator('.pg-canvas [data-cell-id="table.r1c1"]');
+  const edited = page.locator('.pg-canvas [contenteditable="true"]');
+  const zoom = await page.evaluate(() => window.playground.canvas.state.view.zoom);
+  for (const [target, before] of [
+    [node("t"), "前"],
+    [node("round"), "前"],
+    [cell, ""],
+  ] as const) {
+    let shown: string = before;
+    for (const typed of [" T", "1", "+", "r"]) {
+      // Pressed at its edge, a thing is selected and not its text.
+      const box = (await target.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + 4);
+      await page.keyboard.type(typed);
+      shown += typed;
+      await expect(edited).toHaveText(shown, { useInnerText: true });
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+    }
+    for (const key of ["Enter", "F2"]) {
+      const box = (await target.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + 4);
+      await page.keyboard.press(key);
+      await expect(edited).toBeFocused();
+      await expect(edited).toHaveText(shown, { useInnerText: true });
+      await page.keyboard.press("Escape");
+    }
+  }
+  assert.equal(await page.evaluate(() => window.playground.canvas.state.view.zoom), zoom);
+  await node("round").click();
+  await page.keyboard.press("Control+=");
+  assert.ok((await page.evaluate(() => window.playground.canvas.state.view.zoom)) > zoom);
+  await page.keyboard.press("Control+2");
+  const box = (await node("round").boundingBox())!;
+  const stage = (await page.locator(".pg-stage").boundingBox())!;
+  assert.ok(box.width > stage.width * 0.7 || box.height > stage.height * 0.7, "Ctrl+2 shows what is selected as large as it fits");
+});
+
+test("goes on with the text while the person zooms, scrolls, searches or uses the footer", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const deck = createEmptyDeck();
+  const text = (...lines: string[]) => createTextBody(lines.map((line) => createParagraph([createTextRun(line)])));
+  deck.slides = [
+    createSlide("s", [
+      createTextBox("t", createFrame(400000, 400000, 6000000, 2000000), text("一行目", "二行目")),
+      createTextBox("far", createFrame(9000000, 5500000, 2500000, 900000), text("右下の枠")),
+    ]),
+    createSlide("next"),
+  ];
+  await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+  const edited = page.locator('.pg-canvas [contenteditable="true"]');
+  const zoom = () => page.evaluate(() => window.playground.canvas.state.view.zoom);
+  const footer = page.locator(".pg-footer");
+  let typed = "";
+  /** The person types on where they were, without a press in the text. */
+  const typesOn = async (what: string) => {
+    await expect(edited, `${what}: the text has the focus`).toBeFocused();
+    await page.keyboard.type("x");
+    typed += "x";
+    await expect(edited, what).toContainText(`右下${typed}の枠`);
+  };
+  await page.locator('.pg-canvas [data-element-id="far"]').dblclick();
+  await page.evaluate(() => window.playground.canvas.text.setSelection(2, 2));
+  await typesOn("a double click");
+
+  const before = await zoom();
+  await footer.getByRole("button", { name: "拡大", exact: true }).click();
+  assert.ok((await zoom()) > before);
+  await typesOn("the zoom button");
+  // The slide grew away from the corner, and the caret stays in view.
+  await expect(edited).toBeInViewport();
+  await footer.getByRole("combobox", { name: "表示倍率" }).selectOption({ label: "200%" });
+  assert.equal(await zoom(), 2);
+  await page.evaluate(() => window.playground.canvas.focus());
+  await typesOn("the zoom list");
+  await expect(edited).toBeInViewport();
+  const box = (await edited.boundingBox())!;
+  await page.mouse.move(box.x + 20, box.y + 10);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, 100);
+  await page.keyboard.up("Control");
+  await expect.poll(zoom).toBeLessThan(2);
+  await typesOn("Ctrl and the wheel");
+
+  const stage = page.locator(".pg-stage");
+  const surface = (await stage.boundingBox())!;
+  const scrolled = () => stage.evaluate((node) => node.scrollTop);
+  await page.evaluate(() => window.playground.canvas.view.setZoom(3));
+  const top = await scrolled();
+  assert.ok(top > 0);
+  const thumb = await stage.evaluate((node) => (node.scrollTop + node.clientHeight / 2) / node.scrollHeight);
+  await page.mouse.move(surface.x + surface.width - 6, surface.y + surface.height * thumb);
+  await page.mouse.down();
+  await page.mouse.move(surface.x + surface.width - 6, surface.y, { steps: 3 });
+  await page.mouse.up();
+  assert.notEqual(await scrolled(), top, "the scroll bar moves the view");
+  await typesOn("the scroll bar");
+  // Past the end of the slide, the wheel does not go on to the next one.
+  await page.mouse.move(surface.x + 20, surface.y + surface.height / 2);
+  for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 400);
+  await page.waitForTimeout(300);
+  await typesOn("the wheel");
+  await page.setViewportSize({ width: 1300, height: 900 });
+  await settled(page);
+  await typesOn("a smaller window");
+
+  await page.keyboard.press("Control+f");
+  await expect(page.getByRole("textbox", { name: "検索する文字" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await typesOn("the search box");
+  await page.keyboard.press("Escape");
+  await expect(edited).toHaveCount(0);
+  assert.deepEqual(await page.evaluate(() => window.playground.canvas.state.selection), ["far"]);
 });
 
 test("text-entry-check", async ({ context }) => {

@@ -7,6 +7,7 @@ export {
   frameTransform,
   HANDLE_UNIT,
   type HandleLabels,
+  type PointHandle,
   type TransformHandle,
 } from "./handles.ts";
 export { MARKS } from "./marks.ts";

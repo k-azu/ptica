@@ -6,6 +6,10 @@ import { xmlText } from "./xml-text.ts";
 /** One line of chart text: no control characters, and no lone surrogates, which UTF-8 cannot encode. */
 export const ChartLabel = Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$" });
 export const ChartValue = Type.Number({ minimum: -1e12, maximum: 1e12 });
+/** How many categories and series a chart can have. A sheet of two years of days, or one with a column for each month, fits. */
+export const CHART_LIMITS = { categories: 1000, series: 100 } as const;
+/** One value of each category. An empty cell of the data is null, and the chart draws nothing there. */
+const ChartValues = Type.Array(Type.Union([ChartValue, Type.Null()]), { minItems: 1, maxItems: CHART_LIMITS.categories });
 /** 系列ごとに選べる種類（複合グラフ）。 */
 const ChartSeriesKind = Type.Union([Type.Literal("bar"), Type.Literal("line"), Type.Literal("area")]);
 /** 表示形式。Officeの書式コードのうち、描画でも解釈できる形だけを許す。 */
@@ -69,6 +73,10 @@ export const ChartLegend = Type.Union([
   Type.Literal("none"),
 ]);
 
+/**
+ * A chart. It can have values and settings that its kind does not draw, such as the sizes of bubbles in a bar chart, which
+ * the person had with another kind and gets back with it. drawnChart tells what the kind draws.
+ */
 export const ChartData = object({
   kind: Type.Union([
     Type.Literal("bar"),
@@ -83,15 +91,15 @@ export const ChartData = object({
   title: ChartLabel,
   /** PowerPointのスタイル番号。番号による外観はプレビューに反映しない。省略と明示した既定値を区別する。 */
   style: Type.Optional(ChartStyle),
-  categories: Type.Array(ChartLabel, { minItems: 1, maxItems: 100 }),
+  categories: Type.Array(ChartLabel, { minItems: 1, maxItems: CHART_LIMITS.categories }),
   series: Type.Array(
     object({
       name: ChartLabel,
-      values: Type.Array(ChartValue, { minItems: 1, maxItems: 100 }),
-      /** 散布図の系列固有のX値。省略時はグラフ共通のX値、さらに省略時は1から順の番号。 */
-      xValues: Type.Optional(Type.Array(ChartValue, { minItems: 1, maxItems: 100 })),
-      /** バブルの大きさ。バブルチャートではY値と同じ数を持つ。負の値も保持する。 */
-      bubbleSizes: Type.Optional(Type.Array(ChartValue, { minItems: 1, maxItems: 100 })),
+      values: ChartValues,
+      /** The X values of a series of a scatter or bubble chart. Without them, those of the chart, or else the numbers from 1. */
+      xValues: Type.Optional(ChartValues),
+      /** The sizes of the bubbles, which can be negative. Without them, all are 1. */
+      bubbleSizes: Type.Optional(ChartValues),
       /** バブルの立体表示。省略時はfalse。 */
       bubble3D: Type.Optional(Type.Boolean()),
       /** 負の値の塗りの反転。省略時はPowerPointの自動設定、falseは反転しない明示指定。 */
@@ -100,7 +108,7 @@ export const ChartData = object({
       pointColors: Type.Optional(
         Type.Array(Color, {
           minItems: 1,
-          maxItems: 100,
+          maxItems: CHART_LIMITS.categories,
           description: "Colors of the slices of a pie or doughnut chart, one per category. Omit for the automatic theme colors.",
         }),
       ),
@@ -111,14 +119,14 @@ export const ChartData = object({
       /** 省略時は全体の設定を継承し、nullはこの系列だけ非表示にする。 */
       dataLabels: Type.Optional(Type.Union([ChartDataLabels, Type.Null()])),
     }),
-    { minItems: 1, maxItems: 10 },
+    { minItems: 1, maxItems: CHART_LIMITS.series },
   ),
   /** 棒の向き。省略時は縦棒。 */
   direction: Type.Optional(ChartDirection),
   /** 棒・折れ線・面の重ね方。省略時は並べる（棒は集合、折れ線・面は標準）。 */
   grouping: Type.Optional(Type.Union([Type.Literal("clustered"), Type.Literal("stacked"), Type.Literal("percentStacked")])),
-  /** 散布図のX値（全系列で共通、分類と同じ数）。省略時は1から順の番号。 */
-  xValues: Type.Optional(Type.Array(ChartValue, { minItems: 1, maxItems: 100 })),
+  /** The X values of a scatter or bubble chart for the series without their own. Without them, the numbers from 1. */
+  xValues: Type.Optional(ChartValues),
   /** 散布図で点を線でつなぐ。 */
   scatterLines: Type.Optional(Type.Boolean()),
   /** バブルの倍率（%）。省略時は100。 */

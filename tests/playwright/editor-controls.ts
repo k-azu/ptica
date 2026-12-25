@@ -71,6 +71,19 @@ export async function clickTableAction(page: Page, name: string): Promise<void> 
   await page.locator(".pg-bubble-popover").getByRole("menuitem", { name, exact: true }).click();
 }
 
+/** Pastes a range of a spreadsheet into the data of the selected chart, which opens under the canvas, and closes it. */
+export async function pasteChartData(page: Page, range: string): Promise<void> {
+  const area = page.getByRole("region", { name: "グラフのデータ", exact: true });
+  if (!(await area.isVisible())) await page.locator('.pg-bubble [aria-label="データを編集"]').click();
+  await area.getByRole("textbox").evaluate((field, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, range);
+  await area.getByRole("button", { name: "完了", exact: true }).click();
+  await settled(page);
+}
+
 /** Opens the closed sections and folds of the format panel, as a person does with their titles. The editor remembers them. */
 export async function expandPropertyDetails(page: Page): Promise<void> {
   // Opening one can draw the panel again, so each is found by its name.

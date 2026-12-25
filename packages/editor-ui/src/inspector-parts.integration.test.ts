@@ -380,6 +380,8 @@ it("adds rows and columns from the bubble, and from the panel where the host sho
   selectCells(0, 0);
   root.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="行と列"]')!.click();
   expect(root.querySelector(".pg-bubble-popover")!.textContent).toContain("行を上に追加");
+  // Three groups with a line between them: the sizes, the rows and the columns. Merging has a button of its own.
+  expect(root.querySelectorAll('.pg-bubble-popover [role="separator"], .pg-bubble-popover hr')).toHaveLength(2);
   expect(root.querySelector('.pg-properties [aria-label="行を上に追加"]')).toBeNull();
   // The panel holds no long instructions.
   expect(root.querySelector(".pg-properties")!.textContent).not.toContain("セルをドラッグして");

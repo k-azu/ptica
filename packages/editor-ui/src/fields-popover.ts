@@ -103,9 +103,7 @@ const sources = new WeakMap<HTMLElement, FieldsSource>();
 /** Lets a press on a control open a popover with fields, and close it again. */
 export function attachFields(control: HTMLElement, source: FieldsSource): void {
   sources.set(control, source);
-  control.setAttribute("aria-haspopup", "dialog");
-  control.setAttribute("aria-expanded", "false");
-  const toggle = () => {
+  attachOpener(control, () => {
     const open = openPopovers(editorRoot(control)).find(({ opener }) => opener === control);
     if (open) {
       open.close(true);
@@ -117,7 +115,13 @@ export function attachFields(control: HTMLElement, source: FieldsSource): void {
       draw: (host) => sources.get(shown.popover.opener)?.draw(host),
     });
     shown.open();
-  };
+  });
+}
+
+/** Lets a press on a control, or the arrow down, open a dialog of its own and close it again. */
+export function attachOpener(control: HTMLElement, toggle: () => void): void {
+  control.setAttribute("aria-haspopup", "dialog");
+  control.setAttribute("aria-expanded", "false");
   control.addEventListener("click", toggle);
   control.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowDown" || event.isComposing) return;

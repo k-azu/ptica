@@ -94,7 +94,6 @@ class FreeformDrawing {
     doc.addEventListener("pointercancel", this.pointerCancel, true);
     doc.addEventListener("dblclick", this.doubleClick, true);
     doc.addEventListener("keydown", this.key, true);
-    doc.addEventListener("focusin", this.focus, true);
     this.render();
   }
   private canvasScale(): number {
@@ -107,11 +106,8 @@ class FreeformDrawing {
     return { x: Math.round((e.clientX - box.left) * k), y: Math.round((e.clientY - box.top) * k) };
   }
   private down = (e: PointerEvent) => {
-    if (this.controls.contains(e.target as Node)) return;
-    if (!this.options.canvas.contains(e.target as Node)) {
-      this.cancel();
-      return;
-    }
+    // A press outside the slide belongs to what is there. The points stay, and the person goes on.
+    if (!this.options.canvas.contains(e.target as Node)) return;
     if ((e.target as Element).closest("[data-freeform-controls]") || e.button !== 0) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -150,7 +146,13 @@ class FreeformDrawing {
     this.dragging = undefined;
     this.render();
   };
-  private pointerCancel = () => this.cancel();
+  /** The browser took the press back, as for a gesture, and with it the point that it put. */
+  private pointerCancel = (e: PointerEvent) => {
+    if (this.dragging !== e.pointerId) return;
+    this.dragging = undefined;
+    this.nodes.pop();
+    this.render();
+  };
   private doubleClick = (e: MouseEvent) => {
     if (!this.options.canvas.contains(e.target as Node) || (e.target as Element).closest("[data-freeform-controls]")) return;
     e.preventDefault();
@@ -160,11 +162,11 @@ class FreeformDrawing {
     if (a && b && a.x === b.x && a.y === b.y) this.nodes.pop();
     this.finish(false);
   };
-  private focus = (e: FocusEvent) => {
-    if (!this.options.canvas.contains(e.target as Node) && !this.controls.contains(e.target as Node)) this.cancel();
-  };
   private key = (e: KeyboardEvent) => {
     if (e.isComposing || e.altKey) return;
+    // The focus can be in a field or on a button elsewhere, which has its own keys.
+    const { surface } = this.options;
+    if (!surface.contains(e.target as Node) && e.target !== surface.ownerDocument.body) return;
     const command = freeformKeys.find(e);
     if ((e.ctrlKey || e.metaKey) && !command) return;
     const control = (e.target as Element).closest("[data-freeform-controls]");
@@ -234,7 +236,6 @@ class FreeformDrawing {
     doc.removeEventListener("pointercancel", this.pointerCancel, true);
     doc.removeEventListener("dblclick", this.doubleClick, true);
     doc.removeEventListener("keydown", this.key, true);
-    doc.removeEventListener("focusin", this.focus, true);
     this.options.surface.removeEventListener("scroll", this.positionControls);
     doc.defaultView!.removeEventListener("resize", this.positionControls);
     this.options.canvas.style.minHeight = this.minHeight;

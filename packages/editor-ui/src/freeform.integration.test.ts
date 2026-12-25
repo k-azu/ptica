@@ -14,7 +14,7 @@ import { expect, it } from "vitest";
 import { createEditorSdk } from "./editor-sdk.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
-it("頂点編集を切り替え、キーボードで制御点を動かしてUndoできる", () => {
+it("bends a curve by a control point with the keys, and undoes it", () => {
   const deck = createEmptyDeck();
   deck.slides.push(
     createSlide("s", [
@@ -44,8 +44,11 @@ it("頂点編集を切り替え、キーボードで制御点を動かしてUndo
   const ui = new StandardEditor(root, { deck, sdk: createEditorSdk(officeRenderExtension) });
   try {
     ui.canvas.select(["curve"]);
-    expect(root.querySelector('[aria-label^="頂点・制御点"]')).toBeNull();
+    expect(root.querySelector('[data-handle^="adjust:"]')).toBeNull();
     ui.canvas.startVertexEditing("curve");
+    // The control points of a curve show while the person works on it or on one of its ends.
+    expect(root.querySelector('[data-handle="adjust:1"]')).toBeNull();
+    root.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
     const handle = root.querySelector<HTMLButtonElement>('[data-handle="adjust:1"]')!;
     expect(handle).not.toBeNull();
     const before = ui.canvas.editor.deck;
@@ -62,7 +65,7 @@ it("頂点編集を切り替え、キーボードで制御点を動かしてUndo
   }
 });
 
-it("標準UIで自由曲線を要素・スライドとしてコピーしても制御点を編集できる", () => {
+it("edits the points of a copy of a freeform and of a copy of its slide", () => {
   const curve = createFreeform("curve", [
     { x: 0, y: 0, outgoing: { x: 10000, y: 20000 } },
     { x: 100000, y: 100000 },

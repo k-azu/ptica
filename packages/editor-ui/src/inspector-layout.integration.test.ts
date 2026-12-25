@@ -189,7 +189,7 @@ it("has the settings that few need in folds, and none that nothing on the screen
   ui.canvas.select(["a"]);
   for (const label of ["文字の大きさ(pt)", "文字の色", "太字", "下線", "横揃え", "縦揃え", "行間", "段落前の間隔", "箇条書き"])
     expect(foldOf(panel, label), label).toBeUndefined();
-  for (const label of ["下線の種類", "上付き・下付き", "大文字", "文字の間隔(pt)", "リンク(URL)", "日本語と欧文を分ける"])
+  for (const label of ["下線の種類", "上付き・下付き", "大文字", "文字の間隔(pt)", "リンク: なし", "日本語と欧文を分ける"])
     expect(foldOf(panel, label), label).toBe("文字の詳細");
   expect(foldOf(panel, "2行目からの位置(cm)")).toBe("字下げと Tab");
   for (const label of ["名前", "行間の削減(%)", "グループ化"]) expect(panel.querySelector(`[aria-label="${label}"]`), label).toBeNull();

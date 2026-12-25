@@ -3,7 +3,7 @@ import { applyOperation, type Deck, insertTemplateSlide, mapElementAssets, mapFi
 
 /**
  * Copies slides of source in their order there, sharing their images. prefix keeps the new ids apart from those of
- * images still in the undo history. ids must name slides of source, each once.
+ * images still in the undo history. ids must name slides of source, each once. Links between them stay.
  */
 export function planSlideImport(deck: Deck, source: Deck, ids: string[], index: number, prefix: string) {
   const selected = new Set(ids);
@@ -14,9 +14,10 @@ export function planSlideImport(deck: Deck, source: Deck, ids: string[], index: 
     slideIds: string[] = [],
     assetIds: Record<string, string> = {},
     sourceAssets = new Map<string, string>();
+  const copies = new Map(slides.map((slide, i) => [slide.id, `${prefix}s${i}`]));
   for (const [i, slide] of slides.entries()) {
-    const id = `${prefix}s${i}`;
-    const copy = insertTemplateSlide(deck, source, slide.id, id, index + i);
+    const id = copies.get(slide.id)!;
+    const copy = insertTemplateSlide(deck, source, slide.id, id, index + i, copies);
     slideIds.push(id);
     const mapped = new Map<string, string>();
     for (const [copied, original] of Object.entries(copy.assetIds)) {

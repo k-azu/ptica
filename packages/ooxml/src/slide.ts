@@ -22,6 +22,7 @@ import {
   type TableBorder,
   type TableElement,
   type TextBody,
+  type TextLink,
   type TextStyle,
   tableCellAt,
 } from "@ptica/core/app-api";
@@ -41,6 +42,8 @@ import { attrs, escapeText, PML_NS, XML_DECL } from "./xml.ts";
 export interface PartWriters {
   /** The path of an image asset's media part, relative to the part that refers to it. */
   readonly mediaTarget: (assetId: string) => string;
+  /** The path of a slide's part, relative to the part that refers to it, or undefined when the deck has no such slide. */
+  readonly slideTarget: (slideId: string) => string | undefined;
   readonly diagnostics: Diagnostic[];
   readonly frames: GraphicFrameWriters;
 }
@@ -83,6 +86,7 @@ export class SlideContext {
   private readonly drawingIds = new Map<string, number>();
   private nextDrawingId = 2; // 1 は spTree 自身
   private readonly linkRels = new Map<string, string>();
+  private lostLink = false;
 
   constructor(writers: PartWriters, part: PartOptions) {
     this.writers = writers;
@@ -130,13 +134,28 @@ export class SlideContext {
     return this.addRel(REL.image, this.writers.mediaTarget(assetId));
   }
 
-  linkRel(url: string): string {
-    let id = this.linkRels.get(url);
-    if (!id) {
-      id = this.addRel(REL.hyperlink, url, true);
-      this.linkRels.set(url, id);
+  /** The attributes of a:hlinkClick for a link, or undefined for a link to a slide that is gone. */
+  linkAttributes(link: TextLink): string | undefined {
+    const slide = "slideId" in link;
+    const target = slide ? this.writers.slideTarget(link.slideId) : link.url;
+    if (target === undefined) {
+      if (!this.lostLink)
+        this.diagnostics.push({
+          severity: "warning",
+          code: "link-target-missing",
+          message: "Omitted a link to a slide that is not in the document.",
+          path: this.path,
+        });
+      this.lostLink = true;
+      return undefined;
     }
-    return id;
+    const key = `${slide} ${target}`;
+    let id = this.linkRels.get(key);
+    if (!id) {
+      id = this.addRel(slide ? REL.slide : REL.hyperlink, target, !slide);
+      this.linkRels.set(key, id);
+    }
+    return attrs({ "r:id": id, action: slide ? "ppaction://hlinksldjump" : undefined });
   }
 
   addRel(type: string, target: string, external = false): string {
@@ -650,7 +669,8 @@ function rPrXml(tag: string, s: TextStyle, ctx: SlideContext, inherited?: TextSt
     kern: s.kerning ?? 1200,
   });
   // endParaRPr にはリンクを付けない。
-  const link = s.link && tag === "a:rPr" ? `<a:hlinkClick r:id="${ctx.linkRel(s.link.url)}"/>` : "";
+  const linked = s.link && tag === "a:rPr" ? ctx.linkAttributes(s.link) : undefined;
+  const link = linked === undefined ? "" : `<a:hlinkClick${linked}/>`;
   return (
     `<${tag}${attributes}>` +
     (sameJson(s.color, inherited?.color) ? "" : `<a:solidFill>${colorXml(s.color)}</a:solidFill>`) +

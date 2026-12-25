@@ -1,11 +1,12 @@
 // The zoom of a slide on screen: its levels, its keys and the control at the right end of the footer. The editor and the
 // one-slide view of a comparison show the same control in the same place.
 
-import { type CanvasFit, KeyTable } from "@ptica/canvas";
+import { type CanvasFit, type KeyPress, KeyTable } from "@ptica/canvas";
 import { iconButton } from "./icon-controls.ts";
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
+const SELECTION = "selection";
 /** The zoom levels that the control and the keys step through. */
 const ZOOM_STEPS: readonly number[] = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 
@@ -19,18 +20,23 @@ export function stepZoom(zoom: number, direction: 1 | -1): number {
   return next ?? zoom;
 }
 
+/** A key alone, and with Ctrl for while something is selected, where a key alone is text. */
+const withMod = (key: string, alias?: true) =>
+  [
+    { key, shift: "any", ...(alias && { alias }) },
+    { key, shift: "any", mod: true, alias: true },
+  ] as const satisfies KeyPress[];
+
 export const zoomKeys = new KeyTable({
-  in: [
-    { key: "+", shift: "any" },
-    { key: "=", shift: "any", alias: true },
-  ],
-  out: [{ key: "-", shift: "any" }],
-  fit: [{ key: "0", shift: "any" }],
-  actual: [{ key: "1", shift: "any" }],
+  in: [...withMod("+"), ...withMod("=", true)],
+  out: withMod("-"),
+  fit: withMod("0"),
+  actual: withMod("1"),
+  selection: withMod("2"),
 });
 
 /** The zoom that a key asks for, or undefined for any other key. */
-export function zoomForKey(event: KeyboardEvent, zoom: number): number | CanvasFit | undefined {
+export function zoomForKey(event: KeyboardEvent, zoom: number): number | CanvasFit | typeof SELECTION | undefined {
   if (event.isComposing || event.keyCode === 229) return undefined;
   switch (zoomKeys.find(event)) {
     case "in":
@@ -41,6 +47,8 @@ export function zoomForKey(event: KeyboardEvent, zoom: number): number | CanvasF
       return "fit";
     case "actual":
       return 1;
+    case "selection":
+      return SELECTION;
   }
   return undefined;
 }
@@ -49,7 +57,6 @@ const FITS: readonly [CanvasFit, string][] = [
   ["fit", "画面に合わせる"],
   ["fit-width", "幅に合わせる"],
 ];
-const SELECTION = "selection";
 
 /**
  * − 画面に合わせる +. What it asks for goes to `set`, and `show` tells it the zoom on screen. With `selection` it also

@@ -51,6 +51,7 @@ export * from "./header-footer.ts";
 export * from "./image.ts";
 export * from "./image-attachments.ts";
 export * from "./json-schema.ts";
+export * from "./links.ts";
 export * from "./master-import.ts";
 export * from "./masters.ts";
 export { migrateDeck } from "./migrate.ts";
@@ -98,7 +99,9 @@ export {
   paragraphLength,
   replaceText,
   resolvePosition,
+  sameLink,
   styleAt,
+  type TextLink,
   type TextStylePatch,
   textLength,
 } from "./text.ts";

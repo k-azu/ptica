@@ -82,7 +82,7 @@ it("スタイル編集・値の変更・移動を混ぜ、Undo/Redo後もネイ�
     const next = structuredClone(chart(editor.deck));
     next.style = { legacy: (seed % 48) + 1, modern: (seed % 48) + 101 };
     next.series[0]!.values[0] = i + 10;
-    expect(editor.transact({ operations: [{ type: "setCustomData", elementId: "c", dataVersion: 2, data: next }] }).ok).toBe(true);
+    expect(editor.transact({ operations: [{ type: "setCustomData", elementId: "c", dataVersion: 3, data: next }] }).ok).toBe(true);
     expect(editor.transact({ operations: moveBy(editor.deck, ["c"], 100, 200) }).ok).toBe(true);
   }
   const after = editor.deck;

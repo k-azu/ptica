@@ -121,7 +121,11 @@ export class SelectionBubble {
     const { surface } = host.canvas.view.layout;
 
     // A press on the bubble leaves the focus where it is, so that the person goes on typing or moving the selection.
-    this.element.addEventListener("mousedown", (event) => event.preventDefault());
+    // One that closed a popover took the focus from there.
+    this.element.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      if (this.#doc.activeElement === this.#doc.body) host.canvas.focus();
+    });
     this.element.addEventListener("keydown", this.#key);
     this.element.addEventListener("focusout", () => {
       this.#tip.hidden = true;
@@ -272,7 +276,8 @@ export class SelectionBubble {
   }
 
   #drawControl(control: BubbleControl): void {
-    const { id, label, state, keys, face, pressed, reason, color, popover, outlined } = control;
+    const { id, label, state, keys, face, pressed, reason, color, popover, toggle, outlined } = control;
+    const opens = popover !== undefined || color !== undefined || toggle !== undefined;
     let shown = this.#controls.get(id);
     if (!shown) {
       const button = this.#doc.createElement("button");
@@ -298,8 +303,8 @@ export class SelectionBubble {
     setAttribute(button, "aria-description", face.text === undefined || face.text === label ? undefined : `${face.text} ${note}`.trim());
     setAttribute(button, "aria-disabled", reason === undefined ? undefined : "true");
     setAttribute(button, "aria-pressed", pressed === undefined ? undefined : String(pressed));
-    setAttribute(button, "aria-haspopup", id === MORE ? "menu" : popover || color ? "dialog" : undefined);
-    if ((popover || color) && !button.hasAttribute("aria-expanded")) button.setAttribute("aria-expanded", "false");
+    setAttribute(button, "aria-haspopup", id === MORE ? "menu" : opens ? "dialog" : undefined);
+    if (opens && !button.hasAttribute("aria-expanded")) button.setAttribute("aria-expanded", "false");
     const nextFace = JSON.stringify([face, !!popover]);
     if (nextFace !== drawn.face) {
       drawn.face = nextFace;
@@ -353,16 +358,17 @@ export class SelectionBubble {
       const picker = this.#h.colorPicker();
       if (picker.target === input) picker.close(true);
       else picker.open(input, { control: anchor, place: (size) => this.#placeAt(anchor, size) });
-    } else control.run?.();
+    } else if (control.toggle) control.toggle(anchor, (size) => this.#placeAt(anchor, size));
+    else control.run?.();
   }
 
   /** The menu of a right click on the selection, after the controls that did not fit. */
   #openMenu(anchor: HTMLElement, byKey: boolean): void {
     const first = this.#folded.flatMap((ids): (MenuItem | null)[] => {
       const items = ids.map((id): MenuItem => {
-        const { label, popover, color, reason } = this.#controls.get(id)!.control;
+        const { label, popover, color, toggle, reason } = this.#controls.get(id)!.control;
         return {
-          label: popover || color ? `${label}…` : label,
+          label: popover || color || toggle ? `${label}…` : label,
           ...(reason !== undefined && { disabled: true, reason }),
           run: () => this.#activate(id, anchor, byKey),
         };
@@ -407,7 +413,7 @@ export class SelectionBubble {
     else if (event.key === "Escape") this.#h.canvas.focus();
     else if (event.key === "ArrowDown") {
       const { control, button } = this.#controls.get(id)!;
-      if (control.popover || control.color || id === MORE) this.#activate(id, button, true);
+      if (control.popover || control.color || control.toggle || id === MORE) this.#activate(id, button, true);
     } else if (event.key === "Enter" || event.key === " ") {
       // The button takes the key as a press. The slide would open the text of the selection.
       event.stopPropagation();

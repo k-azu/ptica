@@ -66,6 +66,9 @@ body {
   color: var(--pg-text);
   font: var(--pg-font-body);
 }
+.pg-presentation :is([data-href], [data-slide-link]) {
+  cursor: pointer;
+}
 .pg-presentation button:not(:where(.cx-slide *)) {
   border-color: var(--pg-border-control);
   background-color: var(--pg-raised);
@@ -491,7 +494,8 @@ body {
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(0, 1fr);
+  /* The canvas, the tools of the master editor, and the data of an element. */
+  grid-template-rows: minmax(0, 1fr) auto fit-content(45%);
   background: var(--pg-canvas);
   position: relative;
 }
@@ -499,6 +503,47 @@ body {
 .pg-canvas-area {
   display: contents;
 }
+/* What lies over the slide besides the marks of the canvas. */
+.pg-overlay-parts,
+.pg-overlay-parts > div,
+.pg-part-outline {
+  position: absolute;
+  inset: 0;
+}
+.pg-part-outline {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.pg-part-outline > :is(.pg-part-halo, .pg-part-line) {
+  stroke: var(--pg-mark-halo);
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.pg-part-outline > .pg-part-line {
+  stroke: var(--pg-accent);
+}
+.pg-empty-note {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 0 0;
+}
+.pg-empty-note > p {
+  /* As wide as it can be read, also over an element that is smaller. */
+  flex: none;
+  width: max-content;
+  max-width: min(320px, 72vw);
+  margin: 0;
+  padding: var(--pg-space-8) var(--pg-space-12);
+  border: 1px solid var(--pg-border-control);
+  border-radius: var(--pg-radius-card);
+  background: var(--pg-raised);
+  color: var(--pg-text);
+  font: var(--pg-font-label);
+}
+
 .pg-slide-markers {
   grid-area: slides;
   position: relative;
@@ -869,6 +914,34 @@ body {
   width: 14px;
   height: 14px;
 }
+/* On the lower edge of the frame. It keeps its size on the screen, as a handle does. */
+.ptica-editor button.pg-overflow-mark {
+  --px: var(--pg-screen-px, 1px);
+  --pg-hover: transparent;
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: calc(26 * var(--px));
+  height: calc(22 * var(--px));
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(5 * var(--px));
+  background-color: var(--pg-mark-warning);
+  color: var(--pg-mark-halo);
+  box-shadow: 0 0 0 var(--px) var(--pg-mark-halo);
+  translate: -50% -50%;
+  forced-color-adjust: none;
+  pointer-events: auto;
+}
+.pg-stage[data-pan] .pg-overflow-mark {
+  pointer-events: none;
+}
+.pg-overflow-mark > svg {
+  width: calc(14 * var(--px));
+  height: calc(14 * var(--px));
+}
 .pg-status {
   overflow: hidden;
   white-space: nowrap;
@@ -1222,9 +1295,6 @@ body {
 }
 .pg-master-body .pg-toolbar {
   flex-wrap: wrap;
-}
-.pg-master-body .pg-workspace {
-  grid-template-rows: minmax(0, 1fr) auto;
 }
 .pg-master-body .pg-dock {
   grid-area: 2 / 1;
@@ -2782,6 +2852,126 @@ body {
   white-space: nowrap;
 }
 
+/* The data of an element under the canvas, such as the table of a chart. Its cells are those of a sheet, without corners. */
+.pg-data-area {
+  grid-area: 3 / 1;
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pg-space-8);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--pg-space-8) var(--pg-space-24) var(--pg-space-12);
+  border-top: 1px solid var(--pg-border);
+  background: var(--pg-bg);
+}
+.pg-data-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pg-space-4) var(--pg-space-12);
+}
+.pg-data-title {
+  margin: 0;
+  font: var(--pg-font-body);
+  font-weight: 600;
+}
+.pg-data-note {
+  flex: 1 1 200px;
+  margin: 0;
+  color: var(--pg-danger);
+  font: var(--pg-font-label);
+}
+.pg-data-note:empty {
+  flex: 1 0 0;
+}
+.pg-data-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pg-space-4);
+}
+.pg-data-body {
+  min-height: 0;
+  overflow: auto;
+  scroll-padding: 28px 0 0 112px;
+  border: 1px solid var(--pg-border);
+}
+.pg-data-grid {
+  min-width: calc(112px + var(--pg-data-columns) * 88px);
+  font: var(--pg-font-label);
+  font-variant-numeric: tabular-nums;
+}
+.pg-data-row {
+  /* A chart can have 1,000 rows, and only those in view take layout. */
+  content-visibility: auto;
+  contain-intrinsic-height: 27px;
+  display: grid;
+  grid-template-columns: minmax(112px, 1.3fr) repeat(var(--pg-data-columns), minmax(88px, 1fr));
+}
+.pg-data-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 27px;
+  padding: 0 var(--pg-space-8);
+  overflow: hidden;
+  border: 0 solid var(--pg-border);
+  border-width: 0 1px 1px 0;
+  background: var(--pg-bg);
+  white-space: pre;
+  cursor: cell;
+}
+.pg-data-cell:last-child {
+  border-right-width: 0;
+}
+.pg-data-row:last-child > .pg-data-cell {
+  border-bottom-width: 0;
+}
+.pg-data-cell[data-look~="end"] {
+  justify-content: flex-end;
+}
+.pg-data-cell[data-look~="muted"] {
+  color: var(--pg-muted);
+}
+.pg-data-cell[aria-selected="true"] {
+  background: linear-gradient(var(--pg-selected) 0 0), var(--pg-bg);
+}
+.pg-data-row:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.pg-data-cell:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.pg-data-cell:has(> input) {
+  padding: 0;
+}
+.pg-theme .pg-data-cell > .pg-data-input {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0 var(--pg-space-8);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+}
+.pg-theme .pg-data-cell[data-look~="end"] > .pg-data-input {
+  text-align: right;
+}
+.pg-theme .pg-data-cell > .pg-data-input:focus-visible {
+  outline: 2px solid var(--pg-focus);
+  outline-offset: -2px;
+}
+.pg-theme .pg-data-cell > .pg-data-input[aria-invalid="true"] {
+  outline: 2px solid var(--pg-danger);
+  outline-offset: -2px;
+}
+
 /* What opens at a field or a button: a list, a color, or the fields of a control of the bubble */
 .pg-popover {
   position: fixed;
@@ -2934,6 +3124,29 @@ body {
   padding: var(--pg-space-4) var(--pg-space-8);
   color: var(--pg-muted);
   font: var(--pg-font-label);
+}
+.pg-link-popover {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+}
+.pg-link-popover > .pg-list-heading {
+  margin-bottom: -6px;
+}
+.pg-link-popover > .pg-list {
+  flex: none;
+  max-height: 154px;
+}
+.pg-link-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+/* The words that get the link, which no longer show their selection. The text keeps its color on any slide. */
+::highlight(pg-link-words) {
+  background-color: color-mix(in srgb, var(--pg-accent) 35%, transparent);
 }
 .pg-list-group:not(:first-child) {
   margin-top: var(--pg-space-4);

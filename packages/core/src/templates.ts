@@ -6,17 +6,22 @@ import { pasteElements } from "./element-clipboard.ts";
 import { copier } from "./element-copy.ts";
 import { createSlide } from "./factory.ts";
 import { mapFlowLayout } from "./flow-layout.ts";
+import { linkCopies } from "./links.ts";
 import { detachMasterLayout } from "./masters.ts";
 import { sameJson } from "./snapshot.ts";
 import { resolveThemeReferences, slideTheme } from "./theme.ts";
 
-/** テンプレートの解決済みの見た目を保持し、新しいIDでスライドを挿入する。 */
+/**
+ * Inserts a slide of a template with new IDs, looking as it does there. slideIds gives the new IDs of the slides that are
+ * inserted together, for the links between them. Links to other slides of the template go.
+ */
 export function insertTemplateSlide(
   deck: Deck,
   source: Deck,
   sourceSlideId: string,
   id: string,
   index = deck.slides.length,
+  slideIds: ReadonlyMap<string, string> = new Map([[sourceSlideId, id]]),
 ): { operations: Operation[]; assetIds: Record<string, string> } {
   if (deck.slideSize.cx !== source.slideSize.cx || deck.slideSize.cy !== source.slideSize.cy)
     throw new OperationError("invalid-size", "Template and document slide dimensions must match.");
@@ -62,7 +67,7 @@ export function insertTemplateSlide(
     operations: [
       ...assetOperations,
       insert,
-      ...copy.operations,
+      ...linkCopies(copy.operations, (slideId) => slideIds.get(slideId)),
       ...(layout ? [{ type: "setSlideProps" as const, slideId: id, props: { layout } }] : []),
     ],
     assetIds: { ...backgroundAssets, ...copy.assetIds },

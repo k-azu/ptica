@@ -1,5 +1,5 @@
 import { PRESET_NAMES } from "@ptica/core/app-api";
-import { type EditorExtension, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
+import { canvasKeys, type EditorExtension, type EditorUiExtension, PropertyFields, shapingKeys } from "@ptica/editor-ui";
 import { chartEditorExtension } from "@ptica/extension-chart/ui";
 import { smartArtEditorExtension } from "@ptica/extension-smartart/ui";
 import { drawFreeform, freeformKeys } from "./freeform-drawing.ts";
@@ -31,6 +31,16 @@ const officeShapesUi: EditorUiExtension = {
               { keys: freeformKeys.presses("cancel"), action: "やめる" },
             ],
           },
+          {
+            title: "自由曲線の点を編集するとき",
+            rows: [
+              { keys: canvasKeys.presses("next", "previous"), action: "次、前の点や線へ移る" },
+              { keys: canvasKeys.presses("nudge"), action: "選んだ点を動かす。線は曲げる。Shift で 10 倍" },
+              { keys: shapingKeys.presses("addPoint"), action: "選んだ線に点を足す" },
+              { keys: canvasKeys.presses("delete"), action: "選んだ点を消す。曲がった線はまっすぐにする" },
+              { keys: [...shapingKeys.presses("finish"), ...shapingKeys.presses("cancel")], action: "終える" },
+            ],
+          },
         ]
       : [],
   geometries: ({ canvas }) => (canvas.editor.drawingCapabilities.geometries === "full" ? PRESET_NAMES : []),
@@ -44,7 +54,7 @@ const officeShapesUi: EditorUiExtension = {
         title: "自由曲線",
         open: true,
         render(host) {
-          new PropertyFields(host).button(editing ? "編集を終える" : "点を編集", () => {
+          new PropertyFields(host).button(editing ? "点の編集を完了" : "点を編集", () => {
             if (editing) canvas.exitMode("vertices");
             else canvas.startVertexEditing(element.id);
           });

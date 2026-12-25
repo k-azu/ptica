@@ -289,8 +289,9 @@ export class CompareSlide {
       this.setSide(this.#side === "before" ? "now" : "before");
       return true;
     }
-    const zoom = zoomForKey(event, this.#zoom);
-    if (zoom === undefined) return false;
+    // Nothing can be selected here, so the keys work alone, and with Ctrl they are those of VS Code.
+    const zoom = event.ctrlKey || event.metaKey ? undefined : zoomForKey(event, this.#zoom);
+    if (zoom === undefined || zoom === "selection") return false;
     this.setZoom(zoom);
     return true;
   }

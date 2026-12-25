@@ -402,6 +402,17 @@ test("a popover stays open with the focus while its values change", async ({ pag
   expect(await element(page, "shape")).toMatchObject({ line: { width: 63500 } });
 });
 
+test("a press on another button closes a popover and leaves the keyboard with the selection", async ({ page }) => {
+  await open(page, ELEMENTS());
+  await select(page, "text");
+  await control(page, "大きさ").click();
+  await expect(popover(page).getByLabel("文字の大きさ(pt)", { exact: true })).toBeFocused();
+  await control(page, "太字").click();
+  await expect(popover(page)).toHaveCount(0);
+  await page.keyboard.press("Delete");
+  expect(await element(page, "text")).toBeUndefined();
+});
+
 test("the keyboard reaches the bubble and comes back to the text", async ({ page }) => {
   await open(page, ELEMENTS());
   await page.evaluate(() => {

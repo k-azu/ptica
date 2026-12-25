@@ -70,7 +70,7 @@ test("media-check", async ({ context }) => {
   await setEditorProperty(page, "左の切り抜き(%)", "20");
   assert.equal((await state()).crop.left, 20000);
   await clickEditorButton(page, "元に戻す");
-  await clickEditorButton(page, "切り抜きを終了");
+  await clickEditorButton(page, "切り抜きを完了");
   assert.deepEqual(await state(), beforeProperties);
   const dragHandle = async (label: string, dx: number, dy: number, cancel = false) => {
     const node = page.getByRole("button", { name: label, exact: true });
@@ -95,10 +95,14 @@ test("media-check", async ({ context }) => {
   await dragHandle("画像の右を切り抜き", -40, 0);
   resized = await state();
   assert.ok(resized.crop.right > image.crop.right && resized.frame.cx < image.frame.cx);
-  await dragHandle("切り抜きの中の画像を移動", 20, 0);
+  const frame = (await page.locator(`.pg-canvas .cx-element[data-element-id="${image.id}"]`).boundingBox())!;
+  await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(frame.x + frame.width / 2 + 20, frame.y + frame.height / 2, { steps: 5 });
+  await page.mouse.up();
   assert.ok((await state()).crop.left < resized.crop.left);
   assert.deepEqual((await state()).frame, resized.frame);
-  await clickEditorButton(page, "切り抜きを終了");
+  await clickEditorButton(page, "切り抜きを完了");
   image = await state();
   const portrait = new PNG({ width: 40, height: 80 });
   portrait.data.fill(180);

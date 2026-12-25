@@ -16,6 +16,9 @@ export type {
   CanvasViewportInsets,
   ShapeAdjustments,
   ShapeHandle,
+  ShapePoint,
+  ShapePoints,
+  ShapeSegment,
   SlideCanvasOptions,
   ViewGuides,
 } from "./canvas-api.ts";
@@ -34,7 +37,18 @@ export { editFailed, type FailureAdvice, failureAdvice, failureText, transaction
 export { type FontChoice, type FontChoiceOptions, getFontChoices, queryLocalFontFamilies } from "./fonts.ts";
 export { imageMatchesAsset, readImageFile, readInsertableImage } from "./image-file.ts";
 export type { Insertion } from "./insertion.ts";
-export { type CanvasKeyName, canvasKeys, findKeys, type KeyPress, KeyTable, keyLabel, placingKeys, textKeys } from "./key-table.ts";
+export {
+  type CanvasKeyName,
+  canvasKeys,
+  findKeys,
+  type KeyPress,
+  KeyTable,
+  keyLabel,
+  placingKeys,
+  shapingKeys,
+  textKeys,
+} from "./key-table.ts";
 export { whenPersonIdle } from "./person-idle.ts";
 export type { CanvasPlugin, CanvasPluginContext, CanvasPluginInstance, CanvasPluginUpdate } from "./plugins.ts";
 export { SlideCanvas } from "./slide-canvas.ts";
+export { drawnLink, isOpenableUrl, openUrl } from "./text-link.ts";

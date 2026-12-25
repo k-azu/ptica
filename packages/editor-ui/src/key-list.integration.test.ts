@@ -4,6 +4,7 @@ import { canvasKeys, findKeys, type KeyPress, textKeys } from "@ptica/canvas";
 import {
   createEmptyDeck,
   createFrame,
+  createImage,
   createParagraph,
   createShape,
   createSlide,
@@ -39,6 +40,7 @@ afterEach(() => {
 function sample() {
   const deck = createEmptyDeck();
   const frame = createFrame(1000000, 1000000, 2000000, 1000000);
+  deck.assets.push({ id: "picture", kind: "image", uri: "asset:picture", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
   const listed = createParagraph([createTextRun("項目")], { bullet: { kind: "char", char: "•", size: 100000 }, level: 1 });
   deck.slides = ["s1", "s2", "s3"].map((id) =>
     createSlide(id, [
@@ -46,6 +48,7 @@ function sample() {
       createTextBox(`${id}-text`, frame, createTextBody([listed])),
       createTable(`${id}-table`, frame, 1, 3),
       createShape(`${id}-round`, "roundRect", frame),
+      createImage(`${id}-image`, "picture", frame),
     ]),
   );
   return deck;
@@ -93,7 +96,7 @@ const PLACES: Record<string, () => Element> = {
     ui!.canvas.copyFormat("sticky");
     return surface();
   },
-  "テキスト、表のセル": () => {
+  文字のあるもの: () => {
     ui!.canvas.select(["s2-text"]);
     return surface();
   },
@@ -111,10 +114,14 @@ const PLACES: Record<string, () => Element> = {
     ui!.canvas.selectCells({ tableId: table.id, anchor: table.cells[1]!.id, focus: table.cells[1]!.id });
     return surface();
   },
+  切り抜き: () => {
+    ui!.canvas.startCropping("s2-image");
+    return surface();
+  },
   "文字のあるもの、編集中": editText,
   編集中: editText,
   見え方: surface,
-  テキストを選んでいないとき: surface,
+  文字のあるものを選んでいないとき: surface,
   スライド一覧: () => root.querySelector('.pg-thumb[data-slide-id="s2"]')!,
   自由曲線を描くとき: () => {
     root.querySelector<HTMLButtonElement>('[aria-label="図形を挿入"]')!.click();
@@ -203,7 +210,7 @@ it("opens from the footer and with Ctrl+/ also from a field, keeps the keys to i
   expect(lines()[0]!.rows[0]).toEqual({ keys: ["Ctrl+Z", "Ctrl+Shift+Z"], text: "元に戻す、やり直す" });
   ui!.canvas.select(["s2-shape"]);
   press(dialog()!.querySelector("h2")!, { key: "Delete" });
-  expect(ui!.canvas.editor.deck.slides[1]!.elements).toHaveLength(4);
+  expect(ui!.canvas.editor.deck.slides[1]!.elements).toHaveLength(5);
   expect(press(dialog()!, { key: "/", mod: true })).toBe(true);
   expect(dialog()).toBeNull();
   for (const target of [PLACES.検索の窓!(), editText(), root.querySelector(".pg-inspector input, .pg-inspector select")!]) {
@@ -225,6 +232,10 @@ it("names the keys as a Mac does", () => {
   open();
   ui!.toggleKeyList();
   expect(lines()[0]!.rows[0]!.keys).toEqual(["⌘Z", "⇧⌘Z"]);
+  expect(lines().find(({ title }) => title === "見え方")!.rows[0]).toEqual({
+    keys: ["+", "−"],
+    text: "拡大、縮小。選んでいるときは ⌘ を足す（何も選んでいないとき）",
+  });
 });
 
 it("leaves the key to an application that opens the list itself, and shows the application's own keys", () => {

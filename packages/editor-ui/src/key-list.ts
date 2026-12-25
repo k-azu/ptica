@@ -1,5 +1,5 @@
 // The list of the keys that work now. Its keys come from the tables that the handlers match.
-import { canvasKeys, findKeys, type KeyPress, KeyTable, keyLabel, placingKeys, textKeys } from "@ptica/canvas";
+import { canvasKeys, findKeys, type KeyPress, KeyTable, keyLabel, placingKeys, shapingKeys, textKeys } from "@ptica/canvas";
 import { compareSlideKeys } from "./changes/compare-slide.ts";
 import { compareKeys } from "./changes/compare-view.ts";
 import { iconButton } from "./icon-controls.ts";
@@ -10,6 +10,7 @@ import { zoomKeys } from "./zoom-control.ts";
 /** Keys that belong together, such as those of undo and redo, and what they do. */
 export interface KeyListRow {
   readonly keys: readonly KeyPress[];
+  /** On a Mac, a key that it names shows as the Mac names it. */
   readonly action: string;
   /** When the keys work, where the title of the group does not say it. */
   readonly when?: string;
@@ -59,11 +60,14 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       row(canvasKeys.presses("copyFormat", "pasteFormat"), "書式をコピー、貼り付け"),
       row(canvasKeys.presses("group", "ungroup"), "グループ化、グループ解除"),
       row(canvasKeys.presses("next", "previous"), "次、前のものを選ぶ"),
-      row(canvasKeys.presses("edit"), "文字を編集する", "テキスト、表のセル"),
+      row(canvasKeys.presses("edit"), "文字を編集する。打ち始めてもよい", "文字のあるもの"),
       row(canvasKeys.presses("edit"), "中のものを選ぶ", "グループ"),
       row(canvasKeys.presses("adjustShape"), "形を変えるハンドルへ移る。矢印で動かす", "形を変えられる図形"),
       row(canvasKeys.presses("nudge"), "隣のセルを選ぶ。Shift で範囲を選ぶ", "表のセル"),
-      row(canvasKeys.presses("next", "previous"), "次、前のセルを編集する", "表のセル"),
+      row(canvasKeys.presses("next", "previous"), "次、前のセルを編集する。最後のセルでは行を足す", "表のセル"),
+      row(shapingKeys.presses("finish"), "決めて終える", "切り抜き"),
+      row(shapingKeys.presses("cancel"), "始める前に戻す", "切り抜き"),
+      row(canvasKeys.presses("nudge"), "枠の中の画像を動かす", "切り抜き"),
       row(canvasKeys.presses("objectMenu"), "右クリックのメニュー"),
       row(editorKeys.presses("bubble"), "そばに出る操作へ移る。Esc で戻る"),
       row(canvasKeys.presses("selectAll"), "スライドのものをすべて選ぶ"),
@@ -74,7 +78,8 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
     title: "文字",
     rows: [
       row(textKeys.presses("bold", "italic", "underline"), "太字、斜体、下線", "文字のあるもの、編集中"),
-      row(textKeys.presses("indent", "outdent"), "箇条書きの段を下げる、上げる", "編集中"),
+      row(textKeys.presses("indent", "outdent"), "行の先頭で、箇条書きの段を下げる、上げる", "編集中"),
+      row(textKeys.presses("levelDown", "levelUp"), "箇条書きの段を下げる、上げる。表のセルでも同じ", "編集中"),
       row(textKeys.presses("link"), "リンク", "編集中"),
       row(textKeys.presses("pastePlain"), "書式なしで貼り付け", "編集中"),
       row(textKeys.presses("finish"), "編集を終える", "編集中"),
@@ -83,9 +88,13 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
   {
     title: "見え方",
     rows: [
-      row(zoomKeys.presses("in", "out"), "拡大、縮小", "テキストを選んでいないとき"),
-      row(zoomKeys.presses("fit", "actual"), "画面に合わせる、100%", "テキストを選んでいないとき"),
-      row(canvasKeys.presses("pan"), "押しながらドラッグで、見える場所を動かす"),
+      row(zoomKeys.presses("in", "out"), "拡大、縮小。選んでいるときは Ctrl を足す", "何も選んでいないとき"),
+      row(
+        zoomKeys.presses("fit", "actual", "selection"),
+        "画面に合わせる、100%、選んだものに合わせる。選んでいるときは Ctrl を足す",
+        "何も選んでいないとき",
+      ),
+      row(canvasKeys.presses("pan"), "押しながらドラッグで、見える場所を動かす", "文字のあるものを選んでいないとき"),
       row(canvasKeys.presses("previousSlide", "nextSlide"), "前、次のスライド"),
     ],
   },
@@ -201,7 +210,7 @@ function section(doc: Document, title: string, rows: readonly KeyListRow[], plat
       term.append(node, " ");
     }
     const text = doc.createElement("dd");
-    text.textContent = action;
+    text.textContent = action.replaceAll("Ctrl", keyLabel({ key: "", mod: true }, platform).replace(/\+$/, ""));
     if (when) {
       const note = doc.createElement("span");
       note.className = "pg-key-when";

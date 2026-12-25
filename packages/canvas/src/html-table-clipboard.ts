@@ -26,6 +26,7 @@ export function parseClipboardTable(
   html: string,
   id: string,
   frame: ReturnType<typeof createFrame>,
+  document?: string,
 ): TableElement | undefined {
   const root = clipboardHtmlRoot(doc, html),
     table = root?.querySelector("table");
@@ -68,7 +69,9 @@ export function parseClipboardTable(
         ...cell,
         rowSpan: source.rowSpan,
         columnSpan: source.columnSpan,
-        text: createTextBody(parseClipboardHtml(doc, source.node.outerHTML, createTextStyle({ bold: source.node.tagName === "TH" }))),
+        text: createTextBody(
+          parseClipboardHtml(doc, source.node.outerHTML, createTextStyle({ bold: source.node.tagName === "TH" }), document),
+        ),
       },
     ];
   });

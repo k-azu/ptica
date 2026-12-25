@@ -14,6 +14,8 @@ export interface PopoverOptions {
   readonly className: string;
   /** Where it goes. Default: beside the opener, where it does not cover it. */
   readonly place?: PlacePopover | undefined;
+  /** The opener is only where the popover belongs: a press there closes it too, and nothing says there that it is open. */
+  readonly loose?: boolean;
   /** As wide as its field at least, as a list is. */
   readonly matchWidth?: boolean;
   /** Gives the focus to the opener. Default: its focus method. */
@@ -34,7 +36,7 @@ const stacks = new WeakMap<HTMLElement, Popover[]>();
 export const openPopovers = (root: HTMLElement): readonly Popover[] => stacks.get(root) ?? [];
 
 /** Below the field, above it without room below, or beside it when it has room on neither side. */
-function placeBeside({ width, height }: PopoverSize, field: DOMRect, view: Window): { left: number; top: number } {
+export function placeBeside({ width, height }: PopoverSize, field: DOMRect, view: Window): { left: number; top: number } {
   const right = view.innerWidth - EDGE_GAP - width,
     bottom = view.innerHeight - EDGE_GAP - height;
   const within = (value: number, max: number) => Math.max(EDGE_GAP, Math.min(value, max));
@@ -97,6 +99,7 @@ export class Popover {
     this.position();
   }
   #expand(open: boolean): void {
+    if (this.#options.loose) return;
     this.#opener.setAttribute("aria-expanded", String(open));
     if (open) this.#opener.setAttribute("aria-controls", this.element.id);
     else this.#opener.removeAttribute("aria-controls");
@@ -132,7 +135,8 @@ export class Popover {
   }
   readonly #outside = ({ target }: PointerEvent): void => {
     const inside = this.#inner().some(({ element }) => element.contains(target as Node));
-    if (!inside && !fieldOf(this.#opener).contains(target as Node)) this.close();
+    const opener = !this.#options.loose && fieldOf(this.#opener).contains(target as Node);
+    if (!inside && !opener) this.close();
   };
   readonly #moved = ({ target }: Event): void => {
     if (!(target instanceof this.element.ownerDocument.defaultView!.Node) || !this.element.contains(target)) this.position();

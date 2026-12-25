@@ -11,6 +11,7 @@ import {
   type CanvasChange,
   type CanvasFit,
   type CanvasKeyName,
+  canvasKeys,
   createDocumentEditor,
   type DocumentEditorOptions,
   editFailed,
@@ -43,10 +44,12 @@ import { AiChanges } from "./changes/ai-changes.ts";
 import type { EditorChangeSource } from "./changes/change-source.ts";
 import { CompareView } from "./changes/compare-view.ts";
 import { ColorPicker } from "./color-picker.ts";
+import { DataArea } from "./data-area.ts";
 import type { DocumentData } from "./document-data.ts";
 import { DocumentFile, type StandardEditorFiles } from "./document-file.ts";
 import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { decorateButton, EditorShell, icon } from "./editor-shell.ts";
+import { EmptyNotes } from "./empty-notes.ts";
 import { ExportMenu } from "./export-menu.ts";
 import type { ExportedFile } from "./export-report.ts";
 import type { EditorUiContext } from "./extensions.ts";
@@ -56,8 +59,11 @@ import { FormatPanel } from "./format-panel.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
 import { InsertBar } from "./insert-bar.ts";
 import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENTATION_KEYS } from "./key-list.ts";
+import { LinkPopover } from "./link-popover.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
+import { OverflowMarks } from "./overflow-marks.ts";
 import { pageMessage } from "./page-message.ts";
+import { PartSelection } from "./part-selection.ts";
 import { present } from "./presentation.ts";
 import { SelectionBubble } from "./selection-bubble.ts";
 import { SlideCheck } from "./slide-check.ts";
@@ -70,7 +76,7 @@ import { clampZoom, ZoomControl, zoomForKey, zoomKeys } from "./zoom-control.ts"
 export interface StandardEditorOptions
   extends Omit<
     SlideCanvasOptions,
-    "editor" | "images" | "customRenderers" | "configureRendering" | "documentCodec" | "plugins" | "onMessage"
+    "editor" | "images" | "customRenderers" | "configureRendering" | "documentCodec" | "plugins" | "openElement" | "onMessage"
   > {
   /** 描画用・保存用のどちらの形でもよい。sdk の storeDocument で保存用の文書にしてから編集する。 */
   deck: Deck;
@@ -212,6 +218,7 @@ export class StandardEditor {
   private _keptPlace: string | undefined;
   private _closePresentation: (() => void) | undefined;
   private _colorPicker!: ColorPicker;
+  private _link!: LinkPopover;
   private _textFocus: TextFocus | undefined;
   private _releasePresses: (() => void) | undefined;
   private _shell!: EditorShell;
@@ -223,6 +230,10 @@ export class StandardEditor {
   private _openMasters?: () => void;
   private _notices!: Notices;
   private _bubble: SelectionBubble | undefined;
+  /** The data of an element, open under the canvas. */
+  private _data: DataArea | undefined;
+  private _part: PartSelection | undefined;
+  private _emptyNotes: EmptyNotes | undefined;
   /** Stands in place of the slide while the document has none. */
   private _noSlides: HTMLElement | undefined;
   /** The editor whose dialog holds this one, which shows the notices of both. */
@@ -237,6 +248,7 @@ export class StandardEditor {
   private _check: SlideCheck | undefined;
   /** The number of texts of the slide that overflow. Pressing it selects them one after another. */
   private _overflow: HTMLButtonElement | undefined;
+  private readonly _marks: OverflowMarks;
   /** Undo and redo, where the editor shows the history of the document. */
   private _history: Record<"undo" | "redo", HTMLButtonElement> | undefined;
   /** Finds and replaces text, which a comparison takes out of use. */
@@ -270,6 +282,8 @@ export class StandardEditor {
       }
       this._format?.releaseExtension();
       for (const teardown of [
+        () => this._data?.dispose(),
+        () => this._part?.dispose(),
         () => this._bubble?.dispose(),
         () => this._insertBar?.dispose(),
         () => this._notices?.dispose(),
@@ -362,7 +376,7 @@ export class StandardEditor {
       event.preventDefault();
       // Ctrl+K also begins the chords of VS Code.
       event.stopPropagation();
-      if (!event.isComposing) this._openLink();
+      if (!event.isComposing) this._link.toggle();
       return;
     }
     if (editorKeys.find(event) === "bubble" && !event.isComposing && this._canvasArea.contains(event.target as Node)) {
@@ -385,6 +399,11 @@ export class StandardEditor {
       }
       return;
     }
+    if (this._stepBack(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (this.canvas.handleStateKey(event)) return;
     if (this._list?.handleKey(event)) {
       this._zoomByKey(event);
@@ -392,6 +411,16 @@ export class StandardEditor {
     }
     if (!this.canvas.handleShortcut(event)) this._zoomByKey(event);
   };
+
+  /** Escape closes the data of an element, and then goes back from a part of it to the whole, before the canvas has the key. */
+  private _stepBack(event: KeyboardEvent): boolean {
+    if (canvasKeys.find(event) !== "escape" || event.isComposing || event.defaultPrevented) return false;
+    const { mode, brush, gesture } = this.canvas.state;
+    if (mode.kind !== "select" || brush || gesture || openPopovers(this._root).length) return false;
+    if (this._data?.elementId === undefined) return this._part?.clear() ?? false;
+    this._data.close(true);
+    return true;
+  }
 
   /** Anywhere in the editor, also in a field and in the master editor, whose own editor leaves the key to this one. */
   private _opensKeyList(event: KeyboardEvent): boolean {
@@ -428,19 +457,24 @@ export class StandardEditor {
   }
 
   /**
-   * The keys of the zoom, as in the one-slide view of a comparison, where nothing else takes them: the canvas has seen
-   * the key before, and a character pressed on a selected shape starts its text.
+   * The keys of the zoom, as in the one-slide view of a comparison, where nothing else takes them. While something is
+   * selected or its text is edited, a key without Ctrl is text.
    */
   private _zoomByKey(event: KeyboardEvent): boolean {
-    const { mode, busy } = this.canvas.state;
-    if (event.defaultPrevented || busy || (mode.kind !== "select" && mode.kind !== "place")) return false;
+    const { mode, busy, selection } = this.canvas.state;
+    if (event.defaultPrevented || busy) return false;
     const target = event.target instanceof this._doc.defaultView!.Element ? event.target : null;
-    if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return false;
+    if (event.ctrlKey || event.metaKey) {
+      if (mode.kind !== "select" && mode.kind !== "place" && mode.kind !== "text") return false;
+    } else if (selection.length || (mode.kind !== "select" && mode.kind !== "place")) return false;
+    const field = target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+    if (field && !(mode.kind === "text" && this._canvasArea.contains(field) && field.matches("[contenteditable]"))) return false;
     const dialog = target?.closest("dialog");
     if (dialog && this._root.contains(dialog)) return false;
     const zoom = zoomForKey(event, this.canvas.state.view.zoom);
     if (zoom === undefined) return false;
-    if (typeof zoom === "string" || zoomKeys.find(event) === "actual" || zoom !== this.canvas.state.view.zoom)
+    if (zoom === "selection") this.canvas.view.zoomToSelection();
+    else if (typeof zoom === "string" || zoomKeys.find(event) === "actual" || zoom !== this.canvas.state.view.zoom)
       this.canvas.view.setZoom(zoom);
     event.preventDefault();
     event.stopPropagation();
@@ -502,8 +536,8 @@ export class StandardEditor {
     return withEditorItems(items, {
       canvas: this.canvas,
       edit: this._ui.edit,
-      linkKey: textKeys.label("link", this._doc.defaultView!.navigator.platform),
-      openLink: () => this._openLink(),
+      keyOf: (command) => textKeys.label(command, this._doc.defaultView!.navigator.platform),
+      openLink: () => this._link.toggle(),
       openShapes: () => this._insertBar.openShapes(),
       openTables: () => this._insertBar.openTables(),
       openLayouts: this._openLayoutChange,
@@ -511,12 +545,6 @@ export class StandardEditor {
       openDescription: () => this.showSection("description"),
       openSlideSettings: (section) => this.showSlideSettings(section),
     });
-  }
-
-  /** Goes to the link of the selected text. The text stays in editing, and Escape goes back to it. */
-  private _openLink(): void {
-    this._shell.showTab("design");
-    this._format.showSection("text", "link");
   }
 
   /** The dock covers the bottom of the canvas surface, and a notice sits just above it. */
@@ -555,11 +583,39 @@ export class StandardEditor {
     if (options.designMode) root.dataset.designMode = "true";
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
+    this._marks = new OverflowMarks({ root, check: () => this._check, edit: (run, label) => this._ui.edit(run, label) });
+    const canvasOptions = this._sdk.canvasOptions();
+    const overlay = this._el("div", "pg-overlay-parts"),
+      outline = this._el("div", ""),
+      notes = this._el("div", "");
+    overlay.append(notes, outline);
     this.canvas = new SlideCanvas(this._canvasArea, {
       // The editor offers PDF and PPTX exports, which draw only the charts changed since the user paused.
       drawStaticImagesAhead: true,
-      ...this._sdk.canvasOptions(),
+      ...canvasOptions,
       ...options,
+      configureRendering: (base) => {
+        const made = canvasOptions.configureRendering(base);
+        return {
+          ...made,
+          onCustomRenderError: (id, error) => {
+            made.onCustomRenderError?.(id, error);
+            this._emptyNotes?.failed(id, error);
+          },
+        };
+      },
+      plugins: [
+        ...(canvasOptions.plugins ?? []),
+        this._marks.plugin,
+        {
+          id: "ptica.editor",
+          create: ({ layer }) => {
+            layer.append(overlay);
+            return { handleKeyDown: (event) => this._stepBack(event), dispose: () => overlay.remove() };
+          },
+        },
+      ],
+      openElement: (id) => this._data?.open(id) ?? false,
       editor: this._createDocumentEditor(options.deck),
       onMessage: ({ kind, text, failure, action }) => {
         if (failure) this.showFailure(failure.what, failure.error, { ...(action && { actions: [action] }) });
@@ -576,11 +632,16 @@ export class StandardEditor {
     });
     this._ui = {
       canvas: this.canvas,
-      edit: (run, label) => applyEdit(this.canvas, run, label),
+      edit: (run, label, mergeKey) => applyEdit(this.canvas, run, label, mergeKey),
       showSection: (id, section) => {
         this.canvas.select([id]);
         this.showSection(section);
       },
+      openData: (id) => {
+        this.canvas.select([id]);
+        this._data?.open(id);
+      },
+      part: (id) => this._part?.of(id),
     };
     this.canvas.subscribe((change) => this._canvasChanged(change));
     this._doc.addEventListener("keydown", this._onKeyDown);
@@ -713,7 +774,9 @@ export class StandardEditor {
     this._check = new SlideCheck(this.canvas, () => {
       this._format.slideChecked();
       this._showOverflow();
+      this._marks.update();
     });
+    this._link = new LinkPopover(this.canvas, { slides: !options.designMode });
     this._format = new FormatPanel({
       canvas: this.canvas,
       check: this._check,
@@ -722,6 +785,7 @@ export class StandardEditor {
       shell,
       choices: this._choices,
       propertyEditing: () => propertyEditing(root),
+      toggleLink: (control) => this._link.toggle(control),
       openLayoutChange: () => this._openLayoutChange?.(),
       openMasters: () => this._openMasters?.(),
       failed: this._failed,
@@ -807,7 +871,9 @@ export class StandardEditor {
         extension: (element) => this._format.bubbleControls(element),
         styled: (element) => this._format.styled(element),
         gradientStop: this._format.gradientStop,
+        toggleLink: (button, place) => this._link.toggle(button, place),
       };
+      this._part = new PartSelection(this.canvas, outline, () => this._bubble?.update());
       this._bubble = new SelectionBubble({
         canvas: this.canvas,
         workspace: shell.workspace,
@@ -818,6 +884,14 @@ export class StandardEditor {
         covers: () => [this.canvas.find.panel, ...this._notices.element.children],
       });
     }
+    this._data = new DataArea({
+      canvas: this.canvas,
+      workspace: shell.workspace,
+      ui: this._ui,
+      extension: (element) => this._format.extensionOf(element),
+      opened: () => this._part?.clear(),
+    });
+    this._emptyNotes = new EmptyNotes(this.canvas, notes, (element, error) => this._format.emptyReason(element, error));
     shell.workspace.append(this._notices.element);
     const overflowLabel = this._el("span", "pg-overflow-label");
     overflowLabel.textContent = "はみ出し";
@@ -1135,6 +1209,7 @@ export class StandardEditor {
   private _comparisonChanged(): void {
     if (this._disposed) return;
     const comparing = this._compare?.showing === true;
+    if (comparing) this._data?.close();
     // Its panel hides, and Escape is for the comparison.
     if (comparing) for (const popover of [...openPopovers(this._root)]) if (this._shell.design.contains(popover.opener)) popover.close();
     if (comparing && !this.canvas.state.busy) this.canvas.exitMode("text");
@@ -1206,7 +1281,11 @@ export class StandardEditor {
     switch (change.kind) {
       case "view": {
         this._colorPicker?.update();
+        this._link?.update();
         const deck = this.canvas.shownDeck();
+        this._data?.update();
+        this._part?.update();
+        this._emptyNotes?.update();
         this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
         this._changes?.seen();
         this._conflict?.documentChanged();
@@ -1221,11 +1300,14 @@ export class StandardEditor {
         return;
       }
       case "text-selection":
+        this._link?.update();
         this._format?.renderPanels();
         this._bubble?.update();
         return;
       case "layout":
         this._showZoom();
+        this._part?.update();
+        this._emptyNotes?.update();
         this._bubble?.update();
         this._keepPlace();
         return;
@@ -1236,6 +1318,8 @@ export class StandardEditor {
           this._composing = undefined;
           for (const dialog of this._root.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
           this._colorPicker?.close();
+          this._data?.close();
+          this._link?.close();
           this._compare?.close();
           this._export?.closeReport();
           this._format?.resetTransientState();

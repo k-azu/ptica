@@ -2,7 +2,15 @@ import { geometryGuideValues, presetDefinition } from "@ptica/drawingml/geometry
 import { OperationError } from "./apply.ts";
 import { bentByHand, connectorBendAxis, connectorPathProps, moveConnectorBend } from "./connector-edit.ts";
 import { connectorLocalPoints } from "./connector-path.ts";
-import { customGeometryVertices, moveCustomGeometryVertex } from "./custom-geometry.ts";
+import {
+  addCustomGeometryPoint,
+  bendCustomGeometrySegment,
+  customGeometryPoints,
+  customGeometrySegments,
+  moveCustomGeometryVertex,
+  removeCustomGeometryPoint,
+  straightenCustomGeometrySegment,
+} from "./custom-geometry.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { ShapeElement } from "./drawing-view.ts";
 import { isRoutedConnector, shapeAdjustmentValues, shapeGeometry } from "./preset-geometry.ts";
@@ -21,8 +29,13 @@ export interface ShapeAdjustmentHandle {
   x: number;
   y: number;
   controls: ShapeAdjustment[];
+  /** For a control point of a freeform, the handles of the points whose curve it bends. */
+  anchors?: readonly number[];
 }
-/** 標準の調整位置・現在値・調整範囲。文書に未指定の値はプリセットの既定値を使う。 */
+/**
+ * 標準の調整位置・現在値・調整範囲。文書に未指定の値はプリセットの既定値を使う。The last point of a closed freeform shows
+ * once with the first, so an index can be missing.
+ */
 export function shapeAdjustmentHandles(shape: ShapeElement): ShapeAdjustmentHandle[] {
   if (shape.connectorPath) {
     const points = connectorLocalPoints(shape);
@@ -49,15 +62,35 @@ export function shapeAdjustmentHandles(shape: ShapeElement): ShapeAdjustmentHand
   }));
   return [
     ...handles,
-    ...customGeometryVertices(shape).map((vertex) => ({
-      index: handles.length + vertex.index,
+    ...customGeometryPoints(shape).map(({ index, x, y, anchors }) => ({
+      index: handles.length + index,
       kind: "vertex" as const,
-      x: vertex.x,
-      y: vertex.y,
+      x,
+      y,
       controls: [],
+      ...(anchors && { anchors: anchors.map((anchor) => handles.length + anchor) }),
     })),
   ];
 }
+/** Changes the points of freeforms by the indexes that shapeAdjustmentHandles gives them. */
+export const shapePoints = {
+  segments: (shape: ShapeElement) => {
+    const first = shape.customGeometry?.handles.length ?? 0;
+    const handles = (vertices: readonly number[]) => vertices.map((vertex) => first + vertex);
+    return customGeometrySegments(shape).map((segment) => ({
+      ...segment,
+      ends: handles(segment.ends),
+      controls: handles(segment.controls),
+    }));
+  },
+  bend: bendCustomGeometrySegment,
+  straighten: straightenCustomGeometrySegment,
+  add(shape: ShapeElement, segment: number, place?: { x: number; y: number }) {
+    const { operations, vertex } = addCustomGeometryPoint(shape, segment, place);
+    return { operations, handle: shape.customGeometry!.handles.length + vertex };
+  },
+  remove: (shape: ShapeElement, handle: number) => removeCustomGeometryPoint(shape, handle - shape.customGeometry!.handles.length),
+};
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
 /** 調整値を整数で保存する。相互依存する上下限もガイド式から再計算する。 */

@@ -31,6 +31,8 @@ const uiOf = (canvas: SlideCanvas): EditorUiContext => ({
   canvas,
   edit: (run, label) => canvas.editStructure(() => canvas.editor.storeDrawingOperations(run(canvas.editor.drawingDeck())), { label }),
   showSection: () => {},
+  openData: () => {},
+  part: () => undefined,
 });
 afterEach(() => {
   dispose?.();

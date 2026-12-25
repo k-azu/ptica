@@ -61,7 +61,19 @@ export interface TextEditingLabels {
 }
 
 /** A command of the text being edited that has a key. */
-export type TextEditingKey = "bold" | "italic" | "underline" | "undo" | "redo" | "indent" | "outdent" | "link" | "pastePlain" | "finish";
+export type TextEditingKey =
+  | "bold"
+  | "italic"
+  | "underline"
+  | "undo"
+  | "redo"
+  | "indent"
+  | "outdent"
+  | "levelDown"
+  | "levelUp"
+  | "link"
+  | "pastePlain"
+  | "finish";
 
 interface TextEditingOptions {
   editor: Editor;
@@ -71,6 +83,8 @@ interface TextEditingOptions {
   elementId: string;
   cellId?: string;
   textSlot?: string;
+  /** Names the document for the clipboard (see serializeClipboardHtml). */
+  documentKey?: string;
   selection?: TextSelection;
   /** 変換中・確定の直後で描き直しを待ってもらっていたのを、描き直してよくなったときに呼ぶ。 */
   onSettled?: () => void;
@@ -194,8 +208,11 @@ export class TextEditing {
     });
   }
 
-  /** Tabは段落先頭か文字選択時に階層変更に使う。 */
-  #tabListLevel(direction: -1 | 1): boolean {
+  /**
+   * Moves the selected paragraphs of a list to another level. Returns false when they are in none. With `atStart`, as for
+   * Tab, which is a character elsewhere, the caret must be at the start of a paragraph.
+   */
+  #changeLevel(direction: -1 | 1, atStart: boolean): boolean {
     if (this.busy) return false;
     this.selection = this.#readSelection() ?? this.selection;
     const { anchor, focus } = this.selection;
@@ -203,7 +220,7 @@ export class TextEditing {
     const from = Math.min(anchor, focus),
       to = Math.max(anchor, focus);
     const start = resolvePosition(body, from);
-    if (from === to && start.offset !== 0) return false;
+    if (atStart && from === to && start.offset !== 0) return false;
     const target = {
       elementId: this.elementId,
       ...(this.cellId ? { cellId: this.cellId } : {}),
@@ -345,6 +362,30 @@ export class TextEditing {
     this.#restoreSelection();
   }
 
+  /** The text between two positions, as the page has it now. */
+  drawnRange(from: number, to: number): Range | undefined {
+    const root = this.#root;
+    if (!root) return undefined;
+    const range = root.ownerDocument.createRange();
+    const start = domFromTextPosition(root, from),
+      end = domFromTextPosition(root, to);
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    return range;
+  }
+
+  /** Where the caret, or the end of the selection that moves, is on the screen. */
+  get caretBox(): DOMRect | undefined {
+    const { focus } = this.selection;
+    const range = this.drawnRange(focus, focus);
+    if (!range) return undefined;
+    const node = range.startContainer;
+    const box = range.getBoundingClientRect();
+    if (box.width || box.height) return box;
+    // An empty line has no character that a range could measure.
+    return (node.nodeType === 1 ? (node as Element) : node.parentElement!).getBoundingClientRect();
+  }
+
   /** 画面上の点に最も近い位置にカーソルを置く（ダブルクリックで編集を始めたときなど）。 */
   placeCaretAt(clientX: number, clientY: number): void {
     const root = this.#root;
@@ -407,13 +448,14 @@ export class TextEditing {
       serializeClipboardHtml(
         paragraphs,
         slideTheme(this.#editor.deck, this.#editor.deck.slides[locateElement(this.#editor.deck, this.elementId)!.slideIndex]!),
+        this.#options.documentKey,
       ),
     );
     if (event.type === "cut") this.#replace(from, to, "");
   };
 
   #paragraphs(html: string): Paragraph[] {
-    return parseClipboardHtml(this.#root!.ownerDocument, html, this.currentStyle);
+    return parseClipboardHtml(this.#root!.ownerDocument, html, this.currentStyle, this.#options.documentKey);
   }
 
   /** The selected range as the page has it now, which it tells `selection` a little later. */
@@ -538,8 +580,11 @@ export class TextEditing {
     const forward = isVerticalText(body) ? (body.vertical === "vert270" ? "ArrowUp" : "ArrowDown") : "ArrowRight";
     // ブラウザの Undo の履歴は空なので（入力はすべて止めている）、Editor の Undo を直接呼ぶ。
     const command = this.#options.keyOf(e);
-    if ((command === "indent" || command === "outdent") && this.#tabListLevel(command === "outdent" ? -1 : 1)) {
+    if ((command === "indent" || command === "outdent") && this.#changeLevel(command === "outdent" ? -1 : 1, true)) {
       e.preventDefault();
+    } else if (command === "levelDown" || command === "levelUp") {
+      e.preventDefault();
+      this.#changeLevel(command === "levelUp" ? -1 : 1, false);
     } else if (command === "indent" && !this.busy) {
       e.preventDefault();
       if (!this.busy) {

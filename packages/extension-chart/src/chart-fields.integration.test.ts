@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { drawnChart } from "@ptica/drawingml/chart";
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
 import { insertionFrame } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, createFrame, createSlide, points } from "@ptica/extension-office/model";
@@ -65,7 +66,7 @@ it("inserts a chart of the chosen kind through create at its size, adding the fi
   });
   expect(ui.canvas.state.selection).toEqual([chart!.id]);
   await frame();
-  expect(root.querySelector('[data-section="chart-data"]')!.contains(document.activeElement)).toBe(true);
+  expect(root.querySelector(".pg-data-area")!.contains(document.activeElement)).toBe(true);
 });
 
 it("gives one series labels of its own, hides them, and goes back to those of the chart", async () => {
@@ -90,6 +91,25 @@ it("gives one series labels of its own, hides them, and goes back to those of th
   expect(chart().series[1]).not.toHaveProperty("dataLabels");
   expect(ui.canvas.editor.undo()?.ok).toBe(true);
   expect(chart().series[1]!.dataLabels).toBeNull();
+});
+
+it("takes the axes away and brings them back in one step, and shows that only some of them are there", async () => {
+  const { root, chart } = await chartEditor(bars(["甲"], { valueAxis: { title: "件数" } }));
+  await change(root, "軸を出す", false);
+  expect([chart().categoryAxis, chart().valueAxis]).toEqual([{ hidden: true }, { title: "件数", hidden: true }]);
+  ui.canvas.undo();
+  await frame();
+  expect(field(root, "軸を出す").checked).toBe(true);
+  await change(root, "軸を出す", false);
+  await change(root, "目盛り線", false);
+  expect(chart().valueAxis).toEqual({ title: "件数", hidden: true, gridlines: false });
+  await change(root, "軸を出す", true);
+  expect(chart()).toEqual({ ...bars(["甲"]), valueAxis: { title: "件数", gridlines: false } });
+  root.querySelector<HTMLButtonElement>('[data-section="chart-axes"] .pg-section-head')!.click();
+  await change(root, "縦の軸を出す", false);
+  expect(field(root, "軸を出す").indeterminate).toBe(true);
+  await change(root, "グラフの種類", "pie");
+  expect(field(root, "軸を出す")).toBeNull();
 });
 
 it("offers the separators by name when a label has two parts, and takes others", async () => {
@@ -121,7 +141,7 @@ it("offers the settings that the kind of the chart has", async () => {
     return [names, position && [...position.options].map((option) => option.textContent)];
   };
   const sections = () => [...root.querySelectorAll<HTMLElement>(".pg-inspector [data-section^=chart]")].map((node) => node.dataset.section);
-  const all = ["chart", "chart-elements", "chart-series", "chart-axes", "chart-data"];
+  const all = ["chart", "chart-elements", "chart-series", "chart-axes"];
   const names = ["値", "項目名", "系列名", "凡例の色の印"];
   const points = ["自動", "右", "上", "下", "左", "中央"];
   // A label outside the end of a bar would lie on the bar that is stacked on it.
@@ -134,7 +154,7 @@ it("offers the settings that the kind of the chart has", async () => {
         ["値", "項目名", "割合", "系列名", "凡例の色の印"],
         ["自動", "内側の端", "中央", "外側の端"],
       ],
-      ["chart", "chart-elements", "chart-points", "chart-data"],
+      ["chart", "chart-elements", "chart-points"],
     ],
     radar: [[names, null], all],
     scatter: [[["Y の値", "X の値", "系列名", "凡例の色の印"], points], all],
@@ -163,7 +183,7 @@ it("changes the labels of all series when each has its own, and says where they 
   expect(chart()).not.toHaveProperty("dataLabels");
 });
 
-it("sets the direction, the stacking, the kinds of the series and the second axis, and drops what another kind cannot have", async () => {
+it("sets the direction, the stacking, the kinds of the series and the second axis, and has them again after another kind", async () => {
   const deck = createEmptyDeck();
   const color = { kind: "theme" as const, value: "accent1" as const };
   deck.slides.push(
@@ -195,17 +215,12 @@ it("sets the direction, the stacking, the kinds of the series and the second axi
   await change(root, "bを第2軸で見る", true);
   // Bars beside a line stand upright.
   expect(chart()).toMatchObject({ grouping: "percentStacked", series: [{ name: "a" }, { name: "b", kind: "line", secondaryAxis: true }] });
-  expect(chart()).not.toHaveProperty("direction");
+  expect([drawnChart(chart()).direction, field(root, "棒の向き")]).toEqual([undefined, null]);
+  const combined = chart();
   await change(root, "グラフの種類", "radar");
-  expect(chart()).toEqual({
-    kind: "radar",
-    title: "",
-    categories: ["A", "B"],
-    series: [
-      { name: "a", values: [1, 2], color },
-      { name: "b", values: [3, 4], color },
-    ],
-  });
+  await change(root, "グラフの種類", "bar");
+  expect(chart()).toEqual(combined);
+  await change(root, "グラフの種類", "radar");
   await change(root, "レーダーの形", "filled");
   expect(chart().radarStyle).toBe("filled");
   while (ui.canvas.editor.canUndo) ui.canvas.undo();
@@ -282,7 +297,7 @@ it("changes only the settings that the person touched when an agent changed the 
     const node = field(root, label);
     node.focus();
     node.dispatchEvent(new Event("input", { bubbles: true }));
-    const operations = [{ type: "setCustomData" as const, elementId: "c", dataVersion: 2, data }];
+    const operations = [{ type: "setCustomData" as const, elementId: "c", dataVersion: 3, data }];
     expect(ui.canvas.editor.transact({ operations, origin: "external" })).toMatchObject({ ok: true });
     await change(root, label, value);
   };

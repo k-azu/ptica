@@ -49,6 +49,7 @@ interface FormatPanelHost {
   /** Keeps which sections are open. */
   readonly choices: ViewChoices;
   propertyEditing(): boolean;
+  toggleLink(control: HTMLElement): void;
   openLayoutChange(): void;
   /** Edits the masters and layouts of the document. */
   openMasters(): void;
@@ -275,10 +276,10 @@ export class FormatPanel {
     return [this.canvas.editor.deck.slides[slideIndex]?.id, this.inspectorScope, selection.join(), cells?.anchor, cells?.focus].join(":");
   }
   /**
-   * Opens a section of what the panel shows and goes to its first control, or to the one with a key. It stays open until
-   * something else is selected.
+   * Opens a section of what the panel shows and goes to its first control. It stays open until something else is
+   * selected.
    */
-  showSection(id: string, key?: string): void {
+  showSection(id: string): void {
     const context = this.#context();
     if (this.#shown.context !== context) this.#shown = { context, ids: new Set() };
     this.#shown.ids.add(id);
@@ -287,14 +288,6 @@ export class FormatPanel {
     if (!find()?.hasAttribute("data-open")) this.renderPanels(true);
     const section = find();
     if (!section) return;
-    const control = key && section.querySelector<HTMLElement>(`[data-field-key="${CSS.escape(key)}"]`);
-    if (control) {
-      const fold = control.closest("details");
-      if (fold) fold.open = true;
-      control.scrollIntoView?.({ block: "nearest" });
-      control.focus({ preventScroll: true });
-      return;
-    }
     section.scrollIntoView?.({ block: "nearest" });
     const controls = section.querySelectorAll<HTMLElement>(
       ".pg-section-body :is(input, select, textarea, button, [tabindex='0']):not(:disabled)",
@@ -523,32 +516,27 @@ export class FormatPanel {
   }
   /** Gives what the check found the commands that correct it. */
   private _inspectorIssues(found: readonly DescribedIssue[], elementIds?: readonly string[]): InspectorIssue[] {
-    // The frame changes with each input while text is edited, so an overflow shows once that ends.
-    const editing = this._textMode();
-    return found
-      .filter((issue) => !(editing && issue.issue.code === "text-overflow" && issue.elementId === editing.elementId))
-      .map((issue) => {
-        const { fixes, elementId } = issue;
-        const text = issueText(issue);
-        const name = elementIds?.length === 1 ? undefined : locateElement(this.canvas.editor.deck, elementId)?.element.name;
-        return {
-          key: issue.key,
-          severity: issue.severity,
-          message: name ? `${name}：${text}` : text,
-          elementId,
-          actions: [
-            ...fixes.map((fix) => ({
-              label: FIX_NAMES[fix.code],
-              run: () => {
-                if (this.canvas.state.busy) return;
-                this.canvas.exitMode("text");
-                this._edit((deck) => fix.operations(deck), FIX_NAMES[fix.code]);
-              },
-            })),
-            ...(elementIds ? [] : [{ label: "選択", run: () => this.canvas.select([selectableId(this.canvas, elementId) ?? elementId]) }]),
-          ],
-        };
-      });
+    return found.map((issue) => {
+      const { fixes, elementId } = issue;
+      const text = issueText(issue);
+      const name = elementIds?.length === 1 ? undefined : locateElement(this.canvas.editor.deck, elementId)?.element.name;
+      return {
+        key: issue.key,
+        severity: issue.severity,
+        message: name ? `${name}：${text}` : text,
+        elementId,
+        actions: [
+          ...fixes.map((fix) => ({
+            label: FIX_NAMES[fix.code],
+            run: () => {
+              if (this.canvas.state.busy) return;
+              this._edit((deck) => fix.operations(deck), FIX_NAMES[fix.code]);
+            },
+          })),
+          ...(elementIds ? [] : [{ label: "選択", run: () => this.canvas.select([selectableId(this.canvas, elementId) ?? elementId]) }]),
+        ],
+      };
+    });
   }
 
   /** The settings of the whole document. The editor of a master has only those of its theme. */
@@ -643,6 +631,15 @@ export class FormatPanel {
     return extension ? [extension] : [];
   }
 
+  /** The extension of a custom element that the person edits. */
+  extensionOf(element: SlideElement): EditorUiExtension | undefined {
+    return element.type === "custom" ? this._customExtension(element) : undefined;
+  }
+  /** What its extension says of an element that shows nothing on the slide. */
+  emptyReason(element: SlideElement, error: unknown): string | undefined {
+    return this._safeExtension(() => this.extensionOf(element)?.emptyReason?.(element, error), undefined);
+  }
+
   /** The controls that an extension declares for the bubble of an element, or undefined when it is of no extension. */
   bubbleControls(element: SlideElement): readonly EditorUiBubbleControl[] | undefined {
     for (const extension of this.#extensionsOf(element)) {
@@ -700,6 +697,7 @@ export class FormatPanel {
       nameOf: (element) => this._nameOf(element),
       openDocument: () => this.showScope("document"),
       redraw: () => this.renderPanels(true),
+      toggleLink: (control) => this._host.toggleLink(control),
     };
     return {
       kind: single?.type === "custom" ? single.extension : elementKind(this.canvas, elements),

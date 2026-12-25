@@ -11,17 +11,22 @@ import {
 } from "@ptica/core/engine";
 import { type Corner, formatHandle, type HandleId } from "./handle-id.ts";
 import { MARKS } from "./marks.ts";
-import type { ShapeAdjustments } from "./shape-adjustments.ts";
+import type { ShapeAdjustments, ShapeHandle, ShapeSegment } from "./shape-adjustments.ts";
 
-/** A handle that resizes, crops, pans or turns an element, or moves an end of a line. */
-export type TransformHandle = Exclude<HandleId, { kind: "row" | "column" | "adjust" | "segment" }>;
+/** A handle that resizes, crops or turns an element, or moves an end of a line. */
+export type TransformHandle = Exclude<HandleId, { kind: "row" | "column" | "adjust" | "segment" | "pan" }>;
 
 /** The names and tooltips of the handles, in the language of the UI that shows them. */
 export interface HandleLabels {
   /** The name of a transform handle, which is also its tooltip. several is true for the frame around several elements. */
   handle(handle: TransformHandle, several?: boolean): string;
-  /** The name of the adjustment handle at index of a shape, also its tooltip. vertex is true for a point of a freeform. */
-  adjustment(index: number, vertex: boolean): string;
+  /** The name of the adjustment handle at index of a shape, also its tooltip. */
+  adjustment(index: number): string;
+  /**
+   * The name and the tooltip of a point of a freeform, of a control point that bends the curve at that point, or of the
+   * line or curve that starts there. number counts the points on the outline from 1.
+   */
+  point(kind: "point" | "control" | "segment", number: number): { name: string; title: string };
   /** The tooltip of a handle that bends an elbow or a curve. That of an elbow also turns its route around. */
   connectorAdjustment(curved: boolean): string;
   /** The name of the handle on an end segment of a bent connector, also its tooltip. */
@@ -226,6 +231,47 @@ class HandleHost {
     }
   }
 
+  /**
+   * Draws the segments of a freeform, which a person can press anywhere, and lines from points to others, in EMU and in
+   * slide pixels. name tells the name and the tooltip of a segment.
+   */
+  outline(
+    segments: readonly string[],
+    stems: readonly (readonly [Point, Point])[],
+    scale: number,
+    name: (index: number) => { name: string; title: string },
+  ): void {
+    const node = (tag: string, attributes: Record<string, string>, styles: Styles = {}) => {
+      const made = this.#doc.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, value);
+      Object.assign((made as SVGElement).style, styles);
+      return made as SVGElement;
+    };
+    const svg = node(
+      "svg",
+      { width: "1", height: "1" },
+      { position: "absolute", left: "0", top: "0", overflow: "visible", pointerEvents: "none" },
+    );
+    const line = (d: string, width: number, stroke: string) =>
+      node("path", { d }, { fill: "none", stroke, strokeWidth: `calc(${width * scale} * var(${HANDLE_UNIT}))`, strokeLinecap: "round" });
+    const paths = node("g", { transform: `scale(${1 / scale})` });
+    const at = ({ x, y }: Point) => `${x * scale} ${y * scale}`;
+    const joints = stems.map(([from, to]) => `M ${at(from)} L ${at(to)}`).join(" ");
+    for (const d of [segments.join(" "), joints]) if (d) paths.append(line(d, 3, MARKS.halo), line(d, 1, MARKS.accent));
+    segments.forEach((d, index) => {
+      const hit = line(d, 12, "transparent");
+      Object.assign(hit.style, { pointerEvents: "stroke", cursor: "pointer" });
+      hit.dataset.handle = formatHandle({ kind: "segment", index });
+      hit.dataset.elementId = this.node.dataset.elementId;
+      const title = node("title", {});
+      title.textContent = name(index).title;
+      hit.append(title);
+      paths.append(hit);
+    });
+    svg.append(paths);
+    this.node.append(svg);
+  }
+
   /** The handle above the frame that turns it, on a stem from the top edge. */
   rotate(): void {
     const stem = this.#doc.createElement("div");
@@ -290,6 +336,8 @@ export function createHandles(
     scale: number;
     zoom?: number;
     mode?: "normal" | "crop" | "vertices";
+    /** The point or segment of a freeform that the person works on. */
+    chosen?: PointHandle | null;
     adjustments?: ShapeAdjustments | undefined;
     labels: HandleLabels;
   },
@@ -343,14 +391,6 @@ export function createHandles(
   } else if (crop) {
     // The handles that crop are filled, to tell them from the ones that resize the same image.
     const mark = { background: MARKS.accent };
-    host.add({
-      id: { kind: "pan" },
-      label: labels.handle({ kind: "pan" }),
-      cursor: "move",
-      at: { x: width / 2, y: height / 2 },
-      size: AREA,
-      mark,
-    });
     for (const [edge, x, y] of [
       ["left", 0, 0.5],
       ["right", 1, 0.5],
@@ -365,12 +405,14 @@ export function createHandles(
         out: { x: 2 * x - 1, y: 2 * y - 1 },
         mark,
       });
+  } else if (mode === "vertices") {
+    // The handles that resize the shape would cover the points at its edges.
   } else if (element.type === "shape" || element.type === "custom") {
     host.resize(RESIZE_POINTS, (direction) => ({ kind: "shape", direction }));
     for (const [, x, y] of RESIZE_POINTS) taken.push({ x: x * width, y: y * height });
   } else
     host.resize(CORNER_POINTS, (direction) => ({ kind: element.type === "group" ? "group" : "image", direction: direction as Corner }));
-  if (supportsTransform(element) && !line && !crop) host.rotate();
+  if (supportsTransform(element) && !line && mode === "normal") host.rotate();
   if (element.type === "shape") {
     if (isEmptyTextBox(element)) {
       const { button, mark } = host.add({
@@ -396,9 +438,8 @@ export function createHandles(
         b = points[index + 1]!;
       return a.x === b.x && a.y === b.y ? [] : [{ index, x: (a.x + b.x) / (2 * scale), y: (a.y + b.y) / (2 * scale) }];
     });
-    const adjusts = (adjustments?.handles(element) ?? [])
-      .filter((h) => h.kind !== "vertex" || mode === "vertices")
-      .map((h) => ({ ...h, x: h.x / scale, y: h.y / scale }));
+    const handles = (adjustments?.handles(element) ?? []).map((h) => ({ ...h, x: h.x / scale, y: h.y / scale }));
+    const adjusts = handles.filter((h) => h.kind !== "vertex");
     taken.push(...segments, ...adjusts);
     const half = (at: Point) => {
       const near = Math.min(...taken.map((p) => Math.max(Math.abs(p.x - at.x), Math.abs(p.y - at.y))).filter((d) => d > 0));
@@ -418,7 +459,7 @@ export function createHandles(
     for (const at of adjusts) {
       const { button } = host.add({
         id: { kind: "adjust", index: at.index },
-        label: labels.adjustment(at.index, at.kind === "vertex"),
+        label: labels.adjustment(at.index),
         cursor: "move",
         at,
         half: half(at),
@@ -430,9 +471,91 @@ export function createHandles(
         button.title = labels.connectorAdjustment(curved);
       }
     }
+    if (mode === "vertices")
+      pointHandles(
+        host,
+        handles.filter((h) => h.kind === "vertex"),
+        adjustments?.points?.segments(element) ?? [],
+        { scale, labels, chosen: options.chosen },
+      );
   }
   fitHandles(host.node, zoom);
   return host.node;
+}
+
+/** The point or the segment of a freeform that a person works on, by the index of its handle. */
+export interface PointHandle {
+  readonly kind: "adjust" | "segment";
+  readonly index: number;
+}
+
+/**
+ * The points of a freeform on its outline, and a smaller mark in the middle of each line and curve between them. The
+ * control points show only for the point or the curve that the person works on, with a line to the point they belong to.
+ */
+function pointHandles(
+  host: HandleHost,
+  points: readonly ShapeHandle[],
+  segments: readonly ShapeSegment[],
+  { scale, labels, chosen }: { scale: number; labels: HandleLabels; chosen: PointHandle | null | undefined },
+): void {
+  const anchors = points.filter((point) => !point.anchors);
+  const numbers = new Map(anchors.map((point, i) => [point.index, i + 1]));
+  const own = chosen && points.find((point) => chosen.kind === "adjust" && point.index === chosen.index);
+  const near = new Set(chosen?.kind === "segment" ? segments[chosen.index]?.ends : (own?.anchors ?? (own && [own.index])));
+  const controls = points.filter(({ anchors }) => anchors && (!anchors.length || anchors.some((anchor) => near.has(anchor))));
+  const isChosen = (kind: PointHandle["kind"], index: number) => chosen?.kind === kind && chosen.index === index;
+  const byIndex = new Map(points.map((point) => [point.index, point]));
+  host.outline(
+    segments.map(({ d }) => d),
+    controls.flatMap((control) => control.anchors!.map((anchor) => [byIndex.get(anchor)!, control] as const)),
+    scale,
+    (index) => labels.point("segment", numbers.get(segments[index]!.ends[0]!) ?? index + 1),
+  );
+  const marked = (button: HTMLElement, mark: HTMLElement, title: string, kind: PointHandle["kind"], index: number) => {
+    button.title = title;
+    if (!isChosen(kind, index)) return;
+    button.dataset.chosen = "";
+    mark.style.boxShadow = `0 0 0 ${units(1)} ${MARKS.halo}, 0 0 0 ${units(3)} ${MARKS.accent}`;
+  };
+  // In the order of the outline, which is that of the Tab key. A point lies over the mark of a short line.
+  const segment = ({ index, x, y, ends }: ShapeSegment) => {
+    const { name, title } = labels.point("segment", numbers.get(ends[0]!) ?? index + 1);
+    const { button, mark } = host.add({
+      id: { kind: "segment", index },
+      label: name,
+      cursor: "pointer",
+      at: { x: x / scale, y: y / scale },
+      half: units(8),
+      size: 8,
+      round: true,
+      mark: { border: `${units(1.5)} solid ${MARKS.adjustEdge}` },
+    });
+    marked(button, mark, title, "segment", index);
+  };
+  const vertex = (point: ShapeHandle) => {
+    const control = point.anchors;
+    const { name, title } = labels.point(control ? "control" : "point", numbers.get(control ? control[0]! : point.index) ?? 1);
+    const { button, mark } = host.add({
+      id: { kind: "adjust", index: point.index },
+      label: name,
+      cursor: "move",
+      at: point,
+      half: units(8),
+      size: control ? 8 : MARK,
+      round: !control,
+      mark: control
+        ? { border: `${units(1.5)} solid ${MARKS.accent}`, borderRadius: units(1) }
+        : { background: MARKS.adjust, border: `${units(1)} solid ${MARKS.adjustEdge}` },
+    });
+    button.style.zIndex = "1";
+    marked(button, mark, title, "adjust", point.index);
+  };
+  const marks = [
+    ...segments.map((of) => ({ place: (of.ends[0] ?? 0) + 0.5, draw: () => segment(of) })),
+    ...[...anchors, ...controls].map((point) => ({ place: point.index, draw: () => vertex(point) })),
+  ];
+  for (const { draw } of marks.sort((a, b) => a.place - b.place)) draw();
 }
 
 /** Whether an element is a text box without text, which has nothing to press but its frame. */

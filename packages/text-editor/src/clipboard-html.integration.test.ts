@@ -20,7 +20,7 @@ it("文字・改行・強調・色・リンク・リストをHTMLから取り込
   expect(parsed[0]!.align).toBe("center");
   expect(parsed[0]!.inlines[0]!.style.bold).toBe(true);
   expect(parsed[0]!.inlines[1]!.style).toMatchObject({ size: 2400, color: { kind: "rgb", value: "123456" } });
-  expect(parsed[0]!.inlines[3]!.style.link?.url).toBe("https://example.com");
+  expect(parsed[0]!.inlines[3]!.style.link).toEqual({ url: "https://example.com" });
   expect(parsed[1]!.bullet).toMatchObject({ kind: "char", char: "•" });
 });
 it("スクリプト・非表示要素・画像・危険なリンクを文書へ持ち込まない", () => {

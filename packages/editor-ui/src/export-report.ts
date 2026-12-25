@@ -35,6 +35,7 @@ const LOSSES: Record<string, string> = {
   "invalid-attachment": "合わせる相手の画像がないため、合わせずに書き出しました",
   "layout-not-exported": "自動の配置は入りません。今の位置と大きさで書き出しました",
   "line-with-text": "線には文字を出せません",
+  "link-target-missing": "削除されたスライドへのリンクは入りません",
   "metadata-not-exported": "アプリが付けた情報は入りません",
   "missing-extension": "この種類を扱う拡張がありません",
   "missing-group-extension": "このグループを扱う拡張がありません",

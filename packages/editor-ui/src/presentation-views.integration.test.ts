@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The presenter view draws each slide with the custom renderers of the editor. A view that no window shows any more is
 // disposed while the presentation goes on.
-import { type CustomElement, createEmptyDeck, createFrame, createSlide } from "@ptica/core";
+import { type CustomElement, createEmptyDeck, createFrame, createParagraph, createSlide, createTextBody, createTextBox } from "@ptica/core";
 import { ExtensionRegistry, JsonValue } from "@ptica/core/app-api";
 import { CustomRendererRegistry } from "@ptica/renderer";
 import { afterEach, expect, it, vi } from "vitest";
@@ -77,4 +77,23 @@ it("disposes the view of the audience window after the person closes the window"
   expect(shown()).toEqual([...editing, "b", "c"].sort());
   button("発表を終了").click();
   expect(shown()).toEqual(editing);
+});
+
+it("shows the prompt of an empty placeholder while editing, and not in a presentation", () => {
+  const empty = (id: string) =>
+    createTextBox(id, createFrame(0, 0, 4000000, 2000000), createTextBody([createParagraph([])]), { placeholder: { kind: "title" } });
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("a", [empty("title-a")]), createSlide("b", [empty("title-b")]));
+  const root = document.createElement("div");
+  document.body.append(root);
+  ui = new StandardEditor(root, { deck, sdk });
+  expect(root.querySelector(".pg-canvas .cx-placeholder-prompt")).not.toBeNull();
+  const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
+  for (const start of ["発表", "発表者の画面"]) {
+    button(start).click();
+    const shown = document.querySelector(".pg-presentation")!;
+    expect(shown.querySelector('[data-element-id="title-a"]')).not.toBeNull();
+    expect(shown.querySelector(".cx-placeholder-prompt")).toBeNull();
+    button("発表を終了").click();
+  }
 });

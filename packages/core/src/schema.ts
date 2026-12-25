@@ -226,7 +226,8 @@ export const TextStyle = object({
   color: Color,
   /** 欧文用と東アジア言語用のフォントを別々に持つ。 */
   fonts: object({ latin: FontRef, eastAsian: FontRef }),
-  link: Type.Optional(object({ url: xmlText({ minLength: 1, maxLength: 2048 }) })),
+  /** A URL, or a slide of this document, which can be gone. Then the link does nothing. */
+  link: Type.Optional(Type.Union([object({ url: xmlText({ minLength: 1, maxLength: 2048 }) }), object({ slideId: Id })])),
 });
 
 /** Text without line breaks, the characters XML 1.0 cannot represent, or lone surrogates. Tab is allowed. */

@@ -79,7 +79,7 @@ describe("what the menus offer", () => {
     selectCells(canvas, 0, 1);
     expect(line(canvas.menu.items())).toBe(
       "切り取り Ctrl+X, コピー Ctrl+C, 貼り付け Ctrl+V, 内容を消す Delete, |, " +
-        "行を上に追加, 行を下に追加, 行を削除, 列を左に追加, 列を右に追加, 列を削除, |, セルを結合, 高さと幅をそろえる ›, |, 表を削除",
+        "行を上に追加, 行を下に追加, 行を削除, 2列を左に追加, 2列を右に追加, (2列を削除), |, セルを結合, 高さと幅をそろえる ›, |, 表を削除",
     );
     canvas.menu.command("merge-cells")!.run!();
     expect(line(canvas.menu.items())).toContain("(セルを結合), 結合を解除, ");

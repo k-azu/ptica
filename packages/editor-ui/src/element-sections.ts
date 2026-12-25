@@ -34,6 +34,7 @@ import {
   linesOf,
   routeField,
 } from "./line-properties.ts";
+import { linkName } from "./link-popover.ts";
 import { slidePageNumberFields } from "./page-numbering.ts";
 import type { PanelSection } from "./panel-section.ts";
 import type { ApplyEdit } from "./property-edit.ts";
@@ -81,6 +82,8 @@ export interface SectionsContext {
   nameOf(element: SlideElement): string;
   openDocument(): void;
   redraw(): void;
+  /** Opens the popover for the link of the selected text at a control, or closes it. */
+  toggleLink(control: HTMLElement): void;
 }
 
 interface Selection extends SectionsContext {
@@ -184,7 +187,7 @@ export function elementSections(context: SectionsContext, elements: readonly Sli
 
 /** The format of the text that is selected, and the edits of its fields. An element without text has none to share. */
 function selectedText(
-  { canvas, split, setSplit, fonts }: SectionsContext,
+  { canvas, split, setSplit, fonts, toggleLink }: SectionsContext,
   elements: readonly SlideElement[],
   deck: Deck,
 ): Selection["text"] {
@@ -207,6 +210,7 @@ function selectedText(
     applyColor: (map) => canvas.text.formatColor(map),
     splitFonts: split.has("fonts"),
     onSplitFonts: (on) => setSplit("fonts", on),
+    link: { name: (link) => linkName(deck, link), toggle: toggleLink },
   };
   return { fields, format };
 }

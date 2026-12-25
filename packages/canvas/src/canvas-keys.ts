@@ -6,14 +6,16 @@
 // pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so two
 // steps listen earlier, in the capture phase: plugin keys, and Tab between table cells. Text editing ends with Escape
 // at its element, which is why the mode step here does not see a text mode.
-import { locateElement, parentVectorToFrame } from "@ptica/core/engine";
-import { formatHandle, parseHandle } from "@ptica/interaction";
+import { changeTableAxis, locateElement, parentVectorToFrame } from "@ptica/core/engine";
+import { formatHandle, type PointHandle, parseHandle } from "@ptica/interaction";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
-import { handleCanvasShortcut, type ShortcutHost } from "./canvas-shortcuts.ts";
+import { handleCanvasShortcut, type ShortcutHost, typingPlace } from "./canvas-shortcuts.ts";
 import { elementBeside } from "./canvas-state.ts";
-import { type CanvasKeyName, canvasKeys, placingKeys } from "./key-table.ts";
+import { COMMAND_NAMES } from "./command-names.ts";
+import { type CanvasKeyName, canvasKeys, placingKeys, shapingKeys } from "./key-table.ts";
+import { DRAG_LABELS } from "./labels.ts";
 
 /** What the keys use of the canvas. */
 type KeyHost = ShortcutHost &
@@ -43,6 +45,8 @@ type KeyHost = ShortcutHost &
     | "keyDownPlugins"
     | "selectedTable"
     | "holdToPan"
+    | "points"
+    | "choosePoint"
     | "editStructure"
   >;
 
@@ -51,6 +55,8 @@ type Step = (e: KeyboardEvent) => true | undefined;
 
 /** The handles that change the form of a shape or the way of a connector. */
 const ADJUST_HANDLE = '.cx-handles [data-handle^="adjust:"]';
+/** Those of a freeform whose points are edited. A line between two points also has the area around it, which takes no focus. */
+const POINT_HANDLE = `${ADJUST_HANDLE}, .cx-handles button[data-handle^="segment:"]`;
 const target = (e: KeyboardEvent) => e.target as Element | null;
 const isEscape = (e: KeyboardEvent) => canvasKeys.find(e) === "escape";
 /** The shortcuts that edit the selection in place: during drawing they belong to the tool. */
@@ -75,6 +81,7 @@ export class CanvasKeys {
       (e) => this.#alt(e),
       (e) => this.#gesture(e),
       (e) => this.#adjustHandle(e),
+      (e) => this.#point(e),
       (e) => this.#mode(e),
       (e) => this.#cellTab(e),
       (e) => this.#elementTab(e),
@@ -115,10 +122,18 @@ export class CanvasKeys {
     const cells = selected.table.cells.toSorted((a, b) => a.row - b.row || a.column - b.column);
     const index = cells.findIndex((c) => c.id === (h.editing?.cellId ?? h.model.cells!.focus));
     const next = cells[index + (shortcut === "previous" ? -1 : 1)];
+    const { table } = selected;
     h.batch(() => {
       h.exitMode("text");
-      if (next) h.startEditing(selected.table.id, { cellId: next.id });
-      else h.select([selected.table.id]);
+      if (next) h.startEditing(table.id, { cellId: next.id });
+      else if (shortcut === "previous") h.select([table.id]);
+      else {
+        h.editStructure(() => changeTableAxis(h.editor.deck, table.id, "row", table.rows.length, "insert"), {
+          label: COMMAND_NAMES["row-after"],
+        });
+        const added = h.selectedTable()?.table.cells.find((cell) => cell.row === table.rows.length && cell.column === 0);
+        if (added) h.startEditing(table.id, { cellId: added.id });
+      }
     });
   };
 
@@ -144,9 +159,19 @@ export class CanvasKeys {
     if (h.model.mode.kind === "draw" && DRAWING_KEYS.has(shortcut)) return false;
     const node = target(e)?.closest?.<HTMLElement>("[data-handle]");
     const handle = node ? parseHandle(node.dataset.handle!) : undefined;
-    if (node && handle?.kind === "adjust" && shortcut === "nudge") {
+    const { mode } = h.model;
+    // The person can also press a point and go on with the keys, which leaves the focus on the slide.
+    const point: PointHandle | null | undefined =
+      mode.kind === "vertices" ? mode.point : handle?.kind === "adjust" ? { kind: "adjust", index: handle.index } : undefined;
+    if (point && shortcut === "nudge") {
       taken(e);
-      this.#adjustByKey(node.dataset.elementId!, handle.index, e.key, e.shiftKey ? 10 : 1);
+      this.#adjustByKey(mode.kind === "vertices" ? mode.elementId : node!.dataset.elementId!, point, e.key, e.shiftKey ? 10 : 1, !!node);
+      return true;
+    }
+    if (mode.kind === "vertices" && shortcut === "delete") {
+      taken(e);
+      h.points.delete();
+      h.slideElement.focus({ preventScroll: true });
       return true;
     }
     if (shortcut === "adjustShape" && h.model.mode.kind !== "text") {
@@ -160,8 +185,8 @@ export class CanvasKeys {
     return true;
   }
 
-  /** Moves an adjustment handle of a shape by a key press, and focuses the handle drawn for the result. */
-  #adjustByKey(id: string, index: number, key: string, step: number): void {
+  /** Moves an adjustment handle or a line of a shape by a key press, and focuses the handle drawn for the result. */
+  #adjustByKey(id: string, handle: PointHandle, key: string, step: number, focus: boolean): void {
     const h = this.#h;
     h.batch(() => {
       h.editStructure(
@@ -169,19 +194,56 @@ export class CanvasKeys {
           const element = locateElement(h.editor.drawingDeck(), id)?.element;
           if (element?.type !== "shape") return [];
           const adjustments = h.options.adjustments;
-          const point = adjustments?.handles(element)[index];
-          if (!point || !adjustments) return [];
+          if (!adjustments) return [];
           const x = ((key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0) * h.emuPerPx()) / h.zoom;
           const y = ((key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0) * h.emuPerPx()) / h.zoom;
           const moved = parentVectorToFrame(element.frame, { x, y });
+          if (handle.kind === "segment")
+            return h.editor.storeDrawingOperations(adjustments.points?.bend(element, handle.index, moved) ?? []);
+          const point = adjustments.handles(element).find((point) => point.index === handle.index);
+          if (!point) return [];
           return h.editor.storeDrawingOperations(adjustments.move(element, point.index, { x: point.x + moved.x, y: point.y + moved.y }));
         },
-        { label: "図形の形状変更" },
+        { label: handle.kind === "segment" ? DRAG_LABELS.bend : DRAG_LABELS.adjust },
       );
-      // The handle is drawn again, so focus the new one.
-      const handle = formatHandle({ kind: "adjust", index });
-      h.afterCommit(() => h.slideElement.querySelector<HTMLElement>(`[data-handle="${handle}"]`)?.focus({ preventScroll: true }));
+      if (focus) this.#focusHandle(handle);
     });
+  }
+
+  /** Focuses the handle that is drawn for the state to come. */
+  #focusHandle(handle: PointHandle): void {
+    const h = this.#h;
+    const name = formatHandle(handle);
+    h.afterCommit(() => h.slideElement.querySelector<HTMLElement>(`button[data-handle="${name}"]`)?.focus({ preventScroll: true }));
+  }
+
+  /** While the points of a freeform are edited, Tab goes from one to the next, and Space puts one on a line. */
+  #point(e: KeyboardEvent): true | undefined {
+    const h = this.#h;
+    if (h.model.mode.kind !== "vertices") return undefined;
+    const node = target(e)?.closest?.<HTMLElement>(POINT_HANDLE);
+    if (!node && target(e) !== h.slideElement) return undefined;
+    const shortcut = canvasKeys.find(e);
+    if (shortcut === "next" || shortcut === "previous") {
+      const step = shortcut === "next" ? 1 : -1;
+      const handles = [...h.slideElement.querySelectorAll<HTMLElement>(POINT_HANDLE)];
+      const next = node ? handles[handles.indexOf(node) + step] : handles.at(step > 0 ? 0 : -1);
+      const point = h.points.handle(next ? parseHandle(next.dataset.handle!) : undefined);
+      h.batch(() => {
+        h.choosePoint(point ?? null);
+        if (point) this.#focusHandle(point);
+        else h.slideElement.focus({ preventScroll: true });
+      });
+      return taken(e);
+    }
+    const { point } = h.model.mode;
+    if (shapingKeys.find(e) !== "addPoint" || point?.kind !== "segment") return undefined;
+    h.batch(() => {
+      h.points.add(point.index);
+      const { mode } = h.model;
+      if (node && mode.kind === "vertices" && mode.point) this.#focusHandle(mode.point);
+    });
+    return taken(e);
   }
 
   /** Keys in a custom element that takes input belong to it. Escape gives the input back to the canvas. */
@@ -230,6 +292,7 @@ export class CanvasKeys {
     const h = this.#h;
     const handle = target(e)?.closest?.<HTMLElement>(ADJUST_HANDLE);
     const shortcut = canvasKeys.find(e);
+    if (h.model.mode.kind === "vertices") return undefined;
     if (!handle || !h.slideElement.contains(handle) || (shortcut !== "escape" && shortcut !== "next" && shortcut !== "previous"))
       return undefined;
     const handles = [...h.slideElement.querySelectorAll<HTMLElement>(ADJUST_HANDLE)];
@@ -240,19 +303,30 @@ export class CanvasKeys {
 
   /**
    * Escape ends cropping, vertex editing, drawing, placing a new thing or the format brush, and leaves the selection.
-   * Enter puts the new thing in the middle.
+   * Enter puts the new thing in the middle, and ends the other two that keep what the person did.
    */
   #mode(e: KeyboardEvent): true | undefined {
     const h = this.#h;
     const { mode, brush } = h.model;
-    if (mode.kind === "place" && placingKeys.find(e) === "middle" && !target(e)?.closest?.("button, input, textarea, select, summary, a")) {
+    const finishes =
+      mode.kind === "place"
+        ? placingKeys.find(e) === "middle"
+        : (mode.kind === "crop" || mode.kind === "vertices") && shapingKeys.find(e) === "finish";
+    if (finishes && !target(e)?.closest?.("button:not([data-handle]), input, textarea, select, summary, a")) {
       // A held Enter that chose the tool in a menu is not meant for the slide.
-      if (!e.repeat) h.insertion.finishInMiddle();
+      if (e.repeat) return taken(e);
+      if (mode.kind === "place") h.insertion.finishInMiddle();
+      else {
+        h.exitMode(mode.kind);
+        // The handle that has the focus goes away.
+        h.slideElement.focus({ preventScroll: true });
+      }
       return taken(e);
     }
     if (!isEscape(e)) return undefined;
     if (!brush && mode.kind !== "crop" && mode.kind !== "vertices" && mode.kind !== "draw" && mode.kind !== "place") return undefined;
     h.stepOut();
+    if (target(e)?.closest?.("[data-handle]")) h.slideElement.focus({ preventScroll: true });
     return taken(e);
   }
 
@@ -299,11 +373,14 @@ export class CanvasKeys {
     return handled ? taken(e) : undefined;
   }
 
-  /** Space held on the slide lets a drag move the view. A focused button takes Space as a press. */
+  /**
+   * Space held on the slide lets a drag move the view. A focused button takes Space as a press, and a selected thing with
+   * text as a character, as any other key of one character.
+   */
   #pan(e: KeyboardEvent): true | undefined {
     const h = this.#h;
     if (canvasKeys.find(e) !== "pan" || e.isComposing || e.keyCode === 229) return undefined;
-    if (!h.surface.contains(e.target as Node) || target(e)?.closest?.("button, summary, a")) return undefined;
+    if (!h.surface.contains(e.target as Node) || target(e)?.closest?.("button, summary, a") || typingPlace(h, e)) return undefined;
     h.holdToPan();
     return taken(e);
   }

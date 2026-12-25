@@ -4,7 +4,7 @@ import { type ChartElement, chartFromTsv, createChart } from "@ptica/extension-c
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
-import { revealEditorControl, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { pasteChartData, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1500, height: 1100 } });
@@ -33,9 +33,7 @@ test("chart-style-check", async ({ page }) => {
   );
   await setEditorProperty(page, "グラフの種類", "line");
   assert.deepEqual((await data()).style, { legacy: 18, modern: 118 });
-  const input = await revealEditorControl(page, page.getByLabel("グラフのデータ(TSV)", { exact: true }));
-  await input.fill("項目\t売上\nA\t15\nB\t25");
-  await input.dispatchEvent("change");
+  await pasteChartData(page, "項目\t売上\nA\t15\nB\t25");
   const changed = await state();
   assert.deepEqual((await data()).style, { legacy: 18, modern: 118 });
   assert.deepEqual((await data()).series[0]!.values, [15, 25]);

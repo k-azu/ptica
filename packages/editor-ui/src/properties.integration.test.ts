@@ -309,18 +309,15 @@ it("goes by the path from an element to the slide with its background and to the
   expect(ui.inspectorScope).toBe("element");
 });
 
-it("sets and takes away the strike-through, superscript, spacing and link of text", async () => {
+it("sets the strike-through, superscript and spacing of text", async () => {
   const root = setup();
   ui.canvas.select(["t0"]);
   await change(root, "取り消し線", true);
   root.querySelector<HTMLElement>('.pg-properties [aria-label="上付き"]')!.click();
   await nextFrame();
   await change(root, "文字の間隔(pt)", "-1.5");
-  await change(root, "リンク(URL)", "https://example.com/");
   const style = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[0] as ShapeElement).text!.paragraphs[0]!.inlines[0]!.style;
-  expect(style()).toMatchObject({ strike: true, baseline: 30000, characterSpacing: -150, link: { url: "https://example.com/" } });
-  await change(root, "リンク(URL)", "");
-  expect(style().link).toBeUndefined();
+  expect(style()).toMatchObject({ strike: true, baseline: 30000, characterSpacing: -150 });
 });
 
 it("turns and flips a shape, and changes the insets of a text box", async () => {

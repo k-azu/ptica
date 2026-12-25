@@ -120,6 +120,9 @@ const TEXT_KEYS = {
   redo: CANVAS_KEYS.redo,
   indent: [{ key: "Tab" }],
   outdent: [{ key: "Tab", shift: true }],
+  // In a table cell too, where Tab goes to the next cell.
+  levelDown: [mod("]")],
+  levelUp: [mod("[")],
   link: [mod("k")],
   // The browser runs this one, unless a format was copied.
   pastePlain: [modShift("v")],
@@ -132,6 +135,13 @@ export const textKeys = new KeyTable<keyof typeof TEXT_KEYS>(TEXT_KEYS);
 /** The keys while a person puts a new thing on the slide. */
 export const placingKeys = new KeyTable({
   middle: [{ key: "Enter" }],
+  cancel: [plain("Escape")],
+});
+
+/** The keys while a person crops an image or edits the points of a freeform. */
+export const shapingKeys = new KeyTable({
+  addPoint: [{ key: " " }],
+  finish: [{ key: "Enter" }],
   cancel: [plain("Escape")],
 });
 

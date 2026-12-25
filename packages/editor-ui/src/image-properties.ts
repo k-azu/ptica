@@ -22,7 +22,7 @@ export function imageFields(parent: HTMLElement, canvas: SlideCanvas, image: Ima
   const fields = new PropertyFields(parent);
   fields.row("", () => {
     fields.button("差し替え", () => canvas.images.choose(id), "image").setAttribute("aria-label", COMMAND_NAMES["replace-image"]);
-    fields.button(cropping ? "切り抜きを終了" : "切り抜き", () => {
+    fields.button(cropping ? "切り抜きを完了" : "切り抜き", () => {
       if (cropping) canvas.exitMode("crop");
       else canvas.startCropping(id);
     });

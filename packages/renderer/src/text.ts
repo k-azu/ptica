@@ -339,7 +339,8 @@ function renderRun(text: string, style: TextStyle, ctx: TextContext, next = "", 
     color: cssColor(style.color, theme),
     verticalAlign: style.baseline ? `${(style.baseline / 100000) * originalSize}px` : "baseline",
   } satisfies Partial<CSSStyleDeclaration>);
-  if (style.link) run.dataset.href = style.link.url;
+  if (style.link && "url" in style.link) run.dataset.href = style.link.url;
+  else if (style.link) run.dataset.slideLink = style.link.slideId;
   // 欧文と東アジア言語で、別々のフォントを使う（PowerPointの latin / ea）。
   const segments = splitByScript(text);
   for (const [i, segment] of segments.entries()) {

@@ -9,6 +9,7 @@ export interface BrowserCheck {
 export const checks: Record<string, BrowserCheck> = {
   "mcp-visual-grading-check": { file: "tests/browser/charts/mcp-visual-grading-check.ts", place: "A", servers: [] },
   "editing-layout-check": { file: "tests/visual/editing-layout-check.ts", place: "C", servers: [] },
+  "chart-data-check": { file: "tests/browser/charts/chart-data-check.ts", place: "A", servers: ["playground"] },
   "chart-style-check": { file: "tests/browser/charts/chart-style-check.ts", place: "A", servers: ["playground"] },
   "venn-insert-check": { file: "tests/browser/charts/venn-insert-check.ts", place: "A", servers: ["playground"] },
   "freeform-insert-check": { file: "tests/browser/drawing/freeform-insert-check.ts", place: "A", servers: ["playground"] },
@@ -111,6 +112,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
+  "editing-modes-check": { file: "tests/browser/editor/editing-modes-check.ts", place: "A", servers: ["playground"] },
   "bubble-check": { file: "tests/browser/editor/bubble-check.ts", place: "A", servers: ["playground"] },
   "handles-check": { file: "tests/browser/editor/handles-check.ts", place: "A", servers: ["playground"] },
   "menus-check": { file: "tests/browser/editor/menus-check.ts", place: "A", servers: ["playground"] },
@@ -203,6 +205,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["table"],
   },
+  "table-marks-check": { file: "tests/browser/table/table-marks-check.ts", place: "A", servers: ["playground"] },
   "table-edit-check": {
     file: "tests/browser/table/table-edit-check.ts",
     place: "A",
@@ -238,6 +241,8 @@ export const checks: Record<string, BrowserCheck> = {
   "theme-check": { file: "tests/browser/editor/theme-check.ts", place: "A", servers: ["playground"] },
   "scroll-check": { file: "tests/browser/editor/scroll-check.ts", place: "A", servers: ["playground"] },
   "footer-check": { file: "tests/browser/editor/footer-check.ts", place: "A", servers: ["playground"] },
+  "link-popover-check": { file: "tests/browser/editor/link-popover-check.ts", place: "A", servers: ["playground"] },
+  "overflow-marks-check": { file: "tests/browser/editor/overflow-marks-check.ts", place: "A", servers: ["playground"] },
   "export-check": { file: "tests/browser/editor/export-check.ts", place: "A", servers: ["playground"] },
   "sdk-canvas-check": {
     file: "tests/browser/sdk/sdk-canvas-check.ts",

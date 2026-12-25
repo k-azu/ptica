@@ -3,6 +3,7 @@
 // slide can be tested without a browser.
 import { type Deck, getTextBody, type Slide, type SlideElement } from "@ptica/core/app-api";
 import { isElementVisible, locateElement, nextSlideSelection } from "@ptica/core/engine";
+import type { ShapePoint } from "./canvas-api.ts";
 
 /** A range of table cells, from the cell where it started to the cell where it ends. */
 export interface CellRange {
@@ -26,7 +27,9 @@ export type ModeState =
       readonly textSlot?: string;
       readonly session: number;
     }
-  | { readonly kind: "crop" | "vertices" | "custom"; readonly elementId: string; readonly session: number }
+  | { readonly kind: "crop" | "custom"; readonly elementId: string; readonly session: number }
+  /** point is the point, the line or the curve that the person works on. */
+  | { readonly kind: "vertices"; readonly elementId: string; readonly point: ShapePoint | null; readonly session: number }
   /** Input is lent to a drawing tool. The element it draws goes on the slide where drawing started. */
   | { readonly kind: "draw"; readonly slideId: string | null; readonly session: number }
   /** The person puts a new thing on the shown slide. What was selected comes back when they give it up. */
@@ -310,7 +313,16 @@ export function enterMode(model: CanvasModel, deck: Deck, target: ModeTarget): C
         : null;
     return { ...model, elements, cells, mode: { ...target, session }, sessions: session };
   }
-  return { ...model, elements, cells: null, mode: { ...target, session }, brush: null, sessions: session };
+  const mode: ModeState =
+    target.kind === "vertices" ? { ...target, kind: "vertices", point: null, session } : { ...target, kind: target.kind, session };
+  return { ...model, elements, cells: null, mode, brush: null, sessions: session };
+}
+
+/** Works on a point, a line or a curve of the freeform whose points are edited, or on none. */
+export function choosePoint(model: CanvasModel, point: ShapePoint | null): CanvasModel {
+  const { mode } = model;
+  if (mode.kind !== "vertices" || (mode.point?.kind === point?.kind && mode.point?.index === point?.index)) return model;
+  return { ...model, mode: { ...mode, point } };
 }
 
 /** Leaves the current mode, or only a mode of this kind. A thing that is not placed gives back the selection. */

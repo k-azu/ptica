@@ -30,6 +30,10 @@ test("freeform-insert-check", async ({ page }) => {
   await page.mouse.down();
   await page.mouse.move(box.x + 150, box.y + 160);
   await page.mouse.up();
+  // A press beside the slide, or on what does not start another tool, leaves the points.
+  await page.mouse.click(box.x - 20, box.y + 220);
+  await page.locator(".pg-inspector").click({ position: { x: 5, y: 400 } });
+  assert.equal(await page.locator(".pg-freeform-preview circle").count(), 2, "the point and the pointer");
   await page.mouse.click(box.x + 350, box.y + 220);
   assert.deepEqual(await state(), before);
   await page.keyboard.press("Enter");
@@ -61,7 +65,7 @@ test("freeform-insert-check", async ({ page }) => {
   const again = back.deck.slides[0]!.elements[0] as ShapeElement;
   assert.equal(shapeOutline(again).paths[0]!.d, shapeOutline(shape).paths[0]!.d);
   writeFileSync("out/freeform-created.pptx", output.data);
-  // 空の文書でもキーボードだけで閉じたパスを作り、スライドごと1回のUndoで戻せる。
+  // In an empty document, the keys alone make a closed path, and one undo takes it back with its slide.
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());
   const empty = await state();
   await takeTool(page, "図形");
@@ -82,7 +86,7 @@ test("freeform-insert-check", async ({ page }) => {
   const area = (await page.locator(".pg-canvas").boundingBox())!;
   await page.mouse.click(area.x + 80, area.y + 160);
   await page.mouse.dblclick(area.x + 240, area.y + 260);
-  assert.equal((await state()).slides[0]!.elements.length, 1, "ダブルクリックで作成を完了する");
+  assert.equal((await state()).slides[0]!.elements.length, 1, "a double click finishes the path");
   await takeTool(page, "図形");
   await page.getByRole("button", { name: "自由曲線を描く", exact: true }).click();
   await page.mouse.click(area.x + 80, area.y + 160);
@@ -96,7 +100,7 @@ test("freeform-insert-check", async ({ page }) => {
     await takeTool(page, "図形");
     await page.getByRole("button", { name: "自由曲線を描く", exact: true }).click();
     const button = (await page.getByRole("button", { name: "自由曲線を取り消す", exact: true }).boundingBox())!;
-    assert.ok(button.height >= 24 && button.height < 50, "作成ボタンは倍率によらず画面上で操作できる大きさを保つ");
+    assert.ok(button.height >= 24 && button.height < 50, "the buttons keep their size on the screen at every zoom");
     await page.keyboard.press("Space");
     await page.keyboard.press("Shift+ArrowRight");
     await page.keyboard.press("Space");
@@ -105,7 +109,7 @@ test("freeform-insert-check", async ({ page }) => {
     const visibleWidth = await page
       .locator(`.pg-canvas .cx-element[data-element-id="${latest.id}"]`)
       .evaluate((el) => el.getBoundingClientRect().width);
-    assert.ok(Math.abs(visibleWidth - 10) < 0.2, "キーで置いた点の間隔は倍率によらず画面の10pxに対応する");
+    assert.ok(Math.abs(visibleWidth - 10) < 0.2, "the keys put points 10 px of the screen apart at every zoom");
   }
   assert.deepEqual(errors, []);
 });
