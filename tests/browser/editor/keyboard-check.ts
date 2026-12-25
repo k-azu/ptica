@@ -13,7 +13,7 @@ import {
 } from "@ptica/extension-office/model";
 import type { Page } from "playwright";
 import { expect } from "playwright/test";
-import { resizeEditor, settled } from "../../playwright/editor-controls.ts";
+import { panelToggle, resizeEditor, settled } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 async function open(page: Page): Promise<void> {
@@ -67,9 +67,12 @@ test("keyboard-check", async ({ page }) => {
   await open(page);
   await page.evaluate(() => window.playground.canvas.select(["A"]));
   assert.deepEqual(await unseenStops(page, 40), []);
+  // The panels close and open a moment after the width changed.
   await resizeEditor(page, 320, 700);
+  await expect(panelToggle(page)).toHaveAttribute("aria-expanded", "false");
   assert.deepEqual(await unseenStops(page, 10), []);
   await resizeEditor(page, 1280, 720);
+  await expect(panelToggle(page)).toHaveAttribute("aria-expanded", "true");
   await page.evaluate(() => window.playground.canvas.openDesign(window.playground.canvas.editor.deck.masterLayouts![1]!.id));
   await settled(page);
   assert.deepEqual(await unseenStops(page, 40), []);
