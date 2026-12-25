@@ -184,9 +184,14 @@ test("narrow-check: the controls without room in the header work from its menu",
   await expect(page.locator(".pg-notice")).toContainText("書き出しました");
   const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
   assert.deepEqual(seen.slice(-3), ["書き出し中 2 / 3", "書き出し中 3 / 3", ""]);
-  // Wide enough, the header has every control again.
+  // Wide enough, the header has every control again, and the menu closes for good.
+  await more.click();
   await resizeEditor(page, 1280, 800);
   await expect(more).toBeHidden();
+  await resizeEditor(page, 320, 700);
+  await expect(more).toBeVisible();
+  await expect(item("検索と置換")).toBeHidden();
+  await resizeEditor(page, 1280, 800);
   await expect(page.locator('.pg-header [aria-label="検索と置換"]')).toBeVisible();
 });
 

@@ -44,7 +44,10 @@ export class HeaderOverflow {
   fit(): void {
     for (const control of this.#controls) control.removeAttribute(AWAY);
     this.#menu.hidden = true;
-    if (this.#fits()) return;
+    if (this.#fits()) {
+      this.#menu.open = false;
+      return;
+    }
     this.#menu.hidden = false;
     for (const control of this.#controls) {
       control.setAttribute(AWAY, "");
