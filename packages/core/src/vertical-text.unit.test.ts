@@ -26,7 +26,7 @@ function setup(vertical: (typeof TEXT_VERTICAL_MODES)[number]) {
   );
   return deck;
 }
-it("縦書きのはみ出し検査は高さを渡し、固定幅に収まる最小高さを求める", () => {
+it("measures vertical text along its height, and finds the lowest height for a width, with room for another zoom", () => {
   const deck = setup("eaVert");
   const result = inspectSlide(deck, "s", (_body, inline) => {
     expect(inline).toBe(400000);
@@ -38,5 +38,5 @@ it("縦書きのはみ出し検査は高さを渡し、固定幅に収まる最�
     minimumTextHeight(body, 50000, (text, inline) =>
       text.wrap ? { width: Math.ceil(1000000 / Math.max(1, inline)) * 10000, height: inline } : { width: 10000, height: 1000000 },
     ),
-  ).toBe(200000);
+  ).toBe(200000 + 2 * 9525);
 });

@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { createEmptyDeck, createFrame, createSlide, createTable, type TableCell, type TableElement } from "@ptica/extension-office/model";
+import {
+  createEmptyDeck,
+  createFrame,
+  createSlide,
+  createTable,
+  type TableCell,
+  type TableElement,
+  TEXT_VERTICAL_MODES,
+} from "@ptica/extension-office/model";
 import { exportPptx, importPptx } from "../../fixtures/office-sdk.ts";
 import { panelField, setEditorProperty, settled } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
@@ -98,4 +106,40 @@ test("vertical-cell-check", async ({ page }) => {
     (await table()).cells.map(({ text }) => [text.vertical, text.insets]),
   );
   assert.deepEqual(errors, []);
+});
+
+test("keeps vertical lines in their cell at each zoom", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const deck = createEmptyDeck();
+  const modes = TEXT_VERTICAL_MODES.filter((mode) => mode !== "horz");
+  const table = createTable("t", createFrame(400000, 400000, 1700000 * modes.length, 1000000), 1, modes.length);
+  for (const [i, vertical] of modes.entries()) table.cells[i]!.text.vertical = vertical;
+  deck.slides.push(createSlide("s", [table]));
+  await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+  const outside = () =>
+    page.locator(".pg-canvas [data-cell-id]").evaluateAll((cells) =>
+      cells.flatMap((cell) => {
+        const box = cell.getBoundingClientRect();
+        const text = cell.querySelector(".cx-p")!.getBoundingClientRect();
+        return text.left < box.left || text.right > box.right || text.bottom > box.bottom ? [box.width - text.width] : [];
+      }),
+    );
+  const zooms = [0.4, 0.76, 1.15];
+  // The row grows while a person types.
+  for (const [i, { id }] of table.cells.entries()) {
+    await page.locator(`.pg-canvas [data-cell-id="${id}"]`).dblclick();
+    for (const zoom of i ? [] : zooms) {
+      await page.evaluate((zoom) => window.playground.canvas.view.setZoom(zoom), zoom);
+      await page.keyboard.insertText("四半期の計画を立てる");
+      await settled(page);
+      assert.deepEqual(await outside(), [], `At ${zoom}`);
+    }
+    if (i) await page.keyboard.insertText("四半期の計画を立てる");
+  }
+  await page.getByRole("button", { name: "高さを中身に合わせる", exact: true }).click();
+  for (const zoom of zooms) {
+    await page.evaluate((zoom) => window.playground.canvas.view.setZoom(zoom), zoom);
+    await settled(page);
+    assert.deepEqual(await outside(), [], `At ${zoom}`);
+  }
 });
