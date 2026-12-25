@@ -43,15 +43,14 @@ it("Canvasはヘッダー・パネル・サムネイルを生成せずホスト�
   expect(canvas.state.selection).toEqual(["t"]);
   expect(Object.isFrozen(canvas.state.selection)).toBe(true);
 });
-it("Canvas単体の右クリックメニューに未接続の周辺UIを出さず、全項目を実行できる", () => {
+it("offers only what a canvas can do without the editor around it", () => {
   const { root } = sample();
   const surface = root.querySelector<HTMLElement>(".pg-stage")!;
   surface.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 }));
-  const labels = [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent);
+  const labels = [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.firstChild!.textContent);
   expect(labels).toContain("テキストを挿入");
   expect(labels).toContain("表を挿入");
-  for (const label of ["図形を挿入", "書式を設定", "スライドの設定（レイアウト・背景・配色・ページ番号）"])
-    expect(labels).not.toContain(label);
+  for (const label of ["図形を挿入", "書式を設定", "スライドの設定"]) expect(labels).not.toContain(label);
 });
 
 it("外部ツールバーの書式と履歴を公開APIだけで操作する", () => {

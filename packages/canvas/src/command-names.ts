@@ -1,11 +1,27 @@
 import type { ConnectorKind } from "@ptica/core/engine";
 
-/** What the menu calls the commands that the editor around the canvas offers as well, by the id of their item. */
+/** What a person calls the kinds of lines, wherever they choose one. */
+export const CONNECTOR_NAMES = { straight: "直線", elbow: "折れ線", curved: "曲線" } as const satisfies Record<ConnectorKind, string>;
+
+/** What the canvas calls its commands, by the id of their items in the menu. The editor around it uses the same names. */
 export const COMMAND_NAMES = {
+  cut: "切り取り",
+  copy: "コピー",
+  paste: "貼り付け",
+  "paste-plain": "書式なしで貼り付け",
+  "paste-table": "表計算からコピーした表を貼り付け",
+  "copy-format": "書式をコピー",
+  "paste-format": "書式を貼り付け",
+  "copy-image": "画像としてコピー",
+  duplicate: "複製",
+  delete: "削除",
+  "select-all": "すべて選択",
+  order: "重なり順",
   "order-front": "最前面へ",
   "order-forward": "前へ",
   "order-backward": "後ろへ",
   "order-back": "最背面へ",
+  align: "整列",
   "align-left": "左にそろえる",
   "align-center": "左右の中央",
   "align-right": "右にそろえる",
@@ -14,24 +30,34 @@ export const COMMAND_NAMES = {
   "align-bottom": "下にそろえる",
   "distribute-horizontal": "左右に等しく",
   "distribute-vertical": "上下に等しく",
+  group: "グループ化",
+  ungroup: "グループ解除",
+  connect: "線でつなぐ",
+  "connect-straight": CONNECTOR_NAMES.straight,
+  "connect-elbow": CONNECTOR_NAMES.elbow,
+  "connect-curved": CONNECTOR_NAMES.curved,
+  "edit-text": "テキストを編集",
+  "page-number-to-text": "通常の文字に変換",
+  image: "画像",
   "replace-image": "画像を差し替え",
+  "crop-image": "切り抜き",
   "contain-image": "画像全体を表示",
   "cover-image": "枠いっぱいに表示",
-  "fit-rows": "高さを中身に合わせる",
-} as const;
-
-/** What a person calls the kinds of lines, wherever they choose one. */
-export const CONNECTOR_NAMES = { straight: "直線", elbow: "折れ線", curved: "曲線" } as const satisfies Record<ConnectorKind, string>;
-
-const TABLE_AXIS_COMMANDS = {
+  "clear-cells": "内容を消す",
   "row-before": "行を上に追加",
   "row-after": "行を下に追加",
   "delete-row": "行を削除",
   "column-before": "列を左に追加",
   "column-after": "列を右に追加",
   "delete-column": "列を削除",
+  "merge-cells": "セルを結合",
+  "split-cell": "結合を解除",
+  "table-sizes": "高さと幅をそろえる",
+  "fit-rows": "高さを中身に合わせる",
+  "distribute-rows": "行の高さを均等に",
+  "distribute-columns": "列の幅を均等に",
+  "delete-table": "表を削除",
+  "insert-text": "テキストを挿入",
+  "insert-image": "画像を挿入",
+  "insert-table": "表を挿入",
 } as const;
-export type TableAxisCommand = keyof typeof TABLE_AXIS_COMMANDS;
-
-/** A command for rows or columns by the id of its item, with how many it changes, such as 「3行を削除」. */
-export const tableCommandName = (id: TableAxisCommand, count: number): string => `${count > 1 ? count : ""}${TABLE_AXIS_COMMANDS[id]}`;

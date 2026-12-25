@@ -20,6 +20,7 @@ import { isElementVisible, isLineGeometry, visualBounds } from "@ptica/core/engi
 import { measureTableCellHeights } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
 import { CONNECTOR_NAMES } from "./command-names.ts";
+import { SHIFT } from "./element-clipboard.ts";
 import { freePlace } from "./free-place.ts";
 import type { Insertion } from "./insertion.ts";
 import { buildLine, insertOperations, lineSize, type NewBox, type NewLine, type NewThing, PEN, type Point } from "./new-thing.ts";
@@ -99,7 +100,7 @@ export class CanvasInsertion {
   placeThing(thing: NewThing): void {
     this.#h.batch(() => {
       if (!this.#h.editor.deck.slides.length) {
-        this.#addStandard(thing);
+        this.addThing(thing);
         return;
       }
       this.#h.enterMode({ kind: "place", tool: thing.tool });
@@ -111,14 +112,14 @@ export class CanvasInsertion {
 
   /** Puts a thing on the shown slide at once: from a point on, in EMU on the slide, or in a free place near the middle. */
   insert(insertion: Insertion, at?: Point): void {
-    if (this.#h.editable()) this.#addStandard(this.#prepare(insertion), at);
+    if (this.#h.editable()) this.addThing(this.#prepare(insertion), at);
   }
 
   /** Puts the thing that the person has in the middle. Returns whether there was one. */
   finishInMiddle(): boolean {
     const thing = this.#thing;
     if (!thing) return false;
-    if (this.#h.editable()) this.#addStandard(thing);
+    if (this.#h.editable()) this.addThing(thing);
     return true;
   }
 
@@ -135,12 +136,12 @@ export class CanvasInsertion {
   finish(drag: PlacingDrag, end: Point, keys: PlacingKeys, moved: boolean): void {
     if (!this.#h.editable()) return;
     if (moved) this.#add(drag.thing, (id) => drag.build(id, end, keys));
-    else this.#addStandard(drag.thing, end);
+    else this.addThing(drag.thing, end);
   }
 
   /**
    * Where a thing of its standard size goes on a slide: from a point on, moved back onto the slide when it does not fit
-   * there, or else in a free place near the middle.
+   * there and away from another that begins there, or else in a free place near the middle.
    */
   standardPlace(thing: NewThing, slideIndex: number, at?: Point): Rect {
     const { deck } = this.#h.editor;
@@ -149,7 +150,12 @@ export class CanvasInsertion {
     if (at) {
       const { cx, cy } = line ? lineSize(thing, slideSize) : thing.size({ cx: slideSize.cx - at.x, cy: slideSize.cy - at.y });
       const inside = (from: number, size: number, slide: number) => Math.round(Math.max(0, Math.min(from, slide - size)));
-      return { x: inside(at.x, cx, slideSize.cx), y: inside(at.y, cy, slideSize.cy), cx, cy };
+      const x = inside(at.x, cx, slideSize.cx),
+        y = inside(at.y, cy, slideSize.cy);
+      const taken = new Set(deck.slides[slideIndex]?.elements.map(({ frame }) => `${frame.x} ${frame.y}`));
+      let by = 0;
+      while (taken.has(`${x + by} ${y + by}`)) by += SHIFT;
+      return { x: x + by, y: y + by, cx, cy };
     }
     const others = (deck.slides[slideIndex]?.elements ?? [])
       .filter((element) => isElementVisible(deck, element) && !isEmptyPlaceholder(element))
@@ -157,8 +163,8 @@ export class CanvasInsertion {
     return freePlace(line ? lineSize(thing, slideSize) : thing.size(slideSize), others, slideSize, !line && thing.shrinks);
   }
 
-  /** Puts a thing of its standard size on the shown slide. */
-  #addStandard(thing: NewThing, at?: Point): void {
+  /** Puts a thing of its standard size on the shown slide: see standardPlace. */
+  addThing(thing: NewThing, at?: Point): void {
     const { x, y, cx, cy } = this.standardPlace(thing, this.#h.model.slideIndex, at);
     this.#add(thing, (id) =>
       "connector" in thing ? buildLine(id, thing, { x, y }, { x: x + cx, y: y + cy }) : thing.build(id, createFrame(x, y, cx, cy), false),

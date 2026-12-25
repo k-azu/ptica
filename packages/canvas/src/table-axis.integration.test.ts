@@ -36,7 +36,8 @@ function mount(rows: number, columns: number) {
     at,
     size: () => [table().rows.length, table().columns.length],
     select: (from: [number, number], to = from) => canvas.selectCells({ tableId: "t", anchor: at(...from).id, focus: at(...to).id }),
-    command: (id: string) => canvas.tables.axisCommands().find((command) => command.id === id)!,
+    command: (id: string) => canvas.menu.command(id)!,
+    labels: () => canvas.menu.items().flatMap((item) => (item?.id && /row|column/.test(item.id) ? [item.label] : [])),
     tab: (shiftKey = false) => {
       const target = root.querySelector('[contenteditable="true"]') ?? root.querySelector(".pg-canvas")!;
       target.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }));
@@ -45,28 +46,15 @@ function mount(rows: number, columns: number) {
 }
 
 it("adds and deletes as many rows and columns as are selected, and names how many", () => {
-  const { canvas, editor, at, size, select, command } = mount(4, 3);
-  expect(canvas.tables.axisCommands()).toEqual([]);
+  const { canvas, editor, at, size, select, command, labels } = mount(4, 3);
+  canvas.select(["t"]);
+  expect(canvas.menu.command("row-before")).toBeUndefined();
   select([1, 0]);
-  expect(canvas.tables.axisCommands().map(({ label }) => label)).toEqual([
-    "行を上に追加",
-    "行を下に追加",
-    "行を削除",
-    "列を左に追加",
-    "列を右に追加",
-    "列を削除",
-  ]);
+  expect(labels()).toEqual(["行を上に追加", "行を下に追加", "行を削除", "列を左に追加", "列を右に追加", "列を削除"]);
   const cell = at(1, 0).id;
   const before = editor.deck;
   select([1, 0], [2, 1]);
-  expect(canvas.tables.axisCommands().map(({ label }) => label)).toEqual([
-    "2行を上に追加",
-    "2行を下に追加",
-    "2行を削除",
-    "2列を左に追加",
-    "2列を右に追加",
-    "2列を削除",
-  ]);
+  expect(labels()).toEqual(["2行を上に追加", "2行を下に追加", "2行を削除", "2列を左に追加", "2列を右に追加", "2列を削除"]);
   command("row-before").run!();
   expect([size(), at(3, 0).id]).toEqual([[6, 3], cell]);
   canvas.undo();
@@ -101,7 +89,7 @@ it("tells why rows cannot be added or deleted", () => {
   const { select, command } = mount(99, 1);
   select([0, 0], [1, 0]);
   expect(command("row-before")).toMatchObject({ disabled: true, reason: "行は100行までです" });
-  expect(command("delete-row").disabled).toBeUndefined();
+  expect(command("delete-row").disabled).toBe(false);
   expect(command("delete-column")).toMatchObject({ disabled: true, reason: "すべての列は削除できません" });
 });
 

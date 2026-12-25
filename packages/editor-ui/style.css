@@ -2962,11 +2962,11 @@ body {
   min-height: var(--pg-size-control);
   padding: 0 var(--pg-space-8);
 }
-.pg-insert-popover > .pg-popover-row {
+.pg-insert-popover > :not(.pg-popover-row) + .pg-popover-row {
   position: relative;
   margin-top: var(--pg-space-8);
 }
-.pg-insert-popover > .pg-popover-row::before {
+.pg-insert-popover > :not(.pg-popover-row) + .pg-popover-row::before {
   content: "";
   position: absolute;
   top: calc(-1 * var(--pg-space-8));

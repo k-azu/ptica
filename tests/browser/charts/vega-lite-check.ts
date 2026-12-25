@@ -318,7 +318,7 @@ test("vega-lite-check", async ({ context }) => {
     return p.canvas.state.selection[0]!;
   });
   await page.evaluate((ids) => window.playground.canvas.select(ids), ["vega-test", shapeId]);
-  await chooseFromMenu(page, "図形を矢印で接続");
+  await chooseFromMenu(page, "線でつなぐ", "直線");
   const connected = await page.evaluate(() => {
     const p = window.playground;
     const line = p.canvas.editor.deck.slides[p.canvas.state.slideIndex]!.elements.find((el) => el.type === "shape" && el.connections)!;

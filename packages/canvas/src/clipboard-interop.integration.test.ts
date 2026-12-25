@@ -15,7 +15,7 @@ import {
   Editor,
 } from "@ptica/core/engine";
 import { clipboardText } from "@ptica/text-editor";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { SlideCanvasOptions } from "./canvas-api.ts";
 import { elementsClipboard } from "./clipboard.ts";
 import { createDocumentEditor } from "./document-editor.ts";
@@ -132,7 +132,7 @@ it("says that pasting elements needs a slide", () => {
   const { ui } = setup(createEmptyDeck());
   ui.clipboard.pasteElements(text);
   expect(ui.editor.deck.slides).toEqual([]);
-  expect(ui.view.layout.status.textContent).toBe("「要素の貼り付け」ができませんでした。スライドを追加してから、もう一度試してください。");
+  expect(ui.view.layout.status.textContent).toBe("「貼り付け」ができませんでした。スライドを追加してから、もう一度試してください。");
 });
 it("キャンバスへ外部の文字とHTML表を1回でUndoできる要素として貼る", () => {
   const { ui, clipboard } = setup();
@@ -173,14 +173,16 @@ it("HTML表は結合セルと書式を既存表へ移し、Undoで元の表を�
   editor.undo();
   expect(editor.deck).toEqual(before);
 });
-it("不正な結合・過剰な列・入れ子の表は部分的に変換しない", () => {
+it("takes no part of a table with broken spans or a table inside, and refuses one that is too large", () => {
   const frame = createFrame(0, 0, 4000000, 2000000);
   for (const html of [
     '<table><tr><td rowspan="3">A</td></tr></table>',
-    '<table><tr><td colspan="101">A</td></tr></table>',
     "<table><tr><td><table><tr><td>A</td></tr></table></td></tr></table>",
   ])
     expect(parseClipboardTable(document, html, "t", frame)).toBeUndefined();
+  expect(() => parseClipboardTable(document, '<table><tr><td colspan="101">A</td></tr></table>', "t", frame)).toThrow(
+    "A table has at most 100 rows and 100 columns.",
+  );
 });
 
 it("gives a copy from the menu to the host, and still pastes it in the editor when the host fails to write it", async () => {
@@ -204,7 +206,7 @@ it("gives a copy from the menu to the host, and still pastes it in the editor wh
     root
       .querySelector('.pg-canvas [data-element-id="t"]')!
       .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-    [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === name)!.click();
+    [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.firstChild!.textContent === name)!.click();
   };
   menu("コピー");
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -213,7 +215,7 @@ it("gives a copy from the menu to the host, and still pastes it in the editor wh
     "Ptica の中にはコピーしましたが、ほかのアプリへはコピーできませんでした。もう一度試してください。",
   );
   menu("貼り付け");
-  expect(ui.editor.deck.slides[0]!.elements).toHaveLength(2);
+  await vi.waitFor(() => expect(ui.editor.deck.slides[0]!.elements).toHaveLength(2));
   ui.undo();
   expect(ui.editor.deck).toEqual(deck);
 });

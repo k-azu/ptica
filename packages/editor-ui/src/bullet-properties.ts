@@ -1,7 +1,9 @@
 // The marks and the indents of paragraphs.
+import type { SlideCanvas } from "@ptica/canvas";
 import {
   applyColorEdit,
   type Bullet,
+  changeListLevel,
   type FontRef,
   type ImageAsset,
   type Paragraph,
@@ -19,6 +21,7 @@ import { redrawControls } from "./control-places.ts";
 import { attachFields } from "./fields-popover.ts";
 import { type FontSources, fontOf, fontValue } from "./font-picker.ts";
 import { iconButton } from "./icon-controls.ts";
+import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
 import { storedNumber } from "./units.ts";
 
@@ -60,6 +63,9 @@ export const BULLET_KINDS = {
 } as const;
 
 export const LEVEL_NAMES = { up: "段を上げる", down: "段を下げる" } as const;
+/** Changes the level of the paragraphs of the selected text. */
+export const changeBulletLevel = (canvas: SlideCanvas, edit: ApplyEdit, direction: -1 | 1): void =>
+  edit((deck) => canvas.text.targets().flatMap((target) => changeListLevel(deck, target, direction)), "箇条書きの階層変更");
 
 type CharBullet = Extract<Bullet, { kind: "char" }>;
 const fontNameOf = (font: FontRef, theme: Theme): string => (font.kind === "name" ? font.value : theme.fonts[font.value].latin);

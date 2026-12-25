@@ -1,6 +1,9 @@
+import { OperationError } from "@ptica/core/app-api";
 import {
   addConnector,
   align,
+  applyOperation,
+  type ConnectorKind,
   changeTableAxis,
   childFrameToParent,
   clearTableCells,
@@ -18,9 +21,13 @@ import {
   mergeTableCells,
   type Operation,
   reorderElements,
+  type ShapeElement,
+  type SlideElement,
+  setConnectorKind,
   splitTableCell,
   stepElements,
   supportsTransform,
+  type TableElement,
   themedDeck,
   ungroupElements,
 } from "@ptica/core/engine";
@@ -28,7 +35,77 @@ import { measureTableCellHeights } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
 import { COMMAND_NAMES } from "./command-names.ts";
 import type { MenuItem, MenuPlace } from "./context-menu.ts";
-import { REFUSALS } from "./failure.ts";
+import { editFailed, REFUSALS } from "./failure.ts";
+import { MAX_AXIS } from "./html-table-clipboard.ts";
+import { type CanvasKeyName, canvasKeys, textKeys } from "./key-table.ts";
+
+type Command = keyof typeof COMMAND_NAMES;
+
+/** A menu as the ids of its items, in their order. An array is a submenu, named by its first id. Null separates groups. */
+type MenuList = readonly (Command | null | readonly [Command, ...Command[]])[];
+
+const ORDER = ["order", "order-front", "order-forward", "order-backward", "order-back"] as const;
+const ALIGN = [
+  "align",
+  "align-left",
+  "align-center",
+  "align-right",
+  "align-top",
+  "align-middle",
+  "align-bottom",
+  "distribute-horizontal",
+  "distribute-vertical",
+] as const;
+const TABLE_SIZES = ["table-sizes", "fit-rows", "distribute-rows", "distribute-columns"] as const;
+
+/** The menus by what a person opens them on. An item that does not apply to the selection is left out. */
+const MENUS = {
+  elements: [
+    ...(["cut", "copy", "paste", "copy-format", "paste-format", null, "duplicate", "delete", null] as const),
+    ORDER,
+    ALIGN,
+    "group",
+    "ungroup",
+    ["connect", "connect-straight", "connect-elbow", "connect-curved"],
+    ["image", "replace-image", "crop-image", "contain-image", "cover-image"],
+    TABLE_SIZES,
+    "edit-text",
+    "page-number-to-text",
+    null,
+    "copy-image",
+  ],
+  cells: [
+    ...(["cut", "copy", "paste", "clear-cells", null] as const),
+    ...(["row-before", "row-after", "delete-row", "column-before", "column-after", "delete-column", null] as const),
+    "merge-cells",
+    "split-cell",
+    TABLE_SIZES,
+    null,
+    "delete-table",
+  ],
+  text: ["cut", "copy", "paste", "paste-plain", null, "select-all"],
+  slide: ["paste", "select-all", null, "insert-text", "insert-image", "insert-table"],
+} as const satisfies Record<string, MenuList>;
+
+/** Left out of the menu, and not dimmed, while it cannot be used: few cells are merged. */
+const ONLY_USABLE: Command = "split-cell";
+
+/** The keys of the commands that have one. */
+const KEYS: Partial<Record<Command, CanvasKeyName>> = {
+  cut: "cut",
+  copy: "copy",
+  paste: "paste",
+  "copy-format": "copyFormat",
+  "paste-format": "pasteFormat",
+  duplicate: "duplicate",
+  delete: "delete",
+  "clear-cells": "delete",
+  "select-all": "selectAll",
+  group: "group",
+  ungroup: "ungroup",
+  "insert-text": "insertText",
+  "insert-image": "insertImage",
+};
 
 /** What the context menu uses of the canvas. */
 type MenuHost = Pick<
@@ -36,26 +113,30 @@ type MenuHost = Pick<
   | "doc"
   | "editor"
   | "model"
+  | "editing"
   | "clipboard"
   | "formatCopied"
   | "copyFormat"
   | "pasteFormat"
+  | "paste"
   | "selectedTable"
   | "selectedCells"
   | "editStructure"
-  | "undo"
-  | "redo"
+  | "focus"
   | "select"
   | "insertion"
   | "chooseImage"
   | "startEditing"
   | "startCropping"
+  | "showFailure"
 >;
 
 /** The menu of what is selected, which a right click on it opens. */
 export interface CanvasMenuApi {
   /** The items for what is selected now, before the contextMenu option of the host changes them. */
   items(): (MenuItem | null)[];
+  /** The command with an id for what is selected now, also when its menu leaves it out, or undefined when it does not apply. */
+  command(id: string): MenuItem | undefined;
   /**
    * Opens the menu. `first` holds items to show before the others. `focus` gets the focus when the person closes the menu
    * without a choice, by default the slide or the text being edited. `button` is what opens the menu: it says whether the
@@ -64,8 +145,16 @@ export interface CanvasMenuApi {
   open(place: MenuPlace, options?: { first?: readonly (MenuItem | null)[]; focus?: HTMLElement | undefined; button?: HTMLElement }): void;
 }
 
-/** The most rows and columns of a table. */
-const MAX_AXIS = 100;
+/** What a command does, and why it cannot be done now. */
+interface Action {
+  /** Names what the command does to the selection, where that says more than its name. */
+  readonly label?: string;
+  readonly run: () => void;
+  readonly reason?: string | false | undefined;
+}
+/** Tells about a command, or undefined when it does not apply to the selection. */
+type Definition = (label: string) => Action | undefined;
+type Definitions = { readonly [id in Command]?: Definition | undefined };
 
 /** Why a group cannot be taken apart, or undefined when it can: a table or chart in it would stay turned or flipped. */
 function keepsTogether(group: GroupElement): string | undefined {
@@ -76,251 +165,241 @@ function keepsTogether(group: GroupElement): string | undefined {
   return turned ? "表やグラフがあるグループは、回転と反転を戻すと解除できます" : undefined;
 }
 
-/** The default items of the context menu. */
+/** The commands of the canvas and its context menus. */
 export class CanvasMenu {
-  private readonly _h: MenuHost;
+  readonly #h: MenuHost;
 
   constructor(host: MenuHost) {
-    this._h = host;
+    this.#h = host;
   }
 
-  items(): (MenuItem | null)[] {
-    const deck = this._h.editor.deck,
-      slide = deck.slides[this._h.model.slideIndex];
-    const ids = this._h.model.elements.ids.slice(),
-      elements = ids.flatMap((id) => locateElement(deck, id)?.element ?? []);
-    const single = elements.length === 1 ? elements[0] : undefined;
-    // Commands that join elements need them side by side, on the slide or in one group.
-    const together = new Set(ids.map((id) => this._h.model.elements.parents.get(id))).size === 1;
-    const bound = inBoundGroup(deck, ids);
-    /** A text tells why an item is disabled. */
-    const state = (disabled: boolean | string | undefined) =>
-      typeof disabled === "string" ? { disabled: true, reason: disabled } : { disabled: disabled === true };
-    const action = (label: string, run: () => Operation[], disabled: boolean | string | undefined = false): MenuItem => ({
-      label,
-      ...state(disabled),
-      run: () => this._h.editStructure(run, { label }),
-    });
-    const named = (id: keyof typeof COMMAND_NAMES, run: () => Operation[], disabled?: string | false): MenuItem => ({
-      id,
-      ...action(COMMAND_NAMES[id], run, disabled),
-    });
-    const items: (MenuItem | null)[] = [
-      { id: "undo", label: "元に戻す", disabled: !this._h.editor.canUndo, run: () => this._h.undo() },
-      { id: "redo", label: "やり直す", disabled: !this._h.editor.canRedo, run: () => this._h.redo() },
-      null,
-      {
-        id: "cut",
-        label: "切り取り",
-        ...state(bound ? REFUSALS["bound-group"] : !ids.length),
-        run: () => this._h.clipboard.copySelection(true),
-      },
-      { id: "copy", label: "コピー", disabled: !ids.length, run: () => this._h.clipboard.copySelection() },
-      { id: "copy-image", label: "画像としてコピー", disabled: !ids.length, run: () => this._h.clipboard.copyImage("selection") },
-      {
-        id: "paste",
-        label: "貼り付け",
-        disabled: !this._h.clipboard.elementClipboard || !slide,
-        run: () => this._h.clipboard.pasteElements(this._h.clipboard.elementClipboard!),
-      },
-      { id: "copy-format", label: "書式をコピー", disabled: !ids.length, run: () => this._h.copyFormat() },
-      { id: "paste-format", label: "書式を貼り付け", disabled: !ids.length || !this._h.formatCopied, run: () => this._h.pasteFormat() },
-      {
-        id: "duplicate",
-        ...action("複製", () => duplicateElements(this._h.editor.deck, ids), bound ? REFUSALS["bound-group"] : !ids.length),
-      },
-      {
-        id: "delete",
-        ...action(
-          ids.length > 1 ? `${ids.length}個を削除` : "削除",
-          () => deleteElements(this._h.editor.deck, ids),
-          bound ? REFUSALS["bound-group"] : !ids.length,
-        ),
-      },
-      {
-        id: "select-all",
-        label: "すべて選択",
-        disabled: !slide?.elements.length,
-        run: () => this._h.select(slide!.elements.map((el) => el.id)),
-      },
-    ];
-    if (!ids.length)
-      return [
-        ...items,
-        null,
-        { id: "insert-text", label: "テキストを挿入", run: () => this._h.insertion.place({ kind: "text" }) },
-        { id: "insert-image", label: "画像を挿入", run: () => this._h.chooseImage() },
-        { id: "insert-table", label: "表を挿入", run: () => this._h.insertion.place({ kind: "table", rows: 3, columns: 3 }) },
-      ];
-    items.push(
-      null,
-      {
-        id: "order",
-        label: "重なり順",
-        children: [
-          named("order-front", () => reorderElements(this._h.editor.deck, ids, "front")),
-          named("order-forward", () => stepElements(this._h.editor.deck, ids, "forward")),
-          named("order-backward", () => stepElements(this._h.editor.deck, ids, "backward")),
-          named("order-back", () => reorderElements(this._h.editor.deck, ids, "back")),
-        ],
-      },
-      {
-        id: "align",
-        label: "整列",
-        children: [
-          ...(["left", "center", "right", "top", "middle", "bottom"] as const).map((edge) =>
-            named(`align-${edge}`, () =>
-              align(this._h.editor.deck, ids, edge, ids.length === 1 ? { x: 0, y: 0, ...deck.slideSize } : undefined),
-            ),
-          ),
-          ...(["horizontal", "vertical"] as const).map((axis) =>
-            named(`distribute-${axis}`, () => distribute(this._h.editor.deck, ids, axis), ids.length < 3 && "3つ以上選んでください"),
-          ),
-        ],
-      },
-      {
-        id: "group",
-        ...action(
-          "グループ化",
-          () => groupElements(this._h.editor.deck, ids, `group-${crypto.randomUUID()}`),
-          bound
-            ? REFUSALS["bound-group"]
-            : ids.length < 2
-              ? "2つ以上選んでください"
-              : !together && "別々のグループの中のものは、グループにできません",
-        ),
-      },
-      {
-        id: "ungroup",
-        ...action(
-          "グループ解除",
-          () => ungroupElements(this._h.editor.deck, ids),
-          !together || !elements.every((el) => el.type === "group")
-            ? "グループを選んでください"
-            : elements.map((el) => el.type === "group" && keepsTogether(el)).find((reason) => !!reason),
-        ),
-      },
-    );
-    if (elements.length === 2 && together && !bound && elements.every(isConnectionTarget))
-      items.push(
-        {
-          id: "connect",
-          ...action("図形を矢印で接続", () => addConnector(this._h.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!)),
-        },
-        {
-          id: "connect-auto",
-          ...action("自動折れ線で接続", () =>
-            addConnector(this._h.editor.deck, `connector-${crypto.randomUUID()}`, ids[0]!, ids[1]!, "auto"),
-          ),
-        },
-      );
-    if (single?.type === "shape" && single.pageNumber)
-      items.push({
-        id: "page-number-to-text",
-        ...action("通常の文字に変換", () => [{ type: "setElementProps", elementId: single.id, props: { pageNumber: null } }]),
-      });
-    if (single?.type === "shape" && single.text && !single.pageNumber)
-      items.push({ id: "edit-text", label: "テキストを編集", run: () => this._h.startEditing(single.id) });
-    if (single?.type === "image")
-      items.push({
-        id: "image",
-        label: "画像",
-        children: [
-          { id: "replace-image", label: COMMAND_NAMES["replace-image"], run: () => this._h.chooseImage(single.id) },
-          {
-            id: "crop-image",
-            label: "切り抜き",
-            run: () => {
-              this._h.startCropping(single.id);
-            },
-          },
-          named("contain-image", () => fitImage(this._h.editor.deck, single.id, "contain")),
-          named("cover-image", () => fitImage(this._h.editor.deck, single.id, "cover")),
-        ],
-      });
-    if (single?.type === "table") {
-      const selected = this._h.selectedTable(),
-        range = selected?.range,
-        cell = single.cells.find((c) => c.id === this._h.model.cells?.focus);
-      // One row or column has nothing to be even with, so the whole table is meant.
-      const evenOut = (axis: "row" | "column", start: number, span: number) =>
-        distributeTableAxis(this._h.editor.deck, single.id, axis, ...(span > 1 ? ([start, span] as const) : []));
-      const children: (MenuItem | null)[] = [
-        named("fit-rows", () =>
-          fitTableRows(
-            this._h.editor.deck,
-            single.id,
-            measureTableCellHeights(themedDeck(this._h.editor.deck, this._h.model.slideId), single, { document: this._h.doc }),
-            "fit",
-          ),
-        ),
-        {
-          id: "distribute-rows",
-          ...action(
-            "行の高さを均等に",
-            () => evenOut("row", range?.row ?? 0, range?.rowSpan ?? 1),
-            single.rows.length < 2 && "行が2つ以上ある表で使えます",
-          ),
-        },
-        {
-          id: "distribute-columns",
-          ...action(
-            "列の幅を均等に",
-            () => evenOut("column", range?.column ?? 0, range?.columnSpan ?? 1),
-            single.columns.length < 2 && "列が2つ以上ある表で使えます",
-          ),
-        },
-      ];
-      if (range && cell) {
-        children.push(
-          null,
-          { id: "edit-cell", label: "セルの文字を編集", run: () => this._h.startEditing(single.id, { cellId: cell.id }) },
-          { id: "clear-cells", ...action("セルの内容を消去", () => clearTableCells(this._h.editor.deck, single.id, range)) },
-          {
-            id: "merge-cells",
-            ...action(
-              "セルを結合",
-              () => mergeTableCells(this._h.editor.deck, single.id, range),
-              this._h.selectedCells(single).length < 2 && "2つ以上のセルを選んでください",
-            ),
-          },
-          {
-            id: "split-cell",
-            ...action(
-              "結合を解除",
-              () => splitTableCell(this._h.editor.deck, single.id, cell.id),
-              cell.rowSpan === 1 && cell.columnSpan === 1 && "結合したセルを選んでください",
-            ),
-          },
-        );
-        for (const [axis, label, index, span, count] of [
-          ["row", "行", cell.row, cell.rowSpan, single.rows.length],
-          ["column", "列", cell.column, cell.columnSpan, single.columns.length],
-        ] as const) {
-          const full = count >= MAX_AXIS && `${label}は${MAX_AXIS}${label}までです`;
-          children.push(
-            null,
-            {
-              id: `${axis}-before`,
-              ...action(`${label}を前に追加`, () => changeTableAxis(this._h.editor.deck, single.id, axis, index, "insert"), full),
-            },
-            {
-              id: `${axis}-after`,
-              ...action(`${label}を後に追加`, () => changeTableAxis(this._h.editor.deck, single.id, axis, index + span, "insert"), full),
-            },
-            {
-              id: `delete-${axis}`,
-              ...action(
-                `${label}を削除`,
-                () => changeTableAxis(this._h.editor.deck, single.id, axis, index, "delete"),
-                count <= 1 && `最後の1${label}は削除できません`,
-              ),
-            },
-          );
-        }
+  /** `at` is where the person opened the menu, in client coordinates. What they paste goes there. */
+  items(at?: { x: number; y: number }): (MenuItem | null)[] {
+    const h = this.#h;
+    const { ids } = h.model.elements;
+    const list: MenuList = MENUS[h.editing ? "text" : !ids.length ? "slide" : h.selectedTable() ? "cells" : "elements"];
+    const commands = this.#commands(at);
+    const items = list.flatMap((entry): (MenuItem | null)[] => {
+      if (typeof entry === "string") {
+        const item = this.#item(entry, commands[entry]);
+        return item && !(entry === ONLY_USABLE && item.disabled) ? [item] : [];
       }
-      items.push({ id: "table", label: "表・セル", children });
+      if (!entry) return [null];
+      const [id, ...inside] = entry;
+      const children = inside.flatMap((child) => this.#item(child, commands[child]) ?? []);
+      return children.length ? [{ id, label: COMMAND_NAMES[id], children }] : [];
+    });
+    return items.filter((item, i) => item || (items[i - 1] && items[i + 1]));
+  }
+
+  command(id: string): MenuItem | undefined {
+    return Object.hasOwn(COMMAND_NAMES, id) ? this.#item(id as Command, this.#commands()[id as Command]) : undefined;
+  }
+
+  #item(id: Command, definition: Definition | undefined): MenuItem | undefined {
+    const label = COMMAND_NAMES[id];
+    const action = definition?.(label);
+    if (!action) return undefined;
+    const { platform } = this.#h.doc.defaultView!.navigator;
+    const key = KEYS[id];
+    const shortcut = id === "paste-plain" ? textKeys.label("pastePlain", platform) : key && canvasKeys.label(key, platform);
+    return {
+      id,
+      label: action.label ?? label,
+      disabled: !!action.reason,
+      ...(action.reason && { reason: action.reason }),
+      ...(shortcut && { shortcut }),
+      run: action.run,
+    };
+  }
+
+  #commands(at?: { x: number; y: number }): Definitions {
+    const h = this.#h;
+    const { deck } = h.editor;
+    const ids = [...h.model.elements.ids];
+    const elements = ids.flatMap((id) => locateElement(deck, id)?.element ?? []);
+    const slide = deck.slides[h.model.slideIndex];
+    const single = elements.length === 1 ? elements[0] : undefined;
+    const bound = inBoundGroup(deck, ids) && REFUSALS["bound-group"];
+    const none = !ids.length && "先に選んでください";
+    const paste =
+      (plain: boolean): Definition =>
+      () => ({ run: () => void h.paste({ at, plain }) });
+    const common: Definitions = {
+      paste: paste(false),
+      "paste-plain": paste(true),
+      "paste-table": () => ({ run: () => void h.paste({ table: true }) }),
+      "select-all": () => ({
+        run: () => (h.editing ? this.#inText("selectAll") : h.select(slide!.elements.map(({ id }) => id))),
+        reason: !h.editing && !slide?.elements.length && "スライドに何もありません",
+      }),
+      "insert-text": () => ({ run: () => h.insertion.place({ kind: "text" }) }),
+      "insert-image": () => ({ run: () => h.chooseImage() }),
+      "insert-table": () => ({ run: () => h.insertion.place({ kind: "table", rows: 3, columns: 3 }) }),
+    };
+    if (h.editing) {
+      const { from, to } = h.editing.range;
+      const reason = from === to && "文字を選んでください";
+      const copy =
+        (command: "cut" | "copy"): Definition =>
+        () => ({ run: () => this.#inText(command), reason });
+      return { ...common, cut: copy("cut"), copy: copy("copy"), ...(single?.type === "table" && this.#table(single)) };
     }
-    return items;
+    return {
+      ...common,
+      cut: () => ({ run: () => h.clipboard.copySelection(true), reason: none || (!h.selectedTable() && bound) }),
+      copy: () => ({ run: () => h.clipboard.copySelection(), reason: none }),
+      "copy-image": () => ({ run: () => h.clipboard.copyImage("selection"), reason: none }),
+      "copy-format": () => ({ run: () => void h.copyFormat(), reason: none }),
+      "paste-format": () => ({ run: () => void h.pasteFormat(), reason: none || (!h.formatCopied && "先に書式をコピーしてください") }),
+      duplicate: this.#edit(() => duplicateElements(h.editor.deck, ids), none || bound),
+      delete: this.#edit(() => deleteElements(h.editor.deck, ids), none || bound),
+      ...(ids.length && this.#arrange(ids, elements, bound)),
+      ...(single?.type === "shape" && this.#shape(single)),
+      ...(single?.type === "image" && {
+        "replace-image": () => ({ run: () => h.chooseImage(single.id) }),
+        "crop-image": () => ({ run: () => h.startCropping(single.id) }),
+        "contain-image": this.#edit(() => fitImage(h.editor.deck, single.id, "contain")),
+        "cover-image": this.#edit(() => fitImage(h.editor.deck, single.id, "cover")),
+      }),
+      ...(single?.type === "table" && this.#table(single)),
+    };
+  }
+
+  /** A change of the document, with the name of the command in the history. */
+  #edit(run: () => Operation[], reason?: Action["reason"]): Definition {
+    return (label) => ({ run: () => this.#h.editStructure(run, { label }), reason });
+  }
+
+  /** Lets the browser do a command in the text being edited, which has the selection back by then. */
+  #inText(command: "cut" | "copy" | "selectAll"): void {
+    this.#h.focus();
+    if (this.#h.doc.execCommand(command) || command === "selectAll") return;
+    const error = new OperationError("unsupported-environment", "The page cannot write to the clipboard.");
+    this.#h.showFailure(editFailed(COMMAND_NAMES[command]), error);
+  }
+
+  #arrange(ids: string[], elements: readonly SlideElement[], bound: string | false): Definitions {
+    const h = this.#h;
+    const { slideSize } = h.editor.deck;
+    // Commands that join elements need them side by side, on the slide or in one group.
+    const together = new Set(ids.map((id) => h.model.elements.parents.get(id))).size === 1;
+    const edge = (side: Parameters<typeof align>[2]) =>
+      this.#edit(() => align(h.editor.deck, ids, side, ids.length === 1 ? { x: 0, y: 0, ...slideSize } : undefined));
+    const spread = (axis: "horizontal" | "vertical") =>
+      this.#edit(() => distribute(h.editor.deck, ids, axis), ids.length < 3 && "3つ以上選んでください");
+    const groups = elements.filter((element) => element.type === "group");
+    const connect = (kind: ConnectorKind): Definition | undefined =>
+      elements.length === 2 && together && !bound && elements.every(isConnectionTarget)
+        ? this.#edit(() => this.#connect(ids[0]!, ids[1]!, kind))
+        : undefined;
+    return {
+      "order-front": this.#edit(() => reorderElements(h.editor.deck, ids, "front")),
+      "order-forward": this.#edit(() => stepElements(h.editor.deck, ids, "forward")),
+      "order-backward": this.#edit(() => stepElements(h.editor.deck, ids, "backward")),
+      "order-back": this.#edit(() => reorderElements(h.editor.deck, ids, "back")),
+      "align-left": edge("left"),
+      "align-center": edge("center"),
+      "align-right": edge("right"),
+      "align-top": edge("top"),
+      "align-middle": edge("middle"),
+      "align-bottom": edge("bottom"),
+      "distribute-horizontal": spread("horizontal"),
+      "distribute-vertical": spread("vertical"),
+      group: this.#edit(
+        () => groupElements(h.editor.deck, ids, `group-${crypto.randomUUID()}`),
+        bound || (ids.length < 2 ? "2つ以上選んでください" : !together && "別々のグループの中のものは、グループにできません"),
+      ),
+      ...(groups.length && {
+        ungroup: this.#edit(
+          () => ungroupElements(h.editor.deck, ids),
+          !together || groups.length < elements.length
+            ? "グループだけを選んでください"
+            : groups.map(keepsTogether).find((reason) => reason),
+        ),
+      }),
+      "connect-straight": connect("straight"),
+      "connect-elbow": connect("elbow"),
+      "connect-curved": connect("curved"),
+    };
+  }
+
+  #connect(from: string, to: string, kind: ConnectorKind): Operation[] {
+    const { deck } = this.#h.editor;
+    const id = `connector-${crypto.randomUUID()}`;
+    const operations = addConnector(deck, id, from, to, kind === "straight" ? "straight" : "auto");
+    if (kind !== "curved") return operations;
+    const connected = operations.reduce((next, operation) => applyOperation(next, operation).deck, deck);
+    return [...operations, ...setConnectorKind(connected, locateElement(connected, id)!.element as ShapeElement, kind)];
+  }
+
+  #shape(shape: ShapeElement): Definitions {
+    if (shape.pageNumber)
+      return {
+        "page-number-to-text": this.#edit(() => [{ type: "setElementProps", elementId: shape.id, props: { pageNumber: null } }]),
+      };
+    return shape.text ? { "edit-text": () => ({ run: () => this.#h.startEditing(shape.id) }) } : {};
+  }
+
+  #table(table: TableElement): Definitions {
+    const h = this.#h;
+    const range = h.selectedTable()?.range,
+      cell = table.cells.find((c) => c.id === h.model.cells?.focus);
+    // One row or column has nothing to be even with, so the whole table is meant.
+    const evenOut = (axis: "row" | "column", start = 0, span = 1) =>
+      distributeTableAxis(h.editor.deck, table.id, axis, ...(span > 1 ? ([start, span] as const) : []));
+    const measured = () => {
+      const { deck } = h.editor;
+      return measureTableCellHeights(themedDeck(deck, h.model.slideId), table, { document: h.doc });
+    };
+    const whole: Definitions = {
+      "fit-rows": this.#edit(() => fitTableRows(h.editor.deck, table.id, measured(), "fit")),
+      "distribute-rows": this.#edit(
+        () => evenOut("row", range?.row, range?.rowSpan),
+        table.rows.length < 2 && "行が2つ以上ある表で使えます",
+      ),
+      "distribute-columns": this.#edit(
+        () => evenOut("column", range?.column, range?.columnSpan),
+        table.columns.length < 2 && "列が2つ以上ある表で使えます",
+      ),
+      "delete-table": this.#edit(() => deleteElements(h.editor.deck, [table.id])),
+    };
+    if (!range || !cell) return whole;
+    // As many rows or columns as the selected cells cover, which the name tells.
+    const change =
+      (axis: "row" | "column", place: "before" | "after" | "delete"): Definition =>
+      (name) => {
+        const [start, count, total, unit] =
+          axis === "row"
+            ? [range.row, range.rowSpan, table.rows.length, "行"]
+            : [range.column, range.columnSpan, table.columns.length, "列"];
+        const label = `${count > 1 ? count : ""}${name}`;
+        const [index, action] =
+          place === "delete" ? ([start, "delete"] as const) : ([place === "after" ? start + count : start, "insert"] as const);
+        return {
+          label,
+          run: () => h.editStructure(() => changeTableAxis(h.editor.deck, table.id, axis, index, action, undefined, count), { label }),
+          reason:
+            action === "delete"
+              ? count === total && `すべての${unit}は削除できません`
+              : total + count > MAX_AXIS && `${unit}は${MAX_AXIS}${unit}までです`,
+        };
+      };
+    const merged = cell.rowSpan > 1 || cell.columnSpan > 1;
+    return {
+      ...whole,
+      "clear-cells": this.#edit(() => clearTableCells(h.editor.deck, table.id, range)),
+      "merge-cells": this.#edit(
+        () => mergeTableCells(h.editor.deck, table.id, range),
+        h.selectedCells(table).length < 2 && "2つ以上のセルを選んでください",
+      ),
+      "split-cell": this.#edit(() => splitTableCell(h.editor.deck, table.id, cell.id), !merged && "結合したセルを選んでください"),
+      "row-before": change("row", "before"),
+      "row-after": change("row", "after"),
+      "delete-row": change("row", "delete"),
+      "column-before": change("column", "before"),
+      "column-after": change("column", "after"),
+      "delete-column": change("column", "delete"),
+    };
   }
 }

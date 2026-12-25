@@ -1,7 +1,6 @@
 // Which sections the format panel has for what is selected, in which order, and which are open from the start.
 import { editFailed, type SlideCanvas } from "@ptica/canvas";
 import {
-  changeListLevel,
   type Deck,
   getTextBody,
   isLineGeometry,
@@ -16,6 +15,7 @@ import {
 } from "@ptica/core/engine";
 import { type ArrangeChoices, arrangeFields, arrangeSummary, placedElements } from "./arrange-properties.ts";
 import { chooseBulletImage } from "./bullet-image.ts";
+import { changeBulletLevel } from "./bullet-properties.ts";
 import { descriptionField } from "./element-info.ts";
 import type { ShowFailure } from "./failure.ts";
 import { elementFill, fillField, fillSummary } from "./fill-properties.ts";
@@ -282,8 +282,7 @@ const BUILDERS = {
           imageUrl: (image) => canvas.view.renderOptions().resolveAssetUrl?.(image),
           importImage: () => chooseBulletImage(host.ownerDocument, canvas, failed),
           changeLevel: (direction) => {
-            if (canvas.state.busy) return;
-            edit((deck) => canvas.text.targets().flatMap((target) => changeListLevel(deck, target, direction)), "箇条書きの階層変更");
+            if (!canvas.state.busy) changeBulletLevel(canvas, edit, direction);
           },
         }),
     };

@@ -11,7 +11,7 @@ import {
   locateElement,
   type Operation,
 } from "@ptica/core/engine";
-import type { CanvasHost } from "./canvas-host.ts";
+import type { CanvasHost, ImagePlace } from "./canvas-host.ts";
 import { Refusal, transactionError } from "./failure.ts";
 import { readInsertableImage } from "./image-file.ts";
 import { insertOperations, type NewBox, type Size } from "./new-thing.ts";
@@ -21,7 +21,7 @@ const INSERT_FAILED = "画像を入れられませんでした";
 type InsertableImage = Awaited<ReturnType<typeof readInsertableImage>>;
 
 type ImageInsertTarget =
-  | { kind: "new"; slideId: string | null }
+  | { kind: "new"; slideId: string | null; at?: ImagePlace["at"] }
   | { kind: "placeholder"; slideId: string; elementId: string }
   | { kind: "replace"; elementId: string };
 
@@ -98,36 +98,36 @@ export class CanvasImages {
 
   /** Inserts one image file: see insertFiles. */
   insert(file: File, replaceId?: string): Promise<boolean> {
-    return this.insertFiles([file], replaceId);
+    return this.insertFiles([file], { into: replaceId });
   }
 
   /**
    * Inserts image files one after another, each with one step of undo. The slide and the image to replace are those
-   * of the call, since the person may select something else while the files are read: replaceId, or else a selected
-   * picture placeholder, takes the first file, and the other files go on the same slide as new images.
+   * of the call, since the person may select something else while the files are read. The other files go on the same
+   * slide as new images.
    *
    * Resolves false when the canvas cannot edit at the call, and when a change while the files are read stops the
    * insertion; a message then says why. A file that is not a readable image rejects.
    */
-  async insertFiles(files: readonly File[], replaceId?: string): Promise<boolean> {
-    if (replaceId) {
-      const element = locateElement(this._h.editor.deck, replaceId)?.element;
+  async insertFiles(files: readonly File[], { into, at }: ImagePlace = {}): Promise<boolean> {
+    if (into) {
+      const element = locateElement(this._h.editor.deck, into)?.element;
       if (element?.type !== "image" && element?.placeholder?.kind !== "picture")
-        throw new OperationError("invalid-target", `The element to replace is neither an image nor a picture placeholder: ${replaceId}`);
+        throw new OperationError("invalid-target", `The element to replace is neither an image nor a picture placeholder: ${into}`);
     }
     if (!files.length || !this._h.editable()) return false;
     const generation = this._h.generation;
     const { slideId } = this._h.model;
-    const placeholder = this._placeholder();
-    let target: ImageInsertTarget = { kind: "new", slideId };
-    if (replaceId) target = { kind: "replace", elementId: replaceId };
+    const placeholder = into === undefined ? this._placeholder() : undefined;
+    let target: ImageInsertTarget = { kind: "new", slideId, at };
+    if (into) target = { kind: "replace", elementId: into };
     else if (slideId && placeholder) target = { kind: "placeholder", slideId, elementId: placeholder };
     try {
       for (const file of files) {
         const image = await readInsertableImage(file, this._h.doc);
         this._assertCurrent(generation);
         if (target.kind !== "new") this._fill(image, target);
-        else this._insertNew(image, file.name, target.slideId);
+        else this._insertNew(image, file.name, target);
         // A file inserted on a document without slides adds one, which takes the files after it.
         target = { kind: "new", slideId: this._h.model.slideId };
       }
@@ -146,14 +146,14 @@ export class CanvasImages {
     return locateElement(this._h.editor.deck, ids[0]!)?.element.placeholder?.kind === "picture" ? ids[0] : undefined;
   }
 
-  /** Puts an image that has been read in a free place of a slide, and selects it. */
-  private _insertNew(image: InsertableImage, fileName: string, slideId: string | null): void {
+  /** Puts an image that has been read on a slide, from a point on or in a free place, and selects it. */
+  private _insertNew(image: InsertableImage, fileName: string, { slideId, at }: Extract<ImageInsertTarget, { kind: "new" }>): void {
     this._h.exitMode("text");
     const { deck } = this._h.editor;
     const index = deck.slides.findIndex((slide) => slide.id === slideId);
     if (slideId && index < 0) throw new Refusal("slide-deleted", "The slide to insert on was deleted while the image was read.");
     const thing = newImage(image, fileName, deck.slideSize);
-    const { x, y, cx, cy } = this._h.insertion.standardPlace(thing, index);
+    const { x, y, cx, cy } = this._h.insertion.standardPlace(thing, index, at);
     const id = `element-${crypto.randomUUID()}`;
     this._transact(
       [

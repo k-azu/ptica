@@ -89,23 +89,23 @@ const labels = (root: ParentNode) =>
 describe("the controls of each kind of selection", () => {
   const TEXT = "大きさ 太字 斜体 下線 文字の色";
   const kinds: [string, () => void, string][] = [
-    ["a shape", () => ui.canvas.select(["named"]), `塗り 線 | ${TEXT} 揃え 箇条書き | 書式のコピー | そのほか`],
-    ["a shape without text", () => ui.canvas.select(["rect"]), "塗り 線 | 書式のコピー | そのほか"],
-    ["a text box", () => ui.canvas.select(["text"]), `${TEXT} 揃え 箇条書き | 塗り 線 | 書式のコピー | そのほか`],
+    ["a shape", () => ui.canvas.select(["named"]), `塗り 線 | ${TEXT} 揃え 箇条書き | 書式をコピー | そのほか`],
+    ["a shape without text", () => ui.canvas.select(["rect"]), "塗り 線 | 書式をコピー | そのほか"],
+    ["a text box", () => ui.canvas.select(["text"]), `${TEXT} 揃え 箇条書き | 塗り 線 | 書式をコピー | そのほか`],
     ["text that is edited", () => ui.canvas.startEditing("named"), `${TEXT} 揃え 箇条書き | そのほか`],
-    ["an image", () => ui.canvas.select(["image"]), "画像を差し替え 切り抜き | 線 | 代替テキスト | 書式のコピー | そのほか"],
+    ["an image", () => ui.canvas.select(["image"]), "画像を差し替え 切り抜き | 線 | 代替テキスト | 書式をコピー | そのほか"],
     ["an image that is cropped", () => ui.canvas.startCropping("image"), "枠いっぱいに表示 画像全体を表示 | 完了"],
-    ["a table", () => ui.canvas.select(["table"]), `セルの塗り 罫線 | ${TEXT} 揃え | 行と列 | 書式のコピー | そのほか`],
+    ["a table", () => ui.canvas.select(["table"]), `セルの塗り 罫線 | ${TEXT} 揃え | 行と列 | 書式をコピー | そのほか`],
     [
       "cells",
       () => ui.canvas.selectCells({ tableId: "table", anchor: "table.r0c0", focus: "table.r0c1" }),
-      `セルの塗り 罫線 | ${TEXT} 揃え | 行と列 セルを結合 | 書式のコピー | そのほか`,
+      `セルの塗り 罫線 | ${TEXT} 揃え | 行と列 セルを結合 | 書式をコピー | そのほか`,
     ],
     ["a chart", () => ui.canvas.select(["chart"]), "グラフの種類 データを編集 | そのほか"],
-    ["a line", () => ui.canvas.select(["line"]), "色 太さ 種類 | 始点 終点 | 経路 | 書式のコピー | そのほか"],
-    ["several shapes", () => ui.canvas.select(["rect", "named"]), "整列 グループ化 | 塗り 線 | 書式のコピー | そのほか"],
-    ["several with text", () => ui.canvas.select(["text", "named"]), `整列 グループ化 | 塗り 線 | ${TEXT} | 書式のコピー | そのほか`],
-    ["a shape and a table", () => ui.canvas.select(["rect", "table"]), "整列 グループ化 | 書式のコピー | そのほか"],
+    ["a line", () => ui.canvas.select(["line"]), "色 太さ 種類 | 始点 終点 | 経路 | 書式をコピー | そのほか"],
+    ["several shapes", () => ui.canvas.select(["rect", "named"]), "整列 グループ化 | 塗り 線 | 書式をコピー | そのほか"],
+    ["several with text", () => ui.canvas.select(["text", "named"]), `整列 グループ化 | 塗り 線 | ${TEXT} | 書式をコピー | そのほか`],
+    ["a shape and a table", () => ui.canvas.select(["rect", "table"]), "整列 グループ化 | 書式をコピー | そのほか"],
     ["a group", () => ui.canvas.select(["group"]), "グループ解除 整列 | そのほか"],
     ["a SmartArt group", () => ui.canvas.select(["smartart"]), "項目を編集 | そのほか"],
   ];
@@ -287,7 +287,7 @@ it("tells why a control does nothing, and a press on it changes nothing", { time
 it("copies the format once with a press and until Escape with two", () => {
   const root = setup();
   ui.canvas.select(["rect"]);
-  const brush = button(root, "書式のコピー");
+  const brush = button(root, "書式をコピー");
   brush.click();
   expect([ui.canvas.state.brush, brush.getAttribute("aria-pressed")]).toEqual(["once", "true"]);
   brush.click();

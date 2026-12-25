@@ -47,6 +47,7 @@ export class InsertBar {
   readonly #doc: Document;
   readonly #tools: Tool[] = [];
   readonly #shapes: HTMLButtonElement;
+  readonly #tables: HTMLButtonElement;
   readonly #others: HTMLButtonElement;
   readonly #separator: HTMLElement;
   readonly #menu: ContextMenu;
@@ -71,7 +72,7 @@ export class InsertBar {
       active: (tool) => tool === "image",
       keys: "insertImage",
     });
-    const table = this.#tool("表", "table", () => this.#open(table, "表を挿入", (popover) => this.#table(popover)), {
+    this.#tables = this.#tool("表", "table", () => this.openTables(), {
       active: (tool) => tool === "table",
       opens: "dialog",
     });
@@ -147,6 +148,10 @@ export class InsertBar {
         },
       });
     });
+  }
+
+  openTables(): void {
+    this.#open(this.#tables, "表を挿入", (popover) => this.#table(popover));
   }
 
   #tool(
@@ -368,7 +373,12 @@ export class InsertBar {
       rows.focus();
     });
     show(2, 2);
-    element.append(size, grid, typed);
+    const copied = this.#h.ui.canvas.menu.command("paste-table")!;
+    const paste = this.#row(copied.label, () => {
+      popover.close();
+      copied.run!();
+    });
+    element.append(size, grid, typed, paste);
     return at(2, 2);
   }
 

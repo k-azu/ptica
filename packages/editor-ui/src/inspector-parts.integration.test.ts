@@ -319,7 +319,7 @@ it("adds the items that open its panels to the canvas menu, before the host chan
   // The keyboard opens the menu for the current selection.
   const open = () => {
     root.querySelector(".pg-stage")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }));
-    const labels = [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent ?? "");
+    const labels = [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.firstChild!.textContent!);
     document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     return labels;
   };
@@ -327,7 +327,7 @@ it("adds the items that open its panels to the canvas menu, before the host chan
   const empty = open();
   const at = empty.indexOf("テキストを挿入");
   expect(empty.slice(at, at + 2)).toEqual(["テキストを挿入", "図形を挿入"]);
-  expect(empty.at(-1)).toBe("スライドの設定（レイアウト・背景・配色・ページ番号）");
+  expect(empty.at(-1)).toBe("スライドの設定");
   expect(seen.at(-1)).toContain("insert-shape");
   ui!.canvas.execute([
     { type: "setDeckProps", props: { pageNumbering: { enabled: true, start: 1 } } },

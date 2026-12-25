@@ -6,15 +6,15 @@
 // pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so two
 // steps listen earlier, in the capture phase: plugin keys, and Tab between table cells. Text editing ends with Escape
 // at its element, which is why the mode step here does not see a text mode.
-import { locateElement, parentVectorToFrame } from "@ptica/core/engine";
+import { changeTableAxis, locateElement, parentVectorToFrame } from "@ptica/core/engine";
 import { formatHandle, parseHandle } from "@ptica/interaction";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleCanvasShortcut, type ShortcutHost, typingPlace } from "./canvas-shortcuts.ts";
 import { elementBeside } from "./canvas-state.ts";
+import { COMMAND_NAMES } from "./command-names.ts";
 import { type CanvasKeyName, canvasKeys, placingKeys } from "./key-table.ts";
-import { insertTableAxis } from "./table-axis.ts";
 
 /** What the keys use of the canvas. */
 type KeyHost = ShortcutHost &
@@ -80,6 +80,7 @@ export class CanvasKeys {
       (e) => this.#cellTab(e),
       (e) => this.#elementTab(e),
       (e) => this.#findAndFormat(e),
+      (e) => this.#objectMenu(e),
       (e) => this.#field(e),
       (e) => this.#pan(e),
     ];
@@ -121,7 +122,9 @@ export class CanvasKeys {
       if (next) h.startEditing(table.id, { cellId: next.id });
       else if (shortcut === "previous") h.select([table.id]);
       else {
-        insertTableAxis(h, table.id, "row", table.rows.length);
+        h.editStructure(() => changeTableAxis(h.editor.deck, table.id, "row", table.rows.length, "insert"), {
+          label: COMMAND_NAMES["row-after"],
+        });
         const added = h.selectedTable()?.table.cells.find((cell) => cell.row === table.rows.length && cell.column === 0);
         if (added) h.startEditing(table.id, { cellId: added.id });
       }
@@ -160,13 +163,6 @@ export class CanvasKeys {
       if (!first) return false;
       first.focus({ preventScroll: true });
       return taken(e);
-    }
-    if (shortcut === "objectMenu" && h.surface.contains(e.target as Node)) {
-      if (h.editing?.busy || !h.editable()) return true;
-      taken(e);
-      const bounds = h.slideElement.getBoundingClientRect();
-      h.openObjectMenu(bounds.left + 32, bounds.top + 32);
-      return true;
     }
     if (!handleCanvasShortcut(h, e)) return false;
     taken(e);
@@ -321,6 +317,16 @@ export class CanvasKeys {
     if (canvasKeys.find(e) !== "pan" || e.isComposing || e.keyCode === 229) return undefined;
     if (!h.surface.contains(e.target as Node) || target(e)?.closest?.("button, summary, a") || typingPlace(h, e)) return undefined;
     h.holdToPan();
+    return taken(e);
+  }
+
+  /** The menu of the selection, also of the text that is edited. */
+  #objectMenu(e: KeyboardEvent): true | undefined {
+    const h = this.#h;
+    if (canvasKeys.find(e) !== "objectMenu" || !h.surface.contains(e.target as Node)) return undefined;
+    if (target(e)?.closest?.("input, textarea, select")) return undefined;
+    if (h.editing?.busy || !h.editable()) return true;
+    h.openObjectMenu();
     return taken(e);
   }
 

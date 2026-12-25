@@ -555,7 +555,7 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
     0,
   );
   assert.equal(await page.locator('.pg-footer [data-command-menu="表示"]').count(), 1);
-  assert.equal(await page.locator('.pg-toolbar [aria-label="書式のコピー"]').count(), 0);
+  assert.equal(await page.locator('.pg-toolbar [aria-label="書式をコピー"]').count(), 0);
   await title.click();
   await input.fill("../別の場所");
   await input.press("Enter");

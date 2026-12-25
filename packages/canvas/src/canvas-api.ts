@@ -142,11 +142,6 @@ export interface CanvasTableApi {
     props: Partial<Pick<TableCell, "fill" | "borders">> | ((cell: TableCell) => Partial<Pick<TableCell, "fill" | "borders">>),
   ): void;
   setBorders(tableId: string, target: TableBorderTarget, border: TableBorder): void;
-  /**
-   * The commands that add and delete the rows and the columns of the selected cells, as many as are selected. Their ids
-   * are `row-before`, `row-after`, `delete-row` and the same for `column`. There is none without selected cells.
-   */
-  axisCommands(): readonly MenuItem[];
   /** The heights of the rows as drawn, in EMU, by row id. */
   measure(table: TableElement): Record<string, number>;
 }

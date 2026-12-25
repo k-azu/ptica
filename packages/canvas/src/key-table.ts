@@ -77,6 +77,8 @@ const CANVAS_KEYS = {
   duplicate: [mod("d")],
   delete: [plain("Delete"), { ...plain("Backspace"), alias: true }],
   selectAll: [mod("a")],
+  group: [mod("g")],
+  ungroup: [modShift("g")],
   bold: [mod("b")],
   italic: [mod("i")],
   underline: [mod("u")],
@@ -121,6 +123,7 @@ const TEXT_KEYS = {
   // In a table cell too, where Tab goes to the next cell.
   levelDown: [mod("]")],
   levelUp: [mod("[")],
+  link: [mod("k")],
   // The browser runs this one, unless a format was copied.
   pastePlain: [modShift("v")],
   finish: [plain("Escape")],

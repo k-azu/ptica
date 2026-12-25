@@ -154,6 +154,8 @@ export class CanvasPointer {
   }
   /** What a mouse or a pen is over. A finger is over nothing before it presses. */
   #pointed: EventTarget | null = null;
+  /** Where a mouse or a pen is over the canvas, in client coordinates. */
+  #at: { readonly x: number; readonly y: number } | undefined;
   private readonly _h: PointerHost;
 
   constructor(host: PointerHost) {
@@ -222,7 +224,12 @@ export class CanvasPointer {
     this.showPointed();
   };
 
+  get at(): { readonly x: number; readonly y: number } | undefined {
+    return this.#at;
+  }
+
   readonly onPointerLeave = (): void => {
+    this.#at = undefined;
     this.#pointed = null;
     this.showPointed();
   };
@@ -407,6 +414,7 @@ export class CanvasPointer {
   };
 
   readonly onPointerMove = (e: PointerEvent): void => {
+    this.#at = e.pointerType === "touch" ? undefined : { x: e.clientX, y: e.clientY };
     const gesture = this.#gesture;
     if (!gesture || gesture.pointerId !== e.pointerId) return;
     if (gesture.kind === "marquee") {

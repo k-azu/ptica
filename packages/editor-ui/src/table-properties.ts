@@ -309,16 +309,11 @@ export type IconItem = MenuItem & { readonly icon: PropertyIconName };
 
 /** The operations on the rows, the columns and the cells of the selected table. */
 export function tableActions(canvas: SlideCanvas): (IconItem | null)[] {
-  const commands = () => {
-    const menu = canvas.menu.items().find((item) => item?.id === "table")?.children ?? [];
-    return new Map([...menu, ...canvas.tables.axisCommands()].flatMap((item) => (item?.id ? [[item.id, item] as const] : [])));
-  };
-  const now = commands();
   const groups = TABLE_ACTIONS.map((group) =>
     Object.entries(group).flatMap(([id, icon]) => {
-      const command = now.get(id);
+      const command = canvas.menu.command(id);
       // The table may have changed by the press, so the command of that moment runs.
-      return command ? [{ ...command, icon, run: () => commands().get(id)?.run?.() }] : [];
+      return command ? [{ ...command, icon, run: () => canvas.menu.command(id)?.run?.() }] : [];
     }),
   ).filter((group) => group.length);
   return groups.flatMap((group, i) => (i ? [null, ...group] : group));

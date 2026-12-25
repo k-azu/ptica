@@ -144,6 +144,15 @@ describe("TextEditing", () => {
       editor.undo();
       expect(editor.deck).toEqual(before);
     });
+    it("pastes the words that a spreadsheet copies with a picture of them", () => {
+      const data = new DataTransfer();
+      data.setData("text/html", "<table><tr><td>売上</td><td>120</td></tr></table>");
+      data.setData("text/plain", "売上\t120");
+      data.items.add(new File(["picture"], "cells.png", { type: "image/png" }));
+      expect(clipboard("paste", data).defaultPrevented).toBe(true);
+      expect(text()).toContain("売上");
+      expect(text()).toContain("120");
+    });
     it("画像の貼り付けは利用側へ渡し、文字を消さない", () => {
       const data = new DataTransfer();
       data.items.add(new File(["画像"], "image.png", { type: "image/png" }));

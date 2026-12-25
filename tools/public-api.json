@@ -573,6 +573,7 @@
     "TextEditingLabels",
     "clipboardHtmlRoot",
     "clipboardText",
+    "hasWords",
     "parseClipboardHtml",
     "serializeClipboardHtml"
   ],

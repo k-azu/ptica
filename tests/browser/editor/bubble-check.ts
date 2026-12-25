@@ -463,7 +463,7 @@ test("every control is reachable in a narrow window", async ({ page }) => {
   await control(page, "そのほか").click();
   // What did not fit comes first, then the menu of a right click.
   const items = await page.getByRole("menuitem").allTextContents();
-  expect(items.slice(0, 8)).toEqual(["大きさ…", "太字", "斜体", "下線", "文字の色…", "揃え…", "箇条書き…", "書式のコピー"]);
+  expect(items.slice(0, 8)).toEqual(["大きさ…", "太字", "斜体", "下線", "文字の色…", "揃え…", "箇条書き…", "書式をコピー"]);
   await page.getByRole("menuitem", { name: "太字", exact: true }).click();
   expect(await element(page, "shape")).toMatchObject({ text: { paragraphs: [{ inlines: [{ style: { bold: true } }] }] } });
   await control(page, "そのほか").click();
