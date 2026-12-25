@@ -691,12 +691,13 @@ body {
 .pg-slide-marker:is([data-hidden], [data-unchanged])::before {
   opacity: 0.45;
 }
-/* An agent changed the slide, and the person has not looked at it since. */
+/* An agent changed the slide or something else, and the person has not looked at it since. */
 .pg-slide-marker[data-unseen]::before {
   background: var(--pg-accent-text);
 }
-.pg-slide-marker[data-unseen]::after,
+:is(.pg-slide-marker, .pg-tab)[data-unseen]::after,
 .pg-section-header[data-unseen] .pg-section-count::after,
+.pg-change-unseen::before,
 .pg-thumb[data-unseen]::before {
   content: "";
   position: absolute;
@@ -715,7 +716,10 @@ body {
   left: 8px;
   top: 24px;
 }
-.pg-section-header[data-unseen] .pg-section-count::after {
+.pg-change-unseen::before {
+  position: static;
+}
+:is(.pg-section-header[data-unseen] .pg-section-count, .pg-tab[data-unseen])::after {
   position: static;
   display: inline-block;
   margin-left: var(--pg-space-8);
@@ -1864,7 +1868,16 @@ body {
 }
 .pg-change-title {
   flex: 1;
+  font: var(--pg-font-title);
   overflow-wrap: anywhere;
+}
+.pg-change-unseen {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--pg-space-4);
+  color: var(--pg-accent-text);
+  font: var(--pg-font-label);
 }
 .pg-change-request {
   color: var(--pg-muted);
@@ -2220,8 +2233,9 @@ body {
 /* These say something with a background or a shadow alone, which the colors that the person chose for the system replace. */
 @media (forced-colors: active) {
   .pg-slide-marker::before,
-  .pg-slide-marker[data-unseen]::after,
+  :is(.pg-slide-marker, .pg-tab, .pg-panel-toggle)[data-unseen]::after,
   .pg-section-header[data-unseen] .pg-section-count::after,
+  .pg-change-unseen::before,
   .pg-thumb[data-unseen]::before {
     forced-color-adjust: none;
   }
@@ -2230,8 +2244,9 @@ body {
   }
   .pg-slide-marker[aria-current="true"]::before,
   .pg-slide-marker[data-unseen]::before,
-  .pg-slide-marker[data-unseen]::after,
+  :is(.pg-slide-marker, .pg-tab, .pg-panel-toggle)[data-unseen]::after,
   .pg-section-header[data-unseen] .pg-section-count::after,
+  .pg-change-unseen::before,
   .pg-thumb[data-unseen]::before {
     background: Highlight;
   }

@@ -118,7 +118,7 @@ export class EditorShell {
   #beforeLock: { tab: string; collapsed: boolean } | undefined;
   /** borrowTab opened the inspector, so that ending it closes the inspector again. */
   #borrowed = false;
-  /** An agent's change waits for the person to look at it, which the button of a closed panel says. */
+  /** An agent's change waits for the person to look at it, which the AI tab says, and the button of a closed panel. */
   #unseen = false;
   readonly #listTitle: HTMLElement;
   readonly #slideCount: HTMLElement;
@@ -347,7 +347,7 @@ export class EditorShell {
     button.onclick = run;
     return button;
   }
-  /** Says on the button of the closed panel that an agent's change waits for the person to look at it. */
+  /** Says on the AI tab, and on the button of a closed panel, that an agent's change waits for the person to look at it. */
   showUnseen(unseen: boolean): void {
     if (this.#unseen === unseen) return;
     this.#unseen = unseen;
@@ -365,6 +365,18 @@ export class EditorShell {
     nameIcon(this.#panelToggle, open ? "右のパネルを閉じる" : `右のパネルを開く${waiting ? "（見ていない AI の変更があります）" : ""}`);
     this.#panelToggle.disabled = this.#lockedTab !== undefined;
     if (this.#lockedTab !== undefined) this.#panelToggle.title = this.#lockReason;
+    this.#syncTabs();
+  }
+  /** The tab that shows needs no dot: its cards say which change waits. */
+  #syncTabs(): void {
+    for (const [name, { button }] of this.#tabs) {
+      const waiting = name === "ai" && this.#unseen && button.getAttribute("aria-selected") !== "true";
+      button.disabled = this.#lockedTab !== undefined && name !== this.#lockedTab;
+      button.toggleAttribute("data-unseen", waiting);
+      if (button.disabled) button.title = this.#lockReason;
+      else if (waiting) button.title = "まだ見ていない変更があります";
+      else button.removeAttribute("title");
+    }
   }
   updateSlideMarkers(
     slides: readonly { id: string; hidden?: boolean }[],
@@ -631,13 +643,8 @@ export class EditorShell {
       this.#beforeLock = undefined;
       this.#selectTab(before.tab);
       this.#setInspectorCollapsed(before.collapsed || !open);
-    } else this.#syncToggles();
-    for (const [name, { button }] of this.#tabs) {
-      const disabled = key !== null && name !== key;
-      button.disabled = disabled;
-      if (disabled) button.title = reason;
-      else button.removeAttribute("title");
     }
+    this.#syncToggles();
   }
   /**
    * Shows a tab for as long as something in it is shown, such as a found word, and null ends that. In a small window the
@@ -669,6 +676,7 @@ export class EditorShell {
       button.tabIndex = active ? 0 : -1;
       panel.hidden = !active;
     }
+    this.#syncTabs();
   }
   #outside = (event: Event) => {
     if (this.#root.dataset.slidesPeek === "true" && !this.#peekContains(event.target)) this.#setPeek(false);

@@ -49,8 +49,12 @@ export interface Comparison extends Pick<EditorChange, "title" | "request" | "su
 }
 
 export interface EditorChangeEvent {
-  /** The change that an agent just wrote, with the slides whose content it changed. Undefined when the document changed in another way. */
-  arrived?: { id: string; slides: readonly string[] };
+  /**
+   * The change that an agent just wrote, with the slides whose content it changed. `elsewhere` is true when it also
+   * changed what none of the slides holds, such as the theme, their order, or a slide that is gone. Undefined when the
+   * document changed in another way.
+   */
+  arrived?: { id: string; slides: readonly string[]; elsewhere: boolean };
 }
 
 /** The changes of the document that is open. The editor asks for them again after each event, and never keeps them. */

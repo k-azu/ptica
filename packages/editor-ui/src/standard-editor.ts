@@ -1148,7 +1148,7 @@ export class StandardEditor {
       shownSlides: () => (compare.showing ? compare.visibleSlides : [this.canvas.state.slideId ?? ""]),
       marked: () => {
         this._list.update(this.canvas.shownDeck(), false);
-        this._shell.showUnseen(!!this._changes?.unseen.size);
+        this._shell.showUnseen(this._changes?.waiting === true);
       },
     });
     this.aside.append(this._changes.element);

@@ -184,7 +184,7 @@ const HostEvent = Type.Union([
    */
   Type.Object({
     kind: Type.Literal("changes"),
-    arrived: Type.Optional(Type.Object({ id: Type.String(), slides: Type.Array(Type.String()) })),
+    arrived: Type.Optional(Type.Object({ id: Type.String(), slides: Type.Array(Type.String()), elsewhere: Type.Boolean() })),
   }),
 ]);
 export type HostEvent = Static<typeof HostEvent>;

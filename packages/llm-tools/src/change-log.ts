@@ -22,7 +22,11 @@ export interface ChangeComparison extends ChangeEntry {
 }
 
 export interface ChangeLogEvent {
-  arrived?: { id: string; slides: string[] };
+  /**
+   * A change that was just written, with the slides whose content the write changed. `elsewhere` is true when the write
+   * also changed what none of the slides holds, such as the theme, their order, or a slide that is gone.
+   */
+  arrived?: { id: string; slides: string[]; elsewhere: boolean };
 }
 
 export interface ChangeLog {
@@ -137,7 +141,9 @@ export class WrittenChanges implements ChangeLog {
     if (!earlier) this.#held.push({ version, runs: new Set([...this.#heldAt(version), id]) });
     const before = new Map(step.before.slides.map((slide) => [slide.id, slide]));
     const slides = step.after.slides.filter((slide) => !sameJson(before.get(slide.id), slide)).map((slide) => slide.id);
-    this.#emit({ arrived: { id, slides } });
+    const present = new Set(step.after.slides.map((slide) => `slide:${slide.id}`));
+    const elsewhere = units.some(({ members }) => members.some((member) => !present.has(member)));
+    this.#emit({ arrived: { id, slides, elsewhere } });
     return id;
   }
 

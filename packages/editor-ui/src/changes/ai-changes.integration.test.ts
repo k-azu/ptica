@@ -60,7 +60,8 @@ it("lists the changes in the AI tab, the one written last first, each with its r
     { title: "一つ目", request: "「一つ目を頼む」", said: [], buttons: ["確認する"] },
   ]);
   // The buttons of every card say the same, so a screen reader reads the title of the change with them.
-  expect(document.getElementById(cardButton("一つ目", "確認する").getAttribute("aria-describedby")!)?.textContent).toBe("一つ目");
+  const described = document.getElementById(cardButton("一つ目", "確認する").getAttribute("aria-describedby")!)!;
+  expect(described.querySelector(".pg-change-title")!.textContent).toBe("一つ目");
   await app.write([notes("s1", "一の続き")], { title: "一つ目", request: "一つ目を頼む", changeId: first });
   expect(cards().map(({ title }) => title)).toEqual(["一つ目", "二つ目", "一つ目"]);
 });

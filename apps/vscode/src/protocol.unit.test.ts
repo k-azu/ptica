@@ -78,9 +78,9 @@ it("checks the events of the extension host in the view and leaves messages of o
   expect(() => viewReceives({ kind: "patch", patch: { ...patch, images: { a: [1] } } })).toThrow(
     "Invalid patch message: /patch/images/a must be a Uint8Array.",
   );
-  expect(viewReceives({ kind: "changes", arrived: { id: "c1", slides: ["s"] } })).toEqual({
+  expect(viewReceives({ kind: "changes", arrived: { id: "c1", slides: ["s"], elsewhere: false } })).toEqual({
     kind: "changes",
-    arrived: { id: "c1", slides: ["s"] },
+    arrived: { id: "c1", slides: ["s"], elsewhere: false },
   });
   expect(viewReceives({ kind: "reply", id: 1, value: true })).toEqual({ kind: "reply", id: 1, value: true });
   // A library may post its own messages to the window of the view.

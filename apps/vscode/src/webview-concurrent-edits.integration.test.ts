@@ -348,7 +348,7 @@ it("keeps the historical comparison after an edit and tells the view when Undo i
   await settle();
   window.removeEventListener("message", listen);
   expect([shown("a"), shown("b")]).toEqual(["Hello1", "By the agent"]);
-  expect(heard).toEqual([{ kind: "changes", arrived: { id, slides: ["s1"] } }, { kind: "changes" }]);
+  expect(heard).toEqual([{ kind: "changes", arrived: { id, slides: ["s1"], elsewhere: false } }, { kind: "changes" }]);
 });
 
 it("keeps an image whose slide was deleted, for the version that brings the slide back", async () => {
