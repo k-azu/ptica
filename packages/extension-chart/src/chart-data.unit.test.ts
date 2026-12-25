@@ -200,6 +200,8 @@ it.each(["scatter", "bubble"] as const)("keeps separate X columns when pasting a
   data.series[1]!.xValues = [7, 8];
   const all = { top: 0, left: 0, bottom: 2, right: dataColumns(data).length - 1 };
   const result = paste(chart(kind), writeRange(data, all));
+  // A column that was read as a series would show the same text in the grid.
+  expect(result.chart.series.map(({ name, xValues }) => [name, xValues])).toEqual(data.series.map(({ name, xValues }) => [name, xValues]));
   expect(table(result.chart)).toEqual(table(data));
   expect(chartDataErrors(result.chart)).toEqual([]);
 });
@@ -219,7 +221,7 @@ it("reads cells in quotes, and copies a range that it reads again", () => {
 });
 
 it("reports excess rows even when a spreadsheet has more rows than a function can take as arguments", () => {
-  const count = 150000;
+  const count = 500000;
   const result = paste(chart(), "1\n".repeat(count));
   expect(result.cut.rows).toBe(count - CHART_LIMITS.categories);
 });
