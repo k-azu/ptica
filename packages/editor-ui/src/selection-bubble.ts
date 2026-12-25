@@ -121,7 +121,11 @@ export class SelectionBubble {
     const { surface } = host.canvas.view.layout;
 
     // A press on the bubble leaves the focus where it is, so that the person goes on typing or moving the selection.
-    this.element.addEventListener("mousedown", (event) => event.preventDefault());
+    // One that closed a popover took the focus from there.
+    this.element.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      if (this.#doc.activeElement === this.#doc.body) host.canvas.focus();
+    });
     this.element.addEventListener("keydown", this.#key);
     this.element.addEventListener("focusout", () => {
       this.#tip.hidden = true;
