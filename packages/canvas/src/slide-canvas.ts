@@ -42,6 +42,8 @@ import {
   frameCapabilities,
   freezeSnapshot,
   mapTextColor,
+  panImageCrop,
+  parentVectorToFrame,
   resolvePosition,
   setTableBorders,
   shapeTextRect,
@@ -85,6 +87,7 @@ import type {
   ViewGuides,
 } from "./canvas-api.ts";
 import { CanvasClipboard, type CanvasClipboardApi } from "./canvas-clipboard.ts";
+import { Cropping } from "./canvas-crop.ts";
 import { CanvasFind, type CanvasFindApi } from "./canvas-find.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { CanvasImages } from "./canvas-images.ts";
@@ -361,6 +364,7 @@ export class SlideCanvas {
   private _carrySelection: { anchor: number; focus: number } | undefined;
   /** The drawing session that a drawing tool has the input for. */
   private _drawing: { session: number; controller: AbortController; guidance: string } | undefined;
+  private _cropping: Cropping | undefined;
   /** The custom element last drawn as interactive. */
   private _customShown: string | null = null;
   private _listeners = new Set<(change: CanvasChange) => void>();
@@ -532,6 +536,9 @@ export class SlideCanvas {
       get insertion() {
         return canvas._insertion;
       },
+      get croppingKey() {
+        return canvas._cropping?.mergeKey;
+      },
       holdToPan: () => this._canvasPan.hold(),
       shownDeck: () => this.shownDeck(),
       editable: () => this._editable(),
@@ -556,7 +563,7 @@ export class SlideCanvas {
       select: (ids) => this.select([...ids]),
       selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
       selectSlide: (index) => this.selectSlide(index),
-      stepOut: () => this._update(canvasState.stepOut),
+      stepOut: () => (this._cropping ? this.cancelCropping() : this._update(canvasState.stepOut)),
       reveal: (ids) => this._reveal(ids),
       enterMode: (target) => {
         this._pointer.cancel();
@@ -1288,9 +1295,30 @@ export class SlideCanvas {
     return this._model.mode.kind === "draw" || this._pointer.gesture !== null;
   }
 
-  /** Starts cropping an image of the shown slide. */
+  /**
+   * Starts cropping an image of the shown slide. All that the person crops meanwhile is one step of undo. exitMode("crop")
+   * keeps it.
+   */
   startCropping(id: string): void {
-    if (this._editable()) this._update((model, deck) => enterMode(model, deck, { kind: "crop", elementId: id }));
+    if (!this._editable()) return;
+    this._batch(() => {
+      this._pointer.cancel();
+      this._update((model, deck) => enterMode(model, deck, { kind: "crop", elementId: id }));
+    });
+  }
+
+  /** Ends cropping and brings the image back as it was before. */
+  cancelCropping(): void {
+    const cropping = this._cropping;
+    if (!cropping || !this._editable()) return;
+    this._batch(() => {
+      this._pointer.cancel();
+      this.editor.cancel(cropping.mergeKey);
+      // Another edit in between, such as one of an agent, keeps the steps apart.
+      const rest = cropping.restore(this.editor.deck);
+      if (rest.length) this._commit(rest, "切り抜きの取り消し");
+      this.exitMode("crop");
+    });
   }
 
   /** Ends the mode, when it is of this kind, and goes back to selecting. Without a kind, ends any mode. */
@@ -1379,7 +1407,11 @@ export class SlideCanvas {
 
   /** Takes back the edits just made with this mergeKey, without a redo, as when Escape ends a drag. Returns whether it did. */
   cancelEdits(mergeKey: string): boolean {
-    return this._batch(() => this.canExecute("edit") && this.editor.cancel(mergeKey)?.ok === true);
+    return this._batch(() => {
+      if (!this.canExecute("edit")) return false;
+      const part = this._cropping?.restorePart(this.editor.deck, mergeKey);
+      return part ? !part.length || this._commit(part, "切り抜きの取り消し") : this.editor.cancel(mergeKey)?.ok === true;
+    });
   }
 
   /** ブラウザでの文字の実測。LLMの配置の計算などに渡す（単位はEMU）。 */
@@ -1393,7 +1425,10 @@ export class SlideCanvas {
   }
 
   undo(): void {
-    if (this.canExecute("undo")) this._showing(() => this.editor.undo());
+    if (!this.canExecute("undo")) return;
+    // Past the start of the cropping, undo leaves it.
+    if (this._cropping?.changed(this.editor.deck) === false) this.exitMode("crop");
+    this._showing(() => this.editor.undo());
   }
 
   redo(): void {
@@ -1451,12 +1486,18 @@ export class SlideCanvas {
     });
   }
 
-  /** Moves the selected elements on the slide by px. One undo takes back the moves that follow each other. */
+  /** Moves the selected elements on the slide by px, or the picture in its frame while it is cropped. One undo takes back the moves that follow each other. */
   private _nudge(dx: number, dy: number): void {
     if (!this._selection.length || !this._editable()) return;
     const scale = this._emuPerPx(),
       ids = [...this._selection],
       { deck, operations } = slideSpace(this.editor.deck, ids);
+    const cropped = this._cropping && locateElement(deck, this._cropping.elementId)?.element;
+    if (cropped?.type === "image") {
+      const { x, y } = parentVectorToFrame(cropped.frame, { x: dx * scale, y: dy * scale });
+      this._commit(operations(panImageCrop(cropped, x, y)), "切り抜き");
+      return;
+    }
     this._commit(operations(moveBy(deck, ids, dx * scale, dy * scale)), "移動", `nudge:${ids.join(",")}`);
   }
 
@@ -1966,6 +2007,8 @@ export class SlideCanvas {
       this._drawing = undefined;
       drawing.controller.abort();
     }
+    if (mode.kind !== "crop") this._cropping = undefined;
+    else if (this._cropping?.session !== mode.session) this._cropping = new Cropping(this.editor.deck, mode.elementId, mode.session);
     this._insertion?.release();
     const custom = mode.kind === "custom" ? mode.elementId : null;
     if (custom !== this._customShown) {
@@ -2122,6 +2165,10 @@ export class SlideCanvas {
       mode: this._model.mode,
       adjustments: this._options.adjustments,
       labels: this._handleLabels,
+      pictureUrl: (image) => {
+        const url = (id: string | undefined) => deck.assets.flatMap((asset) => (asset.id === id ? this._assetUrl(asset) : []))[0];
+        return url(image.vectorAssetId) || url(image.assetId) || "";
+      },
     });
   }
 
@@ -2130,7 +2177,7 @@ export class SlideCanvas {
     const { mode, brush, elements } = this._model;
     if (mode.kind === "draw") return this._drawing?.guidance ?? "";
     if (mode.kind === "place") return this._insertion.guidance;
-    if (mode.kind === "crop") return "切り抜き：枠を動かして残す所を決める　Esc で終わる";
+    if (mode.kind === "crop") return "切り抜き：画像か枠のハンドルを動かす　Enter で決める　Esc で元に戻す";
     if (mode.kind === "vertices") return "点を編集：点を動かす　Esc で終わる";
     if (mode.kind === "custom") return "グラフを操作中：Esc で編集に戻る";
     if (this._pointer.reconnecting) return "つなぎ直す：つなぐ図形の上で離す　Esc でやめる";
@@ -2178,7 +2225,8 @@ export class SlideCanvas {
   // -------------------------------------------------------------------------
   // 入力
 
-  private _commit(operations: Operation[], label: string, mergeKey = this._mergeKey): boolean {
+  private _commit(operations: Operation[], label: string, key = this._mergeKey): boolean {
+    const mergeKey = this._cropping ? this._cropping.keyFor(this.editor.deck, operations, key) : key;
     const result = this.editor.transact({ operations, origin: "user", label, ...(mergeKey ? { mergeKey } : {}) });
     if (!result.ok) {
       // ドラッグ中の見た目の移動を戻す。

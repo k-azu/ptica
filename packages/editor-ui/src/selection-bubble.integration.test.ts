@@ -94,7 +94,7 @@ describe("the controls of each kind of selection", () => {
     ["a text box", () => ui.canvas.select(["text"]), `${TEXT} 揃え 箇条書き | 塗り 線 | 書式をコピー | そのほか`],
     ["text that is edited", () => ui.canvas.startEditing("named"), `${TEXT} 揃え 箇条書き | そのほか`],
     ["an image", () => ui.canvas.select(["image"]), "画像を差し替え 切り抜き | 線 | 代替テキスト | 書式をコピー | そのほか"],
-    ["an image that is cropped", () => ui.canvas.startCropping("image"), "枠いっぱいに表示 画像全体を表示 | 完了"],
+    ["an image that is cropped", () => ui.canvas.startCropping("image"), "枠いっぱいに表示 画像全体を表示 | やめる | 完了"],
     ["a table", () => ui.canvas.select(["table"]), `セルの塗り 罫線 | ${TEXT} 揃え | 行と列 | 書式をコピー | そのほか`],
     [
       "cells",

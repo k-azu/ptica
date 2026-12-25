@@ -34,8 +34,6 @@ function handleName(handle: TransformHandle, several = false): string {
       return `画像の${EDGES[handle.edge]}を切り抜き`;
     case "line":
       return handle.end === "start" ? "線の始点" : "線の終点";
-    case "pan":
-      return "切り抜きの中の画像を移動";
     case "rotate":
       return "要素を回転";
   }

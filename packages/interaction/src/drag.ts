@@ -71,6 +71,8 @@ export interface DragOptions {
   elementIds: string[];
   /** The handle that the drag holds. Without one, the drag moves the elements. */
   handle?: HandleId;
+  /** Changes that follow each other with the same key are one step of undo. */
+  mergeKey?: string | undefined;
   /** スライド左上を原点としたpx座標。 */
   start: Point;
   emuPerPixel: number;
@@ -172,7 +174,7 @@ export class DragSession {
 
   /** The change up to a point in the pixels of `start`. null when another edit ended the drag. */
   preview(point: Point, keys: DragKeys = {}): DragPreview | null {
-    const { editor, start, emuPerPixel: scale, elementIds, handle, labels } = this.#options;
+    const { editor, start, emuPerPixel: scale, elementIds, handle, labels, mergeKey } = this.#options;
     if (this.#closed || editor.version !== this.#version) {
       this.cancel();
       return null;
@@ -197,6 +199,7 @@ export class DragSession {
       baseVersion: this.#version,
       operations: this.#copying ? operations : editor.storeDrawingOperations(operations),
       origin: "user",
+      ...(mergeKey !== undefined && { mergeKey }),
       label:
         handle?.kind === "segment"
           ? labels.detour

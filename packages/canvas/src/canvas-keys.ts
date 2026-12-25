@@ -13,7 +13,7 @@ import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleCanvasShortcut, type ShortcutHost } from "./canvas-shortcuts.ts";
 import { elementBeside } from "./canvas-state.ts";
-import { type CanvasKeyName, canvasKeys, placingKeys } from "./key-table.ts";
+import { type CanvasKeyName, canvasKeys, placingKeys, shapingKeys } from "./key-table.ts";
 
 /** What the keys use of the canvas. */
 type KeyHost = ShortcutHost &
@@ -240,14 +240,20 @@ export class CanvasKeys {
 
   /**
    * Escape ends cropping, vertex editing, drawing, placing a new thing or the format brush, and leaves the selection.
-   * Enter puts the new thing in the middle.
+   * Enter puts the new thing in the middle, and ends the other two that keep what the person did.
    */
   #mode(e: KeyboardEvent): true | undefined {
     const h = this.#h;
     const { mode, brush } = h.model;
-    if (mode.kind === "place" && placingKeys.find(e) === "middle" && !target(e)?.closest?.("button, input, textarea, select, summary, a")) {
+    const finishes =
+      mode.kind === "place"
+        ? placingKeys.find(e) === "middle"
+        : (mode.kind === "crop" || mode.kind === "vertices") && shapingKeys.find(e) === "finish";
+    if (finishes && !target(e)?.closest?.("button:not([data-handle]), input, textarea, select, summary, a")) {
       // A held Enter that chose the tool in a menu is not meant for the slide.
-      if (!e.repeat) h.insertion.finishInMiddle();
+      if (e.repeat) return taken(e);
+      if (mode.kind === "place") h.insertion.finishInMiddle();
+      else h.exitMode(mode.kind);
       return taken(e);
     }
     if (!isEscape(e)) return undefined;

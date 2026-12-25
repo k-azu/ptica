@@ -137,6 +137,8 @@ export interface CanvasHost {
   focus(): void;
   startEditing(id: string, options?: { point?: { x: number; y: number }; cellId?: string; textSlot?: string }): void;
   startCropping(id: string): void;
+  /** The key that makes all edits of the cropping in progress one step of undo. */
+  readonly croppingKey: string | undefined;
   startCustomInteraction(id: string): boolean;
   setFormatBrush(brush: FormatBrush | null): void;
   copyFormat(): boolean;

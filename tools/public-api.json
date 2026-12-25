@@ -58,6 +58,7 @@
     "queryLocalFontFamilies",
     "readImageFile",
     "readInsertableImage",
+    "shapingKeys",
     "textKeys",
     "transactionError",
     "whenPersonIdle"
@@ -2099,6 +2100,7 @@
   "@ptica/canvas#SlideCanvas": [
     "batch",
     "canExecute",
+    "cancelCropping",
     "cancelEdits",
     "clipboard",
     "copyFormat",

@@ -55,6 +55,7 @@
     "export declare function readInsertableImage(file: File, doc: Document, validateSvg?: (bytes: Uint8Array)=> void): Promise< { bytes: Uint8Array<ArrayBuffer>; mimeType: \"image/gif\" | \"image/jpeg\" | \"image/png\"; pixelWidth: number; pixelHeight: number; vector: undefined }| { bytes: Uint8Array<ArrayBufferLike>; mimeType: \"image/png\"; pixelWidth: number; pixelHeight: number; vector: { bytes: Uint8Array<ArrayBuffer>; mimeType: \"image/svg+xml\"; pixelWidth: number; pixelHeight: number } }>",
     "export interface ShapeAdjustments { handles(shape: ShapeElement): readonly ShapeHandle[]; move(shape: ShapeElement, index: number, point: { x: number; y: number }): Operation[] }",
     "export interface ShapeHandle { index: number; kind: \"xy\" | \"polar\" | \"vertex\"; x: number; y: number; controls: readonly { axis: \"x\" | \"y\" | \"radius\" | \"angle\" }[] }",
+    "export declare const shapingKeys: KeyTable<\"cancel\" | \"finish\">",
     "export declare class SlideCanvas",
     "export interface SlideCanvasOptions { adjustments?: ShapeAdjustments; configureRendering?: (options: RenderOptions)=> RenderOptions; documentCodec?: CanvasDocumentCodec; plugins?: readonly CanvasPlugin[]; onPluginError?: (id: string, error: unknown)=> void; customRenderers?: CustomRendererRegistry; drawStaticImagesAhead?: boolean; translate?: (text: string)=> string; contextMenu?: false |((items: (MenuItem | null)[])=>(MenuItem | null)[]); onMessage?: (message: CanvasMessage)=> void; findPanel?: boolean; editor: Editor; designMode?: boolean; images?: ImageStore; width?: number; title?: string; fitToViewport?: boolean; writeClipboard?: (content: ClipboardContent)=> Promise<void> }",
     "export declare const textKeys: KeyTable<\"bold\" | \"finish\" | \"indent\" | \"italic\" | \"link\" | \"outdent\" | \"pastePlain\" | \"redo\" | \"underline\" | \"undo\">",
@@ -1699,6 +1700,7 @@
   "@ptica/canvas#SlideCanvas": [
     "batch(run: ()=> void, options?: { mergeKey?: string }): void",
     "canExecute(command: \"undo\" | \"redo\" | \"delete\" | \"format\" | \"edit\"): boolean",
+    "cancelCropping(): void",
     "cancelEdits(mergeKey: string): boolean",
     "constructor(root: HTMLElement, options: SlideCanvasOptions)",
     "copyFormat(brush?: \"once\" | \"sticky\" | null): boolean",

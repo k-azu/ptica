@@ -135,6 +135,12 @@ export const placingKeys = new KeyTable({
   cancel: [plain("Escape")],
 });
 
+/** The keys while a person crops an image or edits the points of a freeform. */
+export const shapingKeys = new KeyTable({
+  finish: [{ key: "Enter" }],
+  cancel: [plain("Escape")],
+});
+
 /** The keys in the search box. */
 export const findKeys = new KeyTable({
   next: [{ key: "Enter" }],

@@ -13,8 +13,8 @@ import { type Corner, formatHandle, type HandleId } from "./handle-id.ts";
 import { MARKS } from "./marks.ts";
 import type { ShapeAdjustments } from "./shape-adjustments.ts";
 
-/** A handle that resizes, crops, pans or turns an element, or moves an end of a line. */
-export type TransformHandle = Exclude<HandleId, { kind: "row" | "column" | "adjust" | "segment" }>;
+/** A handle that resizes, crops or turns an element, or moves an end of a line. */
+export type TransformHandle = Exclude<HandleId, { kind: "row" | "column" | "adjust" | "segment" | "pan" }>;
 
 /** The names and tooltips of the handles, in the language of the UI that shows them. */
 export interface HandleLabels {
@@ -343,14 +343,6 @@ export function createHandles(
   } else if (crop) {
     // The handles that crop are filled, to tell them from the ones that resize the same image.
     const mark = { background: MARKS.accent };
-    host.add({
-      id: { kind: "pan" },
-      label: labels.handle({ kind: "pan" }),
-      cursor: "move",
-      at: { x: width / 2, y: height / 2 },
-      size: AREA,
-      mark,
-    });
     for (const [edge, x, y] of [
       ["left", 0, 0.5],
       ["right", 1, 0.5],

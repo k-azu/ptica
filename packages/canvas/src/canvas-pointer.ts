@@ -104,6 +104,8 @@ type PointerHost = Pick<
   | "setFormatBrush"
   | "editStructure"
   | "startCustomInteraction"
+  | "startCropping"
+  | "croppingKey"
   | "startEditing"
   | "chooseImage"
   | "insertion"
@@ -117,6 +119,8 @@ type HandleDrag = {
   routePress?: { x: number; y: number };
   place?: Place;
   end?: "start" | "end";
+  /** The press is on a part of the picture that the cropping cuts off. */
+  cutOff?: boolean;
 };
 /** A drag over a range of table cells. */
 type CellDrag = { readonly kind: "cells"; pointerId: number; tableId: string; x: number; y: number };
@@ -201,21 +205,24 @@ export class CanvasPointer {
     this._h.doc.defaultView?.open(url, "_blank", "noopener,noreferrer");
   }
 
-  private _commitDrag({ kind, session }: Drag | HandleDrag, e: PointerEvent): void {
+  /** Returns whether the drag went far enough to change something. */
+  private _commitDrag({ kind, session }: Drag | HandleDrag, e: PointerEvent): boolean {
     if (!this._h.editable()) {
       session.cancel();
       this._h.render();
-      return;
+      return false;
     }
     try {
       const result = session.commit(this._point(e), kind === "move" ? this._moveKeys(e) : dragKeys(e));
       if (!result?.ok) this._h.render();
       else if (session.copies) this._h.select(session.copies);
       if (result && !result.ok) this._h.showFailure(DRAG_FAILED, transactionError(result.errors));
+      return result !== null;
     } catch (error) {
       session.cancel();
       this._h.render();
       this._h.showFailure(DRAG_FAILED, error);
+      return true;
     }
   }
 
@@ -284,10 +291,12 @@ export class CanvasPointer {
           pointerId: e.pointerId,
           ...(handle.hasAttribute("data-connector-route") ? { routePress: { x: e.clientX, y: e.clientY } } : {}),
           ...(handleId.kind === "line" ? { end: handleId.end } : {}),
+          cutOff: handle.dataset.cutOff !== undefined,
           session: new DragSession({
             adjustments: this._h.options.adjustments,
             editor: this._h.editor,
             labels: DRAG_LABELS,
+            mergeKey: mode.kind === "crop" ? this._h.croppingKey : undefined,
             elementIds: ids,
             handle: handleId,
             snap: true,
@@ -303,6 +312,15 @@ export class CanvasPointer {
       return;
     }
     const id = this._h.hit(e.target);
+    if (mode.kind === "crop") {
+      this._h.exitMode("crop");
+      // Beside the image, the press only ends the cropping. On another thing, it goes on to that.
+      if (id === undefined || id === mode.elementId) {
+        e.preventDefault();
+        this._h.slideElement.focus({ preventScroll: true });
+        return;
+      }
+    }
     const cell = drawnCellAt(e.target);
     const cellId = cell && cell.tableId === id ? cell.cellId : undefined;
     if (this._h.model.brush && !(e.target as Element | null)?.closest?.('[contenteditable="true"]')) {
@@ -332,7 +350,8 @@ export class CanvasPointer {
       if (!this._h.editor.deck.slides.length) return;
       e.preventDefault();
       const original = this._h.model.elements.ids;
-      if (!e.shiftKey) this._h.select([]);
+      // Beside the group that the person is in, a press goes back to the group.
+      if (!e.shiftKey) this._h.select(openGroups(this._h.model, this._h.shownDeck()).slice(0, 1));
       const bounds = this._h.slideElement.getBoundingClientRect();
       const zoom = this._h.width > 0 ? bounds.width / this._h.width : 0;
       if (zoom <= 0) return;
@@ -654,7 +673,8 @@ export class CanvasPointer {
         return;
       }
       if (this._h.slideElement.hasPointerCapture?.(e.pointerId)) this._h.slideElement.releasePointerCapture(e.pointerId);
-      this._commitDrag(drag, e);
+      // A press without a drag on what is cut off is one outside the image.
+      if (!this._commitDrag(drag, e) && drag.cutOff) this._h.exitMode("crop");
       return;
     }
     if (gesture.kind === "cells") {
@@ -706,10 +726,10 @@ export class CanvasPointer {
   };
 
   /**
-   * A double click goes into a group and selects the child under the pointer, or edits the text of anything else. The
-   * first click draws the selection, so dblclick does not reach the pressed node, and the count of clicks of mousedown
-   * tells. It counts on for clicks that follow at once: the third click is a click again, and the fourth is the second
-   * double click, which edits the child.
+   * A double click goes into a group and selects the child under the pointer, crops an image, or edits the text of
+   * anything else. The first click draws the selection, so dblclick does not reach the pressed node, and the count of
+   * clicks of mousedown tells. It counts on for clicks that follow at once: the third click is a click again, and the
+   * fourth is the second double click, which edits the child.
    */
   readonly onMouseDown = (e: MouseEvent): void => {
     if (e.detail < 2 || e.detail % 2 || e.button !== 0 || this._h.editing) return;
@@ -732,7 +752,12 @@ export class CanvasPointer {
     // 既定の動作（押した場所へのフォーカスの移動）が、編集を始めたテキストのフォーカスを外さないようにする。
     e.preventDefault();
     if (this.#gesture?.kind === "cells") this.#setGesture(null);
-    if (locateElement(this._h.editor.deck, id)?.element.placeholder?.kind === "picture" && !this._h.options.designMode) {
+    const element = locateElement(this._h.editor.deck, id)?.element;
+    if (element?.type === "image") {
+      this._h.startCropping(id);
+      return;
+    }
+    if (element?.placeholder?.kind === "picture" && !this._h.options.designMode) {
       this._h.chooseImage(id);
       return;
     }
