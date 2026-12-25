@@ -2,6 +2,7 @@ import { createDocumentEditor, failureAdvice, getFontChoices, KeyTable, transact
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
 import { OperationError } from "@ptica/core/app-api";
 import {
+  type AgentConnection,
   type EditorChangeEvent,
   type EditorChangeSource,
   type FailureOptions,
@@ -99,8 +100,27 @@ const sync: {
 const personBusy = () => ui?.personBusy ?? false;
 /** The width in CSS pixels at which the canvas shows a slide at 100%. */
 const SLIDE_WIDTH = 960;
+/** The person connects an agent from the editor. The extension host writes the settings and tells when one is connected. */
+const connection: AgentConnection & { readonly listeners: Set<() => void> } = {
+  listeners: new Set(),
+  subscribe: (listener) => {
+    connection.listeners.add(listener);
+    return () => connection.listeners.delete(listener);
+  },
+  connected: () => call("agentConnected"),
+  files: () => call("connectionFiles"),
+  connect: async () => {
+    const { preserved } = await call("connectAgent");
+    const kept = preserved.length ? `変更されていたファイルは残しました（${preserved.join("、")}）。` : "";
+    ui?.notify({
+      text: `設定を書き込みました。${kept}AI のアプリで MCP をつなぎ直してください。`,
+      actions: [{ label: "詳しい記録", run: () => void call("showLog") }],
+    });
+  },
+};
 /** The changes that agents made, which the extension host keeps. */
 const changes: EditorChangeSource & { readonly listeners: Set<(event: EditorChangeEvent) => void> } = {
+  connection,
   listeners: new Set(),
   subscribe: (listener) => {
     changes.listeners.add(listener);
@@ -538,8 +558,8 @@ const viewHandlers: { [M in ViewMethod]: (args: ViewArgs<M>) => Promise<ViewResu
     await settle();
     return true;
   },
-  flush: async () => {
-    if (!(await whenPersonIdle({ busy: personBusy, settle })))
+  flush: async ({ agent }) => {
+    if (!(await (agent && ui ? ui.agentWaitsForPerson({ settle }) : whenPersonIdle({ busy: personBusy, settle }))))
       throw viewError("editor-busy", "The user is composing text or dragging in the editor. Wait a moment and retry.");
     return true;
   },
@@ -605,6 +625,8 @@ window.addEventListener("message", (event) => {
   if (!message) return;
   if (message.kind === "changes") {
     for (const listener of [...changes.listeners]) listener(message);
+  } else if (message.kind === "agent_connection") {
+    for (const listener of [...connection.listeners]) listener();
   } else if (message.kind === "file_state") {
     ui?.setFileState(message);
   } else if (message.kind === "save_refused") {

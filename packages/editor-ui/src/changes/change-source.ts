@@ -49,8 +49,31 @@ export interface Comparison extends Pick<EditorChange, "title" | "request" | "su
 }
 
 export interface EditorChangeEvent {
-  /** The change that an agent just wrote, with the slides whose content it changed. Undefined when the document changed in another way. */
-  arrived?: { id: string; slides: readonly string[] };
+  /**
+   * The change that an agent just wrote, with the slides whose content it changed. `elsewhere` is true when it also
+   * changed what none of the slides holds, such as the theme, their order, or a slide that is gone. Undefined when the
+   * document changed in another way.
+   */
+  arrived?: { id: string; slides: readonly string[]; elsewhere: boolean };
+}
+
+/** A file that a connection writes, by the path that the person reads. */
+export interface ConnectionFile {
+  path: string;
+  /** Whether the file is there already. */
+  exists: boolean;
+}
+
+/** How the person lets an agent reach the documents of the host. */
+export interface AgentConnection {
+  /** Whether an agent can reach them already. */
+  connected(): boolean | Promise<boolean>;
+  /** What {@link connect} would write now. The person sees it before. */
+  files(): Promise<readonly ConnectionFile[]>;
+  /** Writes the files, and tells the person what else they have to do. */
+  connect(): Promise<void>;
+  /** Tells when an agent may have been connected elsewhere. Returns a function that ends it. */
+  subscribe(listener: () => void): () => void;
 }
 
 /** The changes of the document that is open. The editor asks for them again after each event, and never keeps them. */
@@ -63,4 +86,6 @@ export interface EditorChangeSource {
   undoLatest?(version: number): boolean | Promise<boolean>;
   /** Tells when an agent writes, and when the document changes. Returns a function that ends it. */
   subscribe(listener: (event: EditorChangeEvent) => void): () => void;
+  /** Where a host can connect an agent itself, the editor offers that while none is connected. */
+  readonly connection?: AgentConnection;
 }

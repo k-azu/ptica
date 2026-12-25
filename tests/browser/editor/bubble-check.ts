@@ -146,15 +146,17 @@ test("bubble-check", async ({ page }) => {
   await control(page, "完了").click();
   expect(await page.evaluate(() => window.playground.canvas.state.mode.kind)).toBe("select");
 
-  // The search box and a notice come over it.
+  // It is away while the person types in the search box, and beside the box once the person goes back to the slide.
   await select(page, "text");
-  const box = (await page.locator(".pg-bubble").boundingBox())!;
   await page.locator(".pg-canvas").focus();
   await page.keyboard.press("Control+f");
+  await expect(page.locator(".pg-bubble")).toBeHidden();
+  await page.locator(".pg-canvas").focus();
+  await expect(page.locator(".pg-bubble")).toBeVisible();
   await frames(page);
   expect(await measure(page)).toMatchObject({ covered: 0 });
   await page.keyboard.press("Escape");
-  expect(box.width).toBeGreaterThan(0);
+  await expect(page.locator(".pg-find")).toBeHidden();
 
   // Selected things that are larger than the window leave room only at the top.
   await select(page, "huge");

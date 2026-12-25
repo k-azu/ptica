@@ -332,7 +332,7 @@ test("ui-check", async ({ context }) => {
     // The check is that nothing overflows after the layout changes, which a wait on a state cannot show.
     await page.waitForTimeout(100);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `横にはみ出さない: ${width}`);
-    for (const selector of [".pg-header-actions", ".pg-toolbar", ".pg-footer-end", ".pg-canvas"]) {
+    for (const selector of [".pg-header-actions", ".pg-toolbar", ".pg-footer .pg-footer-end", ".pg-canvas"]) {
       const box = await page.locator(selector).boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${width}: ${selector} ${JSON.stringify(box)}`);
     }

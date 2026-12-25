@@ -7,6 +7,7 @@ import type { EditorNotice, Notices } from "../notices.ts";
 import { ChangeList } from "./change-list.ts";
 import type { EditorChange, EditorChangeEvent, EditorChangeSource } from "./change-source.ts";
 import type { CompareView } from "./compare-view.ts";
+import { ConnectAgent } from "./connect-agent.ts";
 
 interface AiChangesOptions {
   source: EditorChangeSource;
@@ -18,21 +19,32 @@ interface AiChangesOptions {
   slides: () => readonly { id: string }[];
   /** The slides that the person looks at: the one on the canvas, or those of the comparison that are on screen. */
   shownSlides: () => readonly string[];
-  /** The dots changed, which the slide list shows. */
+  /** What the person has not looked at changed, which the dots of the slide list and of the AI tab show. */
   marked: () => void;
   undoTitle: (title: string | undefined) => void;
+  /** Gives the keyboard back to the slide. */
+  leave: () => void;
+}
+
+type Arrival = NonNullable<EditorChangeEvent["arrived"]>;
+
+interface Unseen {
+  readonly slides: Set<string>;
+  /** What no slide holds, such as the theme. Only the comparison of the change shows it. */
+  elsewhere: boolean;
 }
 
 export class AiChanges {
   readonly #options: AiChangesOptions;
   readonly #list: ChangeList;
   readonly #stop: () => void;
+  readonly #connect: ConnectAgent | undefined;
   #reading: Promise<void> | undefined;
   /** Something happened that the read in progress may not have seen. */
   #again = false;
-  #arrived: NonNullable<EditorChangeEvent["arrived"]>[] = [];
-  /** Slides the person has not visited since the last write, each with the changes that wrote to it since. */
-  readonly #unseen = new Map<string, Set<string>>();
+  #arrived: Arrival[] = [];
+  /** What the person has not looked at of each change since it was written. A change that they looked at is not here. */
+  readonly #unseen = new Map<string, Unseen>();
   /** The notice of the change that arrived last, while it can be on screen. */
   #notice: { id: string; notice: EditorNotice } | undefined;
   #compareSeq = 0;
@@ -44,6 +56,11 @@ export class AiChanges {
     this.#options = options;
     this.#list = new ChangeList(doc, { compare: (id) => void this.compare(id) });
     this.#list.render([]);
+    const { connection } = options.source;
+    if (connection) {
+      this.#connect = new ConnectAgent(doc, { connection, failed: options.failed, log: options.log, leave: options.leave });
+      this.element.append(this.#connect.element);
+    }
     this.#stop = options.source.subscribe(({ arrived }) => {
       this.#eventSeq++;
       if (arrived) this.#arrived.push(arrived);
@@ -59,21 +76,47 @@ export class AiChanges {
 
   /** The slides with content that an agent wrote and the person has not looked at since. */
   get unseen(): ReadonlySet<string> {
-    return new Set(this.#unseen.keys());
+    return new Set([...this.#unseen.values()].flatMap(({ slides }) => [...slides]));
   }
 
-  /** The slides on screen have been looked at, so they need no dot. */
+  /** Whether the person has not looked at a change, or at a part of one. */
+  get waiting(): boolean {
+    return this.#unseen.size > 0;
+  }
+
+  /** The person has looked at what is on screen, so it needs no mark. */
   seen(): void {
-    if (!this.#unseen.size) return;
-    const before = this.#unseen.size;
-    for (const slide of this.#options.shownSlides()) this.#unseen.delete(slide);
-    if (this.#unseen.size < before) this.#options.marked();
+    if (this.#look()) this.#marked();
+  }
+
+  /** Takes what is on screen out of what waits. Returns whether it held any of that. */
+  #look(): boolean {
+    const { compare, shownSlides } = this.#options;
+    const shown = shownSlides();
+    let looked = false;
+    for (const [id, unseen] of this.#unseen) {
+      // The comparison of a change shows the slides as that change left them, and nothing of a later one.
+      if (compare.id !== undefined && compare.id !== id) continue;
+      for (const slide of shown) looked = unseen.slides.delete(slide) || looked;
+      if (compare.id === id && unseen.elsewhere) {
+        unseen.elsewhere = false;
+        looked = true;
+      }
+      if (!unseen.slides.size && !unseen.elsewhere) this.#unseen.delete(id);
+    }
+    return looked;
+  }
+
+  #marked(): void {
+    this.#list.mark(this.#unseen);
+    this.#options.marked();
   }
 
   dispose(): void {
     this.#disposed = true;
     this.#compareSeq++;
     this.#stop();
+    this.#connect?.dispose();
     this.#options.undoTitle(undefined);
     // Its buttons speak of the changes of this source.
     if (this.#notice) this.#options.notices.dismiss(this.#notice.notice);
@@ -115,19 +158,23 @@ export class AiChanges {
     this.#reading = undefined;
   }
 
-  /** Marks unseen writes until the person visits the slide, or the slide or the writes are gone. */
-  #mark(changes: readonly EditorChange[], arrived: readonly { id: string; slides: readonly string[] }[]): void {
-    const shown = new Set(this.#options.shownSlides());
+  /** Marks what arrived until the person looks at it, or it is gone from the document. */
+  #mark(changes: readonly EditorChange[], arrived: readonly Arrival[]): void {
     const present = new Set(this.#options.slides().map(({ id }) => id));
+    const written = new Set(changes.filter((change) => !change.undone).map(({ id }) => id));
     const marked = this.#unseen.size > 0;
-    const undone = new Set(changes.filter((change) => change.undone).map(({ id }) => id));
-    for (const { id, slides } of arrived)
-      for (const slide of slides) if (!shown.has(slide)) this.#unseen.set(slide, (this.#unseen.get(slide) ?? new Set()).add(id));
-    for (const [slide, ids] of this.#unseen) {
-      for (const id of ids) if (undone.has(id)) ids.delete(id);
-      if (!ids.size || !present.has(slide)) this.#unseen.delete(slide);
+    for (const { id, slides, elsewhere } of arrived) {
+      const unseen = this.#unseen.get(id) ?? { slides: new Set(), elsewhere: false };
+      for (const slide of slides) unseen.slides.add(slide);
+      unseen.elsewhere ||= elsewhere;
+      this.#unseen.set(id, unseen);
     }
-    if (marked || this.#unseen.size) this.#options.marked();
+    for (const [id, unseen] of this.#unseen) {
+      for (const slide of unseen.slides) if (!present.has(slide)) unseen.slides.delete(slide);
+      if (!written.has(id) || (!unseen.slides.size && !unseen.elsewhere)) this.#unseen.delete(id);
+    }
+    this.#look();
+    if (marked || this.#unseen.size) this.#marked();
   }
 
   /**

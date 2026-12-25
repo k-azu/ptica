@@ -349,7 +349,9 @@
     "xmlText"
   ],
   "@ptica/editor-ui": [
+    "AgentConnection",
     "ApplicationFiles",
+    "ConnectionFile",
     "EditorChange",
     "EditorChangeComparison",
     "EditorChangeEvent",
@@ -2290,6 +2292,7 @@
     "within"
   ],
   "@ptica/editor-ui#StandardEditor": [
+    "agentWaitsForPerson",
     "aside",
     "canvas",
     "dispose",
@@ -2374,6 +2377,7 @@
     "derive",
     "diagnostics",
     "groupDefinition",
+    "mapText",
     "prepare",
     "prepareForExport",
     "summarize",
@@ -2401,6 +2405,7 @@
     "derive",
     "diagnostics",
     "groupDefinition",
+    "mapText",
     "prepare",
     "prepareForExport",
     "summarize",

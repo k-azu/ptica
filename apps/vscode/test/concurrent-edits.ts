@@ -164,11 +164,14 @@ async function checkAgentWrites(root: vscode.Uri, frame: Frame, doc: ScenarioDoc
   // The check is that the write does not land, which has no state to wait on.
   await sleep(400);
   assert.deepEqual([landed, plain(doc.deck, "other")], [false, "By the agent"]);
+  const status = () => frame.locator(".pg-agent-status").textContent();
+  assert.equal(await status(), "AI が入力の終わりを待っています");
   await frame.locator('[contenteditable="true"]').evaluate((node) => {
     node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
   });
   const second = await waiting;
   assert.equal(plain(doc.deck, "other"), "After the composition");
+  assert.equal(await status(), "", "the agent waits no longer");
   await vscode.commands.executeCommand("undo");
   assert.deepEqual([plain(doc.deck, "other"), plain(doc.deck, "mine")], ["By the agent", mine], "one undo removes the write alone");
 

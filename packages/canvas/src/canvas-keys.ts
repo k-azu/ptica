@@ -1,11 +1,11 @@
-// Keys on the canvas, handled in one order: a pointer gesture, then an adjustment handle that has the focus, then a mode
-// or the format brush, then find and format copying, then Space to pan, then the editing shortcuts. One Escape ends only
-// the innermost state, and stepOut holds the order of the states.
+// Keys on the canvas, handled in one order: a pointer gesture, then the search box, then an adjustment handle that has the
+// focus, then a mode or the format brush, then find and format copying, then Space to pan, then the editing shortcuts. One
+// Escape ends only the innermost state, and stepOut holds the order of the states.
 //
 // handleStateKey runs the steps up to the shortcuts and handleShortcut the shortcuts; a host calls them for keys
-// pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so two
-// steps listen earlier, in the capture phase: plugin keys, and Tab between table cells. Text editing ends with Escape
-// at its element, which is why the mode step here does not see a text mode.
+// pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so three
+// steps listen earlier, in the capture phase: plugin keys, Escape for the search box, and Tab between table cells. Text
+// editing ends with Escape at its element, which is why the mode step here does not see a text mode.
 import { changeTableAxis, locateElement, parentVectorToFrame } from "@ptica/core/engine";
 import { formatHandle, type PointHandle, parseHandle } from "@ptica/interaction";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
@@ -41,6 +41,7 @@ type KeyHost = ShortcutHost &
     | "copyFormat"
     | "pasteFormat"
     | "openFind"
+    | "dismissFind"
     | "openObjectMenu"
     | "keyDownPlugins"
     | "selectedTable"
@@ -80,6 +81,7 @@ export class CanvasKeys {
       (e) => this.#handledInside(e),
       (e) => this.#alt(e),
       (e) => this.#gesture(e),
+      (e) => this.#closeFind(e),
       (e) => this.#adjustHandle(e),
       (e) => this.#point(e),
       (e) => this.#mode(e),
@@ -109,6 +111,7 @@ export class CanvasKeys {
     )
       return;
     if (h.keyDownPlugins(event)) taken(event);
+    else this.#closeFind(event);
   };
 
   /** Capture phase on the slide: Tab moves between table cells, also out of the text of a cell. */
@@ -287,6 +290,11 @@ export class CanvasKeys {
     return taken(e);
   }
 
+  /** Escape closes the search box before it ends anything on the canvas, wherever the person went on in the meantime. */
+  #closeFind(e: KeyboardEvent): true | undefined {
+    return isEscape(e) && !e.isComposing && this.#h.dismissFind() ? taken(e) : undefined;
+  }
+
   /** The adjustment handles, which the arrow keys move: Tab goes to the next one, and Escape or Tab past the last back to the slide. */
   #adjustHandle(e: KeyboardEvent): true | undefined {
     const h = this.#h;
@@ -356,16 +364,20 @@ export class CanvasKeys {
     return true;
   }
 
-  /** Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format, also while editing text. */
+  /**
+   * Ctrl+F and Ctrl+H open find, also from a field; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format, also while
+   * editing text.
+   */
   #findAndFormat(e: KeyboardEvent): true | undefined {
     const h = this.#h;
-    if (target(e)?.closest?.("input, textarea, select")) return undefined;
     const shortcut = canvasKeys.find(e);
-    let handled = false;
-    if (h.options.findPanel !== false && (shortcut === "find" || shortcut === "replace")) {
+    if (h.options.findPanel !== false && (shortcut === "find" || shortcut === "replace") && !target(e)?.closest?.("dialog")) {
       h.openFind(shortcut === "replace");
-      handled = true;
-    } else if (shortcut === "copyFormat") handled = h.copyFormat();
+      return taken(e);
+    }
+    if (target(e)?.closest?.("input, textarea, select")) return undefined;
+    let handled = false;
+    if (shortcut === "copyFormat") handled = h.copyFormat();
     else if (shortcut === "pasteFormat" && h.formatCopied) {
       h.pasteFormat();
       handled = true;

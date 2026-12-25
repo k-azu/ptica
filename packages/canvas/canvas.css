@@ -589,8 +589,10 @@ body.vscode-reduce-motion .pg-theme {
 }
 .pg-find-hit {
   position: absolute;
-  background: rgb(255 200 0 / 0.45);
-  outline: 1px solid #e0a800;
+  background: #ffe27a;
+  outline: 2px solid #b98900;
+  /* The text shows through. */
+  mix-blend-mode: multiply;
 }
 .pg-canvas[data-format-brush] {
   cursor: copy;
@@ -672,8 +674,35 @@ body.vscode-reduce-motion .pg-theme {
   align-items: center;
   gap: var(--pg-space-4);
 }
+.pg-find-row button {
+  flex-shrink: 0;
+}
+.pg-find-row button:has(> svg) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--pg-size-control);
+  padding: 0;
+}
+.pg-find-toggle > svg {
+  transform: rotate(-90deg);
+}
+.pg-find-toggle[aria-expanded="true"] > svg {
+  transform: none;
+}
+/* Under the field of the first row. */
+.pg-find-below {
+  padding-left: calc(var(--pg-size-control) + var(--pg-space-4));
+}
 .pg-find-row input[type="text"] {
   flex: 1;
+  width: 100%;
+}
+.pg-find-field {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
 }
 .pg-find-row label {
   display: inline-flex;
@@ -681,13 +710,22 @@ body.vscode-reduce-motion .pg-theme {
   gap: var(--pg-space-4);
   margin-right: var(--pg-space-8);
 }
-.pg-find-row button {
-  flex-shrink: 0;
-}
 .pg-find-count {
-  flex-shrink: 0;
+  position: absolute;
+  top: 50%;
+  right: var(--pg-space-8);
   color: var(--pg-muted);
   font: var(--pg-font-label);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+/* The count lies in the field. */
+.pg-find-field > input[type="text"] {
+  padding-right: 60px;
+}
+.pg-find[data-missed] .pg-find-field > input[type="text"] {
+  padding-right: 84px;
 }
 .pg-context-menu {
   position: fixed;

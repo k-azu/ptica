@@ -168,7 +168,7 @@ it("makes one undo step of typing, and undoes only the typing after another chan
 });
 
 it("goes to the slide that an undo of the host changed, and stays while an agent changes another slide", async () => {
-  const position = () => document.querySelector(".pg-slide-position")!.textContent;
+  const position = () => document.querySelector(".pg-footer .pg-slide-position")!.textContent;
   const selected = () => [...document.querySelectorAll<HTMLElement>(".pg-selection")].map((node) => node.dataset.elementId);
   await host.commit([setText("c", "By the agent")]);
   await settle();
@@ -185,7 +185,7 @@ it("says what an export of a command could not reproduce, and goes to its slide"
   expect(document.querySelector(".pg-notice-text")!.textContent).toBe("PowerPoint を書き出しました。再現できなかったもの 1 件");
   document.querySelector<HTMLElement>(".pg-notice-action")!.click();
   document.querySelector<HTMLElement>("button.pg-export-loss")!.click();
-  expect(document.querySelector(".pg-slide-position")!.textContent).toBe("2 / 2");
+  expect(document.querySelector(".pg-footer .pg-slide-position")!.textContent).toBe("2 / 2");
   host.post({ kind: "exported", made: { format: "KPI JSON" } });
   await settle();
   expect(document.querySelector(".pg-notice-text")!.textContent).toBe("KPI JSON を書き出しました");
@@ -348,7 +348,7 @@ it("keeps the historical comparison after an edit and tells the view when Undo i
   await settle();
   window.removeEventListener("message", listen);
   expect([shown("a"), shown("b")]).toEqual(["Hello1", "By the agent"]);
-  expect(heard).toEqual([{ kind: "changes", arrived: { id, slides: ["s1"] } }, { kind: "changes" }]);
+  expect(heard).toEqual([{ kind: "changes", arrived: { id, slides: ["s1"], elsewhere: false } }, { kind: "changes" }]);
 });
 
 it("keeps an image whose slide was deleted, for the version that brings the slide back", async () => {
@@ -381,7 +381,7 @@ it("lets a write that is not the person's wait for a drag, and gives up on a com
   pointer("pointerdown", shape("a"), 10);
   pointer("pointermove", shape("a"), 60);
   let ready = false;
-  const waiting = host.ask("flush").then(() => (ready = true));
+  const waiting = host.ask("flush", { agent: true }).then(() => (ready = true));
   await settle();
   expect([ready, await host.ask("idle")]).toEqual([false, false]);
   pointer("pointerup", shape("a"), 60);
@@ -394,7 +394,7 @@ it("lets a write that is not the person's wait for a drag, and gives up on a com
   const now = performance.now.bind(performance);
   let skipped = 0;
   vi.spyOn(performance, "now").mockImplementation(() => now() + skipped);
-  const refused = expect(host.ask("flush")).rejects.toMatchObject({ code: "editor-busy" });
+  const refused = expect(host.ask("flush", { agent: true })).rejects.toMatchObject({ code: "editor-busy" });
   await settle();
   skipped = 60_000;
   await refused;

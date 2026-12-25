@@ -21,7 +21,6 @@ function open() {
   const panel = document.createElement("section");
   document.body.append(panel);
   const options: ConstructorParameters<typeof CompareSlide>[1] = {
-    title: "期限を入れる",
     slides: [
       { id: "first", caption: "スライド1" },
       { id: "added", caption: "スライド2（追加）" },
@@ -41,12 +40,12 @@ function open() {
     close,
     shown,
     rows: () => undefined,
-    keyListButton: () => document.createElement("button"),
     sides: { before: "変更前", now: "変更後" },
   };
   focus = new CompareSlide(panel, options, { entry: "first", side: "now", zoom: 1, scrollLeft: 0, scrollTop: 0 });
-  // The comparison puts the controls in its bar.
+  // The comparison puts the controls in its bar and its footer.
   panel.prepend(...focus.heading, focus.sides);
+  panel.append(...focus.tools);
   return { panel, view: focus, options, drawn, close, release, shown };
 }
 
@@ -68,9 +67,8 @@ it("switches sides in place, moves between slides and returns to the cards from 
   const { panel, view, drawn, close, release } = open();
   const viewport = panel.querySelector<HTMLElement>(".pg-compare-viewport")!;
   expect(viewport.getAttribute("aria-label")).toBe("スライド1の変更後");
-  expect(view.heading.map((node) => node.textContent)).toEqual(["‹ 期限を入れる", "›", "スライド1", "1 / 2‹›"]);
+  expect(view.heading.map((node) => node.textContent)).toEqual(["一覧", "スライド1", "1 / 2", ""]);
   expect(view.sides.textContent).toBe("変更前変更後");
-  expect(panel.querySelector(".pg-compare-footer .pg-slide-position")!.textContent).toBe("スライド1 · 1 / 2");
   expect(button(panel, "前のスライド").disabled).toBe(true);
   // Both sides are drawn, and only the current one is visible.
   expect(panel.querySelector('.pg-compare-layer[data-side="now"]')!.hasAttribute("data-active")).toBe(true);

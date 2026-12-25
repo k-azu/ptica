@@ -1,8 +1,9 @@
-import { OperationError } from "./apply.ts";
+import { locateElement, OperationError } from "./apply.ts";
 import { deleteText, replaceTextRange } from "./commands.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, TextBody } from "./drawing-view.ts";
 import { elementTextBodies, walkElements } from "./element-traits.ts";
+import type { ExtensionRegistry } from "./extensions.ts";
 import { paragraphText } from "./paragraphs.ts";
 
 export interface FindOptions {
@@ -12,10 +13,15 @@ export interface FindOptions {
   wholeWord?: boolean;
 }
 
-/** 一致した位置。slideId の中の本文（elementId・cellId・textSlot）か、発表者ノート（notes）のどちらか。 */
+/**
+ * The place of a match on the slide: in a text body (elementId, cellId and textSlot), in the data of a custom element, such
+ * as the title of a chart (elementId and dataText, the place of the text among those that the extension names), or in the
+ * notes.
+ */
 export type TextMatch = { slideId: string; from: number; to: number; text: string } & (
-  | { elementId: string; cellId?: string; textSlot?: string; notes?: undefined }
-  | { notes: true; elementId?: undefined; cellId?: undefined }
+  | { elementId: string; cellId?: string; textSlot?: string; dataText?: undefined; notes?: undefined }
+  | { elementId: string; dataText: number; cellId?: undefined; textSlot?: undefined; notes?: undefined }
+  | { notes: true; elementId?: undefined; cellId?: undefined; textSlot?: undefined; dataText?: undefined }
 );
 
 /** 文字数を変えない小文字化。「İ」のように長さが変わる文字があると位置がずれるので、そのときは元の文字で比べる。 */
@@ -39,20 +45,26 @@ function occurrences(text: string, query: string, options: FindOptions): number[
   return found;
 }
 
+const lineMatches = (text: string, query: string, options: FindOptions) =>
+  occurrences(text, query, options).map((from) => ({ from, to: from + query.length, text: text.slice(from, from + query.length) }));
+
 function bodyMatches(body: TextBody, query: string, options: FindOptions): { from: number; to: number; text: string }[] {
   const out: { from: number; to: number; text: string }[] = [];
   let start = 0;
   for (const p of body.paragraphs) {
     const text = paragraphText(p);
-    for (const at of occurrences(text, query, options))
-      out.push({ from: start + at, to: start + at + query.length, text: text.slice(at, at + query.length) });
+    for (const m of lineMatches(text, query, options)) out.push({ ...m, from: start + m.from, to: start + m.to });
     start += text.length + 1;
   }
   return out;
 }
 
-/** 文書順に、スライドの本文・表のセル・発表者ノートから探す。ページ番号と自動の日付の枠は文字を変えられないので除く。 */
-export function findText(deck: Deck, query: string, options: FindOptions = {}): TextMatch[] {
+/**
+ * Finds the text in the order of the document: in the text bodies, the cells of tables and the notes, and with the
+ * extensions of the editor also in the data of custom elements, such as charts. It leaves out page numbers and automatic
+ * dates, whose text cannot be replaced.
+ */
+export function findText(deck: Deck, query: string, options: FindOptions = {}, extensions?: ExtensionRegistry): TextMatch[] {
   if (!query) return [];
   const matches: TextMatch[] = [];
   for (const slide of deck.slides) {
@@ -60,30 +72,55 @@ export function findText(deck: Deck, query: string, options: FindOptions = {}): 
       if (el.type === "shape" && (el.pageNumber || el.dateField)) return;
       for (const { body, ...target } of elementTextBodies(el))
         for (const m of bodyMatches(body, query, options)) matches.push({ slideId: slide.id, ...target, ...m });
+      if (el.type === "custom")
+        extensions?.mapText(el, (text, dataText) => {
+          for (const m of lineMatches(text, query, options)) matches.push({ slideId: slide.id, elementId: el.id, dataText, ...m });
+          return text;
+        });
     });
-    for (const at of occurrences(slide.notes, query, options))
-      matches.push({ slideId: slide.id, notes: true, from: at, to: at + query.length, text: slide.notes.slice(at, at + query.length) });
+    for (const m of lineMatches(slide.notes, query, options)) matches.push({ slideId: slide.id, notes: true, ...m });
   }
   return matches;
 }
 
 /**
- * 一致を置き換える。同じ本文の中は後ろから置き換えて、前の位置をずらさない。
- * 書式は一致の先頭の文字に合わせる。改行を含む置換はしない。
+ * Replaces the matches that findText returned for the deck, with the same extensions. The new text takes the format of the
+ * first character of the match. Line breaks are refused.
  */
-export function replaceMatches(deck: Deck, matches: readonly TextMatch[], replacement: string): Operation[] {
+export function replaceMatches(
+  deck: Deck,
+  matches: readonly TextMatch[],
+  replacement: string,
+  extensions?: ExtensionRegistry,
+): Operation[] {
   if (replacement.includes("\n")) throw new OperationError("invalid-replacement", "Replacement text must fit on one line.");
   const operations: Operation[] = [];
   const notes = new Map<string, string>();
+  const inData = new Map<string, Extract<TextMatch, { dataText: number }>[]>();
+  const replaced = (text: string, { from, to }: TextMatch) => text.slice(0, from) + replacement + text.slice(to);
+  // From the last one back, so that the places of the others stay.
   for (const match of [...matches].sort((a, b) => b.from - a.from)) {
     if (match.notes) {
       const current = notes.get(match.slideId) ?? deck.slides.find((s) => s.id === match.slideId)!.notes;
-      notes.set(match.slideId, current.slice(0, match.from) + replacement + current.slice(match.to));
+      notes.set(match.slideId, replaced(current, match));
+    } else if (match.dataText !== undefined) {
+      const same = inData.get(match.elementId);
+      if (same) same.push(match);
+      else inData.set(match.elementId, [match]);
     } else if (replacement) {
       // replaceTextRange は位置の直前の文字に書式を合わせるので、一致の先頭の文字の直後で段落を作る。
       const [operation] = replaceTextRange(deck, match, match.from + 1, match.from + 1, replacement);
       if (operation?.type === "replaceText") operations.push({ ...operation, from: match.from, to: match.to });
     } else operations.push(...deleteText(deck, match, match.from, match.to));
+  }
+  for (const [elementId, changes] of inData) {
+    const element = locateElement(deck, elementId)?.element;
+    if (element?.type !== "custom") throw new OperationError("not-found", `Element of a match not found: ${elementId}`);
+    const data = extensions?.mapText(element, (text, index) =>
+      changes.reduce((next, match) => (match.dataText === index ? replaced(next, match) : next), text),
+    );
+    if (data === undefined) throw new OperationError("extension-data", `The extension of the element names no texts: ${elementId}`);
+    operations.push({ type: "setCustomData", elementId, dataVersion: element.dataVersion, data });
   }
   for (const [slideId, text] of notes) operations.push({ type: "setSlideProps", slideId, props: { notes: text } });
   return operations;

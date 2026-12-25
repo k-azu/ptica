@@ -21,10 +21,21 @@ interface SetupState {
 const statePath = ".ptica/setup-state.json";
 const hash = (value: string | Uint8Array): string => createHash("sha256").update(value).digest("hex");
 
-/** 配布した部分の内容を記録し、利用者が変更した設定・スキルは保持する。 */
-export async function setupAI(root: string, bundle: Uint8Array, skill: string): Promise<SetupResult> {
-  const result: SetupResult = { entries: [], warnings: [] };
-  const state = await readState(root, result.warnings);
+/** What a setup does to the project, worked out from the files that are there now. */
+export interface SetupPlan extends SetupResult {
+  /** What it writes, in this order, by paths from the root of the project. */
+  files: { path: string; content: string | Uint8Array; exists: boolean }[];
+  /** Candidates of an earlier setup that its files made up for. */
+  settled: string[];
+  /** Whether the settings of an AI client in the project have the connection already. */
+  connected: boolean;
+}
+
+/** Reads the project and writes nothing. The setup keeps the settings and skills that the person changed. */
+export async function planSetup(root: string, bundle: Uint8Array, skill: string): Promise<SetupPlan> {
+  const plan: SetupPlan = { entries: [], warnings: [], files: [], settled: [], connected: false };
+  const stateBytes = await readOptional(join(root, statePath));
+  const state = readState(stateBytes, plan.warnings);
   const helper = ".ptica/bin/mcp.cjs";
   const config = { command: "node", args: [join(root, helper), "--workspace", root] };
   const jsonPath = ".mcp.json",
@@ -35,51 +46,71 @@ export async function setupAI(root: string, bundle: Uint8Array, skill: string): 
     throw new OperationError("invalid-mcp-config", "Invalid .mcp.json format.");
   const servers = (json.mcpServers ?? {}) as Record<string, unknown>;
   const existingConfig = Object.hasOwn(servers, "ptica") ? canonical(servers.ptica) : null;
-  const desiredConfig = canonical(config);
   const nextJson = `${JSON.stringify({ ...json, mcpServers: { ...servers, ptica: config } }, null, 2)}\n`;
-  const toml = (await readOptional(join(root, tomlPath)))?.toString("utf8") ?? "";
+  const previousToml = await readOptional(join(root, tomlPath));
+  const toml = previousToml?.toString("utf8") ?? "";
   const section = pticaSection(toml);
   const desiredSection = `[mcp_servers.ptica]\ncommand = "node"\nargs = ${JSON.stringify(config.args)}\n`;
   const nextToml =
     section.start === undefined
       ? `${toml.trimEnd()}\n\n${desiredSection}`
       : `${toml.slice(0, section.start)}${desiredSection}${toml.slice(section.end)}`;
+  plan.connected = existingConfig !== null || section.value !== null;
 
-  // 設定を読めることを確認してから書く。比較対象は共有ファイル全体ではなくpticaの設定だけ。
-  await install(helper, await readOptional(join(root, helper)), bundle, bundle);
-  await install(jsonPath, existingConfig, desiredConfig, nextJson);
-  await install(tomlPath, section.value, desiredSection, nextToml);
-  for (const path of [".agents/skills/ptica/SKILL.md", ".claude/skills/ptica/SKILL.md"])
-    await install(path, await readOptional(join(root, path)), skill, skill);
+  const own = async (path: string, content: string | Uint8Array) => {
+    const current = await readOptional(join(root, path));
+    await install({ path, current, desired: content, file: content, exists: current !== null });
+  };
+  await own(helper, bundle);
+  // Of the files that others write to as well, only the part of Ptica is compared.
+  await install({ path: jsonPath, current: existingConfig, desired: canonical(config), file: nextJson, exists: previous !== null });
+  await install({ path: tomlPath, current: section.value, desired: desiredSection, file: nextToml, exists: previousToml !== null });
+  for (const path of [".agents/skills/ptica/SKILL.md", ".claude/skills/ptica/SKILL.md"]) await own(path, skill);
 
-  const ignorePath = join(root, ".gitignore"),
-    ignore = (await readOptional(ignorePath))?.toString("utf8") ?? "";
+  const ignored = await readOptional(join(root, ".gitignore")),
+    ignore = ignored?.toString("utf8") ?? "";
   if (!ignore.split(/\r?\n/).some((line) => line === ".ptica/" || line === "/.ptica/"))
-    await atomicWrite(ignorePath, `${ignore.trimEnd()}\n/.ptica/\n`);
-  await atomicWrite(join(root, statePath), `${JSON.stringify(state, null, 2)}\n`);
-  return result;
+    plan.files.push({ path: ".gitignore", content: `${ignore.trimEnd()}\n/.ptica/\n`, exists: ignored !== null });
+  plan.files.push({ path: statePath, content: `${JSON.stringify(state, null, 2)}\n`, exists: stateBytes !== null });
+  return plan;
 
-  async function install(
-    path: string,
-    current: string | Uint8Array | null,
-    desired: string | Uint8Array,
-    file: string | Uint8Array,
-  ): Promise<void> {
+  /** `current` and `desired` are the content that Ptica owns in the file, and `file` is the whole of it. */
+  async function install({
+    path,
+    current,
+    desired,
+    file,
+    exists,
+  }: {
+    path: string;
+    current: string | Uint8Array | null;
+    desired: string | Uint8Array;
+    file: string | Uint8Array;
+    exists: boolean;
+  }): Promise<void> {
     const wanted = hash(desired),
       actual = current === null ? undefined : hash(current),
       previous = state.hashes[path];
     const candidate = join(".ptica/updates", path);
+    const waiting = (await readOptional(join(root, candidate))) !== null;
     if (actual !== undefined && actual !== wanted && actual !== previous) {
-      await atomicWrite(join(root, candidate), file);
-      result.entries.push({ path, status: "preserved", reason: previous ? "modified" : "untracked", candidate });
+      plan.files.push({ path: candidate, content: file, exists: waiting });
+      plan.entries.push({ path, status: "preserved", reason: previous ? "modified" : "untracked", candidate });
       return;
     }
     const status = actual === undefined ? "created" : actual === wanted ? "unchanged" : "updated";
-    if (status !== "unchanged") await atomicWrite(join(root, path), file);
+    if (status !== "unchanged") plan.files.push({ path, content: file, exists });
     state.hashes[path] = wanted;
-    await rm(join(root, candidate), { force: true });
-    result.entries.push({ path, status });
+    if (waiting) plan.settled.push(candidate);
+    plan.entries.push({ path, status });
   }
+}
+
+export async function setupAI(root: string, bundle: Uint8Array, skill: string): Promise<SetupResult> {
+  const { files, settled, entries, warnings } = await planSetup(root, bundle, skill);
+  for (const { path, content } of files) await atomicWrite(join(root, path), content);
+  for (const path of settled) await rm(join(root, path), { force: true });
+  return { entries, warnings };
 }
 
 /** The message is a summary. The details, for the log, have the result of each file and the candidates for an update. */
@@ -167,8 +198,7 @@ function readConfig(text: string): unknown {
     throw new OperationError("invalid-mcp-config", `Invalid .mcp.json format: ${(error as Error).message}`, { cause: error });
   }
 }
-async function readState(root: string, warnings: string[]): Promise<SetupState> {
-  const bytes = await readOptional(join(root, statePath));
+function readState(bytes: Buffer | null, warnings: string[]): SetupState {
   if (bytes !== null) {
     try {
       const state: unknown = JSON.parse(bytes.toString("utf8"));
@@ -180,7 +210,7 @@ async function readState(root: string, warnings: string[]): Promise<SetupState> 
       )
         return state as unknown as SetupState;
     } catch {
-      /* 壊れた履歴を根拠に既存の内容を上書きしない。 */
+      /* A broken history is no ground to overwrite what is there. */
     }
     warnings.push(`Could not read ${statePath}. Existing files with different content were preserved.`);
   }

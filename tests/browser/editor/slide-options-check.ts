@@ -383,7 +383,7 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   await query.press("Shift+Enter");
   await query.press("Shift+Enter");
   await page.evaluate(() => window.playground.canvas.find.open(true));
-  await page.getByLabel("置換後の文字", { exact: true }).fill("収益");
+  await page.getByLabel("置き換える文字", { exact: true }).fill("収益");
   await page.getByRole("button", { name: "置換", exact: true }).click();
   assert.equal(await text("a"), "収益の報告", "現在の一致だけを置き換える");
   assert.equal(await text("b"), "売上の予測");
@@ -525,7 +525,7 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
     .evaluate((node) => getComputedStyle(node).backgroundColor.match(/\d+/g)!.map(Number));
   assert.ok(Math.max(...presenterGround.slice(0, 3)) < 64, `the presenter's controls stay dark in every theme: ${presenterGround}`);
   const popup = page.waitForEvent("popup");
-  await page.getByRole("button", { name: "聴衆用ウィンドウ", exact: true }).click();
+  await page.getByRole("button", { name: "聞く人の画面を開く", exact: true }).click();
   const audience = await popup;
   await audience.locator('.cx-slide[data-slide-id="one"]').waitFor();
   await page.keyboard.press("ArrowRight");

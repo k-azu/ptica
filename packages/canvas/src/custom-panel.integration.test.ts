@@ -256,7 +256,7 @@ it("tells subscribers about zoom, replaced documents and find matches", () => {
   expect(changes.filter((change) => change.kind === "find-match")).toEqual([{ kind: "find-match", notes: { from: 0, to: 7 } }]);
   changes.length = 0;
   canvas.find.close();
-  expect(changes).toContainEqual({ kind: "find-match", notes: null });
+  expect(changes).toContainEqual({ kind: "find-match", notes: { from: 0, to: 7 }, closed: true });
 });
 
 it("leaves room below the slide for host UI that covers the canvas", () => {

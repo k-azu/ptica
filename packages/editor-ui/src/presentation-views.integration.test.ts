@@ -40,6 +40,8 @@ const card = (slideId: string): CustomElement => ({
 });
 
 let ui: StandardEditor | undefined;
+const button = (label: string) =>
+  [...document.querySelectorAll("button")].find((node) => (node.getAttribute("aria-label") ?? node.textContent) === label)!;
 afterEach(() => {
   ui?.dispose();
   document.body.replaceChildren();
@@ -64,19 +66,19 @@ it("disposes the view of the audience window after the person closes the window"
     },
   };
   vi.spyOn(window, "open").mockReturnValue(audience as unknown as Window);
-  const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
   const shown = () => [...live.values()].sort();
   const editing = shown();
 
   button("発表者の画面").click();
   expect(shown()).toEqual([...editing, "a", "b"].sort());
-  button("聴衆用ウィンドウ").click();
+  button("聞く人の画面を開く").click();
   expect(shown()).toEqual([...editing, "a", "a", "b"].sort());
   audience.close();
-  button("次のスライド").click();
+  button("次へ ›").click();
   expect(shown()).toEqual([...editing, "b", "c"].sort());
-  button("発表を終了").click();
-  expect(shown()).toEqual(editing);
+  button("終わる").click();
+  // The editor shows the slide that showed last.
+  expect(shown()).toEqual(["b"]);
 });
 
 it("shows the prompt of an empty placeholder while editing, and not in a presentation", () => {
@@ -88,12 +90,11 @@ it("shows the prompt of an empty placeholder while editing, and not in a present
   document.body.append(root);
   ui = new StandardEditor(root, { deck, sdk });
   expect(root.querySelector(".pg-canvas .cx-placeholder-prompt")).not.toBeNull();
-  const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
   for (const start of ["発表", "発表者の画面"]) {
     button(start).click();
     const shown = document.querySelector(".pg-presentation")!;
     expect(shown.querySelector('[data-element-id="title-a"]')).not.toBeNull();
     expect(shown.querySelector(".cx-placeholder-prompt")).toBeNull();
-    button("発表を終了").click();
+    button("終わる").click();
   }
 });

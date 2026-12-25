@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { setupAI, setupNotice } from "./setup.ts";
+import { planSetup, setupAI, setupNotice } from "./setup.ts";
 
 vi.mock("vscode", () => import("../../../tests/fixtures/vscode-l10n.ts"));
 
@@ -224,5 +224,38 @@ it.skipIf(process.platform === "win32")("更新で既存ファイルのアクセ
     await setupAI(root, bundle, "v2");
     expect((await stat(join(root, agents))).mode & 0o777).toBe(0o640);
     expect((await stat(join(root, state))).mode & 0o777).toBe(0o600);
+  });
+});
+
+it("plans what it writes without writing, and says whether a client in the project is connected", async () => {
+  await workspace(async (root, write, read) => {
+    await write(".mcp.json", JSON.stringify({ mcpServers: { existing: { command: "example" } } }));
+    await write(agents, "The person's own");
+    const plan = await planSetup(root, bundle, skill);
+    expect(plan.files.map(({ path, exists }) => [path, exists])).toEqual([
+      [helper, false],
+      [".mcp.json", true],
+      [".codex/config.toml", false],
+      [`.ptica/updates/${agents}`, false],
+      [claude, false],
+      [".gitignore", false],
+      [state, false],
+    ]);
+    expect(plan.connected).toBe(false);
+    await expect(read(helper)).rejects.toMatchObject({ code: "ENOENT" });
+    await setupAI(root, bundle, skill);
+    for (const { path, content } of plan.files) expect(await readFile(join(root, path))).toEqual(Buffer.from(content));
+    const next = await planSetup(root, bundle, skill);
+    // The person's own skill keeps its candidate.
+    expect(next.files.map(({ path, exists }) => [path, exists])).toEqual([
+      [`.ptica/updates/${agents}`, true],
+      [state, true],
+    ]);
+    expect(next.connected).toBe(true);
+    // One client is enough.
+    await write(".mcp.json", "{}");
+    expect((await planSetup(root, bundle, skill)).connected).toBe(true);
+    await write(".codex/config.toml", "");
+    expect((await planSetup(root, bundle, skill)).connected).toBe(false);
   });
 });

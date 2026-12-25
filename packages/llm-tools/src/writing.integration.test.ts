@@ -246,7 +246,7 @@ describe("changes", () => {
     const stop = tools.changes.subscribe((event) => events.push(event));
     const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent")]));
     editor.undo();
-    expect(events).toEqual([{ arrived: { id: changeId, slides: ["s1"] } }, {}]);
+    expect(events).toEqual([{ arrived: { id: changeId, slides: ["s1"], elsewhere: false } }, {}]);
     stop();
     editor.redo();
     expect(events).toHaveLength(2);
@@ -342,15 +342,15 @@ describe("with a host", () => {
     expect(editor.deck.assets).toEqual([asset]);
   });
 
-  it("names the slides that each write changed, not those of the writes before it", () => {
+  it("names what each write changed, on the slides and elsewhere, not what the writes before it did", () => {
     const { tools } = setup();
     const arrived: ChangeLogEvent["arrived"][] = [];
     tools.changes.subscribe((event) => arrived.push(event.arrived));
     const { changeId } = toolValue(edit(tools, 0, [write("t1", "agent")]));
     toolValue(edit(tools, 1, [write("t3", "agent"), { type: "moveSlide", slideId: "s2", index: 0 }], { changeId }));
     expect(arrived.filter(Boolean)).toEqual([
-      { id: changeId, slides: ["s1"] },
-      { id: changeId, slides: ["s3"] },
+      { id: changeId, slides: ["s1"], elsewhere: false },
+      { id: changeId, slides: ["s3"], elsewhere: true },
     ]);
   });
 });

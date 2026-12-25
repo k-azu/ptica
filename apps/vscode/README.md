@@ -1,13 +1,13 @@
 # Ptica for VS Code
 
-The reference extension embeds the slide editor and lets a connected AI assistant edit the open documents. An assistant's change goes into the document at once, as one step of the undo history. If the assistant and you change the same content at the same time, yours stays.
+The reference extension embeds the slide editor and lets a connected AI assistant edit the open documents. An assistant's change goes into the document at once, as one step of the undo history. If the assistant and you change the same content at the same time, yours stays. While you drag or compose text, the assistant waits, and the status bar says so.
 
-The **AI** tab lists recent changes, newest first. Choose **確認する** to compare slides before and after the edit. These snapshots stay available through Undo and Redo until you close the document. The notification offers **元に戻す** while the write is the latest edit. Consecutive writes for the same request share an Undo step until another edit or a save.
+The **AI** tab lists recent changes, newest first, and has a dot while there are changes that you have not looked at. Choose **確認する** to compare slides before and after the edit. These snapshots stay available through Undo and Redo until you close the document. The notification offers **元に戻す** while the write is the latest edit. Consecutive writes for the same request share an Undo step until another edit or a save.
 
 1. Build the extension with `pnpm vscode:package` from the repository root.
 2. Run **Extensions: Install from VSIX** in VS Code and select `out/ptica.vsix`.
 3. Open a workspace folder and run **Ptica: Create Slide Project**. This creates `slides/presentation.ptica`, a single file that holds the slides and their images, and sets up AI integration. To create another document, run **Ptica: New Slide Document**.
-4. To connect an assistant, run **Ptica: Set Up AI Integration**, then reconnect MCP in the assistant.
+4. To connect an assistant in a project without that setup, choose **AI をつなぐ** in the **AI** tab. It lists the files that it writes before it writes them. The command **Ptica: Set Up AI Integration** does the same at once, and updates an earlier setup. Then reconnect MCP in the assistant.
 
 The commands and messages follow the display language of VS Code, in English and Japanese. The command palette finds the English names too.
 

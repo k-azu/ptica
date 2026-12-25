@@ -6,8 +6,8 @@ import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { sameJson } from "@ptica/core/engine";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
 import { isSmall } from "../breakpoints.ts";
-import { tooltip } from "../icon-controls.ts";
-import type { WayBack } from "../way-back.ts";
+import { propertyIcon, tooltip } from "../icon-controls.ts";
+import { inField, type WayBack } from "../way-back.ts";
 import type { Comparison, ComparisonWords } from "./change-source.ts";
 import { CompareDetails } from "./compare-details.ts";
 import {
@@ -17,7 +17,7 @@ import {
   findSlide,
   partLabel,
   partSlides,
-  restyledSlide,
+  restyledSlides,
   slideCaption,
 } from "./compare-rows.ts";
 import { CHANGED_CLASS, type CompareSide, CompareSlide, type CompareSlideState, type CompareSlideView } from "./compare-slide.ts";
@@ -76,9 +76,11 @@ interface PartView {
   rows: CompareRow[];
   /**
    * The slides to draw: those that the document has with the part or without it. A change of the look of the deck, which
-   * has no slide of its own, shows on the first slide that it reaches.
+   * has no slide of its own, shows on one that it reaches: the first, or the one that the person asked for.
    */
   slides: string[];
+  /** The slides that the part makes look different without changing them, as a theme does. */
+  restyled: string[];
 }
 
 /** A slide of a card, which the one-slide view shows too. Two cards can hold the same slide. */
@@ -93,16 +95,25 @@ export class CompareView {
   readonly #doc: Document;
   readonly #pane: HTMLElement;
   readonly #barTitle: HTMLElement;
-  readonly #switch: HTMLButtonElement;
+  /** How many slides the change holds, beside its title. */
+  readonly #barCount: HTMLElement;
+  readonly #outlineCheck: HTMLElement;
+  readonly #outlineBox: HTMLInputElement;
   /** Holds the cards, and the one-slide view in their place. */
   readonly #main: HTMLElement;
   readonly #list: HTMLElement;
+  /** The place in the document of the slide that the person looks at, as in the footer of the editor. */
+  readonly #position: HTMLElement;
+  readonly #tools: HTMLElement;
+  readonly #keyListButton: HTMLElement;
   readonly #details: CompareDetails;
   readonly #resize: ResizeObserver | undefined;
   readonly #views = new Map<HTMLElement, SlideView>();
   /** The documents as the renderer draws them, which every slide of a document shares. */
   readonly #drawings = new WeakMap<Deck, DrawingDeck>();
   readonly #cards = new Map<string, HTMLElement>();
+  /** The two versions of each entry on its card. */
+  readonly #columns = new Map<string, HTMLElement>();
   #frames: Frame[] = [];
   #parts: PartView[] = [];
   #entries: Entry[] = [];
@@ -115,8 +126,10 @@ export class CompareView {
   #listScroll = 0;
   /** The part whose card the person is looking at. */
   #current: string | undefined;
-  /** The card the person asked for, which stays current while it is in view even where the list cannot bring it to the top. */
-  #asked: string | undefined;
+  /** The slide the person asked for, which stays current while it is in view even where the list cannot bring it to the top. */
+  #asked: Entry | undefined;
+  /** The slide on which the person asked to see a change of the look. */
+  #sample: string | undefined;
   /** The outlines stay as the person left them while the document is open. */
   #outlines = true;
   #narrow = false;
@@ -128,14 +141,21 @@ export class CompareView {
     this.#pane.hidden = true;
     // A press on an area without a control gives the pane the focus, so that the keys of the comparison keep working.
     this.#pane.tabIndex = -1;
-    // These stay while the comparison draws its cards again, so that the switch keeps the focus it starts with.
+    // These stay while the comparison draws its cards again, so that the check keeps the focus it starts with.
     this.#barTitle = this.#el("span", "pg-compare-bar-title");
-    this.#switch = this.#outlineSwitch();
+    this.#barCount = this.#el("span", "pg-compare-position");
+    this.#outlineBox = this.#el("input", "");
+    this.#outlineCheck = this.#checkOutlines(this.#outlineBox);
     this.#list = this.#el("div", "pg-compare-list");
     this.#list.addEventListener("scroll", () => this.#followScroll(), { passive: true });
     this.#main = this.#el("div", "pg-compare-main");
     this.#main.append(this.#list);
-    this.#pane.append(this.#main);
+    const footer = this.#el("div", "pg-compare-footer");
+    this.#position = this.#el("span", "pg-slide-position");
+    this.#tools = this.#el("div", "pg-footer-end");
+    this.#keyListButton = options.keyListButton();
+    footer.append(this.#position, this.#tools);
+    this.#pane.append(this.#main, footer);
     options.workspace.append(this.#pane);
     this.#details = new CompareDetails(this.#doc);
     const Observer = this.#doc.defaultView?.ResizeObserver;
@@ -173,7 +193,12 @@ export class CompareView {
 
   /** The slide the person is looking at: the one in the one-slide view, or the first of the card in view. */
   get shownSlide(): string | undefined {
-    return this.#oneSlide ?? this.#parts.find(({ part }) => part.key === this.#current)?.slides[0];
+    return this.#oneSlide ?? this.#asked?.slideId ?? this.#parts.find(({ part }) => part.key === this.#current)?.slides[0];
+  }
+
+  /** The slides that the comparison can show, for they are different in the two documents. */
+  get changedSlides(): ReadonlySet<string> {
+    return new Set(this.#parts.flatMap(({ slides, restyled }) => [...slides, ...restyled]));
   }
 
   /** The slides on screen: the one in the one-slide view, or those of every card in view. */
@@ -189,17 +214,36 @@ export class CompareView {
 
   /** Gives the keyboard to the comparison, whose keys act wherever the focus is in it. */
   focus(): void {
-    this.#switch.focus({ preventScroll: true });
+    this.#outlineBox.focus({ preventScroll: true });
   }
 
-  /** Shows the card that holds a slide, as pressing it in the slide list does. */
-  showSlide(slideId: string): void {
-    const key = this.#partOf(slideId)?.part.key;
-    if (key === undefined) return;
-    this.#closeOne();
-    this.#cards.get(key)?.scrollIntoView?.({ block: "start" });
-    this.#current = this.#asked = key;
-    this.#options.moved();
+  /**
+   * Shows a slide in the view that is open, large or among the cards, as pressing it in the slide list does. Returns
+   * false for a slide that did not change.
+   */
+  showSlide(slideId: string): boolean {
+    if (!this.changedSlides.has(slideId)) return false;
+    const find = () => this.#entries.find((entry) => entry.slideId === slideId);
+    const one = this.#one?.state;
+    if (!find()) {
+      this.#sample = slideId;
+      this.#build();
+    }
+    const entry = find()!;
+    if (this.#one) this.#one.show(entry.id);
+    else if (one) this.#openOne({ ...one, entry: entry.id });
+    else this.#scrollTo(entry);
+    return true;
+  }
+
+  #scrollTo(entry: Entry): void {
+    const { view, slideId, id } = entry;
+    // The first slide of a card brings the heading of the card with it.
+    const target = view.slides[0] === slideId ? this.#cards.get(view.part.key) : this.#columns.get(id);
+    target?.scrollIntoView?.({ block: "start" });
+    this.#current = view.part.key;
+    this.#asked = entry;
+    this.#moved();
   }
 
   open(comparison: Comparison): void {
@@ -213,8 +257,9 @@ export class CompareView {
     this.#pane.setAttribute("aria-label", this.#words.name);
     this.#options.wayBack.open(this.#words.name, () => this.close());
     this.#options.root.dataset.comparing = comparison.id ?? "";
-    this.#resize?.observe(this.#options.root);
-    this.#current = this.#asked = undefined;
+    // The pane also changes its width alone, as when the slide list opens.
+    for (const node of [this.#options.root, this.#pane]) this.#resize?.observe(node);
+    this.#current = this.#asked = this.#sample = undefined;
     this.#place();
     this.#build();
     this.#list.scrollTop = this.#listScroll = 0;
@@ -244,9 +289,10 @@ export class CompareView {
     this.#comparison = undefined;
     this.#pane.hidden = true;
     delete this.#options.root.dataset.comparing;
-    this.#resize?.unobserve(this.#options.root);
+    for (const node of [this.#options.root, this.#pane]) this.#resize?.unobserve(node);
     this.#releaseSlides();
     this.#cards.clear();
+    this.#columns.clear();
     this.#parts = this.#entries = [];
     this.#frames = [];
     this.#current = this.#asked = undefined;
@@ -269,29 +315,32 @@ export class CompareView {
   handleKey(event: KeyboardEvent): boolean {
     if (!this.#comparison || event.isComposing) return false;
     const key = compareKeys.find(event);
-    const typing = !!(event.target as Element | null)?.closest?.("textarea, select, input");
-    if (key === "outlines" && !typing) {
+    if (key === "outlines" && !inField(event)) {
       this.#setOutlines(!this.#outlines);
       return true;
     }
     return this.#one?.keydown(event) ?? false;
   }
 
-  #partOf(slideId: string): PartView | undefined {
-    return this.#parts.find(({ slides }) => slides.includes(slideId));
-  }
-
   #followScroll(): void {
     if (!this.#comparison || this.#one) return;
     const { top, bottom } = this.#list.getBoundingClientRect();
-    const asked = this.#asked === undefined ? undefined : this.#cards.get(this.#asked)?.getBoundingClientRect();
+    const asked = this.#asked && this.#columns.get(this.#asked.id)?.getBoundingClientRect();
     if (asked && asked.bottom > top + 24 && asked.top < bottom) {
-      this.#options.moved();
+      this.#moved();
       return;
     }
     this.#asked = undefined;
     const current = [...this.#cards].find(([, card]) => card.getBoundingClientRect().bottom > top + 24)?.[0];
     if (current !== undefined) this.#current = current;
+    this.#moved();
+  }
+
+  #moved(): void {
+    const { slides } = this.#comparison!.deck;
+    const index = slides.findIndex(({ id }) => id === this.shownSlide);
+    // A slide that the change took out has no place in the document.
+    setText(this.#position, index < 0 ? "" : `${index + 1} / ${slides.length}`);
     this.#options.moved();
   }
 
@@ -312,11 +361,16 @@ export class CompareView {
     this.#dropOne();
     this.#releaseSlides();
     this.#cards.clear();
+    this.#columns.clear();
     this.#frames = [];
-    this.#parts = comparison.parts.map((part) => partView(comparison.before, comparison.deck, part));
+    const restyled = restyledSlides(comparison.before, comparison.deck);
+    this.#parts = comparison.parts.map((part) => partView(comparison.before, comparison.deck, part, restyled, this.#sample));
     this.#entries = this.#parts.flatMap((view) => view.slides.map((slideId) => ({ id: `${view.part.key}/${slideId}`, view, slideId })));
     if (!this.#parts.some(({ part }) => part.key === this.#current)) this.#current = this.#parts[0]?.part.key;
+    this.#asked = this.#asked && this.#entry(this.#asked.id);
     setText(this.#barTitle, comparison.title);
+    const slides = new Set(comparison.parts.flatMap(({ members }) => members.filter((member) => member.startsWith("slide:")))).size;
+    setText(this.#barCount, slides ? `スライド${slides}枚` : "");
     this.#setOutlines(this.#outlines);
     this.#renderBar();
     this.#renderDetails();
@@ -335,7 +389,7 @@ export class CompareView {
       (next ?? this.#cards.get(card ?? ""))?.focus({ preventScroll: true });
     }
     if (held && !this.#holds(this.#doc.activeElement)) this.focus();
-    this.#options.moved();
+    this.#moved();
   }
 
   #entry(id: string): Entry | undefined {
@@ -347,32 +401,30 @@ export class CompareView {
     return !!node && [this.#options.wayBack.element, this.#pane, this.#details.element].some((part) => part.contains(node));
   }
 
-  /** The title over the cards, or the way back to them with the controls of the one-slide view. */
+  /** The title over the cards, or the way back to them with the controls of the one-slide view, which has the zoom too. */
   #renderBar(): void {
-    const { heading, sides } = this.#one ?? { heading: [this.#barTitle] };
-    this.#options.wayBack.show(heading, [...(sides ? [sides] : []), this.#switch]);
+    const { heading, sides, tools } = this.#one ?? { heading: [this.#barTitle, this.#barCount], tools: [] };
+    this.#options.wayBack.show(heading, [...(sides ? [sides] : []), this.#outlineCheck]);
+    reconcile(this.#tools, [...tools, this.#keyListButton]);
   }
 
   #renderDetails(): void {
     if (this.#comparison) this.#details.render(this.#comparison);
   }
 
-  #outlineSwitch(): HTMLButtonElement {
-    const button = this.#el("button", "pg-compare-switch");
-    button.type = "button";
-    button.setAttribute("role", "switch");
-    button.title = tooltip(this.#doc, "変更箇所の枠の表示を切り替え", compareKeys.presses("outlines")[0]);
-    const track = this.#el("span", "pg-compare-track");
-    track.append(this.#el("span", "pg-compare-knob"));
-    button.append(track, this.#text("span", "", "変更箇所を囲む"));
-    button.onclick = () => this.#setOutlines(!this.#outlines);
-    return button;
+  #checkOutlines(box: HTMLInputElement): HTMLElement {
+    const label = this.#el("label", "pg-compare-outlines");
+    label.title = tooltip(this.#doc, "変更箇所を囲む", compareKeys.presses("outlines")[0]);
+    box.type = "checkbox";
+    box.addEventListener("change", () => this.#setOutlines(box.checked));
+    label.append(box, this.#text("span", "", "変更箇所を囲む"));
+    return label;
   }
 
   #setOutlines(on: boolean): void {
     this.#outlines = on;
     this.#pane.dataset.outlines = on ? "shown" : "hidden";
-    this.#switch.setAttribute("aria-checked", String(on));
+    this.#outlineBox.checked = on;
   }
 
   #card(view: PartView): HTMLElement {
@@ -390,16 +442,16 @@ export class CompareView {
     if (part.members.length === 1 && slides.some((id) => !findSlide(view.before, id))) head.append(this.#text("span", "pg-pill", "追加"));
     const list = rows.length ? this.#rows(rows) : undefined;
     if (list) head.append(this.#disclosure(part.key, rows.length, list));
-    card.append(head, ...slides.map((slideId) => this.#columns(view, slideId)));
-    if (list) card.append(list);
+    card.append(head, ...(list ? [list] : []), ...slides.map((slideId) => this.#sides(view, slideId)));
     this.#cards.set(part.key, card);
     return card;
   }
 
   /** The two versions of a slide, side by side. */
-  #columns(view: PartView, slideId: string): HTMLElement {
+  #sides(view: PartView, slideId: string): HTMLElement {
     const row = this.#el("div", "pg-compare-columns");
     row.append(this.#figure(view, slideId, "before"), this.#figure(view, slideId, "now"));
+    this.#columns.set(`${view.part.key}/${slideId}`, row);
     return row;
   }
 
@@ -420,8 +472,8 @@ export class CompareView {
       const frame = this.#el("div", "pg-compare-slide");
       frame.append(content);
       button.append(frame);
-      button.setAttribute("aria-label", `${slideCaption(view.before, this.#comparison!.deck, slideId)}の${this.#words[side]}を1枚で表示`);
-      button.title = "押すと1枚で表示";
+      button.setAttribute("aria-label", `${slideCaption(view.before, this.#comparison!.deck, slideId)}の${this.#words[side]}を大きく表示`);
+      button.title = "押すと大きく表示";
       button.onclick = () => {
         this.#listScroll = this.#list.scrollTop;
         this.#openOne({ entry, side, zoom: "fit", scrollLeft: 0, scrollTop: 0 });
@@ -457,17 +509,14 @@ export class CompareView {
 
   /** The card's count as the button that opens and folds its change rows, which start folded. */
   #disclosure(key: string, count: number, rows: HTMLElement): HTMLButtonElement {
-    const button = this.#el("button", "pg-compare-disclosure");
+    const button = this.#el("button", "pg-compare-link pg-compare-disclosure");
     button.type = "button";
     button.dataset.focus = `rows:${key}`;
     rows.id = `pg-compare-rows-${crypto.randomUUID()}`;
     button.setAttribute("aria-controls", rows.id);
-    const chevron = this.#el("span", "");
-    chevron.setAttribute("aria-hidden", "true");
-    button.append(chevron, this.#text("span", "", `変更 ${count}件`));
+    button.append(propertyIcon(this.#doc, "chevron"), this.#text("span", "", `変更 ${count}件`));
     const show = (open: boolean) => {
       button.setAttribute("aria-expanded", String(open));
-      chevron.textContent = open ? "▾" : "▸";
       rows.hidden = !open;
     };
     show(this.#openRows.has(key));
@@ -498,13 +547,12 @@ export class CompareView {
   // The one-slide view.
 
   #openOne(state: CompareSlideState): void {
-    const { deck, title } = this.#comparison!;
+    const { deck } = this.#comparison!;
     this.#dropOne();
     this.#pane.dataset.mode = "one";
     this.#one = new CompareSlide(
       this.#main,
       {
-        title,
         slides: this.#entries.map(({ id, view, slideId }) => ({ id, caption: slideCaption(view.before, deck, slideId) })),
         render: (id, side) => {
           const { view, slideId } = this.#entry(id)!;
@@ -515,13 +563,12 @@ export class CompareView {
           this.#views.delete(element);
         },
         close: () => this.#backToCards(),
-        keyListButton: this.#options.keyListButton,
         sides: this.#words,
         shown: (id) => {
           const { view, slideId } = this.#entry(id)!;
           this.#oneSlide = slideId;
           this.#current = view.part.key;
-          this.#options.moved();
+          this.#moved();
         },
         rows: (id) => {
           const { view, slideId } = this.#entry(id)!;
@@ -559,7 +606,7 @@ export class CompareView {
     const { entry } = this.#one!.state;
     this.#closeOne();
     this.#list.querySelector<HTMLElement>(`[data-focus^="open:${CSS.escape(entry)}:"]:not(:disabled)`)?.focus({ preventScroll: true });
-    this.#asked = this.#current;
+    this.#asked = this.#entry(entry);
     this.#followScroll();
   }
 
@@ -621,15 +668,18 @@ export class CompareView {
   }
 }
 
-function partView(before: Deck, deck: Deck, part: ChangePart): PartView {
+/** `look` holds the slides that the change of the deck makes look different, and `sample` the one of them to show. */
+function partView(before: Deck, deck: Deck, part: ChangePart, look: readonly string[], sample: string | undefined): PartView {
   const rows = describePart(before, deck, part);
   const own = partSlides(before, deck, part).filter((id) => findSlide(deck, id) || findSlide(before, id));
-  const restyled = own.length ? undefined : restyledSlide(before, deck);
+  const restyled = part.members.includes("deck") ? look.filter((id) => !own.includes(id)) : [];
+  const shown = restyled.find((id) => id === sample) ?? (own.length ? undefined : restyled[0]);
   return {
     part,
     before,
     label: partLabel(before, deck, part, rows),
     rows,
-    slides: restyled ? [restyled] : own,
+    slides: shown ? [...own, shown] : own,
+    restyled,
   };
 }

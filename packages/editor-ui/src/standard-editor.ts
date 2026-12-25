@@ -25,6 +25,7 @@ import {
   type SlideCanvasOptions,
   textKeys,
   type ViewGuides,
+  whenPersonIdle,
 } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
 import { Editor as BasicEditor, type Deck, EMU_PER_CM, type FontCheckOptions, OperationError, themedDeck } from "@ptica/core/app-api";
@@ -58,6 +59,7 @@ import {
   editorKeys,
   KeyList,
   type KeyListGroup,
+  PRESENT_KEYS,
   PRESENTATION_KEYS,
   SLIDE_LIST_KEYS,
 } from "./key-list.ts";
@@ -69,7 +71,7 @@ import { OverflowMarks } from "./overflow-marks.ts";
 import { pageMessage } from "./page-message.ts";
 import { PartSelection } from "./part-selection.ts";
 import { PastedSlidesBar } from "./pasted-slides.ts";
-import { present } from "./presentation.ts";
+import { type Presentation, present } from "./presentation.ts";
 import { SelectionBubble } from "./selection-bubble.ts";
 import { SlideCheck } from "./slide-check.ts";
 import { SlideCommands } from "./slide-commands.ts";
@@ -148,6 +150,7 @@ export interface StandardEditorOptions
   /** What to do next, by the codes of the errors that the functions of the host throw. */
   failureAdvice?: FailureAdvice;
 }
+const FIND = "検索と置換";
 const VIEW_GUIDES = "view-guides";
 /** Where the person is in the document. The index stands for a slide that is gone when the document opens again. */
 interface Place {
@@ -203,6 +206,27 @@ export class StandardEditor {
   get personBusy(): boolean {
     return this.canvas.personBusy || this._list.dragging || this._composing?.isConnected === true;
   }
+  /**
+   * Waits as {@link whenPersonIdle} for an agent that is about to read or write the document. While it waits for the
+   * person, the footer says so.
+   */
+  async agentWaitsForPerson(options: { settle?: () => Promise<unknown>; timeoutMs?: number } = {}): Promise<boolean> {
+    const agent = {};
+    const waits = (waiting: boolean) => {
+      if (waiting) this._agentsWaiting.add(agent);
+      else this._agentsWaiting.delete(agent);
+      const text = this._agentsWaiting.size ? "AI が入力の終わりを待っています" : "";
+      if (this._agentStatus.textContent !== text) this._agentStatus.textContent = text;
+      return waiting;
+    };
+    try {
+      return await whenPersonIdle({ ...options, busy: () => waits(this.personBusy) });
+    } finally {
+      waits(false);
+    }
+  }
+  private readonly _agentsWaiting = new Set<object>();
+  private readonly _agentStatus: HTMLElement;
   /** The field where text is being composed. */
   private _composing: Element | undefined;
   private _documentGeneration = 0;
@@ -223,7 +247,7 @@ export class StandardEditor {
   private readonly _placeChoices: ViewChoices;
   /** What was kept last. Undefined until the place from before is back, so that opening the document does not change it. */
   private _keptPlace: string | undefined;
-  private _closePresentation: (() => void) | undefined;
+  private _presentation: Presentation | undefined;
   private _colorPicker!: ColorPicker;
   private _link!: LinkPopover;
   private _textFocus: TextFocus | undefined;
@@ -318,7 +342,7 @@ export class StandardEditor {
       this._check?.dispose();
       // Canvasの破棄の途中で予約された処理も残さない。
       this._format?.stopTimers();
-      this._closePresentation?.();
+      this._presentation?.close();
       this._list?.dispose();
       this._designList?.dispose();
       this._textFocus?.dispose();
@@ -395,6 +419,11 @@ export class StandardEditor {
       return;
     }
     if (this._keyList.contains(event.target as Node)) return;
+    if (this._presentsByKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (this.canvas.state.mode.kind === "text" && this._canvasArea.contains(event.target as Node) && textKeys.find(event) === "link") {
       event.preventDefault();
       // Ctrl+K also begins the chords of VS Code.
@@ -417,7 +446,7 @@ export class StandardEditor {
     // While a comparison takes the place of the canvas, only its own keys act: the editing shortcuts would change what
     // the person cannot see.
     if (this._compare?.showing) {
-      if (this._compare.handleKey(event)) {
+      if (this._compare.handleKey(event) || this._list.browse(event)) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -440,7 +469,7 @@ export class StandardEditor {
   private _stepBack(event: KeyboardEvent): boolean {
     if (canvasKeys.find(event) !== "escape" || event.isComposing || event.defaultPrevented) return false;
     const { mode, brush, gesture } = this.canvas.state;
-    if (mode.kind !== "select" || brush || gesture || openPopovers(this._root).length) return false;
+    if (mode.kind !== "select" || brush || gesture || openPopovers(this._root).length || !this.canvas.find.panel.hidden) return false;
     if (this._data?.elementId === undefined) return this._part?.clear() ?? false;
     this._data.close(true);
     return true;
@@ -449,7 +478,22 @@ export class StandardEditor {
   /** Anywhere in the editor, also in a field. */
   private _opensKeyList(event: KeyboardEvent): boolean {
     if (this._options.keys?.opensKeyList || event.isComposing) return false;
-    return editorKeys.find(event) === "keyList" && this._root.contains(event.target as Node);
+    return editorKeys.find(event) === "keyList" && this._holds(event);
+  }
+
+  /** Whether the key was pressed in the editor or in its presentation, which lies beside it. */
+  private _holds(event: KeyboardEvent): boolean {
+    const target = event.target as Node;
+    return this._root.contains(target) || this._presentation?.element.contains(target) === true;
+  }
+
+  /** The keys that start a presentation do nothing more while one runs, or in a dialog. */
+  private _presentsByKey(event: KeyboardEvent): boolean {
+    const key = editorKeys.find(event);
+    if (key !== "presentFromStart" && key !== "present" && key !== "presenter") return false;
+    if (event.isComposing || !this._holds(event)) return false;
+    if (!this._cover()) this._present({ first: key === "presentFromStart", presenter: key === "presenter" });
+    return true;
   }
 
   /** Opens the list of the keys that work now, or closes it when it is open. */
@@ -470,13 +514,14 @@ export class StandardEditor {
   }
 
   private _keyGroups(): KeyListGroup[] {
-    if (this._doc.querySelector(".pg-presentation")) return [PRESENTATION_KEYS];
-    if (this._compare?.showing) return [...COMPARISON_KEYS];
+    if (this._presentation) return [PRESENTATION_KEYS];
+    if (this._compare?.showing) return [...COMPARISON_KEYS, PRESENT_KEYS];
     return [
       ...EDITING_KEYS,
       this._design.showing ? DESIGN_LIST_KEYS : SLIDE_LIST_KEYS,
       ...(this._options.keys?.groups ?? []),
       ...this._sdk.ui.flatMap((extension) => extension.keys?.(this._ui) ?? []),
+      PRESENT_KEYS,
       PRESENTATION_KEYS,
     ];
   }
@@ -622,6 +667,7 @@ export class StandardEditor {
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
     this._wayBack = new WayBack(this._doc);
+    this._agentStatus = this._el("span", "pg-agent-status");
     this._marks = new OverflowMarks({ root, check: () => this._check, edit: (run, label) => this._ui.edit(run, label) });
     const canvasOptions = this._sdk.canvasOptions();
     const overlay = this._el("div", "pg-overlay-parts"),
@@ -658,7 +704,7 @@ export class StandardEditor {
       editor: this._createDocumentEditor(options.deck),
       onMessage: ({ kind, text, failure, action }) => {
         if (failure) this.showFailure(failure.what, failure.error, { ...(action && { actions: [action] }) });
-        else this.notify({ kind, text });
+        else this.notify({ kind, text, ...(action && { actions: [action] }) });
       },
       images: createImageStore(options.images),
       contextMenu:
@@ -729,7 +775,7 @@ export class StandardEditor {
     });
     if (options.files?.owner !== "application") this._addHistoryButtons();
     if (options.findPanel !== false) {
-      this._findButton = iconButton(this._doc, "検索と置換", [icon(this._doc, "search")], () => this.canvas.find.open(true), "find");
+      this._findButton = iconButton(this._doc, FIND, [icon(this._doc, "search")], () => this.canvas.find.open(), "find");
       this._findButton.classList.add("pg-icon-button");
       shell.actions.append(this._findButton);
     }
@@ -777,7 +823,10 @@ export class StandardEditor {
       },
       { selected: () => this.canvas.state.selection.length > 0, zoomTo: () => this.canvas.view.zoomToSelection() },
     );
-    this._keyList = new KeyList(root, () => this._keyGroups());
+    this._keyList = new KeyList(
+      () => this._presentation?.element ?? root,
+      () => this._keyGroups(),
+    );
     footerEnd.append(this._zoom.element, this._keyListButton());
     const guideButton = (label: string, key: "rulers" | "grid" | "snapToGrid") => {
       const node = this._button(viewMenu, label, "", () => {
@@ -841,21 +890,21 @@ export class StandardEditor {
       uiExtensions: this._sdk.ui,
     });
     shell.actions.append(this._el("span", "pg-header-separator"));
-    this._button(shell.actions, "発表", "", () => {
-      if (this.canvas.state.busy) return;
-      this.canvas.exitMode("text");
-      this._present();
-    });
-    this._button(
-      shell.menu(shell.actions, "発表の始め方", "chevronDown", { iconOnly: true }),
-      "発表者の画面",
-      "ノート・次のスライド・タイマー",
-      () => {
-        if (this.canvas.state.busy) return;
-        this.canvas.exitMode("text");
-        this._present(true);
-      },
-    );
+    const start = this._button(shell.actions, "発表", "", () => this._present());
+    decorateButton(start, "play", "発表", editorKeys.presses("present")[0]);
+    start.classList.add("pg-primary");
+    const starts = shell.menu(shell.actions, "発表の始め方", "chevronDown", { iconOnly: true });
+    for (const [label, key, how] of [
+      ["最初から", "presentFromStart", { first: true }],
+      ["このスライドから", "present", {}],
+      ["発表者の画面", "presenter", { presenter: true }],
+    ] as const) {
+      const item = this._button(starts, label, "", () => this._present(how));
+      item.setAttribute("aria-label", label);
+      const hint = this._el("span", "pg-menu-hint");
+      hint.textContent = editorKeys.label(key, this._doc.defaultView!.navigator.platform);
+      item.append(hint);
+    }
     this._button(shell.designActions, "レイアウトを追加", "", () => this._designCommands.addLayout());
     const addMaster = this._button(shell.designActions, "マスターを追加", "", () => this._openMasterMenu(addMaster));
     addMaster.setAttribute("aria-haspopup", "menu");
@@ -865,15 +914,12 @@ export class StandardEditor {
       ["レイアウトから追加", "chevronDown", undefined],
       ["レイアウトを追加", "plus", undefined],
       ["マスターを追加", "chevronDown", undefined],
-      ["発表", "play", "発表"],
     ] as const) {
-      const button = [shell.header, shell.slideActions, shell.designActions]
+      const button = [shell.slideActions, shell.designActions]
         .flatMap((part) => [...part.querySelectorAll("button")])
         .find((b) => b.textContent === label);
       if (button) decorateButton(button, iconName, short);
     }
-    const presentButton = [...shell.actions.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "発表");
-    presentButton?.classList.add("pg-primary");
     this._list = new SlideListPanel({
       canvas: this.canvas,
       commands: this._slideCommands,
@@ -882,7 +928,8 @@ export class StandardEditor {
       shell,
       comparison: () => {
         const compare = this._compare;
-        return compare?.showing ? { current: compare.shownSlide, show: (id: string) => compare.showSlide(id) } : undefined;
+        if (!compare?.showing) return undefined;
+        return { current: compare.shownSlide, changed: compare.changedSlides, press: (id: string) => this._pressCompared(id) };
       },
       unseen: () => this._changes?.unseen,
       openLayouts: (purpose, choice) => this._openLayouts(purpose, choice),
@@ -913,7 +960,8 @@ export class StandardEditor {
       this._doc,
       () => {
         const cover = this._cover();
-        if (cover) (cover.querySelector<HTMLElement>("button:not(:disabled)") ?? cover).focus();
+        if (this._presentation) this._presentation.element.focus();
+        else if (cover) (cover.querySelector<HTMLElement>("button:not(:disabled)") ?? cover).focus();
         else if (this._compare?.showing) this._compare.focus();
         else this.canvas.focus();
       },
@@ -948,11 +996,18 @@ export class StandardEditor {
       this._bubble = new SelectionBubble({
         canvas: this.canvas,
         workspace: shell.workspace,
-        contents: () => (this._compare?.showing ? undefined : bubbleContents(context)),
+        // While the person searches, the bubble would lie over the search box and the next match.
+        contents: () =>
+          this._compare?.showing || this.canvas.find.panel.contains(this._doc.activeElement) ? undefined : bubbleContents(context),
         colorPicker: () => this._colorPicker,
         propertyEditing: () => propertyEditing(root),
         dockHeight: () => shell.dockHeight,
         covers: () => [this.canvas.find.panel, ...this._notices.element.children],
+      });
+      const { panel } = this.canvas.find;
+      panel.addEventListener("focusin", () => this._bubble?.update());
+      panel.addEventListener("focusout", ({ relatedTarget }) => {
+        if (!panel.contains(relatedTarget as Node | null)) this._bubble?.update();
       });
     }
     this._data = new DataArea({
@@ -973,8 +1028,8 @@ export class StandardEditor {
     this._overflow.title = "はみ出した文字を順に選ぶ";
     this._overflow.hidden = true;
     const footer = this._el("footer", "pg-footer");
-    footer.append(shell.position, this._design.effect, this._overflow, this.canvas.view.layout.status, footerEnd);
-    this.canvas.view.layout.status.setAttribute("role", "status");
+    footer.append(shell.position, this._design.effect, this._overflow, this._agentStatus, this.canvas.view.layout.status, footerEnd);
+    for (const status of [this._agentStatus, this.canvas.view.layout.status]) status.setAttribute("role", "status");
     const actions = options.files?.owner === "application" ? options.files.conflict : undefined;
     if (actions)
       this._conflict = new FileConflictBar(this._doc, {
@@ -1107,8 +1162,9 @@ export class StandardEditor {
       shownSlides: () => (compare.showing ? compare.visibleSlides : [this.canvas.state.slideId ?? ""]),
       marked: () => {
         this._updateList(this.canvas.shownDeck(), false);
-        this._shell.showUnseen(!!this._changes?.unseen.size);
+        this._shell.showUnseen(this._changes?.waiting === true);
       },
+      leave: () => this.canvas.focus(),
     });
     this.aside.append(this._changes.element);
   }
@@ -1172,7 +1228,7 @@ export class StandardEditor {
 
   /** What lies over the whole editor, so that the person reaches nothing outside of it. */
   private _cover(): HTMLElement | undefined {
-    return this._doc.querySelector<HTMLElement>(".pg-presentation") ?? [...this._root.querySelectorAll<HTMLElement>("dialog[open]")].at(-1);
+    return this._presentation?.element ?? [...this._root.querySelectorAll<HTMLElement>("dialog[open]")].at(-1);
   }
 
   /** Puts the notices into what covers the editor, and back once it is gone. */
@@ -1187,16 +1243,45 @@ export class StandardEditor {
     cover?.addEventListener("close", this._placeNotices, { once: true });
   };
 
-  private _present(presenter = false): void {
-    this._closePresentation?.();
-    this._closePresentation = present(this.canvas.editor.drawingDeck(), this._slideIndex, this.canvas.view.renderOptions(), {
+  /** Shows the slides from this one, or from the first, and comes back at the end to the slide that showed last. */
+  private _present({ first = false, presenter = false }: { first?: boolean; presenter?: boolean } = {}): void {
+    if (this.canvas.state.busy) return;
+    this.canvas.exitMode("text");
+    this._presentation?.close();
+    let refused: EditorNotice | undefined;
+    this._presentation = present(this.canvas.editor.drawingDeck(), first ? "first" : this._slideIndex, this.canvas.view.renderOptions(), {
       presenter,
-      windowBlocked: () =>
-        this.showFailure(
-          "聴衆用のウィンドウを開けませんでした",
-          new OperationError("popup-blocked", "The page may not open another window."),
-        ),
-      closed: this._placeNotices,
+      windowRefused: (error) => this.showFailure("聞く人の画面を開けませんでした", error),
+      // The slides show all the same, so this leaves by itself.
+      fullscreenRefused: (error) => {
+        const what = "全画面にできませんでした";
+        this._log(what, error);
+        if (refused) this._notices.dismiss(refused);
+        refused = { text: failureText(what, error, ...this._advice) };
+        this.notify(refused);
+      },
+      closed: (slideId) => {
+        this._presentation = undefined;
+        if (this._disposed) return;
+        this._keyList.close();
+        if (refused) this._notices.dismiss(refused);
+        this._placeNotices();
+        this._endAt(this.canvas.editor.deck.slides.findIndex(({ id }) => id === slideId));
+        if (this._doc.activeElement === this._doc.body) this.canvas.focus();
+      },
+    });
+  }
+
+  /** Goes to the slide that a presentation showed last. A layout or a master that is open stays, and leads back to that slide. */
+  private _endAt(index: number): void {
+    const { canvas } = this;
+    if (index < 0 || index === this._slideIndex) return;
+    const { design, slideId, selection } = canvas.state;
+    canvas.batch(() => {
+      canvas.selectSlide(index);
+      if (!design) return;
+      canvas.openDesign(slideId!);
+      canvas.select([...selection]);
     });
   }
 
@@ -1212,10 +1297,19 @@ export class StandardEditor {
     this.notify(notice);
   }
 
+  /** A slide of the change opens in the comparison, and any other one for editing. */
+  private _pressCompared(slideId: string): void {
+    if (this._compare!.showSlide(slideId)) return;
+    this._compare!.close();
+    this.canvas.selectSlide(this.canvas.editor.deck.slides.findIndex(({ id }) => id === slideId));
+  }
+
   private _comparisonChanged(): void {
     if (this._disposed) return;
     const comparing = this._compare?.showing === true;
     if (comparing) this._data?.close();
+    // The search ends at its match, as when the person closes it. It would mark words on slides that do not show.
+    if (comparing && !this.canvas.find.panel.hidden) this.canvas.find.close();
     // Its panel hides, and Escape is for the comparison.
     if (comparing) for (const popover of [...openPopovers(this._root)]) if (this._shell.design.contains(popover.opener)) popover.close();
     if (comparing && !this.canvas.state.busy) this.canvas.exitMode("text");
@@ -1399,7 +1493,12 @@ export class StandardEditor {
         this._list?.reset(change);
         return;
       case "find-match":
-        if (change.notes) this._shell.showTab("notes");
+        if (change.closed && change.notes) {
+          this._shell.showTab("notes");
+          this._format.notes.select(change.notes);
+          return;
+        }
+        this._shell.borrowTab(change.notes && "notes");
         this._format.notes.showMatch(change.state.slideId, change.notes);
         return;
       case "state":
@@ -1424,7 +1523,7 @@ export class StandardEditor {
     const comparing = this._compare?.showing === true;
     this._shell.slideActions.inert = comparing;
     if (this._noSlides) this._noSlides.hidden = comparing || this.canvas.editor.deck.slides.length > 0;
-    if (this._findButton) setDisabled(this._findButton, comparing);
+    if (this._findButton) this._syncFindButton(this._findButton, comparing);
     if (!this._history) return;
     for (const name of ["undo", "redo"] as const) {
       const button = this._history[name];
@@ -1433,6 +1532,16 @@ export class StandardEditor {
       // A browser gives the keys to nothing once the button cannot be used.
       if (focused && button.disabled && !comparing) this.canvas.focus();
     }
+  }
+
+  /** While a master or a layout shows, a press says why the search does not open, and offers to go back to the slides. */
+  private _syncFindButton(button: HTMLButtonElement, comparing: boolean): void {
+    setDisabled(button, comparing);
+    const slidesOnly = this._design?.showing === true;
+    if (slidesOnly === button.hasAttribute("aria-disabled")) return;
+    if (slidesOnly) button.setAttribute("aria-disabled", "true");
+    else button.removeAttribute("aria-disabled");
+    button.title = tooltip(this._doc, slidesOnly ? `${FIND}（スライドの文字だけを探します）` : FIND, "find");
   }
 
   private _addHistoryButtons(): void {

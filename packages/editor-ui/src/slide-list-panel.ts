@@ -27,9 +27,9 @@ interface SlideListPanelHost {
   readonly shell: EditorShell;
   /**
    * While a change is compared with the document: the slide that the comparison shows, which the list selects in place of
-   * the canvas's selection, and how to show another one.
+   * the canvas's selection, the slides that it can show, and what a press on any slide does.
    */
-  comparison?(): { current: string | undefined; show(slideId: string): void } | undefined;
+  comparison?(): { current: string | undefined; changed: ReadonlySet<string>; press(slideId: string): void } | undefined;
   /** The slides that an agent changed and the person has not looked at since, which get a dot. */
   unseen?(): ReadonlySet<string> | undefined;
   openLayouts(purpose: "add" | "change", choice: LayoutChoice): void;
@@ -244,18 +244,30 @@ export class SlideListPanel {
     return true;
   }
 
-  /** Selects the slide above or below a slide or a heading, past those of folded sections. */
-  private _selectBeside(target: Element, by: -1 | 1, range: boolean): void {
+  /** The slide above or below a slide or a heading, past those of folded sections. */
+  private _beside(target: Element, by: -1 | 1): HTMLElement | null {
     const items = [...this.element.querySelectorAll<HTMLElement>(".pg-thumb, .pg-section-header")].filter((item) => !item.hidden);
     const from = items.findIndex((item) => item.contains(target));
     const slides = (by > 0 ? items.slice(from + 1) : items.slice(0, Math.max(from, 0)).reverse()).filter((item) => item.dataset.slideId);
-    const next = slides[0] ?? target.closest<HTMLElement>(".pg-thumb");
+    return slides[0] ?? target.closest<HTMLElement>(".pg-thumb");
+  }
+
+  private _selectBeside(target: Element, by: -1 | 1, range: boolean): void {
+    const next = this._beside(target, by);
     if (!next) return;
     this.canvas.selectSlide(
       this.canvas.editor.deck.slides.findIndex(({ id }) => id === next.dataset.slideId),
       { range },
     );
     this._thumbs.get(next.dataset.slideId!)?.button.focus({ preventScroll: false });
+  }
+
+  /** The arrow keys while a change is compared, when a slide opens with a press alone. */
+  browse(event: KeyboardEvent): boolean {
+    const target = event.target as Element;
+    if (!this.element.contains(target) || event.isComposing || slideListKeys.find(event) !== "select") return false;
+    this._beside(target, event.key === "ArrowUp" ? -1 : 1)?.focus();
+    return true;
   }
 
   /** The pictures of the layouts go beside the slide whose menu was open. */
@@ -290,13 +302,17 @@ export class SlideListPanel {
     const comparison = this._host.comparison?.();
     const unseen = this._host.unseen?.();
     const currentId = comparison ? comparison.current : deck.slides[shown.slideIndex]?.id;
+    const marks = deck.slides.map(({ id, hidden }) => ({
+      hidden: hidden === true,
+      unseen: unseen?.has(id) === true,
+      unchanged: comparison?.changed.has(id) === false,
+    }));
     this._host.shell.updateMarkers(
-      deck.slides.map(({ id, hidden }, i) => {
-        const marked = unseen?.has(id) === true;
-        return { id, name: slideName(i, hidden, marked), hidden: !!hidden, unseen: marked };
-      }),
+      deck.slides.map(({ id }, i) => ({ id, name: slideName(i, marks[i]!), ...marks[i]! })),
       deck.slides.findIndex((slide) => slide.id === currentId),
-      (index) => this.canvas.selectSlide(index),
+      (index) => (comparison ? comparison.press(deck.slides[index]!.id) : this.canvas.selectSlide(index)),
+      // In a comparison a slide can lead back to editing, which takes a press.
+      !comparison,
     );
     const sequence: HTMLElement[] = [];
     const sections = deck.sections ?? [];
@@ -347,10 +363,9 @@ export class SlideListPanel {
         skipped.textContent = "飛ばす";
         button.append(this._el("span", "pg-thumb-number"), this._pictures.create(s.id, deck.slideSize), skipped);
         button.addEventListener("click", (event) => {
-          // While a change is compared, a slide shows its card in the comparison instead of taking the selection.
           const comparison = this._host.comparison?.();
           if (comparison) {
-            comparison.show(s.id);
+            comparison.press(s.id);
             return;
           }
           this.canvas.selectSlide(
@@ -366,23 +381,24 @@ export class SlideListPanel {
         const title = slideTitle(s, TITLE_LENGTH) || "文字のないスライド";
         if (thumb.button.title !== title) thumb.button.title = title;
       }
-      const marked = unseen?.has(s.id) === true,
+      const mark = marks[i]!,
         draggable = !comparison,
         current = s.id === currentId,
         pressed = comparison ? current : selected.has(s.id),
         section = memberships.get(s.id) ?? "",
         hidden = this._collapsedSections.has(section);
       // 本文の入力でも呼ばれる。同じ値を書くと文字のノードが置き換わり、全サムネイルのレイアウトをやり直す。
-      const state = `${i}|${draggable}|${current}|${pressed}|${hidden}|${section}|${!!s.hidden}|${marked}`;
+      const state = `${i}|${draggable}|${current}|${pressed}|${hidden}|${section}|${mark.hidden}|${mark.unseen}|${mark.unchanged}`;
       if (thumb.state === state) continue;
       thumb.state = state;
       thumb.button.draggable = draggable;
       const number = thumb.button.firstChild as HTMLElement;
       number.textContent = String(i + 1);
-      thumb.button.toggleAttribute("data-unseen", marked);
-      thumb.button.setAttribute("aria-label", slideName(i, s.hidden, marked));
+      thumb.button.toggleAttribute("data-unseen", mark.unseen);
+      thumb.button.toggleAttribute("data-unchanged", mark.unchanged);
+      thumb.button.setAttribute("aria-label", slideName(i, mark));
       thumb.button.setAttribute("aria-current", String(current));
-      thumb.button.toggleAttribute("data-hidden", !!s.hidden);
+      thumb.button.toggleAttribute("data-hidden", mark.hidden);
       thumb.button.setAttribute("aria-pressed", String(pressed));
       thumb.button.dataset.sectionId = section;
       thumb.button.hidden = hidden;

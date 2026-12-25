@@ -279,6 +279,6 @@ describe("searching while text is edited", () => {
     expect(plain(canvas)).toBe("Hi world");
     expect(selection(canvas)).toEqual({ anchor: 8, focus: 8 });
     canvas.find.search("Other", {});
-    expect(canvas.state).toMatchObject({ mode: { kind: "select" }, selection: ["u"] });
+    expect(canvas.state).toMatchObject({ mode: { kind: "select" }, selection: [] });
   });
 });

@@ -63,6 +63,7 @@ const kpiElement = defineCustomElement({
     defaultWidth: points(260),
     build: (input) => ({ data: input, name: input.title, description: "KPI card" }),
   },
+  mapText: (data, map) => ({ ...data, title: map(data.title), unit: map(data.unit) }),
   migrate(data, from) {
     if (from !== 0 || !Value.Check(LegacyKpiData, data)) throw new OperationError("extension-migration", "Invalid legacy KPI data.");
     return { title: data.title, value: data.amount, unit: data.unit, color: data.color };

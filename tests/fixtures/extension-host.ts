@@ -28,6 +28,9 @@ export class ExtensionHost {
   /** Why the document does not open, until it does. */
   unopened: Error | undefined;
   hasGitVersion = false;
+  /** Whether an agent can reach the documents, and the files that a setup would leave as they are. */
+  agentConnected = true;
+  preserved: string[] = [];
   /** Where the person was, as the view told the extension, and as VS Code keeps it for the tab. */
   readonly places: HostArgs<"keepPlace">[] = [];
   tabState: Record<string, string> | undefined;
@@ -78,20 +81,20 @@ export class ExtensionHost {
   }
   /** An agent's write, which waits for the person as the extension lets it. */
   async write(edits: unknown[], baseVersion = this.session.editor.version): Promise<string> {
-    const settle = async () => void (await this.ask("flush"));
+    const settle = async () => void (await this.ask("flush", { agent: true }));
     const outcome = await this.session.run("edit_deck", { baseVersion, title: "Agent", edits }, { settle });
     if (!outcome.ok) throw outcome.error;
     return (outcome.value as { changeId: string }).changeId;
   }
   /** A request of the extension host to the view, with the reply or the error of the view. */
-  ask(method: string): Promise<unknown> {
+  ask(method: string, args?: unknown): Promise<unknown> {
     const id = ++this.#request;
     const reply = new Promise<unknown>((resolve, reject) =>
       this.#replies.set(id, (message) =>
         message.error === undefined ? resolve(message.value) : reject(Object.assign(new Error(message.error), { code: message.code })),
       ),
     );
-    this.post({ kind: "request", id, method });
+    this.post({ kind: "request", id, method, args });
     return reply;
   }
   async receive(message: Request | Reply): Promise<void> {
@@ -124,6 +127,13 @@ export class ExtensionHost {
     if (method === "undo" || method === "undoLatest") {
       if (this.done) this.edits[--this.done]!.undo();
       return true;
+    }
+    if (method === "agentConnected") return this.agentConnected;
+    if (method === "connectionFiles") return [{ path: ".mcp.json", exists: false }];
+    if (method === "connectAgent") {
+      this.agentConnected = true;
+      this.post({ kind: "agent_connection" });
+      return { preserved: this.preserved };
     }
     if (method === "keepChoice") return true;
     if (method === "keepPlace") {

@@ -10,6 +10,7 @@ interface ChangeListActions {
 interface Card {
   node: HTMLElement;
   title: HTMLElement;
+  unseen: HTMLElement;
   request: HTMLElement;
 }
 
@@ -47,6 +48,11 @@ export class ChangeList {
     );
   }
 
+  /** Says on the cards which changes the person has not looked at. */
+  mark(unseen: { has(id: string): boolean }): void {
+    for (const [id, card] of this.#cards) card.unseen.hidden = !unseen.has(id);
+  }
+
   #render(change: EditorChange): HTMLElement {
     let card = this.#cards.get(change.id);
     if (!card) {
@@ -67,16 +73,19 @@ export class ChangeList {
     node.tabIndex = -1;
     const head = this.#el("div", "pg-change-head");
     const title = this.#el("span", "pg-change-title");
-    title.id = `pg-change-${crypto.randomUUID()}`;
-    head.append(title);
+    const unseen = this.#el("span", "pg-change-unseen");
+    unseen.textContent = "まだ見ていない";
+    unseen.hidden = true;
+    head.id = `pg-change-${crypto.randomUUID()}`;
+    head.append(title, unseen);
     const request = this.#el("div", "pg-change-request");
     const actions = this.#el("div", "pg-change-actions");
     const look = this.#button("確認する", () => this.#run.compare(id));
     // The buttons of every card say the same, so the title of the change describes them.
-    look.setAttribute("aria-describedby", title.id);
+    look.setAttribute("aria-describedby", head.id);
     actions.append(look);
     node.append(head, request, actions);
-    return { node, title, request };
+    return { node, title, unseen, request };
   }
 
   #button(label: string, run: () => void): HTMLButtonElement {

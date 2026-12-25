@@ -6,11 +6,12 @@ import type { EditorNoticeAction } from "./notices.ts";
 /** For the codes of the SDK, the exports, the extensions and the editor itself. See FailureAdvice. */
 export const EDITOR_ADVICE: FailureAdvice = {
   "change-not-latest": "そのあとで文書が変わりました。1 つずつ元に戻してください。",
+  "fullscreen-refused": "大きく見せるときは、ブラウザーを F11 で全画面にしてください。",
   "invalid-chart-data": "グラフのデータを確かめてから、もう一度試してください。",
   "invalid-smartart": "図の項目を確かめてから、もう一度試してください。",
   "no-masters": "マスターのある文書を選んでください。",
   "not-smartart": "図を選び直してから、もう一度試してください。",
-  "popup-blocked": "ポップアップを許可するか、ブラウザーで発表してください。",
+  "popup-blocked": "このページのポップアップを許可してから、もう一度開いてください。",
   "smartart-node-limit": "この図に入れられる項目の数の範囲を超えます。図の種類を変えてください。",
   "unsupported-smartart-layout": "この項目の数には使えません。項目の数か、図の種類を変えてください。",
   "unsupported-view-state": "この選択や絞り込みは保存できません。操作を変えてから、もう一度試してください。",

@@ -50,6 +50,13 @@ export class NotesPanel {
     this.#showFound();
   }
 
+  /** Gives the keyboard to the notes, with the words selected. */
+  select({ from, to }: NotesRange): void {
+    this.showMatch(null, null);
+    this.#shown?.field.focus();
+    this.#shown?.field.setSelectionRange(from, to);
+  }
+
   #draw(slideId: string) {
     const doc = this.#host.ownerDocument;
     const title = doc.createElement("h2");

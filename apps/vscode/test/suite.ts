@@ -30,6 +30,7 @@ import { checkArchive } from "./archive.ts";
 import { checkAutoSave, checkOldAutoSave } from "./auto-save.ts";
 import { checkCommands } from "./commands.ts";
 import { checkConcurrentEdits } from "./concurrent-edits.ts";
+import { checkConnectAgent } from "./connect-agent.ts";
 import { checkConnectors } from "./connectors.ts";
 import { checkDense } from "./dense.ts";
 import { checkDocuments } from "./documents.ts";
@@ -39,9 +40,11 @@ import { checkImages } from "./images.ts";
 import { checkKeyboard } from "./keyboard.ts";
 import { checkMoves } from "./moves.ts";
 import { checkOpening, checkPlace } from "./opening.ts";
+import { checkPresenting } from "./presenting.ts";
 import { checkRelease } from "./release.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { checkSearching } from "./searching.ts";
 import { checkSideBySide } from "./side-by-side.ts";
 import { checkSlidePaste } from "./slide-paste.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
@@ -525,6 +528,10 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
 export async function run(): Promise<void> {
   const root = vscode.workspace.workspaceFolders![0]!.uri;
   const api = await testApi();
+  if (process.env.PTICA_TEST_ONLY === "connect-agent") {
+    await checkConnectAgent(root);
+    return;
+  }
   await vscode.commands.executeCommand("ptica.createProject");
   const uri = vscode.Uri.joinPath(root, "slides/presentation.ptica");
   const doc = new ScenarioDocument(api, uri);
@@ -603,6 +610,14 @@ export async function run(): Promise<void> {
     }
     if (process.env.PTICA_TEST_ONLY === "commands") {
       await checkCommands(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "presenting") {
+      await checkPresenting(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "searching") {
+      await checkSearching(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "concurrent-edits") {
@@ -1779,6 +1794,8 @@ export async function run(): Promise<void> {
     await checkOpening(root, browser);
     await checkRelease(root, browser);
     await checkCommands(root, browser);
+    await checkPresenting(root, browser);
+    await checkSearching(root, browser);
   } finally {
     await browser.close();
   }

@@ -42,5 +42,9 @@ async function runInNewWorkspace(only?: string) {
 
 const only = process.env.PTICA_TEST_ONLY;
 await runInNewWorkspace(only);
-// Keep the dense input measurement independent of webviews opened by functional tests.
-if (!only) await runInNewWorkspace("dense");
+if (!only) {
+  // The other scenarios start in a project that has the settings of the AI clients.
+  await runInNewWorkspace("connect-agent");
+  // Keep the dense input measurement independent of webviews opened by functional tests.
+  await runInNewWorkspace("dense");
+}
