@@ -13,7 +13,7 @@ import {
 } from "@ptica/extension-office/model";
 import type { Page } from "playwright";
 import { expect } from "playwright/test";
-import { panelToggle, resizeEditor, settled } from "../../playwright/editor-controls.ts";
+import { openColor, openSection, panelToggle, resizeEditor, settled } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 async function open(page: Page): Promise<void> {
@@ -160,4 +160,30 @@ test("keyboard-check: an enlarged slide of a comparison moves with the keys", as
   await page.keyboard.press("Shift+ArrowDown");
   const [right, below] = await place();
   assert.ok(right! > left! && below! > top!, `${[left, top]} to ${[right, below]}`);
+});
+
+test("keyboard-check: undo works beside the controls of the panel that take no text", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => window.playground.canvas.select(["A"]));
+  await openSection(page, "arrange");
+  const flip = page.locator(".pg-inspector").getByRole("button", { name: "左右に反転", exact: true });
+  const flipped = () => page.evaluate(() => window.playground.canvas.editor.deck.slides[0]!.elements[0]!.frame.flipH);
+  await flip.focus();
+  await page.keyboard.press("Space");
+  await expect.poll(flipped).toBe(true);
+  await expect(flip).toBeFocused();
+  await page.keyboard.press("Control+z");
+  await expect.poll(flipped).toBe(false);
+  await expect(flip).toBeFocused();
+  await expect(flip).toHaveAttribute("aria-pressed", "false");
+
+  const color = await openColor(page, "塗りの色");
+  const bar = color.getByRole("slider", { name: "不透明度", exact: true });
+  await bar.focus();
+  const before = await bar.inputValue();
+  await page.keyboard.press("ArrowLeft");
+  await expect(bar).not.toHaveValue(before);
+  await page.keyboard.press("Control+z");
+  await expect(bar).toHaveValue(before);
+  await expect(bar).toBeFocused();
 });

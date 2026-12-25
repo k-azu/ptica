@@ -88,6 +88,18 @@ export async function checkSharedKeys(root: vscode.Uri, browser: Browser): Promi
   await untilEqual(async () => doc.deck.slides[0]!.elements.map(({ type }) => type), ["group"], "Ctrl+G makes a group");
   assert.equal(await goToLine.isVisible(), false, "VS Code does not get the key that Ptica used");
 
+  // Ctrl+Z beside a check box takes back the group, and VS Code does not take back the step before it too.
+  const flip = "左右に反転";
+  await frame.locator(".pg-inspector").getByLabel(flip, { exact: true }).focus();
+  await untilEqual(() => keyboardOn(frame), flip, "The check box has the keyboard");
+  await press("ControlOrMeta+z");
+  await untilEqual(async () => doc.deck.slides[0]!.elements.map(({ id }) => id), ["box", "line"], "Ctrl+Z takes back the group");
+  await sleep(300);
+  assert.equal(bold(), true, "One press is one step");
+  await press("ControlOrMeta+Shift+z");
+  await untilEqual(async () => doc.deck.slides[0]!.elements.map(({ type }) => type), ["group"], "The group is there again");
+  await frame.locator(".pg-canvas").focus();
+
   // F6 goes round the areas of the editor and back to the slide, and not to the next part of VS Code.
   const visited: string[] = [];
   do {

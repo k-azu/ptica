@@ -2455,7 +2455,8 @@ export class SlideCanvas {
    * puts the new thing in the middle;
    * Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format.
    * The canvas does this for keys pressed in its own area. A host calls it for keys pressed in its own UI as well.
-   * Returns true when the key is taken: the host should not give it another meaning. Keys typed in a field are taken.
+   * Returns true when the key is taken: the host should not give it another meaning. Keys pressed in a field are taken,
+   * except undo and redo in one without text, such as a check box, which handleShortcut runs for the document.
    */
   handleStateKey(e: KeyboardEvent): boolean {
     return this._keys.handleStateKey(e);

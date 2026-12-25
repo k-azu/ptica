@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { locateElement } from "@ptica/core/engine";
+import { locateElement, setElementFrame } from "@ptica/core/engine";
 import {
   createEmptyDeck,
   createFrame,
@@ -354,6 +354,29 @@ it("applies the canvas keys to the editor outside the canvas area, except in fie
   ui!.canvas.select(["rect"]);
   press(root.querySelector('.pg-inspector input[aria-label="位置X(cm)"]')!, "Delete");
   expect(ui!.canvas.editor.deck.slides[0]!.elements.some((el) => el.id === "rect")).toBe(true);
+});
+
+it.each([
+  ["a check box", '.pg-inspector input[type="checkbox"]', 0],
+  ["a list", "select", 0],
+  ["a bar", '.pg-color-picker input[type="range"]', 0],
+  ["a field for text", '.pg-inspector input[aria-label="位置X(cm)"]', 1000],
+])("leaves the keys to %s, and undo to the document where no text is typed", async (_, control, undone) => {
+  const root = editor();
+  ui!.canvas.select(["rect"]);
+  await frame();
+  openPopover(root.querySelector<HTMLInputElement>('.pg-inspector input[aria-label="塗りの色"]')!);
+  const { canvas } = ui!;
+  canvas.execute(setElementFrame(canvas.editor.deck, "rect", { x: 1000 }), "移動");
+  await frame();
+  const press = (key: string, init: KeyboardEventInit = {}) => {
+    root.querySelector(control)!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+    return shape("rect")?.frame.x;
+  };
+  expect([press("ArrowRight"), press("Delete"), press("a", { ctrlKey: true })]).toEqual([1000, 1000, 1000]);
+  expect(canvas.state.selection).toEqual(["rect"]);
+  expect(press("z", { ctrlKey: true })).toBe(undone);
+  expect(press("z", { ctrlKey: true, shiftKey: true })).toBe(1000);
 });
 
 it("keeps the focus in a field whose change draws the edited text again", async () => {

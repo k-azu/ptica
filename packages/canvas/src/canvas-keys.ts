@@ -69,6 +69,8 @@ const ADJUST_HANDLE = '.cx-handles [data-handle^="adjust:"]';
 const POINT_HANDLE = `${ADJUST_HANDLE}, .cx-handles button[data-handle^="segment:"]`;
 /** How far from a side of a connector a key puts a detour, in CSS pixels. */
 const DETOUR = 24;
+/** The fields where a person sets a value and types no text. */
+const WITHOUT_TEXT = 'select, input:is([type="checkbox"], [type="radio"], [type="range"], [type="color"])';
 const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const target = (e: KeyboardEvent) => e.target as Element | null;
 const isEscape = (e: KeyboardEvent) => canvasKeys.find(e) === "escape";
@@ -468,8 +470,11 @@ export class CanvasKeys {
     return taken(e);
   }
 
-  /** Keys typed in a field belong to it. */
+  /** Keys pressed in a field belong to it. Only text that is typed has an undo of its own. */
   #field(e: KeyboardEvent): true | undefined {
-    return target(e)?.closest?.('input, textarea, select, [contenteditable="true"]') ? true : undefined;
+    const field = target(e)?.closest?.('input, textarea, select, [contenteditable="true"]');
+    if (!field) return undefined;
+    const shortcut = canvasKeys.find(e);
+    return (shortcut === "undo" || shortcut === "redo") && field.matches(WITHOUT_TEXT) ? undefined : true;
   }
 }
