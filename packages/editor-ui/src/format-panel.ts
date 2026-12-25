@@ -3,7 +3,6 @@
 import type { CanvasMode, SlideCanvas } from "@ptica/canvas";
 import { type DescribedIssue, describeSlideIssues } from "@ptica/core";
 import {
-  type CustomElement,
   type Deck,
   documentFonts,
   findSurface,
@@ -20,7 +19,8 @@ import { controlPlaces, fieldKeys, redrawControls } from "./control-places.ts";
 import { type DesignCommands, isLayout } from "./design-commands.ts";
 import { designFields } from "./design-fields.ts";
 import type { EditorShell } from "./editor-shell.ts";
-import { elementTitle } from "./element-names.ts";
+import { extensionOf, extensionsOf, safely } from "./element-extensions.ts";
+import { elementTitle, type NameOf } from "./element-names.ts";
 import { elementKind, elementSections, type SectionsContext, type SplitFields } from "./element-sections.ts";
 import type { EditorUiBubbleControl, EditorUiContext, EditorUiExtension } from "./extensions.ts";
 import type { ShowFailure } from "./failure.ts";
@@ -75,6 +75,7 @@ interface FormatPanelHost {
   /** Logs a failure, and says it for a place of its own in the panel. */
   failureText(what: string, error: unknown): string;
   readonly ui: EditorUiContext;
+  readonly nameOf: NameOf;
   /** The parts of the standard UI that the SDK registers. */
   readonly uiExtensions: readonly EditorUiExtension[];
 }
@@ -193,19 +194,9 @@ export class FormatPanel {
     return { ...this._host.fonts(), used: () => documentFonts(this.canvas.editor.drawingDeck()).keys() };
   }
 
-  /** An extension that fails must not take the rest of the panel with it. */
-  private _safeExtension<T>(run: () => T, fallback: T): T {
-    try {
-      return run();
-    } catch (error) {
-      console.error("Extension UI failed:", error);
-      return fallback;
-    }
-  }
-
   /** Releases what the sections hold, which can need the canvas. */
   releaseExtension(): void {
-    for (const release of this.#releases.splice(0)) this._safeExtension(release, undefined);
+    for (const release of this.#releases.splice(0)) safely(release, undefined);
   }
 
   /** Stops what is scheduled. Call it after the canvas is disposed, since that can schedule more. */
@@ -324,34 +315,6 @@ export class FormatPanel {
       });
   }
 
-  /** The kind of an element, in the words of the panel. */
-  nameOf(element: SlideElement): string {
-    if (element.placeholder && this.canvas.state.design) return "入力枠";
-    for (const extension of this._host.uiExtensions) {
-      const label = this._safeExtension(() => extension.elementLabel?.(element), undefined);
-      if (label) return label;
-    }
-    switch (element.type) {
-      case "shape":
-        return elementKind(this.canvas, [element]) === "line" ? "線" : element.textBox ? "テキスト" : "図形";
-      case "image":
-        return "画像";
-      case "table":
-        return "表";
-      case "group":
-        return "グループ";
-      case "custom":
-        return this._customExtension(element)?.label ?? "独自要素";
-    }
-  }
-  /** What an element shows, where an extension knows it. */
-  contentOf(element: SlideElement): string | undefined {
-    for (const extension of this.#extensionsOf(element)) {
-      const content = this._safeExtension(() => extension.elementContent?.(element), undefined);
-      if (content) return content;
-    }
-    return undefined;
-  }
   private _scopeItems(deck: Deck): InspectorScopeItem[] {
     const { shown } = this._host.designs;
     const { selection, slideIndex, cells } = this.canvas.state;
@@ -365,7 +328,7 @@ export class FormatPanel {
       for (let id = found?.parentId; id; ) {
         const parent = locateElement(deck, id);
         if (!parent) break;
-        groups.unshift({ scope: "element", label: this.nameOf(parent.element), elementId: id });
+        groups.unshift({ scope: "element", label: this._host.nameOf(parent.element), elementId: id });
         id = parent.parentId;
       }
       // Elements that are selected together have the same parent.
@@ -373,7 +336,7 @@ export class FormatPanel {
       if (selection.length > 1) items.push({ scope: "element", label: `${selection.length}個` });
       else if (found) {
         const table = found.element.type === "table" && cells ? found.element : undefined;
-        items.push({ scope: "element", label: this.nameOf(found.element), ...(table && { elementId: table.id }) });
+        items.push({ scope: "element", label: this._host.nameOf(found.element), ...(table && { elementId: table.id }) });
         const range = table && this.canvas.tables.range(table);
         if (range) {
           const { rowSpan, columnSpan } = range;
@@ -559,7 +522,7 @@ export class FormatPanel {
       return {
         key: issue.key,
         severity: issue.severity,
-        message: element ? `${elementTitle(this.nameOf(element), element)}：${text}` : text,
+        message: element ? `${elementTitle(this._host.nameOf(element), element)}：${text}` : text,
         elementId,
         actions: [
           ...fixes.map((fix) => ({
@@ -683,30 +646,19 @@ export class FormatPanel {
     ];
   }
 
-  /** The extension that edits a custom element. Another version of its data has none. */
-  private _customExtension({ extension: id, dataVersion }: CustomElement): EditorUiExtension | undefined {
-    return this._host.uiExtensions.find((extension) => extension.id === id && extension.customElement?.version === dataVersion);
-  }
-  /** The extensions that an element can be of. One with a custom element of its own reads the data of that element. */
-  #extensionsOf(element: SlideElement): readonly EditorUiExtension[] {
-    if (element.type !== "custom") return this._host.uiExtensions.filter(({ customElement }) => !customElement);
-    const extension = this._customExtension(element);
-    return extension ? [extension] : [];
-  }
-
   /** The extension of a custom element that the person edits. */
   extensionOf(element: SlideElement): EditorUiExtension | undefined {
-    return element.type === "custom" ? this._customExtension(element) : undefined;
+    return element.type === "custom" ? extensionOf(this._host.uiExtensions, element) : undefined;
   }
   /** What its extension says of an element that shows nothing on the slide. */
   emptyReason(element: SlideElement, error: unknown): string | undefined {
-    return this._safeExtension(() => this.extensionOf(element)?.emptyReason?.(element, error), undefined);
+    return safely(() => this.extensionOf(element)?.emptyReason?.(element, error), undefined);
   }
 
   /** The controls that an extension declares for the bubble of an element, or undefined when it is of no extension. */
   bubbleControls(element: SlideElement): readonly EditorUiBubbleControl[] | undefined {
-    for (const extension of this.#extensionsOf(element)) {
-      const controls = this._safeExtension(() => extension.bubble?.(element, this._host.ui), undefined);
+    for (const extension of extensionsOf(this._host.uiExtensions, element)) {
+      const controls = safely(() => extension.bubble?.(element, this._host.ui), undefined);
       if (controls) return controls;
     }
     return undefined;
@@ -716,9 +668,7 @@ export class FormatPanel {
     const { element, parentId } = locateElement(deck, id) ?? {};
     const parent = parentId ? locateElement(deck, parentId)?.element : undefined;
     if (!element) return new Set();
-    return new Set(
-      this._host.uiExtensions.flatMap((extension) => this._safeExtension(() => extension.hiddenSections?.(element, parent) ?? [], [])),
-    );
+    return new Set(this._host.uiExtensions.flatMap((extension) => safely(() => extension.hiddenSections?.(element, parent) ?? [], [])));
   }
   /** Whether the element has a fill and a line of its own, and does not take them from its parent. */
   styled(element: SlideElement): boolean {
@@ -732,7 +682,7 @@ export class FormatPanel {
     if (!elements.length) return { kind: "several", sections: [] };
     const [element] = elements;
     const single = elements.length === 1 ? element! : undefined;
-    const added = (single ? this.#extensionsOf(single) : []).flatMap((extension): readonly PanelSection[] => {
+    const added = (single ? extensionsOf(this._host.uiExtensions, single) : []).flatMap((extension): readonly PanelSection[] => {
       try {
         return extension.sections?.(single!, this._host.ui) ?? [];
       } catch (error) {
@@ -757,7 +707,7 @@ export class FormatPanel {
       split: this.#split,
       setSplit,
       fonts: () => this.#fonts(),
-      nameOf: (element) => this.nameOf(element),
+      nameOf: this._host.nameOf,
       openDocument: () => this.showScope("document"),
       redraw: () => this.renderPanels(true),
       toggleLink: (control) => this._host.toggleLink(control),

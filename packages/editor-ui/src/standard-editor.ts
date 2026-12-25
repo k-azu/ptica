@@ -44,6 +44,7 @@ import { DesignView } from "./design-view.ts";
 import { DocumentFile, type StandardEditorFiles } from "./document-file.ts";
 import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { decorateButton, EditorShell, icon, setText } from "./editor-shell.ts";
+import { elementWords } from "./element-extensions.ts";
 import { EmptyNotes } from "./empty-notes.ts";
 import { ExportMenu } from "./export-menu.ts";
 import type { ExportedFile } from "./export-report.ts";
@@ -171,6 +172,7 @@ export class StandardEditor {
     this._bubble?.propertyEditEnded();
   };
   private _format!: FormatPanel;
+  private _words!: ReturnType<typeof elementWords>;
   private _list!: SlideListPanel;
 
   /** 範囲の階層の部品。 */
@@ -731,6 +733,9 @@ export class StandardEditor {
       outline = this._el("div", ""),
       notes = this._el("div", "");
     overlay.append(notes, outline);
+    // The canvas asks for the words while it is made.
+    this._words = elementWords(this._sdk.ui, () => !!this.canvas?.state.design);
+    const { nameOf, contentOf } = this._words;
     this.canvas = new SlideCanvas(this._canvasArea, {
       // The editor offers PDF and PPTX exports, which draw only the charts changed since the user paused.
       drawStaticImagesAhead: true,
@@ -758,7 +763,7 @@ export class StandardEditor {
         },
       ],
       openElement: (id) => this._data?.open(id) ?? false,
-      describeElement: (element) => ({ kind: this._format?.nameOf(element), content: this._format?.contentOf(element) }),
+      describeElement: (element) => ({ kind: nameOf(element), content: contentOf(element) }),
       editor: this._createDocumentEditor(options.deck),
       onMessage: ({ kind, text, failure, action }) => {
         if (failure) this.showFailure(failure.what, failure.error, { ...(action && { actions: [action] }) });
@@ -845,7 +850,7 @@ export class StandardEditor {
       file: this._file,
       transfers: options.files,
       fonts: () => this._fonts,
-      nameOf: (element) => this._format.nameOf(element),
+      nameOf,
       notify: (notice) => this.notify(notice),
       failed: this._failed,
       showDocument: () => this._compare?.close(),
@@ -954,6 +959,7 @@ export class StandardEditor {
         return failureText(what, error, ...this._advice);
       },
       ui: this._ui,
+      nameOf,
       uiExtensions: this._sdk.ui,
     });
     shell.actions.append(this._el("span", "pg-header-separator"));
@@ -1247,7 +1253,7 @@ export class StandardEditor {
       wayBack: this._wayBack,
       drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
       renderOptions: () => this.canvas.view.renderOptions(),
-      nameOf: (element) => this._format.nameOf(element),
+      nameOf: this._words.nameOf,
       changed: () => this._comparisonChanged(),
       leave: () => this.canvas.focus(),
       moved: () => this._slideShown(),
