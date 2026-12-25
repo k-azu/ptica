@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { drawnChart } from "@ptica/drawingml/chart";
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
 import { insertionFrame } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, createFrame, createSlide, points } from "@ptica/extension-office/model";
@@ -163,7 +164,7 @@ it("changes the labels of all series when each has its own, and says where they 
   expect(chart()).not.toHaveProperty("dataLabels");
 });
 
-it("sets the direction, the stacking, the kinds of the series and the second axis, and drops what another kind cannot have", async () => {
+it("sets the direction, the stacking, the kinds of the series and the second axis, and has them again after another kind", async () => {
   const deck = createEmptyDeck();
   const color = { kind: "theme" as const, value: "accent1" as const };
   deck.slides.push(
@@ -195,17 +196,12 @@ it("sets the direction, the stacking, the kinds of the series and the second axi
   await change(root, "bを第2軸で見る", true);
   // Bars beside a line stand upright.
   expect(chart()).toMatchObject({ grouping: "percentStacked", series: [{ name: "a" }, { name: "b", kind: "line", secondaryAxis: true }] });
-  expect(chart()).not.toHaveProperty("direction");
+  expect([drawnChart(chart()).direction, field(root, "棒の向き")]).toEqual([undefined, null]);
+  const combined = chart();
   await change(root, "グラフの種類", "radar");
-  expect(chart()).toEqual({
-    kind: "radar",
-    title: "",
-    categories: ["A", "B"],
-    series: [
-      { name: "a", values: [1, 2], color },
-      { name: "b", values: [3, 4], color },
-    ],
-  });
+  await change(root, "グラフの種類", "bar");
+  expect(chart()).toEqual(combined);
+  await change(root, "グラフの種類", "radar");
   await change(root, "レーダーの形", "filled");
   expect(chart().radarStyle).toBe("filled");
   while (ui.canvas.editor.canUndo) ui.canvas.undo();
@@ -282,7 +278,7 @@ it("changes only the settings that the person touched when an agent changed the 
     const node = field(root, label);
     node.focus();
     node.dispatchEvent(new Event("input", { bubbles: true }));
-    const operations = [{ type: "setCustomData" as const, elementId: "c", dataVersion: 2, data }];
+    const operations = [{ type: "setCustomData" as const, elementId: "c", dataVersion: 3, data }];
     expect(ui.canvas.editor.transact({ operations, origin: "external" })).toMatchObject({ ok: true });
     await change(root, label, value);
   };

@@ -8,7 +8,9 @@ import {
   chartPointColor,
   chartSeriesKind,
   chartSeriesLabels,
+  drawnChart,
   formatChartNumber,
+  isCircularChart,
 } from "@ptica/drawingml/chart";
 import { type CustomRenderer, CustomRendererRegistry, type CustomRenderInstance } from "@ptica/renderer";
 import { cssColor, cssFontFamily } from "@ptica/renderer/adapter";
@@ -74,6 +76,19 @@ export const LAYOUT = {
 } as const;
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
+/** The values without the empty cells, for the range of an axis, which needs at least one. */
+const numbers = (values: readonly (number | null)[]): number[] => {
+  const present = values.filter((value) => value !== null);
+  return present.length ? present : [0];
+};
+/** The runs of points between empty cells, since a line stops at one and goes on after it. */
+function runs<T>(points: readonly (T | null)[]): T[][] {
+  const all: T[][] = [[]];
+  for (const point of points)
+    if (point === null) all.push([]);
+    else all.at(-1)!.push(point);
+  return all.filter((run) => run.length);
+}
 
 /** 文字の幅の見積もり（pt）。描画前に測れないので、軸の文字の幅だけを字種から見積もる（数字はCalibriの幅）。 */
 function textWidth(text: string, size: number): number {
@@ -175,7 +190,7 @@ function fixedAxis(auto: Axis, axis: ChartData["valueAxis"], length: number, spa
 }
 
 export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: Document, theme: Theme): SVGSVGElement {
-  const chart = element.data;
+  const chart = drawnChart(element.data);
   const width = element.frame.cx / EMU_PER_POINT,
     height = element.frame.cy / EMU_PER_POINT;
   const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -190,9 +205,12 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     // 数値は小数3桁にそろえる。PNG出力の従来の方式は計算値（小数3桁のpx）を書き込むので、同じ値で描かせる。
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, typeof v === "number" ? String(Math.round(v * 1000) / 1000) : v);
     if (text !== undefined) node.textContent = text;
+    for (const [k, v] of Object.entries(part)) node.setAttribute(`data-chart-${k}`, String(v));
     svg.append(node);
     return node;
   };
+  /** What the shapes to come stand for, so that an editor can tell which series or slice a person pressed. */
+  let part: { series?: number; point?: number } = {};
   const textSize = CHART_STYLE.textSize / 100,
     titleSize = CHART_STYLE.titleSize / 100;
   // 欧文の書体がなければ和文の書体より先に Calibri で描く（数字・欧文の幅をPowerPointに合わせる）。
@@ -220,6 +238,14 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
   const insideColor = cssColor({ kind: "theme", value: "lt1" }, theme);
   // データラベルは系列の上に描く。系列を描き終えてからまとめて足す。
   const pendingLabels: (() => void)[] = [];
+  const later = (draw: () => void) => {
+    const of = part;
+    pendingLabels.push(() => {
+      part = of;
+      draw();
+      part = {};
+    });
+  };
   const dataLabel = (
     series: ChartData["series"][number],
     x: number,
@@ -246,7 +272,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     const position = chartLabelPosition(chart, kind, series);
     const gap = LAYOUT.labelGap + CHART_STYLE.markerSize / 2;
     const middle = y + LAYOUT.tickBaseline * textSize;
-    pendingLabels.push(() => {
+    later(() => {
       if (position === "above") dataLabel(series, x, y - gap, text);
       else if (position === "below") dataLabel(series, x, y + gap + textSize * 0.8, text);
       else if (position === "left") dataLabel(series, x - gap, middle, text, "end");
@@ -259,7 +285,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     const position = chartLabelPosition(chart, "bar", series);
     const fill = chartLabelInside("bar", position) ? insideColor : textColor;
     const direction = end === start ? (sideways ? 1 : -1) : Math.sign(end - start);
-    pendingLabels.push(() => {
+    later(() => {
       if (sideways) {
         const baseline = cross + LAYOUT.tickBaseline * textSize;
         const outward = direction > 0 ? "start" : "end",
@@ -291,7 +317,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     label(width / 2, LAYOUT.titleBaseline * (titleSize / 18.62), chart.title, "middle", titleSize);
     top = LAYOUT.titleBaseline * (titleSize / 18.62) + LAYOUT.titlePlotGap;
   }
-  const circularChart = chart.kind === "pie" || chart.kind === "doughnut";
+  const circularChart = isCircularChart(chart.kind);
   const legend = chart.legend ?? (circularChart ? "right" : "bottom");
   let right = width - LAYOUT.padding;
   /** 凡例と軸ラベルを除いた、左端からの内側の位置。 */
@@ -336,13 +362,16 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     if (entry.name) label(x + keyWidth(entry) + LAYOUT.legendGap, baseline, entry.name, "start");
   };
 
+  const entryPart = (i: number) => (circular ? { series: 0, point: i } : { series: i });
   const legendRow = (baseline: number) => {
     const total = entries.reduce((n, e) => n + entryWidth(e), 0) + LAYOUT.legendItemGap * (entries.length - 1);
     let x = width / 2 - total / 2;
-    for (const entry of entries) {
+    for (const [i, entry] of entries.entries()) {
+      part = entryPart(i);
       legendEntry(x, baseline, entry);
       x += entryWidth(entry) + LAYOUT.legendItemGap;
     }
+    part = {};
   };
   /** 左右の凡例は縦に並べ、描画領域を狭めて帯を取る（overlay="0"）。 */
   const legendColumn = (side: "left" | "right", bottom: number) => {
@@ -350,8 +379,10 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     const legendLeft = side === "right" ? right - legendWidth : LAYOUT.padding;
     const center = (top + bottom) / 2 + LAYOUT.pieLegendCenter;
     entries.forEach((entry, i) => {
+      part = entryPart(i);
       legendEntry(legendLeft, center + (i - (entries.length - 1) / 2) * LAYOUT.pieLegendRow, entry);
     });
+    part = {};
     if (side === "right") right = legendLeft - LAYOUT.pieLegendGap;
     else edge = legendLeft + legendWidth + LAYOUT.pieLegendGap - LAYOUT.tickLabelLeft;
   };
@@ -366,13 +397,14 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     if (legend === "left" || legend === "right") legendColumn(legend, bottom);
     if (legend === "bottom") legendRow(height - LAYOUT.legendBaseline);
     const leftLimit = edge ? edge + LAYOUT.tickLabelLeft : LAYOUT.padding;
-    const values = chart.series[0]!.values,
-      total = values.reduce((a, b) => a + b, 0);
     const pieSeries = chart.series[0]!;
+    // A negative value has a slice of its size, as in PowerPoint, and an empty cell has none.
+    const values = pieSeries.values.map((value) => Math.abs(value ?? 0)),
+      total = values.reduce((a, b) => a + b, 0);
     const pieLabels = chartSeriesLabels(chart, pieSeries);
     const pieLabelPosition = chartLabelPosition(chart, chart.kind, pieSeries);
     const outside = !!pieLabels && pieLabelPosition === "outsideEnd";
-    const labelTexts = values.map((value, i) => chartLabelText(chart, value, i, total, pieSeries));
+    const labelTexts = pieSeries.values.map((value, i) => chartLabelText(chart, value ?? 0, i, total, pieSeries));
     // 外側のラベルの分だけ円を小さくする。
     const reserve = outside ? Math.max(...labelTexts.map((t) => textWidth(t, textSize))) + LAYOUT.labelGap : 0;
     const cx = (leftLimit + right) / 2,
@@ -385,6 +417,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     let angle = -Math.PI / 2;
     values.forEach((value, i) => {
       if (!value) return;
+      part = { series: 0, point: i };
       const end = angle + (value / total) * Math.PI * 2;
       const large = end - angle > Math.PI ? 1 : 0;
       if (value === total && inner)
@@ -413,10 +446,11 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
           y = cy + distance * sin + LAYOUT.tickBaseline * textSize;
         const anchor = !outside || Math.abs(cos) < 0.1 ? "middle" : cos > 0 ? "start" : "end";
         const fill = chartLabelInside(chart.kind, pieLabelPosition) ? insideColor : textColor;
-        pendingLabels.push(() => dataLabel(pieSeries, x, y, labelTexts[i]!, anchor, textSize, fill, pointColor(i)));
+        later(() => dataLabel(pieSeries, x, y, labelTexts[i]!, anchor, textSize, fill, pointColor(i)));
       }
       angle = end;
     });
+    part = {};
     flushLabels();
     return svg;
   }
@@ -445,6 +479,9 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
   if (chart.kind === "radar")
     return renderRadar(chart, {
       dataLabel,
+      mark: (series) => {
+        part = series === undefined ? {} : { series };
+      },
       svg,
       add,
       label,
@@ -474,8 +511,8 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
   if (chart.kind === "scatter" || chart.kind === "bubble") {
     // 散布図: 下に数の軸（X）、左に値の軸（Y）。目盛り線はYだけ（書き出しと同じ）。
     const xsOf = (s: ChartData["series"][number]) => s.xValues ?? chart.xValues ?? chart.categories.map((_, i) => i + 1);
-    const xs = chart.series.flatMap(xsOf);
-    const ys = chart.series.flatMap((s) => s.values);
+    const xs = numbers(chart.series.flatMap(xsOf));
+    const ys = numbers(chart.series.flatMap((s) => s.values));
     const bubble = chart.kind === "bubble";
     const bubbleScale = (chart.bubbleScale ?? 100) / 100;
     // バブルの自動軸は中心だけでなく直径を収める。50〜300%のPowerPoint出力で範囲を確認。
@@ -540,21 +577,27 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     axisTitles(top, bottom, left, plotRight);
     const maximumBubbleSize =
       chart.kind === "bubble"
-        ? Math.max(0, ...chart.series.flatMap((s) => (s.bubbleSizes ?? []).filter((v) => v > 0 || chart.showNegativeBubbles).map(Math.abs)))
+        ? Math.max(
+            0,
+            ...chart.series.flatMap((s) => numbers(s.bubbleSizes ?? []).filter((v) => v > 0 || chart.showNegativeBubbles)).map(Math.abs),
+          )
         : 0;
-    for (const series of chart.series) {
+    for (const [si, series] of chart.series.entries()) {
+      part = { series: si };
       const color = cssColor(series.color, theme);
       const xs = xsOf(series);
+      const points = series.values.map((value, i) => (value === null || xs[i] === null ? null : { x: px(xs[i]!), y: y(value), i, value }));
       if (chart.scatterLines)
-        add("polyline", {
-          points: series.values.map((v, i) => `${round(px(xs[i]!))},${round(y(v))}`).join(" "),
-          fill: "none",
-          stroke: color,
-          "stroke-width": lineWidth,
-          "stroke-linejoin": "round",
-          "stroke-linecap": "round",
-        });
-      for (const [i, v] of series.values.entries()) {
+        for (const run of runs(points))
+          add("polyline", {
+            points: run.map((point) => `${round(point.x)},${round(point.y)}`).join(" "),
+            fill: "none",
+            stroke: color,
+            "stroke-width": lineWidth,
+            "stroke-linejoin": "round",
+            "stroke-linecap": "round",
+          });
+      for (const { x, y, i, value } of points.filter((point) => point !== null)) {
         let pointRadius = radius;
         if (chart.kind === "bubble") {
           const size = series.bubbleSizes?.[i] ?? 0;
@@ -569,8 +612,8 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
         const inverted = bubble && series.bubbleInvertIfNegative && (series.bubbleSizes?.[i] ?? 0) < 0;
         const texture = bubble && series.bubble3D ? bubbleTexture(doc, inverted ? "FFFFFF" : resolveColor(series.color, theme)) : undefined;
         add("circle", {
-          cx: px(xs[i]!),
-          cy: y(v),
+          cx: x,
+          cy: y,
           r: bubble ? String(pointRadius) : pointRadius,
           fill: texture ? "none" : inverted ? "#FFFFFF" : color,
           ...(inverted ? { stroke: "#000000", "stroke-width": 0.5 } : {}),
@@ -578,16 +621,16 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
         if (texture)
           add("image", {
             href: texture,
-            x: px(xs[i]!) - pointRadius,
-            y: y(v) - pointRadius,
+            x: x - pointRadius,
+            y: y - pointRadius,
             width: pointRadius * 2,
             height: pointRadius * 2,
             opacity: (series.color.alpha ?? 100000) / 100000,
           });
-        if (chartSeriesLabels(chart, series))
-          pointLabel(px(xs[i]!), y(v), chartLabelText(chart, v, i, undefined, series), chart.kind, series);
+        if (chartSeriesLabels(chart, series)) pointLabel(x, y, chartLabelText(chart, value, i, undefined, series), chart.kind, series);
       }
     }
+    part = {};
     flushLabels();
     return svg;
   }
@@ -599,26 +642,28 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     const series = chart.series.filter((s) => !!s.secondaryAxis === secondary);
     const stacked = series.filter((s) => seriesKind(s) === stackedKind);
     // 重ねる系列の、分類ごとの正・負の累計。100%積み上げは分類ごとの絶対値の合計で割る。
-    const totals = chart.categories.map((_, i) => stacked.reduce((n, s) => n + Math.abs(s.values[i]!), 0));
+    const totals = chart.categories.map((_, i) => stacked.reduce((n, s) => n + Math.abs(s.values[i] ?? 0), 0));
     const scale = (v: number, i: number) => (percent ? (totals[i] ? v / totals[i]! : 0) : v);
-    const ranges = new Map<ChartData["series"][number], { low: number[]; high: number[] }>();
+    // An empty cell has no high end: nothing is drawn there. An area goes down to 0 instead, as in PowerPoint.
+    const ranges = new Map<ChartData["series"][number], { low: number[]; high: (number | null)[] }>();
+    const cells = (s: ChartData["series"][number]) => (seriesKind(s) === "area" ? s.values.map((value) => value ?? 0) : s.values);
     const positive = chart.categories.map(() => 0),
       negative = chart.categories.map(() => 0);
     for (const s of stacked) {
       const low: number[] = [],
-        high: number[] = [];
-      s.values.forEach((raw, i) => {
-        const v = scale(raw, i);
+        high: (number | null)[] = [];
+      cells(s).forEach((raw, i) => {
+        const v = scale(raw ?? 0, i);
         // 面と折れ線は正負を分けずに累計する（PowerPointの積み上げ面・折れ線と同じ）。棒は正負を別に積む。
         const base = stackedKind === "bar" ? (v >= 0 ? positive : negative) : positive;
         low.push(base[i]!);
         base[i]! += v;
-        high.push(base[i]!);
+        high.push(raw === null ? null : base[i]!);
       });
       ranges.set(s, { low, high });
     }
-    for (const s of series) if (!ranges.has(s)) ranges.set(s, { low: s.values.map(() => 0), high: [...s.values] });
-    const values = series.flatMap((s) => [...ranges.get(s)!.high, ...ranges.get(s)!.low]);
+    for (const s of series) if (!ranges.has(s)) ranges.set(s, { low: s.values.map(() => 0), high: cells(s) });
+    const values = series.flatMap((s) => [...numbers(ranges.get(s)!.high), ...ranges.get(s)!.low]);
     return { series, ranges, values, percent: percent && stacked.length > 0 };
   });
   const [primary, secondary] = groups as [(typeof groups)[0], (typeof groups)[0]];
@@ -697,17 +742,20 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       group.series.forEach((series, si) => {
         const fill = cssColor(series.color, theme);
         const range = group.ranges.get(series)!;
-        series.values.forEach((_, i) => {
+        part = { series: chart.series.indexOf(series) };
+        series.values.forEach((value, i) => {
+          if (value === null) return;
           const a = xx(range.low[i]!),
             b = xx(range.high[i]!);
           // 1つ目の系列が分類の帯の下端に近い（下から順）。
           const barTop = bottom - category * (i + 1) + (bar * gap) / 2 + (slots - 1 - (stackedKind ? 0 : si)) * bar;
           add("rect", { x: Math.min(a, b), y: barTop, width: Math.abs(b - a), height: bar, fill });
           if (chartSeriesLabels(chart, series))
-            barLabel(a, b, barTop + bar / 2, chartLabelText(chart, series.values[i]!, i, undefined, series), true, series);
+            barLabel(a, b, barTop + bar / 2, chartLabelText(chart, value, i, undefined, series), true, series);
         });
       });
     }
+    part = {};
     flushLabels();
     return svg;
   }
@@ -773,18 +821,20 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     const yy = index ? y2 : y;
     for (const series of group.series.filter((s) => seriesKind(s) === "area")) {
       const range = group.ranges.get(series)!;
-      const top_ = range.high.map((v, i) => `${round(cx(i))},${round(yy(v))}`);
+      part = { series: chart.series.indexOf(series) };
+      const top_ = range.high.map((v, i) => `${round(cx(i))},${round(yy(v!))}`);
       const bottom_ = range.low.map((v, i) => `${round(cx(i))},${round(yy(v))}`).reverse();
       add("polygon", { points: [...top_, ...bottom_].join(" "), fill: cssColor(series.color, theme) });
       if (chartSeriesLabels(chart, series))
         for (const [i, value] of series.values.entries()) {
+          if (value === null) continue;
           const middle = (yy(range.low[i]!) + yy(range.high[i]!)) / 2 + LAYOUT.tickBaseline * textSize;
           const text = chartLabelText(chart, value, i, undefined, series);
           // 両端の点は面の端にあるので、白い文字が面の外へ出ないよう内側へ寄せる。
           const first = i === 0,
             last = i === series.values.length - 1;
           const x = cx(i) + (first ? LAYOUT.labelGap : last ? -LAYOUT.labelGap : 0);
-          pendingLabels.push(() => dataLabel(series, x, middle, text, first ? "start" : last ? "end" : "middle", textSize, insideColor));
+          later(() => dataLabel(series, x, middle, text, first ? "start" : last ? "end" : "middle", textSize, insideColor));
         }
     }
   }
@@ -798,13 +848,15 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     bars.forEach((series, si) => {
       const fill = cssColor(series.color, theme);
       const range = group.ranges.get(series)!;
-      series.values.forEach((_, i) => {
+      part = { series: chart.series.indexOf(series) };
+      series.values.forEach((value, i) => {
+        if (value === null) return;
         const a = yy(range.low[i]!),
           b = yy(range.high[i]!);
         const barLeft = left + category * i + (bar * gap) / 2 + (stackedKind === "bar" ? 0 : si) * bar;
         add("rect", { x: barLeft, y: Math.min(a, b), width: bar, height: Math.abs(b - a), fill });
         if (chartSeriesLabels(chart, series))
-          barLabel(a, b, barLeft + bar / 2, chartLabelText(chart, series.values[i]!, i, undefined, series), false, series);
+          barLabel(a, b, barLeft + bar / 2, chartLabelText(chart, value, i, undefined, series), false, series);
       });
     });
   }
@@ -813,21 +865,25 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     for (const series of group.series.filter((s) => seriesKind(s) === "line")) {
       const stroke = cssColor(series.color, theme);
       const range = group.ranges.get(series)!;
-      add("polyline", {
-        points: range.high.map((v, i) => `${round(cx(i))},${round(yy(v))}`).join(" "),
-        fill: "none",
-        stroke,
-        "stroke-width": lineWidth,
-        "stroke-linejoin": "round",
-        "stroke-linecap": "round",
-      });
+      part = { series: chart.series.indexOf(series) };
+      for (const run of runs(range.high.map((v, i) => (v === null ? null : `${round(cx(i))},${round(yy(v))}`))))
+        add("polyline", {
+          points: run.join(" "),
+          fill: "none",
+          stroke,
+          "stroke-width": lineWidth,
+          "stroke-linejoin": "round",
+          "stroke-linecap": "round",
+        });
       range.high.forEach((v, i) => {
+        if (v === null) return;
         add("circle", { cx: cx(i), cy: yy(v), r: radius, fill: stroke });
         if (chartSeriesLabels(chart, series))
           pointLabel(cx(i), yy(v), chartLabelText(chart, series.values[i]!, i, undefined, series), "line", series);
       });
     }
   }
+  part = {};
   flushLabels();
   return svg;
 }
@@ -862,6 +918,8 @@ function percentAxis(values: number[], length: number, textSize: number, horizon
 }
 
 interface RadarContext {
+  /** Says which series the shapes to come stand for. */
+  mark: (series?: number) => void;
   dataLabel: (series: ChartData["series"][number], x: number, y: number, text: string) => void;
   svg: SVGSVGElement;
   add: (tag: string, attrs: Record<string, string | number>, text?: string) => void;
@@ -887,17 +945,7 @@ function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
   const r = Math.max(1, Math.min((right - left) / 2 - margin, (bottom - top) / 2 - textSize * 1.6));
   // 半径は縦の値の軸より短いので、目盛りの間隔の下限を縮める（PowerPointとは比べていない近似）。
   const spacing = LAYOUT.minTickSpacing * textSize * 0.6;
-  const axis = fixedAxis(
-    valueAxis(
-      chart.series.flatMap((s) => s.values),
-      r,
-      textSize,
-      spacing,
-    ),
-    valueOptions,
-    r,
-    spacing,
-  );
+  const axis = fixedAxis(valueAxis(numbers(chart.series.flatMap((s) => s.values)), r, textSize, spacing), valueOptions, r, spacing);
   const n = chart.categories.length;
   const angle = (i: number) => -Math.PI / 2 + (Math.PI * 2 * i) / n;
   const at = (v: number, i: number) => {
@@ -928,22 +976,40 @@ function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
     label(cx + (r + gap) * cos, cy + (r + gap) * sin + (sin > 0.1 ? textSize : sin < -0.1 ? 0 : textSize * 0.36), name, anchor);
   });
   const lineWidth = CHART_STYLE.lineWidth / EMU_PER_POINT;
-  for (const series of chart.series) {
+  for (const [si, series] of chart.series.entries()) {
+    ctx.mark(si);
     const color = cssColor(series.color, theme);
-    const points = series.values.map((v, i) => at(v, i).map(round).join(",")).join(" ");
-    if (chart.radarStyle === "filled") add("polygon", { points, fill: color });
+    const points = series.values.map((v, i) => (v === null ? null : at(v, i).map(round).join(",")));
+    const line = { fill: "none", stroke: color, "stroke-width": lineWidth, "stroke-linejoin": "round" };
+    if (chart.radarStyle === "filled")
+      add("polygon", {
+        points: series.values
+          .map((v, i) =>
+            at(v ?? 0, i)
+              .map(round)
+              .join(","),
+          )
+          .join(" "),
+        fill: color,
+      });
     else {
-      add("polygon", { points, fill: "none", stroke: color, "stroke-width": lineWidth, "stroke-linejoin": "round" });
+      const gap = points.indexOf(null);
+      if (gap < 0) add("polygon", { points: points.join(" "), ...line });
+      // The line goes around from the first empty cell, so that it also joins the last category to the first.
+      else for (const run of runs([...points.slice(gap), ...points.slice(0, gap)])) add("polyline", { points: run.join(" "), ...line });
       if (chart.radarStyle !== "standard")
         series.values.forEach((v, i) => {
+          if (v === null) return;
           const [x, y] = at(v, i);
           add("circle", { cx: x, cy: y, r: CHART_STYLE.markerSize / 2, fill: color });
         });
     }
   }
+  ctx.mark();
   for (const series of chart.series)
     if (chartSeriesLabels(chart, series))
       series.values.forEach((v, i) => {
+        if (v === null) return;
         const [x, y] = at(v, i);
         const offset = LAYOUT.labelGap + CHART_STYLE.markerSize;
         ctx.dataLabel(

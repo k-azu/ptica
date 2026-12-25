@@ -429,7 +429,7 @@ describe("グラフ", () => {
     expect(result.diagnostics.map((d) => d.code)).toEqual(expect.arrayContaining(["unsupported-chart-kind", "unsupported-chart-value"]));
   });
 
-  it("円グラフの負の値は絶対値にし、合計が0なら代替表示にする", async () => {
+  it("keeps the negative and the empty values of a pie, and one that has nothing to draw", async () => {
     const pie = async (values: string[]) =>
       await withChart((xml) =>
         xml
@@ -445,13 +445,16 @@ describe("グラフ", () => {
           )
           .replace(/<c:catAx>[\s\S]*<\/c:valAx>/, ""),
       );
-    const negative = await pie(["1", "-2", "3"]);
-    const el = negative.deck.slides[0]!.elements[0]!;
-    expect(isChartElement(el) && [el.data.kind, el.data.series[0]!.values]).toEqual(["pie", [1, 2, 3]]);
-    expect((await pie(["0", "0", "0"])).deck.slides[0]!.elements[0]).toMatchObject({ type: "shape" });
+    for (const values of [
+      ["1", "-2", "3"],
+      ["0", "0", "0"],
+    ]) {
+      const el = (await pie(values)).deck.slides[0]!.elements[0]!;
+      expect(isChartElement(el) && [el.data.kind, el.data.series[0]!.values]).toEqual(["pie", values.map(Number)]);
+    }
   });
 
-  it("組み合わせられない種類は省略し、バブルは散布図で近似し、マーカーのないレーダーは線にする", async () => {
+  it("leaves out a kind that cannot be combined, reads bubbles without sizes, and makes a radar without markers lines", async () => {
     const stock = await withChart((xml) => xml.replace("</c:barChart>", "</c:barChart><c:stockChart/>"));
     const bar = stock.deck.slides[0]!.elements[0]!;
     expect(isChartElement(bar) && bar.data.kind).toBe("bar");
@@ -477,8 +480,8 @@ describe("グラフ", () => {
     const scatter = bubble.deck.slides[0]!.elements[0]!;
     expect(isChartElement(scatter) && [scatter.data.kind, scatter.data.categories]).toEqual(["bubble", ["一月", "二月", "三月"]]);
     expect(isChartElement(scatter) && scatter.data.xValues).toBeUndefined();
-    expect(isChartElement(scatter) && scatter.data.series[0]!.bubbleSizes).toEqual([0, 0, 0]);
-    expect(bubble.diagnostics.map((d) => d.code)).toEqual(expect.arrayContaining(["unsupported-bubble-chart", "unsupported-chart-value"]));
+    expect(isChartElement(scatter) && scatter.data.series[0]!.bubbleSizes).toEqual([null, null, null]);
+    expect(bubble.diagnostics.map((d) => d.code)).toContain("unsupported-bubble-chart");
     const radar = await kind("radarChart", (g) =>
       g
         .replace("<c:radarChart>", '<c:radarChart><c:radarStyle val="marker"/>')

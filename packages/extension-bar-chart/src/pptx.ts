@@ -59,7 +59,9 @@ export const barChartReader: PptxGraphicFrameReader = {
     const first = chart.series[0]!;
     if (
       Object.keys(chart).some((key) => !["kind", "title", "categories", "series", "direction", "legend", "style"].includes(key)) ||
-      Object.keys(first).some((key) => !["name", "values", "color"].includes(key))
+      Object.keys(first).some((key) => !["name", "values", "color"].includes(key)) ||
+      // The element has a value for each bar.
+      first.values.includes(null)
     )
       return undefined;
     const count = chart.categories.length + 1;

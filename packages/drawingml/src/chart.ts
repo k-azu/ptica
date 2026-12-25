@@ -81,6 +81,10 @@ export function chartPointColor(series: ChartData["series"][number], index: numb
 
 /** 棒・折れ線・面は、系列ごとの種類・第2軸・重ね方を持てる。 */
 export const AXIS_CHART_KINDS: ReadonlySet<ChartData["kind"]> = new Set(["bar", "line", "area"]);
+/** Scatter and bubble charts have an X value for each point in place of the categories. */
+export const isXyChart = (kind: ChartData["kind"]): boolean => kind === "scatter" || kind === "bubble";
+/** Pie and doughnut charts draw their first series alone, with a color for each category. */
+export const isCircularChart = (kind: ChartData["kind"]): boolean => kind === "pie" || kind === "doughnut";
 
 type LabelPosition = NonNullable<NonNullable<ChartData["dataLabels"]>["position"]>;
 
@@ -161,50 +165,68 @@ export function chartLabelText(
     ...(labels.seriesName ? [(series ?? chart.series[0])!.name] : []),
     ...(labels.category ? [x !== undefined ? formatChartNumber(x) : chart.categories[index]!] : []),
     ...(labels.value ? [formatChartNumber(value, labels.numberFormat)] : []),
-    ...(labels.percent && total ? [formatChartNumber(value / total, "0%")] : []),
+    ...(labels.percent && total ? [formatChartNumber(Math.abs(value) / total, "0%")] : []),
     ...(labels.bubbleSize ? [formatChartNumber((series ?? chart.series[0])!.bubbleSizes?.[index] ?? 0, labels.numberFormat)] : []),
   ].join(labels.separator ?? CHART_LABEL_SEPARATOR);
 }
 
-function axisErrors(chart: ChartData, name: string, axis: ChartData["valueAxis"], scale: boolean): string[] {
-  if (!axis) return [];
+type DataLabels = NonNullable<ChartData["dataLabels"]>;
+const showsAnything = (labels: DataLabels): boolean =>
+  !!(labels.value || labels.category || labels.percent || labels.seriesName || labels.legendKey || labels.bubbleSize);
+/** An axis without what only an axis of numbers has. */
+function withoutScale({ min: _min, max: _max, majorUnit: _unit, numberFormat: _format, ...axis }: NonNullable<ChartData["categoryAxis"]>) {
+  return axis;
+}
+
+/** What a chart of a document must keep and the schema does not say. None when the chart is right. */
+export function chartDataErrors(chart: ChartData): string[] {
   const errors: string[] = [];
-  if (!scale && (axis.min !== undefined || axis.max !== undefined || axis.majorUnit !== undefined || axis.numberFormat !== undefined))
-    errors.push(`${name} does not support a range, interval, or number format.`);
-  if (axis.min !== undefined && axis.max !== undefined && axis.min >= axis.max)
-    errors.push(`The minimum of ${name.charAt(0).toLowerCase()}${name.slice(1)} must be less than the maximum.`);
-  if (chart.kind === "radar" && axis.title !== undefined) errors.push("Radar charts do not support axis labels.");
+  const { length } = chart.categories;
+  if (chart.series.some(({ values }) => values.length !== length)) errors.push("Each series must have one value per category.");
+  const others: [string, (readonly unknown[] | undefined)[]][] = [
+    ["X values", [chart.xValues, ...chart.series.map(({ xValues }) => xValues)]],
+    ["Bubble sizes", chart.series.map(({ bubbleSizes }) => bubbleSizes)],
+    ["Point colors", chart.series.map(({ pointColors }) => pointColors)],
+  ];
+  for (const [name, lists] of others)
+    if (lists.some((list) => list && list.length !== length)) errors.push(`${name} must match the category count.`);
+  for (const [name, axis] of [
+    ["category axis", chart.categoryAxis],
+    ["value axis", chart.valueAxis],
+    ["secondary value axis", chart.secondaryValueAxis],
+  ] as const)
+    if (axis?.min !== undefined && axis.max !== undefined && axis.min >= axis.max)
+      errors.push(`The minimum of the ${name} must be less than the maximum.`);
+  if (chart.secondaryValueAxis?.gridlines !== undefined) errors.push("Secondary axes do not support gridlines.");
+  for (const labels of [chart.dataLabels, ...chart.series.map(({ dataLabels }) => dataLabels)])
+    if (labels && !showsAnything(labels)) errors.push("Select at least one value to display in data labels.");
   return errors;
 }
 
-/** スキーマで表せない、グラフの値どうしの条件。空なら正しい。 */
-export function chartDataErrors(chart: ChartData): string[] {
+/**
+ * What a chart has that its kind does not draw. In a document that is no error, since a chart keeps it from another kind,
+ * but one who makes a new chart meant to show it.
+ */
+export function chartKindErrors(chart: ChartData): string[] {
   const errors: string[] = [];
-  const kind = chart.kind;
-  if (chart.series.some((s) => s.values.length !== chart.categories.length)) errors.push("Each series must have one value per category.");
-  if (
-    (kind === "pie" || kind === "doughnut") &&
-    (chart.series.length !== 1 || chart.series[0]!.values.some((v) => v < 0) || !chart.series[0]!.values.some((v) => v > 0))
-  )
+  const { kind, series } = chart;
+  const axis = AXIS_CHART_KINDS.has(kind);
+  const xy = isXyChart(kind),
+    circular = isCircularChart(kind);
+  if (circular && (series.length !== 1 || series[0]!.values.some((v) => v !== null && v < 0) || !series[0]!.values.some((v) => v && v > 0)))
     errors.push("Pie and doughnut charts require one nonnegative series with a positive total.");
-  if (!AXIS_CHART_KINDS.has(kind) && chart.series.some((s) => s.kind !== undefined || s.secondaryAxis !== undefined))
+  if (!axis && series.some((s) => s.kind !== undefined || s.secondaryAxis !== undefined))
     errors.push("Per-series chart types and secondary axes require a bar, line, or area chart.");
-  if (!AXIS_CHART_KINDS.has(kind) && chart.grouping !== undefined) errors.push("Stacking requires a bar, line, or area chart.");
-  if (chart.direction !== undefined && (kind !== "bar" || chart.series.some((s) => (s.kind ?? "bar") !== "bar")))
+  if (!axis && chart.grouping !== undefined) errors.push("Stacking requires a bar, line, or area chart.");
+  if (chart.direction !== undefined && (kind !== "bar" || series.some((s) => (s.kind ?? "bar") !== "bar")))
     errors.push("Bar direction requires all series to be bars.");
-  const xy = kind === "scatter" || kind === "bubble";
-  if (chart.xValues !== undefined && (!xy || chart.xValues.length !== chart.categories.length))
-    errors.push("X values require a scatter or bubble chart and must match the category count.");
-  if (chart.series.some((s) => s.xValues !== undefined && (!xy || s.xValues.length !== chart.categories.length)))
-    errors.push("Per-series X values require a scatter or bubble chart and must match the category count.");
+  if (!xy && (chart.xValues || series.some((s) => s.xValues))) errors.push("X values require a scatter or bubble chart.");
   if (
-    chart.series.some((s) =>
-      kind === "bubble"
-        ? s.bubbleSizes?.length !== chart.categories.length
-        : s.bubbleSizes !== undefined || s.bubble3D !== undefined || s.bubbleInvertIfNegative !== undefined,
+    series.some((s) =>
+      kind === "bubble" ? !s.bubbleSizes : s.bubbleSizes || s.bubble3D !== undefined || s.bubbleInvertIfNegative !== undefined,
     )
   )
-    errors.push("Bubble sizes require a bubble chart and must match the category count.");
+    errors.push("Bubble charts require bubble sizes, and other charts do not support them.");
   if (
     kind !== "bubble" &&
     (chart.bubbleScale !== undefined || chart.bubbleSizeRepresents !== undefined || chart.showNegativeBubbles !== undefined)
@@ -213,27 +235,26 @@ export function chartDataErrors(chart: ChartData): string[] {
   if (chart.scatterLines !== undefined && kind !== "scatter") errors.push("Connecting data points requires a scatter chart.");
   if (chart.holeSize !== undefined && kind !== "doughnut") errors.push("Hole size requires a doughnut chart.");
   if (chart.radarStyle !== undefined && kind !== "radar") errors.push("Radar style requires a radar chart.");
-  const circular = kind === "pie" || kind === "doughnut";
-  if (chart.series.some((s) => s.pointColors !== undefined && (!circular || s.pointColors.length !== chart.categories.length)))
-    errors.push("Point colors require a pie or doughnut chart and must match the category count.");
+  if (!circular && series.some((s) => s.pointColors)) errors.push("Point colors require a pie or doughnut chart.");
   if (circular && (chart.categoryAxis || chart.valueAxis)) errors.push("Pie and doughnut charts do not support axes.");
   if (kind === "radar" && chart.categoryAxis) errors.push("Radar charts do not support a category axis setting.");
-  if (chart.secondaryValueAxis && !chart.series.some((s) => s.secondaryAxis))
+  if (kind === "radar" && chart.valueAxis?.title !== undefined) errors.push("Radar charts do not support axis labels.");
+  if (
+    !xy &&
+    !circular &&
+    kind !== "radar" &&
+    chart.categoryAxis &&
+    Object.keys(withoutScale(chart.categoryAxis)).length < Object.keys(chart.categoryAxis).length
+  )
+    errors.push("The category axis does not support a range, interval, or number format.");
+  if (chart.secondaryValueAxis && !series.some((s) => s.secondaryAxis))
     errors.push("Secondary axis settings require a series on the secondary axis.");
-  if (chart.secondaryValueAxis?.gridlines !== undefined) errors.push("Secondary axes do not support gridlines.");
-  errors.push(
-    ...axisErrors(chart, "The category axis", chart.categoryAxis, xy),
-    ...axisErrors(chart, "The value axis", chart.valueAxis, true),
-    ...axisErrors(chart, "The secondary value axis", chart.secondaryValueAxis, true),
-  );
-  for (const series of chart.series) {
-    const labels = chartSeriesLabels(chart, series);
+  for (const own of series) {
+    const labels = chartSeriesLabels(chart, own);
     if (!labels) continue;
-    if (!labels.value && !labels.category && !labels.percent && !labels.seriesName && !labels.legendKey && !labels.bubbleSize)
-      errors.push("Select at least one value to display in data labels.");
     if (labels.percent && !circular) errors.push("Percentage labels require a pie or doughnut chart.");
     if (labels.bubbleSize && kind !== "bubble") errors.push("Size labels require a bubble chart.");
-    if (labels.position && !chartLabelPositions(chart, chartSeriesKind(chart, series)).includes(labels.position))
+    if (labels.position && !chartLabelPositions(chart, chartSeriesKind(chart, own)).includes(labels.position))
       errors.push("This data label position is unsupported for the chart type.");
   }
   return errors;
@@ -247,7 +268,7 @@ export function chartSeriesKind(chart: ChartData, series: ChartData["series"][nu
 export function chartFromTsv(text: string, kind: ChartData["kind"], title = ""): ChartData {
   const rows = text
     .replace(/\r\n/g, "\n")
-    .trimEnd()
+    .replace(/\n+$/, "")
     .split("\n")
     .map((row) => row.split("\t"));
   if (rows.length < 2 || rows[0]!.length < 2 || rows.some((row) => row.length !== rows[0]!.length))
@@ -256,16 +277,18 @@ export function chartFromTsv(text: string, kind: ChartData["kind"], title = ""):
       "Use tab-separated rows. Put series names in the header, then a category and one number per series in each row.",
     );
   const names = rows.shift()!;
+  const cell = (raw: string): number | null => {
+    if (!raw.trim()) return null;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) throw new OperationError("invalid-chart-data", "Supply a number in each cell, or leave it empty.");
+    return value;
+  };
   // 系列ごとにXが異なる散布図は、先頭の印で通常の表と区別してX・Yの組を読む。
   if ((kind === "scatter" && names[0] === "項目(XY)") || (kind === "bubble" && names[0] === "項目(XYZ)")) {
     const columns = kind === "bubble" ? 3 : 2;
     if ((names.length - 1) % columns !== 0)
       throw new OperationError("invalid-chart-data", "Provide X and Y columns for each series and a size column for bubbles.");
-    const numberAt = (row: string[], index: number) => {
-      const raw = row[index]!;
-      if (!raw.trim() || !Number.isFinite(Number(raw))) throw new OperationError("invalid-chart-data", "Supply a number in each cell.");
-      return Number(raw);
-    };
+    const numberAt = (row: string[], index: number) => cell(row[index]!);
     const commonX = rows.map((row) => numberAt(row, 1));
     const categories = rows.map((row) => row[0]!);
     const automaticX =
@@ -288,141 +311,117 @@ export function chartFromTsv(text: string, kind: ChartData["kind"], title = ""):
   }
   const series = names.slice(1).map((name, index) => ({
     name,
-    values: rows.map((row) => {
-      const raw = row[index + 1]!;
-      const n = Number(raw);
-      if (!raw.trim() || !Number.isFinite(n)) throw new OperationError("invalid-chart-data", "Supply a number in each cell.");
-      return n;
-    }),
+    values: rows.map((row) => cell(row[index + 1]!)),
     color: chartAutoColor(index),
   }));
   const categories = rows.map((row) => row[0]!);
   const chart: ChartData = { kind, title, categories, series };
   // 散布図は1列目をX値にする（数でなければ1から順の番号）。
-  const xs = categories.map((c) => (c.trim() ? Number(c) : Number.NaN));
-  if ((kind === "scatter" || kind === "bubble") && xs.every((x) => Number.isFinite(x) && Math.abs(x) <= 1e12)) chart.xValues = xs;
+  const xValues = isXyChart(kind) && numericCategories(categories);
+  if (xValues) chart.xValues = xValues;
   if (kind === "bubble") chart.series = chart.series.map((s) => ({ ...s, bubbleSizes: chart.categories.map(() => 1) }));
   return chart;
 }
 
-/** 種類を変え、新しい種類で使えない指定（向き・重ね方・系列ごとの種類など）を外す。 */
+/** The chart as another kind. What that kind does not draw stays for a later change back. */
 export function changeChartKind(chart: ChartData, kind: ChartData["kind"]): ChartData {
-  const {
-    direction,
-    grouping,
-    xValues,
-    scatterLines,
-    bubbleScale,
-    bubbleSizeRepresents,
-    showNegativeBubbles,
-    holeSize,
-    radarStyle,
-    dataLabels,
-    categoryAxis,
-    valueAxis,
-    secondaryValueAxis,
-    ...rest
-  } = chart;
-  const next: ChartData = { ...rest, kind };
+  const next = { ...chart, kind };
+  if (!isXyChart(kind) || chart.xValues) return next;
+  const xValues = numericCategories(chart.categories);
+  return xValues ? { ...next, xValues } : next;
+}
+/** The categories as X values, when all of them are numbers. */
+function numericCategories(categories: readonly string[]): number[] | undefined {
+  const values = categories.map((name) => (name.trim() ? Number(name) : Number.NaN));
+  return values.every((x) => Number.isFinite(x) && Math.abs(x) <= 1e12) ? values : undefined;
+}
+
+/**
+ * The chart with only the values and the settings that its kind draws. A renderer, a PPTX file and the fields of a panel are
+ * about these. The document keeps the others, so that they come back with the kind that draws them.
+ */
+export function drawnChart(chart: ChartData): ChartData {
+  const { kind } = chart;
   const axis = AXIS_CHART_KINDS.has(kind);
-  const xy = kind === "scatter" || kind === "bubble";
-  const circular = kind === "pie" || kind === "doughnut";
-  next.series = chart.series.map(
-    ({ kind: seriesKind, secondaryAxis, xValues: seriesX, bubbleSizes, bubble3D, bubbleInvertIfNegative, pointColors, ...series }) => ({
-      ...series,
-      ...(circular && pointColors ? { pointColors } : {}),
-      ...(xy && seriesX ? { xValues: seriesX } : {}),
-      ...(kind === "bubble"
-        ? {
-            bubbleSizes: bubbleSizes ?? chart.categories.map(() => 1),
-            ...(bubble3D ? { bubble3D } : {}),
-            ...(bubbleInvertIfNegative !== undefined ? { bubbleInvertIfNegative } : {}),
-          }
-        : {}),
-      ...(axis && seriesKind && seriesKind !== kind ? { kind: seriesKind } : {}),
-      ...(axis && secondaryAxis ? { secondaryAxis } : {}),
+  const xy = isXyChart(kind),
+    circular = isCircularChart(kind),
+    bubble = kind === "bubble";
+  const series = (circular ? chart.series.slice(0, 1) : chart.series).map(
+    ({ kind: own, secondaryAxis, xValues, bubbleSizes, bubble3D, bubbleInvertIfNegative, pointColors, dataLabels, ...rest }) => ({
+      ...rest,
+      ...(circular && pointColors && { pointColors }),
+      ...(xy && xValues && { xValues }),
+      ...(bubble && {
+        bubbleSizes: bubbleSizes ?? chart.categories.map(() => 1),
+        ...(bubble3D && { bubble3D }),
+        ...(bubbleInvertIfNegative !== undefined && { bubbleInvertIfNegative }),
+      }),
+      ...(axis && own && own !== kind && { kind: own }),
+      ...(axis && secondaryAxis && { secondaryAxis }),
+      ...(dataLabels !== undefined && { dataLabels }),
     }),
   );
-  if (axis && grouping) next.grouping = grouping;
-  if (kind === "bar" && direction && next.series.every((s) => !s.kind)) next.direction = direction;
-  if (xy) {
-    const xs = chart.categories.map((c) => (c.trim() ? Number(c) : Number.NaN));
-    const values = xValues ?? (xs.every((x) => Number.isFinite(x) && Math.abs(x) <= 1e12) ? xs : undefined);
-    if (values) next.xValues = values;
-    if (kind === "scatter" && scatterLines) next.scatterLines = scatterLines;
-  }
-  if (kind === "bubble") {
-    if (bubbleScale !== undefined) next.bubbleScale = bubbleScale;
-    if (bubbleSizeRepresents !== undefined) next.bubbleSizeRepresents = bubbleSizeRepresents;
-    if (showNegativeBubbles !== undefined) next.showNegativeBubbles = showNegativeBubbles;
-  }
-  if (kind === "doughnut" && holeSize) next.holeSize = holeSize;
-  if (kind === "radar" && radarStyle) next.radarStyle = radarStyle;
-  for (const series of next.series) {
-    if (!series.dataLabels) continue;
-    const { position, percent, bubbleSize, ...rest } = series.dataLabels;
-    const labels: NonNullable<ChartData["dataLabels"]> = {
-      ...rest,
-      percent: circular && percent,
-      ...(kind === "bubble" && bubbleSize ? { bubbleSize } : {}),
-    };
-    if (position && chartLabelPositions(next, chartSeriesKind(next, series)).includes(position)) labels.position = position;
-    series.dataLabels =
-      labels.value || labels.category || labels.percent || labels.seriesName || labels.legendKey || labels.bubbleSize ? labels : null;
-  }
+  const { style, legend } = chart;
+  const next: ChartData = {
+    kind,
+    title: chart.title,
+    ...(style && { style }),
+    categories: chart.categories,
+    series,
+    ...(legend && { legend }),
+    ...(axis && chart.grouping && { grouping: chart.grouping }),
+    ...(kind === "bar" && chart.direction && series.every((s) => !s.kind) && { direction: chart.direction }),
+    ...(xy && chart.xValues && { xValues: chart.xValues }),
+    ...(kind === "scatter" && chart.scatterLines && { scatterLines: true }),
+    ...(bubble && chart.bubbleScale !== undefined && { bubbleScale: chart.bubbleScale }),
+    ...(bubble && chart.bubbleSizeRepresents && { bubbleSizeRepresents: chart.bubbleSizeRepresents }),
+    ...(bubble && chart.showNegativeBubbles !== undefined && { showNegativeBubbles: chart.showNegativeBubbles }),
+    ...(kind === "doughnut" && chart.holeSize && { holeSize: chart.holeSize }),
+    ...(kind === "radar" && chart.radarStyle && { radarStyle: chart.radarStyle }),
+  };
+  const setAxis = (key: "categoryAxis" | "valueAxis" | "secondaryValueAxis", own: ChartData["valueAxis"]) => {
+    if (own && Object.keys(own).length) next[key] = own;
+  };
   if (!circular) {
-    if (valueAxis) {
-      const { title, ...axisRest } = valueAxis;
-      next.valueAxis = kind === "radar" ? axisRest : valueAxis;
-      if (!Object.keys(next.valueAxis).length) delete next.valueAxis;
-    }
-    if (categoryAxis && kind !== "radar") {
-      const { min, max, majorUnit, numberFormat, ...axisRest } = categoryAxis;
-      next.categoryAxis = xy ? categoryAxis : axisRest;
-      if (!Object.keys(next.categoryAxis).length) delete next.categoryAxis;
-    }
-    if (secondaryValueAxis && next.series.some((s) => s.secondaryAxis)) next.secondaryValueAxis = secondaryValueAxis;
+    const { title: _, ...untitled } = chart.valueAxis ?? {};
+    setAxis("valueAxis", kind === "radar" ? untitled : chart.valueAxis);
+    if (kind !== "radar") setAxis("categoryAxis", chart.categoryAxis && !xy ? withoutScale(chart.categoryAxis) : chart.categoryAxis);
+    if (series.some((s) => s.secondaryAxis)) setAxis("secondaryValueAxis", chart.secondaryValueAxis);
   }
-  if (dataLabels) {
-    const { position, percent, bubbleSize, ...labelRest } = dataLabels;
-    const usable: NonNullable<ChartData["dataLabels"]> = {
-      ...labelRest,
-      percent: circular && percent,
-      ...(kind === "bubble" && bubbleSize ? { bubbleSize } : {}),
-    };
-    if (position && next.series.every((s) => chartLabelPositions(next, chartSeriesKind(next, s)).includes(position)))
-      usable.position = position;
-    if (usable.value || usable.category || usable.percent || usable.seriesName || usable.legendKey || usable.bubbleSize)
-      next.dataLabels = usable;
-  }
+  /** The labels of the series with what they can show, or undefined when that is nothing. */
+  const drawnLabels = ({ position, percent, bubbleSize, ...rest }: DataLabels, of: ChartData["series"]): DataLabels | undefined => {
+    const labels: DataLabels = { ...rest, percent: circular && percent, ...(bubble && bubbleSize && { bubbleSize }) };
+    if (position && of.every((s) => chartLabelPositions(next, chartSeriesKind(next, s)).includes(position))) labels.position = position;
+    return showsAnything(labels) ? labels : undefined;
+  };
+  for (const own of series) if (own.dataLabels) own.dataLabels = drawnLabels(own.dataLabels, [own]) ?? null;
+  const labels = chart.dataLabels && drawnLabels(chart.dataLabels, series);
+  if (labels) next.dataLabels = labels;
   return next;
 }
 export function chartToTsv(chart: ChartData): string {
-  if (chart.kind === "bubble")
-    return [
-      ["項目(XYZ)", ...chart.series.flatMap((s) => [`${s.name} X`, `${s.name} Y`, `${s.name} 大きさ`])],
-      ...chart.categories.map((name, i) => [
-        name,
-        ...chart.series.flatMap((s) => [s.xValues?.[i] ?? chart.xValues?.[i] ?? i + 1, s.values[i]!, s.bubbleSizes![i]!]),
-      ]),
-    ]
-      .map((row) => row.join("\t"))
-      .join("\n");
-  if (chart.kind === "scatter" && (chart.xValues || chart.series.some((s) => s.xValues))) {
-    return [
-      ["項目(XY)", ...chart.series.flatMap((s) => [`${s.name} X`, `${s.name} Y`])],
-      ...chart.categories.map((name, i) => [
-        name,
-        ...chart.series.flatMap((s) => [s.xValues?.[i] ?? chart.xValues?.[i] ?? i + 1, s.values[i]!]),
-      ]),
-    ]
-      .map((row) => row.join("\t"))
-      .join("\n");
-  }
-  return [
-    ["項目", ...chart.series.map((s) => s.name)],
-    ...chart.categories.map((name, i) => [name, ...chart.series.map((s) => String(s.values[i]))]),
-  ]
-    .map((row) => row.join("\t"))
-    .join("\n");
+  const { kind, categories, series } = chart;
+  const table = (corner: string, names: string[], row: (index: number) => (string | number | null)[]) =>
+    [[corner, ...names], ...categories.map((name, i) => [name, ...row(i)])].map((cells) => cells.join("\t")).join("\n");
+  const x = (own: ChartData["series"][number], i: number) => {
+    const values = own.xValues ?? chart.xValues;
+    return values ? values[i]! : i + 1;
+  };
+  if (kind === "bubble")
+    return table(
+      "項目(XYZ)",
+      series.flatMap(({ name }) => [`${name} X`, `${name} Y`, `${name} 大きさ`]),
+      (i) => series.flatMap((own) => [x(own, i), own.values[i]!, own.bubbleSizes ? own.bubbleSizes[i]! : 1]),
+    );
+  if (kind === "scatter" && (chart.xValues || series.some((own) => own.xValues)))
+    return table(
+      "項目(XY)",
+      series.flatMap(({ name }) => [`${name} X`, `${name} Y`]),
+      (i) => series.flatMap((own) => [x(own, i), own.values[i]!]),
+    );
+  return table(
+    "項目",
+    series.map(({ name }) => name),
+    (i) => series.map(({ values }) => values[i]!),
+  );
 }

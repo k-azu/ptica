@@ -8,6 +8,8 @@ import {
   chartPointColor,
   chartSeriesKind,
   chartSeriesLabels,
+  isCircularChart,
+  isXyChart,
 } from "@ptica/drawingml/chart";
 import { PropertyFields, type PropertyIconName, propertyIcon } from "@ptica/editor-ui";
 
@@ -84,23 +86,16 @@ const NUMBER_FORMAT_OPTIONS = [
 
 /** Applies an edit to the chart as it is when the edit applies, which can be newer than the one the fields show. */
 export type ApplyChart = (edit: (chart: ChartData) => ChartData) => void;
-/** A chart keeps no setting that its kind has not, such as the direction of bars beside lines. */
-const applySettled =
-  (apply: ApplyChart): ApplyChart =>
-  (edit) =>
-    apply((chart) => {
-      const next = edit(chart);
-      if (next.direction && next.series.some((series) => series.kind)) delete next.direction;
-      return changeChartKind(next, next.kind);
-    });
-
-export const isCircular = ({ kind }: ChartData) => kind === "pie" || kind === "doughnut";
-const hasXValues = ({ kind }: ChartData) => kind === "scatter" || kind === "bubble";
 /** The chart without a setting, or with the value of one that differs from what holds without it. */
 function withSetting<K extends keyof ChartData>(chart: ChartData, key: K, value: ChartData[K] | undefined): ChartData {
   const { [key]: _, ...rest } = chart;
   return (value === undefined ? rest : { ...rest, [key]: value }) as ChartData;
 }
+
+/*
+ * The fields below show a chart as drawnChart gives it, with only what its kind draws. An edit gets the chart of the document,
+ * and keeps what another kind draws.
+ */
 
 /** The kind of the chart, and what only charts of that kind have. */
 export function chartKindFields(parent: HTMLElement, chart: ChartData, apply: ApplyChart, editData: () => void): void {
@@ -177,7 +172,7 @@ export function chartKindFields(parent: HTMLElement, chart: ChartData, apply: Ap
   }
   fields.button(EDIT_DATA, editData, "table");
   fields.onChange(() =>
-    applySettled(apply)((chart) => {
+    apply((chart) => {
       const changed = (key: string) => fields.dirty.has(key);
       if (changed("kind")) return changeChartKind(chart, selectedOption(fields, "kind", CHART_KIND_OPTIONS));
       let next = { ...chart };
@@ -212,9 +207,9 @@ type LabelContent = "value" | "category" | "percent" | "bubbleSize" | "seriesNam
 
 /** What the labels of a chart of this kind can show. */
 const labelContents = (chart: ChartData): (readonly [LabelContent, string])[] => [
-  ["value", hasXValues(chart) ? "Y の値" : "値"],
-  ["category", hasXValues(chart) ? "X の値" : "項目名"],
-  ...(isCircular(chart) ? ([["percent", "割合"]] as const) : []),
+  ["value", isXyChart(chart.kind) ? "Y の値" : "値"],
+  ["category", isXyChart(chart.kind) ? "X の値" : "項目名"],
+  ...(isCircularChart(chart.kind) ? ([["percent", "割合"]] as const) : []),
   ...(chart.kind === "bubble" ? ([["bubbleSize", "大きさ"]] as const) : []),
   ["seriesName", "系列名"],
   ["legendKey", "凡例の色の印"],
@@ -317,7 +312,7 @@ const editSeriesLabels = (chart: ChartData, edit: (labels: DataLabels | undefine
 /** The title, the legend and the labels. */
 export function chartElementFields(parent: HTMLElement, chart: ChartData, apply: ApplyChart): void {
   const fields = new PropertyFields(parent);
-  const legend = isCircular(chart) ? "right" : "bottom";
+  const legend = isCircularChart(chart.kind) ? "right" : "bottom";
   fields.input("title", "グラフの題", chart.title, "text", { caption: "題" });
   fields.select("legend", "凡例", LEGEND_OPTIONS, chart.legend ?? legend);
   // The labels of the chart show nowhere when each series has its own, as in the files of some programs.
@@ -331,14 +326,14 @@ export function chartElementFields(parent: HTMLElement, chart: ChartData, apply:
         .reduce((all, list) => all.filter((position) => list.includes(position))),
     ),
     apply: (edit) =>
-      applySettled(apply)((chart) => {
+      apply((chart) => {
         if (!edit) return chart;
         return ownLabels(chart) ? editSeriesLabels(chart, edit) : withSetting(chart, "dataLabels", edit(chart.dataLabels));
       }),
   });
-  if (!isCircular(chart)) fields.check("grid", "目盛り線", chart.valueAxis?.gridlines ?? true);
+  if (!isCircularChart(chart.kind)) fields.check("grid", "目盛り線", chart.valueAxis?.gridlines ?? true);
   fields.onChange(() =>
-    applySettled(apply)((chart) => {
+    apply((chart) => {
       let next = { ...chart };
       if (fields.dirty.has("title")) next.title = fields.value("title");
       if (fields.dirty.has("legend")) {
@@ -357,7 +352,7 @@ export const seriesColors = (chart: ChartData, theme: Theme): string[] => chart.
 export const pointColors = (chart: ChartData, theme: Theme): string[] =>
   chart.categories.map((_, i) => `#${resolveColor(chartPointColor(chart.series[0]!, i), theme)}`);
 
-/** The color of each slice of a pie or doughnut chart, whose one series has no other settings than the chart. */
+/** The color of each slice of a pie or doughnut chart, which draws its first series alone. */
 export function chartPointFields(parent: HTMLElement, chart: ChartData, theme: Theme, apply: ApplyChart): void {
   const fields = new PropertyFields(parent);
   for (const [i, category] of chart.categories.entries()) {
@@ -365,15 +360,19 @@ export function chartPointFields(parent: HTMLElement, chart: ChartData, theme: T
     fields.color(`point${i}`, `${name}の色`, chartPointColor(chart.series[0]!, i), theme, { caption: name });
   }
   fields.onChange((event) =>
-    applySettled(apply)((chart) => ({
+    apply((chart) => ({
       ...chart,
-      series: chart.series.map((series) => ({
-        ...series,
-        pointColors: chart.categories.map((_, i) => {
-          const own = chartPointColor(series, i);
-          return (fields.fields.has(`point${i}`) && fields.changedColor(`point${i}`, event, own)) || own;
-        }),
-      })),
+      series: chart.series.map((series, index) =>
+        index
+          ? series
+          : {
+              ...series,
+              pointColors: chart.categories.map((_, i) => {
+                const own = chartPointColor(series, i);
+                return (fields.fields.has(`point${i}`) && fields.changedColor(`point${i}`, event, own)) || own;
+              }),
+            },
+      ),
     })),
   );
 }
@@ -384,7 +383,7 @@ export function chartSeriesFields(parent: HTMLElement, chart: ChartData, theme: 
     const name = series.name || `系列${i + 1}`;
     const fields = new PropertyFields(parent);
     const change = (edit: (series: ChartData["series"][number], chart: ChartData) => ChartData["series"][number]) =>
-      applySettled(apply)((chart) => {
+      apply((chart) => {
         const own = chart.series[i];
         return own ? { ...chart, series: chart.series.map((series, index) => (index === i ? edit(own, chart) : series)) } : chart;
       });
@@ -467,11 +466,17 @@ interface ChartAxisView {
 }
 /** The axes that the chart has, the horizontal one first. A pie has none. */
 function chartAxes(chart: ChartData): ChartAxisView[] {
-  if (isCircular(chart)) return [];
+  if (isCircularChart(chart.kind)) return [];
   const [across, up] = ["横の軸", "縦の軸"];
   if (chart.kind === "radar") return [{ key: "valueAxis", name: up, title: false, scale: true, gridlines: true }];
   const lying = chart.direction === "horizontal";
-  const categories = { key: "categoryAxis", name: lying ? up : across, title: true, scale: hasXValues(chart), gridlines: false } as const;
+  const categories = {
+    key: "categoryAxis",
+    name: lying ? up : across,
+    title: true,
+    scale: isXyChart(chart.kind),
+    gridlines: false,
+  } as const;
   const values = { key: "valueAxis", name: lying ? across : up, title: true, scale: true, gridlines: true } as const;
   return [
     ...(lying ? [values, categories] : [categories, values]),
@@ -521,7 +526,7 @@ export function chartAxisFields(
     });
   }
   fields.onChange(() =>
-    applySettled(apply)((chart) => {
+    apply((chart) => {
       const next: AxisDraft = { ...chart[key] };
       const changed = (field: string) => fields.dirty.has(field);
       if (changed("title")) next.title = fields.value("title");

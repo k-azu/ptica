@@ -54,7 +54,7 @@ it("グラフだけを登録したSDKで描画し、再取り込み後に編集�
   expect(native).toMatchObject({ type: "custom", data: { series: [{ name: "件数", values: [2] }] } });
   const editor = sdk.createEditor(imported.deck);
   const data = chartFromTsv("項目\t件数\n甲\t5", "bar", "集計");
-  expect(editor.transact({ operations: [{ type: "setCustomData", elementId: native.id, dataVersion: 2, data }] }).ok).toBe(true);
+  expect(editor.transact({ operations: [{ type: "setCustomData", elementId: native.id, dataVersion: 3, data }] }).ok).toBe(true);
   const saved = await sdk.exportPptx(editor.deck);
   expect(saved.diagnostics).toMatchObject([{ severity: "warning", code: "chart-layout-not-exported" }]);
   const again = sdk.importPptx(saved.data);

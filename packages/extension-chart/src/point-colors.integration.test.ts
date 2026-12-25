@@ -1,7 +1,15 @@
 // @vitest-environment happy-dom
-// The colors of the slices of a pie or doughnut chart, and charts of version 1, which had no such colors.
+// The colors of the slices of a pie or doughnut chart, and charts of the older versions of the data.
 
-import { type ChartData, changeChartKind, chartAutoColor, chartDataErrors, chartFromTsv } from "@ptica/drawingml/chart";
+import {
+  type ChartData,
+  changeChartKind,
+  chartAutoColor,
+  chartDataErrors,
+  chartFromTsv,
+  chartKindErrors,
+  drawnChart,
+} from "@ptica/drawingml/chart";
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
 import { createEmptyDeck, createFrame, createSlide, Editor } from "@ptica/extension-office/model";
 import { officeEditorExtension } from "@ptica/extension-office/ui";
@@ -30,7 +38,7 @@ const pie = (pointColors?: ChartData["series"][number]["pointColors"], rest: Par
 });
 const colors = [rgb("112233"), theme("accent6"), rgb("445566")];
 
-function deckWith(data: ChartData, dataVersion = 2) {
+function deckWith(data: ChartData, dataVersion = 3) {
   const deck = createEmptyDeck();
   const chart = createChart("c", createFrame(0, 0, 4000000, 3000000), data);
   deck.slides.push(createSlide("s", [{ ...chart, dataVersion }]));
@@ -43,17 +51,20 @@ const fills = (root: ParentNode) =>
 const drawn = (deck: ReturnType<typeof deckWith>) =>
   fills(sdk.renderSlide(sdk.storeDocument(deck, { validate: false }), "s", { document }).element);
 
-it("takes one color for each category, in a pie or doughnut chart only", () => {
-  expect(chartDataErrors(pie(colors))).toEqual([]);
-  expect(chartDataErrors({ ...pie(colors), kind: "doughnut" })).toEqual([]);
-  const error = ["Point colors require a pie or doughnut chart and must match the category count."];
-  expect(chartDataErrors(pie(colors.slice(1)))).toEqual(error);
-  expect(chartDataErrors({ ...pie(colors), kind: "bar" })).toEqual(error);
+it("takes one color for each category, and a new chart only of a kind with slices", () => {
+  for (const kind of ["pie", "doughnut"] as const) {
+    const chart = { ...pie(colors), kind };
+    expect([chartDataErrors(chart), chartKindErrors(chart)]).toEqual([[], []]);
+  }
+  expect(chartDataErrors(pie(colors.slice(1)))).toEqual(["Point colors must match the category count."]);
+  expect(chartKindErrors({ ...pie(colors), kind: "bar" })).toEqual(["Point colors require a pie or doughnut chart."]);
 });
 
-it("keeps the colors for another circular kind, and drops them for a kind without slices", () => {
-  expect(changeChartKind(pie(colors), "doughnut").series[0]!.pointColors).toEqual(colors);
-  expect(changeChartKind(pie(colors), "bar").series[0]).not.toHaveProperty("pointColors");
+it("keeps the colors in a kind without slices, which does not draw them", () => {
+  const bar = changeChartKind(pie(colors), "bar");
+  expect(chartDataErrors(bar)).toEqual([]);
+  expect(drawnChart(bar).series[0]).not.toHaveProperty("pointColors");
+  expect(changeChartKind(bar, "doughnut").series[0]!.pointColors).toEqual(colors);
 });
 
 it("keeps the colors by position when the data changes, and gives a new category its automatic color", () => {
@@ -81,7 +92,7 @@ it.each(["pie", "doughnut"] as const)("writes the colors of a %s chart as data p
   ]);
   const { deck, diagnostics } = sdk.importPptx(file);
   expect(diagnostics).toEqual([]);
-  expect(chartOf(deck)).toMatchObject({ dataVersion: 2, data });
+  expect(chartOf(deck)).toMatchObject({ dataVersion: 3, data });
 });
 
 /** Imports the chart after an edit of its XML, as another program would have written it. */
@@ -146,9 +157,16 @@ it("lists the items of a pie in place of its series, and changes the color of on
   expect(chartOf(ui.canvas.editor.deck).data.series[0]).not.toHaveProperty("pointColors");
 });
 
-it.each(["pie", "doughnut", "bar"] as const)("opens a %s chart of version 1 with the same look and the same PPTX", async (kind) => {
-  const old = deckWith({ ...pie(), kind }, 1);
-  const current = deckWith({ ...pie(), kind });
+it.each([
+  ["pie", 1],
+  ["doughnut", 1],
+  ["bar", 1],
+  ["pie", 2],
+  ["bar", 2],
+] as const)("opens a %s chart of version %i with the same look and the same PPTX", async (kind, version) => {
+  const data = { ...pie(version === 2 && kind === "pie" ? colors : undefined), kind };
+  const old = deckWith(data, version);
+  const current = deckWith(data);
   const opened = new Editor(old, sdk.editorOptions()).deck;
   expect(opened).toEqual(new Editor(current, sdk.editorOptions()).deck);
   expect(chartOf(opened)).toEqual(chartOf(current));
@@ -157,7 +175,7 @@ it.each(["pie", "doughnut", "bar"] as const)("opens a %s chart of version 1 with
   expect(before).toEqual(after);
 });
 
-it("converts a chart of version 1 in a slide that is pasted or taken from a file", async () => {
+it.each([1, 2])("converts a chart of version %i in a slide that is pasted or taken from a file", async (version) => {
   const source = await editorWith(deckWith(pie()));
   const target = await editorWith(Object.assign(createEmptyDeck(), { slides: [createSlide("t")] }));
   const send = (root: ParentNode, type: "copy" | "paste", clipboardData: DataTransfer) => {
@@ -170,7 +188,7 @@ it("converts a chart of version 1 in a slide that is pasted or taken from a file
   const [prefix, content] = send(source.root, "copy", new DataTransfer()).getData(SLIDE_CLIPBOARD).split(":") as [string, string];
   const files = unzipSync(Uint8Array.from(atob(content), (c) => c.charCodeAt(0)));
   const json = strFromU8(files["document.json"]!);
-  const older = json.replace('"dataVersion":2', '"dataVersion":1');
+  const older = json.replace('"dataVersion":3', `"dataVersion":${version}`);
   expect(older).not.toBe(json);
   const file = zipSync({ ...files, "document.json": strToU8(older) });
   const copied = new DataTransfer();
@@ -178,5 +196,5 @@ it("converts a chart of version 1 in a slide that is pasted or taken from a file
   send(target.root, "paste", copied);
   expect(target.ui.canvas.insertSlides(sdk.loadDocument(file), ["s"])).toBe(true);
   const { slides } = target.ui.canvas.editor.deck;
-  expect(slides.flatMap((slide) => slide.elements)).toMatchObject(Array(2).fill({ dataVersion: 2, data: pie() }));
+  expect(slides.flatMap((slide) => slide.elements)).toMatchObject(Array(2).fill({ dataVersion: 3, data: pie() }));
 });

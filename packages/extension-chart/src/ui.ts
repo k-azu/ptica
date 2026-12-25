@@ -1,5 +1,5 @@
 import { type Deck, locateElement, type Operation, themedDeck } from "@ptica/core/app-api";
-import { changeChartKind, chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
+import { changeChartKind, chartFromTsv, chartToTsv, drawnChart, isCircularChart } from "@ptica/drawingml/chart";
 import type { EditorExtension, EditorUiContext, EditorUiExtension } from "@ptica/editor-ui";
 import { chartRenderExtension } from "./chart.ts";
 import {
@@ -17,7 +17,6 @@ import {
   chartWithData,
   EDIT_DATA,
   hasAxes,
-  isCircular,
   pointColors,
   seriesColors,
 } from "./chart-fields.ts";
@@ -84,7 +83,7 @@ const chartUi: EditorUiExtension = {
   customElement: { version: CHART_DATA_VERSION },
   sections(element, ui) {
     const el = element as ChartElement;
-    const { data: chart } = el;
+    const chart = drawnChart(el.data);
     const apply: ApplyChart = (edit) => ui.edit(editChart(el.id, edit), "グラフの更新");
     const { theme } = themedDeck(ui.canvas.editor.drawingDeck(), ui.canvas.state.slideId);
     return [
@@ -102,7 +101,7 @@ const chartUi: EditorUiExtension = {
         open: true,
         render: (host) => chartElementFields(host, chart, apply),
       },
-      isCircular(chart)
+      isCircularChart(chart.kind)
         ? {
             id: "chart-points",
             title: "項目",
