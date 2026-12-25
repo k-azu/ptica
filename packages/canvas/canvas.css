@@ -383,7 +383,6 @@ body.vscode-reduce-motion .pg-theme {
 }
 .pg-canvas {
   position: relative;
-  box-shadow: 0 0 0 1px var(--pg-border-control);
   user-select: none;
   touch-action: none;
 }

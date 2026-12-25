@@ -1963,9 +1963,14 @@ export class SlideCanvas {
     this._cellHighlight.setUnit(unit);
     for (const handles of this._overlay.querySelectorAll<HTMLElement>(".cx-handles")) fitHandles(handles, this._zoom);
     const deck = this.shownDeck();
-    // 拡大時に等倍の合成レイヤーを引き伸ばさず、文字・図形を表示倍率の解像度で描く。
+    // At a larger zoom, text and shapes are drawn at that size instead of stretching a layer of the actual size.
     this._stage.element.style.willChange = this._zoom > 1 ? "auto" : "transform";
-    Object.assign(this._canvas.style, { width: `${this._width}px`, transform: `scale(${this._zoom})`, transformOrigin: "0 0" });
+    Object.assign(this._canvas.style, {
+      width: `${this._width}px`,
+      transform: `scale(${this._zoom})`,
+      transformOrigin: "0 0",
+      boxShadow: `0 0 0 ${unit} var(--pg-border-control)`,
+    });
     this._updateCanvasSpace(deck);
     this._updateGrid();
     this._updateRulers();
