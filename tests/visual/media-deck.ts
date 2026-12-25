@@ -35,6 +35,7 @@ deck.slides.push(createSlide("images", pictures));
 const editor = new Editor(deck);
 editor.transact({ operations: fitImage(editor.deck, "image0", "contain") });
 editor.transact({ operations: fitImage(editor.deck, "image1", "cover") });
+editor.transact({ operations: [{ type: "setElementProps", elementId: "image1", props: { alpha: 40000 } }] });
 editor.transact({
   operations: [
     {

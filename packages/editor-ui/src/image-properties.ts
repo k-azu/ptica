@@ -4,6 +4,7 @@ import { fitImage, type ImageElement, locateElement, type PresetGeometry } from 
 import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
 import { shapePicture } from "./shape-catalog.ts";
+import { OPAQUE } from "./units.ts";
 
 const IMAGE_SHAPES = [
   ["rect", "四角形"],
@@ -42,7 +43,13 @@ export function imageFields(parent: HTMLElement, canvas: SlideCanvas, image: Ima
     picture: (geometry, doc) => shapePicture(doc, geometry as PresetGeometry),
     columns: 4,
   });
+  fields.bar("imageAlpha", "不透明度(%)", image.alpha ?? OPAQUE, { unit: "percent", min: 0, max: 100, caption: "不透明度" });
   fields.onChange(() => {
+    if (fields.dirty.has("imageAlpha")) {
+      const alpha = fields.stored("imageAlpha");
+      edit(() => [{ type: "setElementProps", elementId: id, props: { alpha: alpha === OPAQUE ? null : alpha } }], "画像の不透明度");
+      return;
+    }
     const geometry = fields.value("imageGeometry") as PresetGeometry;
     edit(
       () => [{ type: "setElementProps", elementId: id, props: { geometry: geometry === "rect" ? null : geometry, adjustments: null } }],

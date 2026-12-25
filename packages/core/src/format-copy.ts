@@ -14,6 +14,8 @@ export interface CopiedFormat {
   line?: Line;
   /** null は影なしの書式として写す。 */
   shadow?: OuterShadow | null;
+  /** The opacity of a picture. Null copies an opaque picture. Only a picture takes it. */
+  alpha?: number | null;
   text?: { style: TextStylePatch; paragraph: ParagraphFormat };
 }
 
@@ -40,7 +42,7 @@ export function copyFormat(deck: Deck, target: TextTarget): CopiedFormat {
     const { fill, line, shadow } = element;
     return { fill, line, shadow: shadow ?? null, ...(element.text ? { text: textFormat(deck, target) } : {}) };
   }
-  if (element.type === "image") return { line: element.line, shadow: element.shadow ?? null };
+  if (element.type === "image") return { line: element.line, shadow: element.shadow ?? null, alpha: element.alpha ?? null };
   if (element.type === "table") {
     const cell = element.cells.find((c) => c.id === target.cellId) ?? element.cells[0]!;
     return { fill: cell.fill, text: textFormat(deck, { ...target, cellId: cell.id }) };
@@ -63,7 +65,11 @@ function elementOperations(deck: Deck, element: SlideElement, format: CopiedForm
         {
           type: "setElementProps",
           elementId: element.id,
-          props: { ...(format.line ? { line: format.line } : {}), ...(format.shadow !== undefined ? { shadow: format.shadow } : {}) },
+          props: {
+            ...(format.line ? { line: format.line } : {}),
+            ...(format.shadow !== undefined ? { shadow: format.shadow } : {}),
+            ...(format.alpha !== undefined ? { alpha: format.alpha } : {}),
+          },
         },
       ];
     case "shape": {

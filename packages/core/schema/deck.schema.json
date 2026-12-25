@@ -2076,6 +2076,12 @@
           },
           "additionalProperties": false
         },
+        "alpha": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "Thousandths of a percent (100000 = 100%)"
+        },
         "geometryExtension": {
           "type": "object",
           "required": [

@@ -229,6 +229,7 @@ function ownValues(element: SlideElement): object {
     textSlots: _slots,
     ...own
   } = element as SlideElement & { children?: unknown; text?: unknown; textSlots?: unknown };
+  if (element.type === "image") return { alpha: OPAQUE, ...own };
   if (element.type !== "table") return own;
   return { ...own, cells: element.cells.map(({ text: _cellText, ...cell }) => cell) };
 }
@@ -335,6 +336,7 @@ const ELEMENT_NAMES: Record<string, ValueName<never>> = {
     name: "塗り",
     write: (fill: Fill) => (fill.kind === "none" ? "なし" : fill.kind === "solid" ? colorName(fill.color) : undefined),
   },
+  alpha: { name: "不透明度", write: (alpha: number) => `${alpha / 1000}%` },
 };
 
 /**
