@@ -28,13 +28,19 @@ export async function checkSharedKeys(root: vscode.Uri, browser: Browser): Promi
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   await openDocument(uri);
   const frame = await editorFrame(browser, "shared");
-  const doc = new ScenarioDocument(await testApi(), uri);
+  const api = await testApi();
+  const doc = new ScenarioDocument(api, uri);
   const page = frame.page();
   const sideBar = page.locator(".part.sidebar");
   const goToLine = page.locator(".quick-input-widget input");
   const keys = frame.getByRole("dialog", { name: "キーの一覧", exact: true });
   const press = (key: string) => page.keyboard.press(key);
   const sideBarShows = (shows: boolean, message: string) => untilEqual(() => sideBar.isVisible(), shows, message);
+  /** VS Code hears a moment after the page who has the keyboard. It runs commands in their order, so this one comes after. */
+  const vscodeKnows = async (focused: boolean) => {
+    await untilEqual(() => api.focused(), focused, "The extension hears who has the keyboard");
+    await vscode.commands.executeCommand("setContext", "ptica.scenario", focused);
+  };
   const bold = () => {
     const [inline] = getTextBody(doc.deck, "box").paragraphs[0]!.inlines;
     return inline!.type === "text" && inline!.style.bold;
@@ -100,11 +106,13 @@ export async function checkSharedKeys(root: vscode.Uri, browser: Browser): Promi
   await vscode.commands.executeCommand("workbench.view.explorer");
   await vscode.commands.executeCommand("workbench.files.action.focusFilesExplorer");
   await untilEqual(() => keyboardOn(frame), "nothing in this editor", "The explorer has the keyboard");
+  await vscodeKnows(false);
   await press("ControlOrMeta+/");
   await sleep(500);
   assert.equal(await keys.isVisible(), false, "Ctrl+/ in the explorer does not open the keys of the document");
   await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
   await untilEqual(() => keyboardOn(frame), SLIDE, "The slide has the keyboard again");
+  await vscodeKnows(true);
   await press("ControlOrMeta+/");
   await keys.waitFor();
   await press("Escape");

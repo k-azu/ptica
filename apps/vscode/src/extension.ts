@@ -74,6 +74,8 @@ export interface PticaTestApi {
   held(uri: vscode.Uri): WeakRef<object> | undefined;
   /** What failed, as the extension told the person, with the reasons. */
   failures(): string[];
+  /** Whether a slide editor has the keyboard, as the extension told VS Code last. */
+  focused(): boolean;
   /** Send a request from the slide editor of an open document, as its view does. The request is checked as one from the view. */
   viewRequest(uri: vscode.Uri, method: string, args?: unknown): Promise<unknown>;
 }
@@ -402,6 +404,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       const model = documents.get(uri.toString());
       return model && new WeakRef(model);
     },
+    focused: () => focusedView !== undefined,
     async viewRequest(uri, method, args) {
       const file = files.get(uri.toString());
       if (!file) throw new Error(`The document is not open: ${uri.toString()}`);
