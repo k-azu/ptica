@@ -1,21 +1,27 @@
 // The line of shapes and images, and the ends of lines.
 import {
   applyLineEdit,
+  type ConnectorKind,
+  connectorKind,
   type Deck,
   EMU_PER_POINT,
+  isLineGeometry,
   type Line,
   type LineEnd,
   type LinePatch,
   type Operation,
   patchLine,
+  resetConnectorRoute,
   type ShapeElement,
   type SlideElement,
   sameJson,
   selectionFormat,
+  setConnectorKind,
 } from "@ptica/core/engine";
 import { attachPaint, colorEdit, type PaintSource } from "./color-field.ts";
-import { dashPreview, endPreview, routingPreview, widthPreview } from "./line-preview.ts";
+import { connectorPreview, dashPreview, endPreview, widthPreview } from "./line-preview.ts";
 import { type ListItem, listBox } from "./list.ts";
+import { type ApplyEdit, elementEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
 import { measure } from "./units.ts";
 
@@ -61,13 +67,8 @@ export const LINE_ENDS = [
   ["diamond", "ひし形"],
   ["oval", "丸"],
 ] as const;
-export const ROUTINGS = [
-  ["straight", "直線"],
-  ["elbow", "折れ線"],
-  ["auto", "自動折れ線"],
-] as const;
+const CONNECTOR_KINDS = { straight: "直線", elbow: "折れ線", curved: "曲線" } as const satisfies Record<ConnectorKind, string>;
 export const dashPicture = (dash: string, doc: Document): Node => dashPreview(doc, dash as SolidLine["dash"]);
-export const routingPicture = (routing: string, doc: Document): Node => routingPreview(doc, routing);
 
 /** The widths that lists offer, in points. */
 export const WIDTH_ITEMS: readonly ListItem[] = [0.25, 0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6].map((width) => ({
@@ -184,12 +185,41 @@ export function lineEndFields(parent: HTMLElement, line: SolidLine, apply: (edit
 }
 export const lineEndSummary = (line: SolidLine): string => [line.headEnd, line.tailEnd].map((end) => endName(end.type)).join(" – ");
 
-/** The way that a connector takes. */
-export function routingField(
-  fields: PropertyFields,
-  line: ShapeElement,
-  apply: (routing: NonNullable<ShapeElement["routing"]>) => void,
-): void {
-  fields.select("routing", "経路", ROUTINGS, line.routing ?? "straight", { picture: routingPicture });
-  fields.onChange(() => apply(fields.value("routing") as NonNullable<ShapeElement["routing"]>));
+/** Whether an element is a line that can take another way between its ends. */
+export const isConnector = (element: SlideElement | undefined): element is ShapeElement =>
+  element?.type === "shape" && isLineGeometry(element.geometry) && !element.text;
+export const routeName = (line: ShapeElement): string => CONNECTOR_KINDS[connectorKind(line)];
+/** The ways that a line can take, with their pictures, and the way back from the bends that a person moved. */
+export function routeChoices(host: HTMLElement, deck: Deck, line: ShapeElement, apply: ApplyEdit): void {
+  const kind = connectorKind(line);
+  listBox(host, {
+    label: "経路",
+    items: Object.entries(CONNECTOR_KINDS).map(([value, label]) => ({
+      value,
+      label,
+      picture: (doc) => connectorPreview(doc, value as ConnectorKind),
+    })),
+    value: kind,
+    choose: (value) =>
+      apply(
+        elementEdit(line.id, "shape", (own, deck) => setConnectorKind(deck, own, value as ConnectorKind)),
+        "線の変更",
+      ),
+  });
+  const label = "自動の通り道に戻す";
+  const reset = new PropertyFields(host).link(label, () =>
+    apply(
+      elementEdit(line.id, "shape", (own, deck) => resetConnectorRoute(own, deck)),
+      label,
+    ),
+  );
+  const reason =
+    kind === "straight" ? "直線には曲がりがありません" : resetConnectorRoute(line, deck).length ? undefined : "すでに自動の通り道です";
+  reset.disabled = reason !== undefined;
+  if (reason) reset.title = `${label}（${reason}）`;
+}
+export function routeField(fields: PropertyFields, deck: Deck, line: ShapeElement, apply: ApplyEdit): void {
+  fields.popover("route", "経路", routeName(line), (host) => routeChoices(host, deck, line, apply), {
+    picture: connectorPreview(fields.parent.ownerDocument, connectorKind(line)),
+  });
 }

@@ -2974,6 +2974,12 @@ body {
   background: none;
   outline-color: transparent;
 }
+/* A command below the choices, in line with their names */
+.ptica-editor .pg-list + .pg-fields > .pg-link {
+  justify-content: flex-start;
+  min-height: var(--pg-size-control);
+  padding: 0 var(--pg-space-8) 0 calc(14px + 2 * var(--pg-space-8));
+}
 .pg-choice-grid {
   display: grid;
   grid-template-columns: repeat(var(--pg-columns), minmax(0, 1fr));

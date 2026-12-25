@@ -21,7 +21,17 @@ import type { FontSources } from "./font-picker.ts";
 import type { GradientStopState } from "./gradient-fields.ts";
 import { type PropertyIconName, propertyIcon } from "./icon-controls.ts";
 import { imageFields } from "./image-properties.ts";
-import { lineEdit, lineEndFields, lineEndSummary, lineFields, lineFormat, lineSummary, linesOf, routingField } from "./line-properties.ts";
+import {
+  isConnector,
+  lineEdit,
+  lineEndFields,
+  lineEndSummary,
+  lineFields,
+  lineFormat,
+  lineSummary,
+  linesOf,
+  routeField,
+} from "./line-properties.ts";
 import { slidePageNumberFields } from "./page-numbering.ts";
 import type { PanelSection } from "./panel-section.ts";
 import type { ApplyEdit } from "./property-edit.ts";
@@ -213,11 +223,7 @@ const BUILDERS = {
       summary: lineSummary(format),
       render: (host) => {
         lineFields(new PropertyFields(host), format, deck, (change) => edit(lineEdit(ids, change), "線の変更"));
-        // An imported connector of another geometry keeps its own path.
-        if (element?.type === "shape" && element.geometry === "line")
-          routingField(new PropertyFields(host), element, (routing) =>
-            edit(() => [{ type: "setElementProps", elementId: element.id, props: { routing } }], "線の変更"),
-          );
+        if (isConnector(element)) routeField(new PropertyFields(host), deck, element, edit);
       },
     };
   },

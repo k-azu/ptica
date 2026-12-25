@@ -1,5 +1,5 @@
 // Pictures of lines for the fields and the lists, from the shapes that the slide draws.
-import type { Line, LineEnd } from "@ptica/core/engine";
+import { type ConnectorKind, type Line, type LineEnd, type PresetGeometry, presetOutline } from "@ptica/core/engine";
 import { dashLengths, lineEndShape } from "@ptica/renderer/adapter";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -67,9 +67,19 @@ export function endPreview(doc: Document, end: LineEnd, side: "headEnd" | "tailE
   return svg;
 }
 
-/** A picture of the way that a connector takes. */
-export function routingPreview(doc: Document, routing: string): SVGSVGElement {
+const CONNECTORS: Record<ConnectorKind, PresetGeometry> = {
+  straight: "straightConnector1",
+  elbow: "bentConnector3",
+  curved: "curvedConnector3",
+};
+/** A picture of a line of a kind. */
+export function connectorPreview(doc: Document, kind: ConnectorKind): SVGSVGElement {
   const { svg, path } = linePicture(doc, "xMid");
-  stroke(path(routing === "straight" ? "M23 21 41 3" : "M22 4H32V20H42"), STROKE);
+  const [width, height] = [22, 16];
+  for (const { d } of presetOutline(CONNECTORS[kind], width, height).paths) {
+    const line = path(d);
+    line.setAttribute("transform", `translate(${(WIDTH - width) / 2} ${(HEIGHT - height) / 2})`);
+    stroke(line, STROKE);
+  }
   return svg;
 }

@@ -75,6 +75,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
+  "connector-kind-check": { file: "tests/browser/drawing/connector-kind-check.ts", place: "A", servers: ["playground"] },
   "context-check": {
     file: "tests/browser/editor/context-check.ts",
     place: "A",
