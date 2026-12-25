@@ -96,6 +96,8 @@ export class CanvasFind {
     if (!this._h.editable()) return;
     if (this._h.model.design) {
       const goBack = () => {
+        // The person can take the offer later, when a host has locked the canvas and the search would not open.
+        if (!this._h.editable()) return;
         this._h.closeDesign();
         this.open(replace);
       };

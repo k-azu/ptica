@@ -181,3 +181,15 @@ it("compares a changed prompt on a slide that shows it, and calls the slides unc
   ]);
   expect([...root.querySelectorAll(".pg-thumb")].map((thumb) => thumb.hasAttribute("data-unchanged"))).toEqual([true, false, true]);
 });
+
+it("leaves the layout alone when the offer to search the slides is taken during a comparison", async () => {
+  editLayout();
+  await app.write([notes("s2")]);
+  tab("AI").click();
+  app.ui.canvas.find.open();
+  await confirm(root.querySelector(".pg-change-card")!);
+  press("編集に戻って検索", root.querySelector(".pg-notice")!);
+  expect([shown(), app.ui.canvas.find.panel.hidden]).toEqual([{ comparing: true, slide: layout, list: [".pg-slides"] }, true]);
+  back();
+  expect(shown()).toEqual({ comparing: false, slide: layout, list: [".pg-designs"] });
+});
