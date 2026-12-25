@@ -62,7 +62,7 @@ it("releases the previews of a source when another source replaces it and when t
   ui = new StandardEditor(root, { deck, sdk, files });
   const button = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === text)!;
   const choose = async () => {
-    button("Pticaファイルを選ぶ").click();
+    button("文書を選ぶ").click();
     await vi.waitFor(() => expect(root.querySelector('[aria-label="取り込む: Counted"]')).not.toBeNull());
   };
 

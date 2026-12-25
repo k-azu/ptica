@@ -1761,7 +1761,7 @@ export class SlideCanvas {
       for (const op of operations)
         if (op.type === "setParagraphProps" && op.props.bullet?.kind === "none")
           op.props.level = getTextBody(this.editor.deck, op.elementId, op.cellId, op.textSlot).paragraphs[op.index]!.level;
-    if (operations.length && !this._commit(operations, "文字書式")) return;
+    if (operations.length && !this._commit(operations, "文字の書式")) return;
     if (caret && Object.keys(style).length) this._editing!.format(style);
   }
 
@@ -1773,7 +1773,7 @@ export class SlideCanvas {
       return;
     }
     const operations = this._textTargets().flatMap((target) => mapTextColor(this.editor.deck, target, map));
-    if (operations.length) this._commit(operations, "文字書式");
+    if (operations.length) this._commit(operations, "文字の書式");
   }
 
   /**

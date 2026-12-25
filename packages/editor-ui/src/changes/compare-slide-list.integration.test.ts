@@ -118,7 +118,7 @@ it("shows a change of the theme on the slide that is pressed, for it reaches eve
   thumbs()[3]!.click();
   expect(shown()).toEqual({ view: "one", slide: "s4", edited: "s1" });
   expect(root.querySelector(".pg-way-back h3")!.textContent).toBe("スライド4");
-  expect(root.querySelector(".pg-compare-one .pg-compare-row")!.textContent).toBe("テーマ配色や書体の変更");
+  expect(root.querySelector(".pg-compare-one .pg-compare-row")!.textContent).toBe("配色変更");
 });
 
 it("marks the slide that was pressed where the change shows several on one card", async () => {

@@ -111,7 +111,7 @@ it("aligns the text while the field of its size holds a wrong value", () => {
   size.value = "0";
   size.dispatchEvent(new doc.defaultView!.Event("change", { bubbles: true }));
   expect(apply).not.toHaveBeenCalled();
-  doc.querySelector<HTMLButtonElement>('[aria-label="横揃え"] [role="radio"][aria-label="中央揃え"]')!.click();
+  doc.querySelector<HTMLButtonElement>('[aria-label="揃え"] [role="radio"][aria-label="中央揃え"]')!.click();
   expect(apply).toHaveBeenLastCalledWith({}, { align: "center" }, undefined);
   expect(doc.querySelector('[role="radio"][aria-label="中央揃え"]')!.getAttribute("aria-checked")).toBe("true");
 });

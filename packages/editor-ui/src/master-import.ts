@@ -139,7 +139,7 @@ export function openMasterImport(root: HTMLElement, options: MasterImportOptions
     });
     file.value = "";
   });
-  const browse = button("Pticaファイルを選ぶ", "", () => {
+  const browse = button("文書を選ぶ", "", () => {
     if (!options.load) {
       file.click();
       return;

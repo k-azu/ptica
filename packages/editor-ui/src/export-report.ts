@@ -1,5 +1,6 @@
 // What a PPTX could not reproduce, as a list whose items lead to their slides.
 import type { Deck, Diagnostic, SlideElement } from "@ptica/core/app-api";
+import { elementTitle, type NameOf } from "./element-names.ts";
 import { iconButton } from "./icon-controls.ts";
 
 /** A PPTX that was made: the document as it was then, and what the file does not reproduce, by its position in it. */
@@ -64,26 +65,26 @@ function elementsAt(elements: readonly SlideElement[], path: Diagnostic["path"])
   return found;
 }
 
-function lossOf(deck: Deck, diagnostic: Diagnostic): ExportLoss {
+function lossOf(deck: Deck, diagnostic: Diagnostic, nameOf: NameOf): ExportLoss {
   const [part, index, inside, ...rest] = diagnostic.path;
   const text = textOf(diagnostic);
   const surface = part === "slides" || part === "masters" || part === "masterLayouts" ? deck[part]?.[index as number] : undefined;
   if (!surface) return { place: "文書", text };
   const elements = inside === "elements" ? elementsAt(surface.elements, rest) : [];
   const where = part === "slides" ? `スライド ${Number(index) + 1}` : part === "masters" ? "マスター" : "レイアウト";
-  const name = elements.at(-1)?.name;
+  const element = elements.at(-1);
   return {
-    place: name ? `${where}　${name}` : where,
+    place: element ? `${where}　${elementTitle(nameOf(element), element)}` : where,
     text,
     ...(part === "slides" && { slideId: surface.id, ...(elements[0] && { elementId: elements[0].id }) }),
   };
 }
 
 /** What the file does not reproduce. Several positions in one element that say the same make one item. */
-export function exportLosses({ deck, diagnostics }: PptxExport): ExportLoss[] {
+export function exportLosses({ deck, diagnostics }: PptxExport, nameOf: NameOf): ExportLoss[] {
   const losses = new Map<string, ExportLoss>();
   for (const diagnostic of diagnostics) {
-    const loss = lossOf(deck, diagnostic);
+    const loss = lossOf(deck, diagnostic, nameOf);
     const key = JSON.stringify([loss.slideId ?? loss.place, loss.elementId, loss.place, loss.text]);
     if (!losses.has(key)) losses.set(key, loss);
   }

@@ -63,7 +63,7 @@ export class NotesPanel {
     title.className = "pg-notes-title";
     const field = doc.createElement("textarea");
     field.setAttribute("aria-label", "発表者ノート本文");
-    field.placeholder = "発表者ノートを入力";
+    field.placeholder = "ノートを入力";
     // A browser shows the selection of a text field only while it has the focus, which stays in the search box.
     const found = doc.createElement("div");
     found.className = "pg-notes-found";

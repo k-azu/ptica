@@ -161,7 +161,7 @@ export interface EditorUiExtension {
    * edited. error is what the renderer of the element reported for its data as it is.
    */
   emptyReason?(element: SlideElement, error: unknown): string | undefined;
-  /** The name of an element in the path at the top of the panel, such as SmartArt, or undefined. A custom element uses label. */
+  /** What to call an element, such as SmartArt, or undefined. A custom element uses label. */
   elementLabel?(element: SlideElement): string | undefined;
   /** Drawing tools below the shapes of the shape menu. */
   shapeMenu?: readonly EditorUiMenuItem[];

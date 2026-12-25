@@ -20,6 +20,7 @@ import { controlPlaces, fieldKeys, redrawControls } from "./control-places.ts";
 import { type DesignCommands, isLayout } from "./design-commands.ts";
 import { designFields } from "./design-fields.ts";
 import type { EditorShell } from "./editor-shell.ts";
+import { elementTitle } from "./element-names.ts";
 import { elementKind, elementSections, type SectionsContext, type SplitFields } from "./element-sections.ts";
 import type { EditorUiBubbleControl, EditorUiContext, EditorUiExtension } from "./extensions.ts";
 import type { ShowFailure } from "./failure.ts";
@@ -323,7 +324,8 @@ export class FormatPanel {
       });
   }
 
-  private _nameOf(element: SlideElement): string {
+  /** The kind of an element, in the words of the panel. */
+  nameOf(element: SlideElement): string {
     if (element.placeholder && this.canvas.state.design) return "入力枠";
     for (const extension of this._host.uiExtensions) {
       const label = this._safeExtension(() => extension.elementLabel?.(element), undefined);
@@ -355,7 +357,7 @@ export class FormatPanel {
       for (let id = found?.parentId; id; ) {
         const parent = locateElement(deck, id);
         if (!parent) break;
-        groups.unshift({ scope: "element", label: this._nameOf(parent.element), elementId: id });
+        groups.unshift({ scope: "element", label: this.nameOf(parent.element), elementId: id });
         id = parent.parentId;
       }
       // Elements that are selected together have the same parent.
@@ -363,7 +365,7 @@ export class FormatPanel {
       if (selection.length > 1) items.push({ scope: "element", label: `${selection.length}個` });
       else if (found) {
         const table = found.element.type === "table" && cells ? found.element : undefined;
-        items.push({ scope: "element", label: this._nameOf(found.element), ...(table && { elementId: table.id }) });
+        items.push({ scope: "element", label: this.nameOf(found.element), ...(table && { elementId: table.id }) });
         const range = table && this.canvas.tables.range(table);
         if (range) {
           const { rowSpan, columnSpan } = range;
@@ -546,11 +548,11 @@ export class FormatPanel {
     return found.map((issue) => {
       const { fixes, elementId } = issue;
       const text = issueText(issue);
-      const name = elementIds?.length === 1 ? undefined : locateElement(this.canvas.editor.deck, elementId)?.element.name;
+      const element = elementIds?.length === 1 ? undefined : locateElement(this.canvas.editor.deck, elementId)?.element;
       return {
         key: issue.key,
         severity: issue.severity,
-        message: name ? `${name}：${text}` : text,
+        message: element ? `${elementTitle(this.nameOf(element), element)}：${text}` : text,
         elementId,
         actions: [
           ...fixes.map((fix) => ({
@@ -748,7 +750,7 @@ export class FormatPanel {
       split: this.#split,
       setSplit,
       fonts: () => this.#fonts(),
-      nameOf: (element) => this._nameOf(element),
+      nameOf: (element) => this.nameOf(element),
       openDocument: () => this.showScope("document"),
       redraw: () => this.renderPanels(true),
       toggleLink: (control) => this._host.toggleLink(control),

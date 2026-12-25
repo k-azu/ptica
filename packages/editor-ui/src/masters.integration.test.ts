@@ -102,7 +102,7 @@ describe("the masters of another file", () => {
     return source;
   };
   const dialog = () => root.querySelector<HTMLDialogElement>("dialog.pg-master-import")!;
-  const browse = () => button(dialog(), "Pticaファイルを選ぶ").click();
+  const browse = () => button(dialog(), "文書を選ぶ").click();
   const openImport = () => {
     edit();
     button(root, "マスターを追加").click();

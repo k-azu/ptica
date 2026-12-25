@@ -804,6 +804,7 @@ export class StandardEditor {
       file: this._file,
       transfers: options.files,
       fonts: () => this._fonts,
+      nameOf: (element) => this._format.nameOf(element),
       notify: (notice) => this.notify(notice),
       failed: this._failed,
       showDocument: () => this._compare?.close(),
@@ -864,7 +865,7 @@ export class StandardEditor {
     this._restoreViewGuides();
     guideButton("ルーラー", "rulers");
     guideButton("グリッド線", "grid");
-    guideButton("グリッドに吸着", "snapToGrid");
+    guideButton("グリッドに吸い付く", "snapToGrid");
     const spacingLabel = this._doc.createElement("label");
     spacingLabel.className = "pg-menu-field";
     spacingLabel.textContent = "グリッドの間隔";
@@ -1204,6 +1205,7 @@ export class StandardEditor {
       wayBack: this._wayBack,
       drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
       renderOptions: () => this.canvas.view.renderOptions(),
+      nameOf: (element) => this._format.nameOf(element),
       changed: () => this._comparisonChanged(),
       leave: () => this.canvas.focus(),
       moved: () => this._slideShown(),
