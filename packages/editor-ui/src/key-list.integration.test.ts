@@ -2,6 +2,7 @@
 // The key list shows every key that the editor takes, and no key that does nothing.
 import { canvasKeys, findKeys, type KeyPress, textKeys } from "@ptica/canvas";
 import {
+  createDeck,
   createEmptyDeck,
   createFrame,
   createImage,
@@ -20,7 +21,16 @@ import { type EditedByAi, editedByAi } from "../../../tests/fixtures/edited-by-a
 import { compareSlideKeys } from "./changes/compare-slide.ts";
 import { compareKeys } from "./changes/compare-view.ts";
 import { createEditorSdk } from "./editor-sdk.ts";
-import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, type KeyListGroup, type KeyListRow, PRESENTATION_KEYS } from "./key-list.ts";
+import {
+  COMPARISON_KEYS,
+  DESIGN_LIST_KEYS,
+  EDITING_KEYS,
+  editorKeys,
+  type KeyListGroup,
+  type KeyListRow,
+  PRESENTATION_KEYS,
+  SLIDE_LIST_KEYS,
+} from "./key-list.ts";
 import { presentationKeys } from "./presentation.ts";
 import { slideListKeys } from "./slide-menu.ts";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
@@ -158,7 +168,7 @@ const PLACES: Record<string, () => Element> = {
 /** The browser runs these, as clipboard events or as its own paste. */
 const BROWSER = new Set([...canvasKeys.presses("copy", "cut", "paste"), ...textKeys.presses("pastePlain")]);
 
-const ROWS = [...EDITING_KEYS, PRESENTATION_KEYS].flatMap(({ title, rows }) =>
+const ROWS = [...EDITING_KEYS, SLIDE_LIST_KEYS, PRESENTATION_KEYS].flatMap(({ title, rows }) =>
   rows.map(({ action, keys, when }) => ({ title, action, place: when ?? title, keys: keys.filter((key) => !BROWSER.has(key)) })),
 );
 it.each(ROWS.filter(({ keys }) => keys.length))("takes every key that the list shows: $title, $action", ({ place, keys }) => {
@@ -168,6 +178,33 @@ it.each(ROWS.filter(({ keys }) => keys.length))("takes every key that the list s
     ui!.dispose();
     document.body.replaceChildren();
   }
+});
+
+// Each key acts on a layout that was just opened, which draws the list and the panel again: about 0.8 s alone and three
+// times that beside other test files.
+it("shows the keys of the list of masters and layouts while it takes the place of the slide list, and takes them", {
+  timeout: 20_000,
+}, () => {
+  const { masters, masterLayouts } = createDeck();
+  const deck = { ...sample(), masters: masters!, masterLayouts: masterLayouts! };
+  open({ deck });
+  const edit = () => ui!.canvas.openDesign(masterLayouts![1]!.id);
+  edit();
+  ui!.toggleKeyList();
+  const titles = lines().map(({ title }) => title);
+  expect(titles).toContain(DESIGN_LIST_KEYS.title);
+  expect(titles).not.toContain(SLIDE_LIST_KEYS.title);
+  ui!.toggleKeyList();
+  for (const { keys, when } of DESIGN_LIST_KEYS.rows)
+    for (const key of keys) {
+      // Closes the menu or the field that the key before opened, and takes back its change.
+      ui!.canvas.closeDesign();
+      ui!.canvas.undo();
+      edit();
+      const target = when ? surface() : root.querySelector('.pg-designs [aria-current="true"]')!;
+      expect([key.key, press(target, key)]).toEqual([key.key, true]);
+    }
+  expect(ui!.canvas.state.design).toBeNull();
 });
 
 it("takes the keys that an extension adds for its tool", () => {
@@ -182,7 +219,9 @@ it("takes the keys that an extension adds for its tool", () => {
 });
 
 it("shows every key of the tables that the handlers match", () => {
-  const shown = new Set([...EDITING_KEYS, PRESENTATION_KEYS, ...COMPARISON_KEYS].flatMap(({ rows }) => rows.flatMap(({ keys }) => keys)));
+  const shown = new Set(
+    [...EDITING_KEYS, SLIDE_LIST_KEYS, PRESENTATION_KEYS, ...COMPARISON_KEYS].flatMap(({ rows }) => rows.flatMap(({ keys }) => keys)),
+  );
   for (const table of [
     canvasKeys,
     textKeys,

@@ -14,6 +14,7 @@ import {
   type Deck,
   type Editor,
   type Frame,
+  findSurface,
   getTextBody,
   type ImageAsset,
   locateElement,
@@ -40,6 +41,7 @@ import {
 } from "@ptica/core/app-api";
 import {
   deleteElements,
+  designSurfaces,
   frameCapabilities,
   freezeSnapshot,
   mapTextColor,
@@ -53,6 +55,7 @@ import {
   textFormat,
   visualBounds,
   wholeTableRange,
+  withBodyLevels,
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
 import { fitHandles, HANDLE_UNIT, parseHandle, tableSelectionRange } from "@ptica/interaction";
@@ -216,6 +219,7 @@ function readState(view: StateView): CanvasState {
   return freezeSnapshot({
     slideId: model.slideId,
     slideIndex: model.slideIndex,
+    design: model.design && { backTo: model.design.back.slideId },
     slides: { ids: selectedSlideIds(model, view.deck), anchor: model.slides.anchor ?? null },
     selection: [...model.elements.ids],
     cells: model.cells ? { ...model.cells } : null,
@@ -388,7 +392,7 @@ export class SlideCanvas {
   private get _model(): CanvasModel {
     return this._store.model;
   }
-  /** The slide that shows, as a document has it. */
+  /** The slide, the layout or the master that shows, as a document has it. */
   private _shownSurface(deck: Deck): Surface | undefined {
     return shownSurface(this._model, deck);
   }
@@ -459,7 +463,6 @@ export class SlideCanvas {
     validateCanvasPlugins(options.plugins ?? []);
     this._root = root;
     root.dataset.slideEditor = "true";
-    if (options.designMode) root.dataset.designMode = "true";
     this._options = options;
     this._doc = root.ownerDocument;
     this._editor = options.editor;
@@ -587,7 +590,8 @@ export class SlideCanvas {
       select: (ids) => this.select([...ids]),
       selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
       selectSlide: (index) => this.selectSlide(index),
-      show: (slideId) => this._show(slideId),
+      show: (id) => this._show(id),
+      showBeside: (direction) => this.showBeside(direction),
       selectSlides: (ids, anchor) => this.selectSlides(ids, anchor),
       stepOut: () => {
         if (this._cropping) {
@@ -666,16 +670,12 @@ export class SlideCanvas {
       this._surface,
       () => {
         const { kind } = this._model.mode;
-        return !options.designMode && !this._busy && !this._interacting && kind !== "crop" && kind !== "custom" && kind !== "text";
+        return !this._busy && !this._interacting && kind !== "crop" && kind !== "custom" && kind !== "text";
       },
       (direction) =>
         this._batch(() => {
-          const before = this._slideIndex;
-          const next = before + direction;
-          if (next < 0 || next >= this.shownDeck().slides.length) return false;
           const left = this._surface.scrollLeft;
-          this.selectSlide(next);
-          if (this._slideIndex === before) return false;
+          if (!this.showBeside(direction)) return false;
           this._surface.scrollTop = direction > 0 ? 0 : this._surface.scrollHeight;
           this._surface.scrollLeft = left;
           return true;
@@ -1059,7 +1059,7 @@ export class SlideCanvas {
     try {
       const operations = run();
       if (!operations.length) return;
-      const currentSlide = this._model.slideId;
+      const shown = this._model.slideId;
       const key = this._cropping ? this._cropping.keyFor(this.editor.deck, operations, mergeKey) : mergeKey;
       const result = this.editor.transact({ operations, label, origin: "user", ...(key ? { mergeKey: key } : {}) });
       if (!result.ok) {
@@ -1068,9 +1068,11 @@ export class SlideCanvas {
       }
       if (result.changes.scope === "order") return;
       const inserted = operations.find((op) => op.type === "insertSlide");
-      const slideId = inserted?.type === "insertSlide" ? inserted.slide.id : currentSlide;
-      const index = this.editor.deck.slides.findIndex((s) => s.id === slideId);
-      this.selectSlide(index >= 0 ? index : Math.min(this._slideIndex, this.editor.deck.slides.length - 1));
+      if (inserted || !this._model.design) {
+        const slideId = inserted?.type === "insertSlide" ? inserted.slide.id : shown;
+        const index = this.editor.deck.slides.findIndex((s) => s.id === slideId);
+        this.selectSlide(index >= 0 ? index : Math.min(this._slideIndex, this.editor.deck.slides.length - 1));
+      }
       if (keepSlides) {
         const added = operations.flatMap((op) => (op.type === "insertSlide" ? [op.slide.id] : []));
         const selected = added.length ? added : keepSlides.filter((id) => this.editor.deck.slides.some((slide) => slide.id === id));
@@ -1154,7 +1156,7 @@ export class SlideCanvas {
             if (!current()) return;
             this._canvas.focus({ preventScroll: true });
             if (!current()) return;
-            if (mode.slideId !== null && !this.editor.deck.slides.some((slide) => slide.id === mode.slideId)) {
+            if (mode.slideId !== null && !findSurface(this.editor.deck, mode.slideId)) {
               this.showFailure(
                 "図形を追加できませんでした",
                 new Refusal("slide-deleted", "The slide where the drawing began was deleted."),
@@ -1180,8 +1182,42 @@ export class SlideCanvas {
     this.editStructure(() => this.editor.storeDrawingOperations(insertOperations(this.editor.deck, slideId, element)), { label });
   }
 
-  private _show(slideId: string): void {
-    this.selectSlide(this.editor.deck.slides.findIndex(({ id }) => id === slideId));
+  private _show(id: string): void {
+    const index = this.editor.deck.slides.findIndex((slide) => slide.id === id);
+    if (index >= 0) this.selectSlide(index);
+    else if (this._hasDesign(id)) this.openDesign(id);
+  }
+
+  /**
+   * Shows the next slide or the one before, or, while a layout or a master is shown, the next one of those. Returns
+   * whether there is one to show.
+   */
+  showBeside(direction: 1 | -1): boolean {
+    const { slideId, design } = this._model;
+    const deck = this.shownDeck();
+    const list = design ? designSurfaces(deck) : deck.slides;
+    const next = list[list.findIndex(({ id }) => id === slideId) + direction];
+    if (next) this._show(next.id);
+    return this._model.slideId !== slideId;
+  }
+
+  /**
+   * Shows a layout or a master in place of the slide, so that a person edits what is on it with the tools of a slide.
+   * {@link CanvasState.design} is set until closeDesign goes back to the slide from before, or until a slide is shown.
+   * When the layout is deleted, its master shows. Throws when the document has no layout or master with this ID.
+   */
+  openDesign(id: string): void {
+    if (!this._hasDesign(id)) throw new OperationError("not-found", `Layout or master not found: ${id}`);
+    if (this._movable()) this._update((model, deck) => canvasState.openDesign(model, deck, id));
+  }
+
+  private _hasDesign(id: string): boolean {
+    return designSurfaces(this.editor.deck).some((surface) => surface.id === id);
+  }
+
+  /** Goes back from a layout or a master to the slide that showed before, or to the one that has its place now. */
+  closeDesign(): void {
+    if (this._movable()) this._update((model) => canvasState.closeDesign(model));
   }
 
   /**
@@ -1266,7 +1302,7 @@ export class SlideCanvas {
   private _takesText(id: string, cellId?: string, textSlot?: string): boolean {
     const element = locateElement(this.editor.deck, id)?.element;
     if (element?.type === "shape" && (element.pageNumber || element.dateField)) return false;
-    if (element?.placeholder?.kind === "picture" && !this._options.designMode) return false;
+    if (element?.placeholder?.kind === "picture" && !this._model.design) return false;
     try {
       getTextBody(this.editor.deck, id, cellId, textSlot);
       return true;
@@ -1400,16 +1436,25 @@ export class SlideCanvas {
     if (this._editable()) this._update((model, deck) => enterMode(model, deck, { kind: "vertices", elementId: id }));
   }
 
-  /** 原本の編集で対象にする段落のレベル。 */
   private _designLevel(id: string): number {
     return this._designLevels.get(id) ?? 0;
   }
 
   private _setDesignLevel(id: string, level: number): void {
-    if (this._designLevels.get(id) === level) return;
-    this._designLevels.set(id, level);
-    this._round.state = true;
-    this._store.invalidate();
+    if (this._designLevel(id) === level) return;
+    this._batch(() => {
+      const element = locateElement(this.editor.deck, id)?.element;
+      if (element?.type === "shape" && element.text && !element.text.paragraphs.some((p) => p.level === level)) {
+        const { text } = withBodyLevels(element, level);
+        if (text && text !== element.text) {
+          if (!this._editable()) return;
+          if (!this._commit([{ type: "setElementProps", elementId: id, props: { text } }], "段の書式の追加")) return;
+        }
+      }
+      this._designLevels.set(id, level);
+      this._round.state = true;
+      this._store.invalidate();
+    });
   }
 
   /** 要素の位置を示すDOM。周辺UIの部品を要素の近くへ置くときに使う。 */
@@ -1642,10 +1687,16 @@ export class SlideCanvas {
     return this._selection.flatMap((id): TextTarget[] => {
       const el = locateElement(this.editor.deck, id)?.element;
       if (el?.type === "shape" && el.text) {
-        if (this._options.designMode && el.placeholder && el.text.paragraphs.length > 1) {
-          const index = Math.min(this._designLevels.get(id) ?? 0, el.text.paragraphs.length - 1);
-          const from = el.text.paragraphs.slice(0, index).reduce((n, p) => n + textLengthOf({ ...el.text!, paragraphs: [p] }) + 1, 0);
-          return [{ elementId: id, from, to: from + textLengthOf({ ...el.text, paragraphs: [el.text.paragraphs[index]!] }) }];
+        if (this._model.design && el.placeholder && el.text.paragraphs.length > 1) {
+          const { text } = el;
+          const level = this._designLevel(id);
+          const chosen = text.paragraphs.some((p) => p.level === level) ? level : text.paragraphs[0]!.level;
+          let end = -1;
+          return text.paragraphs.flatMap((paragraph) => {
+            const from = end + 1;
+            end = from + textLengthOf({ ...text, paragraphs: [paragraph] });
+            return paragraph.level === chosen ? [{ elementId: id, from, to: end }] : [];
+          });
         }
         return [{ elementId: id }];
       }
@@ -1687,8 +1738,8 @@ export class SlideCanvas {
       );
       if (invalid.length) throw new OperationError("invalid-style", invalid.map((error) => error.message).join(" / "));
     }
-    // マスターのlevelは本文の箇条書き階層ではなく、書式を適用する階層の識別にも使う。
-    if (this._options.designMode && paragraph.bullet?.kind === "none" && paragraph.level === undefined)
+    // The level of a paragraph of a layout or a master also says which level its format is for, so it stays.
+    if (this._model.design && paragraph.bullet?.kind === "none" && paragraph.level === undefined)
       for (const op of operations)
         if (op.type === "setParagraphProps" && op.props.bullet?.kind === "none")
           op.props.level = getTextBody(this.editor.deck, op.elementId, op.cellId, op.textSlot).paragraphs[op.index]!.level;
@@ -1709,16 +1760,15 @@ export class SlideCanvas {
 
   /**
    * Copies the selected slides of a validated document, in their original order, after the current slide, and returns
-   * true. They keep their look, with their masters, and slides of another size are scaled to fit. Returns false when the
-   * canvas cannot edit (see canExecute) or the document refuses the slides; a message says why the document refused them.
-   * Throws in design mode, and when slideIds or the images of source are wrong.
+   * true, also from a layout or a master, whose view ends then. They keep their look, with their masters, and slides of
+   * another size are scaled to fit. Returns false when the canvas cannot edit (see canExecute) or the document refuses
+   * the slides; a message says why the document refused them. Throws when slideIds or the images of source are wrong.
    */
   insertSlides(source: CanvasDocumentData, slideIds: string[]): boolean {
-    if (this._options.designMode) throw new OperationError("invalid-mode", "Slides cannot be inserted in design mode.");
     const { deck, drawing, extensions } = this.editor;
     const stored = { deck: extensions.prepare(drawing?.store(source.deck) ?? source.deck), images: source.images };
     const plan = planSlideImport(deck, this._images, stored, slideIds, {
-      index: Math.min(this._slideIndex + 1, deck.slides.length),
+      index: Math.min(canvasState.currentSlide(this._model).slideIndex + 1, deck.slides.length),
       prefix: `import-${crypto.randomUUID()}-`,
       look: "source",
       fit: "contain",

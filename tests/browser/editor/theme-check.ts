@@ -15,8 +15,9 @@ import { expect } from "playwright/test";
 import { PNG } from "pngjs";
 import {
   clickEditorButton,
+  editMaster,
   expandPropertyDetails,
-  openMasterEditor,
+  leaveMasters,
   panelField,
   panelToggle,
   setColorCode,
@@ -199,9 +200,9 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
     await clickEditorButton(page, "レイアウトから追加");
     await look();
     await page.keyboard.press("Escape");
-    await openMasterEditor(page);
+    await editMaster(page);
     await look();
-    await page.locator("dialog[open]").getByRole("button", { name: "変更を破棄して終了", exact: true }).click();
+    await leaveMasters(page);
   },
   "the page of a document without slides": async (page, look) => {
     await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());

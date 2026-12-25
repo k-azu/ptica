@@ -12,7 +12,7 @@ import {
 import { renderElementsPng, renderSlidePng } from "@ptica/renderer/adapter";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
-import { selectedSlideIds, shownSurface } from "./canvas-state.ts";
+import { currentSlide, selectedSlideIds, shownSurface } from "./canvas-state.ts";
 import {
   type ClipboardContent,
   type ClipboardRepresentation,
@@ -154,7 +154,7 @@ export class CanvasClipboard {
     return this._own?.text !== text || this._own.document !== this._h.documentKey;
   }
   copySlides(cut = false, event?: ClipboardEvent): void {
-    if (this._h.options.designMode || !this._h.editable()) return;
+    if (!this._h.editable()) return;
     const ids = selectedSlideIds(this._h.model, this._h.editor.deck);
     if (!ids.length) return;
     try {
@@ -179,7 +179,7 @@ export class CanvasClipboard {
     }
   }
   pasteSlides(text: string): void {
-    if (this._h.options.designMode || !this._h.editable()) return;
+    if (!this._h.editable()) return;
     const { editor, model } = this._h;
     const { deck } = editor;
     const last = deck.slides.findLastIndex((s) => model.slides.selected.has(s.id));
@@ -189,7 +189,7 @@ export class CanvasClipboard {
       try {
         const source = decodeSlides(text, this.documentCodec);
         const ids = source.deck.slides.map(({ id }) => id);
-        const index = Math.min((last >= 0 ? last : model.slideIndex) + 1, deck.slides.length);
+        const index = Math.min((last >= 0 ? last : currentSlide(model).slideIndex) + 1, deck.slides.length);
         const plan = (look: SlideLook, fit: SlideFit) =>
           planSlideImport(deck, this._h.images, source, ids, { index, prefix, look, fit, sameDocument });
         const first = plan("source", "contain");
@@ -260,7 +260,7 @@ export class CanvasClipboard {
    * event. Tells the person when it carries something else. Returns false when the document cannot change now.
    */
   pasteSlidesFrom(event: ClipboardEvent): boolean {
-    if (this._h.options.designMode || !this._h.editable()) return false;
+    if (!this._h.editable()) return false;
     const text = readInternalClipboard(event.clipboardData, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX);
     event.preventDefault();
     event.stopPropagation();

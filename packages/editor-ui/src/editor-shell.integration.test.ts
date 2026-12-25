@@ -33,12 +33,12 @@ class Observer {
 const shells: EditorShell[] = [];
 let kept: Map<string, string>;
 let shell: EditorShell, root: HTMLElement, toggle: HTMLButtonElement, marker: HTMLButtonElement;
-function mount(width: number, { designOnly = false } = {}) {
+function mount(width: number) {
   const root = document.createElement("div");
   root.className = "ptica-editor";
   document.body.append(root);
   const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
-  const shell = new EditorShell(root, { designOnly, choices: new ViewChoices(storage) });
+  const shell = new EditorShell(root, { choices: new ViewChoices(storage) });
   shells.push(shell);
   root.append(shell.header, shell.slidePanel, shell.slideMarkers, shell.workspace, shell.inspector);
   Observer.resize(root, width);
@@ -331,14 +331,20 @@ it("does not take a panel that a narrow editor closed, or that lay over the slid
   expect(next.root.dataset.inspectorCollapsed).toBe("false");
 });
 
-it("neither follows nor changes the choices of the person in the editor of a master", () => {
-  mount(1280).panel.click();
-  const { root, panel } = mount(1280, { designOnly: true });
-  expect(root.dataset.slidesCollapsed).toBe("true");
-  expect(root.dataset.inspectorCollapsed).toBe("false");
-  panel.click();
-  panel.click();
-  expect(mount(1280).root.dataset.inspectorCollapsed).toBe("true");
+it("shows the settings alone while a layout is edited, and the tab from before after it", () => {
+  const { shell, root } = mount(1280);
+  const tab = (name: string) => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find(({ textContent }) => textContent === name)!;
+  tab("ノート").click();
+  shell.showDesign(true);
+  expect(["デザイン", "ノート", "AI"].map((name) => tab(name).hidden)).toEqual([false, true, true]);
+  expect(tab("デザイン").getAttribute("aria-selected")).toBe("true");
+  expect(shell.slideMarkers.getAttribute("aria-label")).toBe("マスターとレイアウトの移動");
+  expect([shell.slideActions.hidden, shell.designActions.hidden]).toEqual([true, false]);
+  shell.showDesign(false);
+  expect(["デザイン", "ノート", "AI"].map((name) => tab(name).hidden)).toEqual([false, false, false]);
+  expect(tab("ノート").getAttribute("aria-selected")).toBe("true");
+  expect(shell.slideMarkers.getAttribute("aria-label")).toBe("スライドの移動");
+  expect([shell.slideActions.hidden, shell.designActions.hidden]).toEqual([false, true]);
 });
 
 it("says on the button of the closed panel that an agent's change waits", () => {

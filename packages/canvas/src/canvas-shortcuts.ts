@@ -24,7 +24,7 @@ export type ShortcutHost = Pick<
   | "undo"
   | "redo"
   | "deleteSelection"
-  | "selectSlide"
+  | "showBeside"
   | "nudge"
   | "insertion"
   | "chooseImage"
@@ -95,7 +95,7 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
     ArrowUp: [0, -step],
     ArrowDown: [0, step],
   };
-  const { slideIndex, mode } = canvas.model;
+  const { mode } = canvas.model;
   const tool = shortcut && TOOLS[shortcut];
   if (tool || shortcut === "insertImage") {
     if (selection.length || (mode.kind !== "select" && mode.kind !== "place")) return false;
@@ -120,8 +120,8 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
   else if (shortcut === "redo") canvas.redo();
   else if (shortcut === "delete") canvas.deleteSelection();
   else if (shortcut === "escape") return canvas.stepOut();
-  else if (shortcut === "nextSlide") canvas.selectSlide(slideIndex + 1);
-  else if (shortcut === "previousSlide") canvas.selectSlide(slideIndex - 1);
+  else if (shortcut === "nextSlide") canvas.showBeside(1);
+  else if (shortcut === "previousSlide") canvas.showBeside(-1);
   else if (shortcut === "nudge" && canvas.model.cells) {
     const [dx, dy] = arrows[e.key]!;
     const { tableId, anchor, focus } = canvas.model.cells;

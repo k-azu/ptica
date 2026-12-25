@@ -100,7 +100,7 @@ export class CanvasInsertion {
 
   placeThing(thing: NewThing): void {
     this.#h.batch(() => {
-      if (!this.#h.editor.deck.slides.length) {
+      if (this.#h.model.slideId === null) {
         this.addThing(thing);
         return;
       }

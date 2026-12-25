@@ -161,7 +161,7 @@ root.addEventListener("keydown", (event) => {
   ) {
     event.preventDefault();
     event.stopPropagation();
-    canvas.selectSlide(state.slideIndex + (turn === "previous" ? -1 : 1));
+    canvas.showBeside(turn === "previous" ? -1 : 1);
     return;
   }
   if (

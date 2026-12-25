@@ -271,40 +271,6 @@ export function addPlaceholder(deck: Deck, surfaceId: string, id: string, kind: 
   ];
 }
 
-/** 既存文書のマスター編集を開始するときに使う。配置・個別書式は保持し、保存は利用側が確定する。 */
-export function prepareMasterStyles(deck: Deck): Operation[] {
-  const ids = documentIds(deck);
-  const levels = (element: SlideElement) => (element.type === "shape" ? withBodyLevels(element) : element);
-  const make = (master: SlideMaster, kind: "title" | "body") => {
-    const base = `${master.id.slice(0, 70)}.${kind}`;
-    return masterPlaceholder(
-      uniqueId(ids, (n) => (n ? `${base}.${n}` : base)),
-      kind,
-    );
-  };
-  const masters = (deck.masters ?? []).map((master) => {
-    const elements = [...master.elements];
-    for (const kind of ["title", "body"] as const)
-      if (!elements.some((el) => el.placeholder?.kind === kind)) elements.push(make(master, kind));
-    return { ...master, elements: elements.map(levels) };
-  });
-  const masterLayouts = (deck.masterLayouts ?? []).map((layout) => {
-    const master = masters.find((m) => m.id === layout.masterId);
-    return {
-      ...layout,
-      elements: layout.elements.map((el) => {
-        if (!el.placeholder || el.placeholder.sourceId) return el;
-        const source = master?.elements.find((s) => s.placeholder?.kind === el.placeholder!.kind);
-        if (!source || !["title", "body"].includes(el.placeholder.kind)) return el;
-        return { ...levels(el), placeholder: { ...el.placeholder, sourceId: source.id } };
-      }),
-    };
-  });
-  return sameJson(masters, deck.masters ?? []) && sameJson(masterLayouts, deck.masterLayouts ?? [])
-    ? []
-    : [{ type: "setDeckProps", props: { masters, masterLayouts } }];
-}
-
 /** 標準構成も通常の原本として保存し、その後の編集・適用に専用経路を持たせない。 */
 export function addStandardMaster(deck: Deck, id: string, name = "標準マスター"): Operation[] {
   const ids = documentIds(deck);

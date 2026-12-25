@@ -25,7 +25,8 @@ interface Host {
   readonly sdk: RenderSdk;
   readonly canvas: SlideCanvas;
   readonly commands: SlideCommands;
-  openMasters(): void;
+  /** Edits a layout in the place of the slide. */
+  editDesign(id: string): void;
 }
 
 export class LayoutPopover {
@@ -126,21 +127,22 @@ export class LayoutPopover {
         return [heading, grid];
       });
       const none = doc.createElement("p");
-      none.textContent = "この文書にはレイアウトがありません。";
+      none.textContent = "この文書にはレイアウトがありません。右のパネルの「文書」で、マスターを足せます。";
       const edit = doc.createElement("button");
       edit.type = "button";
       edit.className = "pg-popover-row";
       edit.append(propertyIcon(doc, "edit"), doc.createTextNode("レイアウトを編集"));
+      const edited = current ?? deck.masterLayouts?.[0]?.id;
       edit.onclick = () => {
-        popover.close(true);
-        this.#host.openMasters();
+        popover.close();
+        if (edited !== undefined) this.#host.editDesign(edited);
       };
-      popover.element.replaceChildren(title, ...(groups.length ? groups : [none]), edit);
+      popover.element.replaceChildren(title, ...(groups.length ? [...groups, edit] : [none]));
       popover.position();
       const cells = [...popover.element.querySelectorAll<HTMLElement>("[data-layout-id]")];
-      const next = cells.find(({ dataset }) => dataset.layoutId === focused) ?? cells.find(({ tabIndex }) => tabIndex === 0) ?? edit;
-      next.focus({ preventScroll: true });
-      next.scrollIntoView?.({ block: "nearest" });
+      const next = cells.find(({ dataset }) => dataset.layoutId === focused) ?? cells.find(({ tabIndex }) => tabIndex === 0);
+      next?.focus({ preventScroll: true });
+      next?.scrollIntoView?.({ block: "nearest" });
     };
     this.#open = { popover, slides: commands.selected, draw };
     draw();

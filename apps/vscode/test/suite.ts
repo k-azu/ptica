@@ -371,14 +371,13 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   console.log(`VSCode実機: ${viaHost ? "ホストコマンド" : "キー入力"}経由の要素・文字のコピー・切り取り・貼り付けとUndoが合格`);
 }
 
-/** Opens the editor of the masters, from the settings of the document in the right panel. */
-async function openMasterEditor(frame: Frame): Promise<void> {
+/** Goes to the settings of the document in the right panel, which lead to the masters. */
+async function showDocumentSettings(frame: Frame): Promise<void> {
   // A message of VS Code lies over the lower part of the panel until it is closed.
   await clearVscodeMessages();
   if ((await frame.locator(".pg-panel-toggle").getAttribute("aria-expanded")) === "false") await frame.locator(".pg-panel-toggle").click();
   await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
   await frame.locator('.pg-scope-bar [data-scope="document"]').click();
-  await frame.getByRole("button", { name: "マスターを編集", exact: true }).click();
 }
 
 async function checkRename(root: vscode.Uri, browser: import("playwright").Browser): Promise<void> {
@@ -693,17 +692,18 @@ export async function run(): Promise<void> {
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(sourceUri, ".."));
     await vscode.workspace.fs.writeFile(sourceUri, sourceBytes);
     await vscode.workspace.getConfiguration("files").update("simpleDialog.enable", true, vscode.ConfigurationTarget.Workspace);
-    await openMasterEditor(frame);
-    await frame.locator(".pg-master-manage > summary").click();
-    await frame.getByRole("button", { name: "別のファイルから取り込む", exact: true }).click();
+    await showDocumentSettings(frame);
+    await frame.getByRole("button", { name: "マスターを編集", exact: true }).click();
+    await frame.getByRole("button", { name: "マスターを追加", exact: true }).click();
+    await frame.getByRole("menuitem", { name: "別のファイルから取り込む…", exact: true }).click();
     await frame.getByRole("button", { name: "Pticaファイルを選ぶ", exact: true }).click();
     await enterFileDialogPath(frame.page(), sourceUri.fsPath);
     await frame.getByRole("checkbox", { name: "取り込む: 別ファイルの原本", exact: true }).check();
-    await frame.getByRole("button", { name: "選択したマスターを取り込む", exact: true }).click();
+    await frame.getByRole("button", { name: "選んだマスターを取り込む", exact: true }).click();
     await frame.locator(".pg-master-import").waitFor({ state: "detached" });
-    await frame.locator(".pg-master-editor .pg-canvas img").waitFor();
-    assert.equal(doc.getText(), importBefore, "保存するまで元文書は変わらない");
-    await frame.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
+    // The first of the masters shows, with its image.
+    await frame.locator(".pg-canvas img").waitFor();
+    await frame.getByRole("button", { name: "編集に戻る", exact: true }).click();
     await tool("read_deck");
     const importAfter = doc.getText(),
       importedDeck = parseDeck(importAfter);
@@ -807,25 +807,37 @@ export async function run(): Promise<void> {
     const inspectorToggle = frame.locator(".pg-panel-toggle");
     if ((await inspectorToggle.getAttribute("aria-expanded")) === "false") await inspectorToggle.click();
     await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
-    await openMasterEditor(frame);
-    await frame.locator(".pg-master-manage > summary").click();
-    await frame.getByRole("button", { name: "マスターを追加", exact: true }).click();
-    await frame.getByRole("button", { name: "配色・フォント", exact: true }).click();
+    await showDocumentSettings(frame);
+    await frame.getByRole("button", { name: "標準マスターを追加", exact: true }).click();
+    // Each change reaches the document at once, and its undo is that of VS Code.
+    await until(() => parseDeck(doc.getText()).masters?.length, "A new master reaches the document");
     // The editor does not offer to read the fonts of the machine, and the menu picks from the supported fonts.
-    await frame.locator('.pg-master-editor [aria-label="本文 日本語フォント"][aria-busy="false"]').waitFor();
+    await frame.locator('[aria-label="本文 日本語フォント"][aria-busy="false"]').waitFor();
     assert.equal(await frame.getByRole("button", { name: "端末のフォント一覧を取得", exact: true }).count(), 0);
-    await chooseInMenu(frame, frame.locator('.pg-master-item[aria-pressed="true"]'), "レイアウトを追加");
-    await chooseInMenu(frame, frame.locator('.pg-master-item[aria-pressed="true"]'), "追加時の既定に設定");
-    await frame.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
-    await until(() => parseDeck(doc.getText()).masters?.length, "The saved masters reach the document");
-    // The dialog closes at once, but goes with its own editor on the close event, which can come after the document.
-    await frame.locator(".pg-master-editor").waitFor({ state: "detached" });
-    assert.equal(parseDeck(doc.getText()).masterLayouts?.length, 1);
+    const master = doc.getText();
+    const design = frame.locator('.pg-design .pg-thumb[aria-current="true"]');
+    await chooseInMenu(frame, design, "レイアウトを追加");
+    await until(() => parseDeck(doc.getText()).masterLayouts!.length === 7, "A new layout reaches the document");
+    const withLayout = doc.getText();
+    await chooseInMenu(frame, design, "既定にする");
+    await until(() => doc.getText() !== withLayout, "The new default reaches the document");
     const withMaster = doc.getText();
-    assert.equal(parseDeck(withMaster).defaultMasterLayoutId, parseDeck(withMaster).masterLayouts![0]!.id);
+    const [layout] = parseDeck(withMaster).masterLayouts!.slice(-1);
+    assert.equal(parseDeck(withMaster).defaultMasterLayoutId, layout!.id);
+    // The keys that turn the slides turn the masters and layouts here.
+    await frame.locator(".pg-canvas").focus();
+    await frame.page().keyboard.press("ArrowUp");
+    await frame.locator('.pg-design .pg-thumb[aria-current="true"][aria-label="レイアウト「白紙」"]').waitFor();
+    await vscode.commands.executeCommand("undo");
+    assert.equal(doc.getText(), withLayout);
+    await vscode.commands.executeCommand("undo");
+    assert.equal(doc.getText(), master);
+    await design.waitFor();
     await vscode.commands.executeCommand("undo");
     assert.equal(doc.getText(), uiBefore);
-    await vscode.commands.executeCommand("redo");
+    // The master that showed is gone, so the slide from before shows again.
+    await frame.getByRole("button", { name: "編集に戻る", exact: true }).waitFor({ state: "hidden" });
+    for (const _ of ["the master", "the layout", "the default"]) await vscode.commands.executeCommand("redo");
     assert.equal(doc.getText(), withMaster);
     await pinSlides(frame);
     await frame.getByRole("button", { name: "スライドを追加", exact: true }).click();
@@ -834,9 +846,9 @@ export async function run(): Promise<void> {
     assert.equal(parseDeck(doc.getText()).slides.filter((s) => s.masterLayoutId === parseDeck(withMaster).defaultMasterLayoutId).length, 1);
     await vscode.commands.executeCommand("undo");
     assert.equal(doc.getText(), withMaster);
-    await vscode.commands.executeCommand("undo");
+    for (const _ of ["the default", "the layout", "the master"]) await vscode.commands.executeCommand("undo");
     assert.equal(doc.getText(), uiBefore);
-    console.log("VSCode実機: マスター・レイアウトの一括保存とネイティブUndo/Redoが合格");
+    console.log("VS Code: each change of a master reaches the document, and the undo and redo of VS Code pass");
     await frame.locator('.pg-menu > summary[aria-label="書き出す"]').click();
     assert.ok(await frame.getByRole("button", { name: "PowerPoint（.pptx）", exact: true }).isVisible());
     await frame.page().keyboard.press("Escape");

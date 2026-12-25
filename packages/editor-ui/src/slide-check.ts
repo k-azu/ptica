@@ -3,7 +3,7 @@
 import { COMMAND_NAMES, type SlideCanvas } from "@ptica/canvas";
 import { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssueOptions, scanSlideIssues } from "@ptica/core";
 import { type Deck, fitTableRows, locateElement } from "@ptica/core/app-api";
-import { sameJson, type TextBody, themedDeck } from "@ptica/core/engine";
+import { findSurface, sameJson, type TextBody, themedDeck } from "@ptica/core/engine";
 import { measureTextBody } from "@ptica/renderer/adapter";
 import { onFontsChange } from "@ptica/renderer/engine";
 
@@ -110,7 +110,7 @@ export class SlideCheck {
     if (slideId !== this.#slideId) this.#issues = [];
     this.#deck = deck;
     this.#slideId = slideId;
-    const slide = deck.slides.find(({ id }) => id === slideId);
+    const slide = slideId === null ? undefined : findSurface(deck, slideId);
     if (!slide) this.#done([]);
     else if (!now) {
       this.#state = "waiting";

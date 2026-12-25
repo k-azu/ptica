@@ -409,7 +409,7 @@ export class CanvasPointer {
     const link = (e.ctrlKey || e.metaKey) && drawnLink(e.target);
     if (link) this.#link = { to: link, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
     if (!id) {
-      if (!this._h.editor.deck.slides.length) return;
+      if (this._h.model.slideId === null) return;
       e.preventDefault();
       const original = this._h.model.elements.ids;
       // Beside the group that the person is in, a press goes back to the group.
@@ -865,7 +865,7 @@ export class CanvasPointer {
       this._h.startCropping(id);
       return;
     }
-    if (element?.placeholder?.kind === "picture" && !this._h.options.designMode) {
+    if (element?.placeholder?.kind === "picture" && !this._h.model.design) {
       this._h.chooseImage(id);
       return;
     }

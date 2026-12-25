@@ -344,6 +344,7 @@ export class CanvasMenu {
   }
 
   #shape(shape: ShapeElement): Definitions {
+    if (shape.pageNumber && this.#h.model.design) return {};
     if (shape.pageNumber)
       return {
         "page-number-to-text": this.#edit(() => [{ type: "setElementProps", elementId: shape.id, props: { pageNumber: null } }]),

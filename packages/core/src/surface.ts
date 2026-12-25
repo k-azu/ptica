@@ -29,6 +29,11 @@ export function updateSurface(deck: Deck, id: string, change: <T extends Surface
   return masters ? { ...deck, masters } : deck;
 }
 
+/** The masters in their order, each followed by its layouts, as a list of them shows. */
+export function designSurfaces(deck: Deck): (SlideMaster | MasterLayout)[] {
+  return (deck.masters ?? []).flatMap((master) => [master, ...(deck.masterLayouts ?? []).filter(({ masterId }) => masterId === master.id)]);
+}
+
 export const isSlide = (surface: Surface): surface is Slide => "notes" in surface;
 
 /** The layout that a slide follows, or the master that a layout follows. */

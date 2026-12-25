@@ -14,7 +14,6 @@ import {
   masterGraphics,
   masterPlaceholder,
   type Operation,
-  prepareMasterStyles,
   resetMasterLayout,
   setDefaultMasterLayout,
   setPlainText,
@@ -324,32 +323,6 @@ it("links what follows nothing to a placeholder that a master gets, and keeps it
   run(e, setTextStyle(e.deck, { elementId: "parent" }, { size: 4000, italic: true }));
   expect(e.deck.slides[0]!.elements[0]).toMatchObject({
     text: { paragraphs: [expect.objectContaining({ endStyle: expect.objectContaining({ size: 5000, italic: true }) })] },
-  });
-});
-
-it("既存の独立した書式枠を参照付きに整え、個別書式・配置を保持し繰り返しても変わらない", () => {
-  const old = createDeck();
-  old.masters![0]!.elements = [];
-  for (const layout of old.masterLayouts!) for (const el of layout.elements) if (el.placeholder) delete el.placeholder.sourceId;
-  const title = old.masterLayouts![0]!.elements[0]!;
-  if (title.type !== "shape") throw new Error("書式枠がありません");
-  title.text!.paragraphs[0]!.endStyle.size = 5000;
-  const e = new Editor(old);
-  run(e, prepareMasterStyles(e.deck));
-  expect(e.deck.masterLayouts![0]!.elements[0]).toMatchObject({
-    frame: title.frame,
-    text: { paragraphs: [expect.objectContaining({ endStyle: expect.objectContaining({ size: 5000 }) })] },
-  });
-  expect(e.deck.masterLayouts![0]!.elements[0]!.placeholder!.sourceId).toBeDefined();
-  expect(prepareMasterStyles(e.deck)).toEqual([]);
-  run(e, addSlide(e.deck, "s"));
-  const master = structuredClone(e.deck.masters![0]!);
-  const parent = master.elements.find((el) => el.placeholder?.kind === "title")!;
-  if (parent.type !== "shape") throw new Error("書式枠がありません");
-  parent.text!.paragraphs[0]!.endStyle.size = 4000;
-  run(e, upsertSlideMaster(e.deck, master));
-  expect(e.deck.slides[0]!.elements[0]).toMatchObject({
-    text: { paragraphs: [expect.objectContaining({ endStyle: expect.objectContaining({ size: 5000 }) })] },
   });
 });
 

@@ -99,22 +99,38 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       row(canvasKeys.presses("previousSlide", "nextSlide"), "前、次のスライド"),
     ],
   },
-  {
-    title: "スライド一覧",
-    rows: [
-      row(slideListKeys.presses("select"), "前、次のスライド。Shift で範囲を選ぶ"),
-      row(slideListKeys.presses("previous", "next"), "選んだスライドを前、後へ動かす。見出しではセクションを動かす"),
-      row(slideListKeys.presses("add"), "スライドを追加"),
-      row(canvasKeys.presses("copy", "cut", "paste"), "コピー、切り取り、貼り付け"),
-      row(canvasKeys.presses("duplicate"), "複製"),
-      row(canvasKeys.presses("delete"), "削除"),
-      row(canvasKeys.presses("selectAll"), "すべてのスライドを選ぶ"),
-      row(editorKeys.presses("bubble"), "貼り付け方の選択へ移る。Esc で戻る", "ほかの文書のスライドを貼り付けた後"),
-      row(slideListKeys.presses("rename"), "セクション名を変更", "セクションの見出し"),
-      row(canvasKeys.presses("objectMenu"), "右クリックのメニュー"),
-    ],
-  },
 ];
+
+/** While a slide shows. */
+export const SLIDE_LIST_KEYS: KeyListGroup = {
+  title: "スライド一覧",
+  rows: [
+    row(slideListKeys.presses("select"), "前、次のスライド。Shift で範囲を選ぶ"),
+    row(slideListKeys.presses("previous", "next"), "選んだスライドを前、後へ動かす。見出しではセクションを動かす"),
+    row(slideListKeys.presses("add"), "スライドを追加"),
+    row(canvasKeys.presses("copy", "cut", "paste"), "コピー、切り取り、貼り付け"),
+    row(canvasKeys.presses("duplicate"), "複製"),
+    row(canvasKeys.presses("delete"), "削除"),
+    row(canvasKeys.presses("selectAll"), "すべてのスライドを選ぶ"),
+    row(editorKeys.presses("bubble"), "貼り付け方の選択へ移る。Esc で戻る", "ほかの文書のスライドを貼り付けた後"),
+    row(slideListKeys.presses("rename"), "セクション名を変更", "セクションの見出し"),
+    row(canvasKeys.presses("objectMenu"), "右クリックのメニュー"),
+  ],
+};
+
+/** While a master or a layout shows. */
+export const DESIGN_LIST_KEYS: KeyListGroup = {
+  title: "マスターとレイアウトの一覧",
+  rows: [
+    row(slideListKeys.presses("select"), "上、下のマスターかレイアウト"),
+    row(slideListKeys.presses("previous", "next"), "レイアウトを上、下へ動かす"),
+    row(slideListKeys.presses("rename"), "名前を変更"),
+    row(canvasKeys.presses("duplicate"), "レイアウトを複製"),
+    row(canvasKeys.presses("delete"), "削除"),
+    row(canvasKeys.presses("objectMenu"), "右クリックのメニュー"),
+    row(wayBackKeys.presses("leave"), "編集に戻る", "何も選んでいないとき"),
+  ],
+};
 
 export const PRESENTATION_KEYS: KeyListGroup = {
   title: "発表",

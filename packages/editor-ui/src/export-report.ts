@@ -41,7 +41,7 @@ const LOSSES: Record<string, string> = {
   "missing-group-extension": "このグループを扱う拡張がありません",
   "multiple-titles": "タイトルが2つ以上あります",
   "property-extension-not-exported": "PowerPoint にない書式を、近い書式に置き換えました",
-  "role-not-exported": "プレースホルダーではなく、ふつうの図形として書き出しました",
+  "role-not-exported": "入力枠ではなく、ふつうの図形として書き出しました",
 };
 
 function textOf(diagnostic: Diagnostic): string {

@@ -15,8 +15,9 @@ import {
 } from "@ptica/extension-office/model";
 import {
   chooseFillKind,
+  editMaster,
+  leaveMasters,
   openColor,
-  openMasterEditor,
   panelField,
   revealProperty,
   setColorOpacity,
@@ -145,11 +146,9 @@ test("color-check", async ({ context }) => {
   await select("");
   await choose("背景の色", "テーマの色 淡色 2");
   assert.deepEqual((await state()).slides[0]!.background, { kind: "solid", color: { kind: "theme", value: "lt2" } });
-  await openMasterEditor(page);
-  // The colors of the theme are in the settings of the whole document.
-  await page.getByRole("dialog").locator('.pg-scope-bar button[data-scope="document"]').click();
-  await choose("アクセント 2", "テーマの色 アクセント 6", page.getByRole("dialog"));
-  await page.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
+  await editMaster(page);
+  await choose("アクセント 2", "テーマの色 アクセント 6");
+  await leaveMasters(page);
   assert.equal((await state()).masters![0]!.theme!.colors.accent2, deck.theme.colors.accent6);
   assert.deepEqual(((await state()).slides[0]!.elements[0] as ShapeElement).fill, {
     kind: "solid",
@@ -227,11 +226,9 @@ test("color-check", async ({ context }) => {
   });
   const beforeColor = await page.locator('.pg-canvas [data-element-id="shape"] svg > path').first().getAttribute("fill");
   await select("");
-  await openMasterEditor(page);
-  // The colors of the theme are in the settings of the whole document.
-  await page.getByRole("dialog").locator('.pg-scope-bar button[data-scope="document"]').click();
-  await choose("アクセント 1", "テーマの色 アクセント 3", page.getByRole("dialog"));
-  await page.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
+  await editMaster(page);
+  await choose("アクセント 1", "テーマの色 アクセント 3");
+  await leaveMasters(page);
   const afterColor = await page.locator('.pg-canvas [data-element-id="shape"] svg > path').first().getAttribute("fill");
   assert.notEqual(afterColor, beforeColor);
   assert.deepEqual(((await state()).slides[0]!.elements[0] as ShapeElement).fill, tone);

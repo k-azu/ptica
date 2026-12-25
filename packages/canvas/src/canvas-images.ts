@@ -30,7 +30,6 @@ type ImageInsertTarget =
 type ImagesHost = Pick<
   CanvasHost,
   | "doc"
-  | "options"
   | "editor"
   | "model"
   | "images"
@@ -143,7 +142,7 @@ export class CanvasImages {
   /** The selected picture placeholder, which takes an image. */
   private _placeholder(): string | undefined {
     const { ids } = this._h.model.elements;
-    if (this._h.options.designMode || ids.length !== 1) return undefined;
+    if (this._h.model.design || ids.length !== 1) return undefined;
     return locateElement(this._h.editor.deck, ids[0]!)?.element.placeholder?.kind === "picture" ? ids[0] : undefined;
   }
 

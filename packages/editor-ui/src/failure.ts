@@ -7,12 +7,10 @@ import type { EditorNoticeAction } from "./notices.ts";
 export const EDITOR_ADVICE: FailureAdvice = {
   "change-not-latest": "そのあとで文書が変わりました。1 つずつ元に戻してください。",
   "invalid-chart-data": "グラフのデータを確かめてから、もう一度試してください。",
-  "invalid-slide-count": "マスターとレイアウトは、スライドを 1 枚のままにしてください。",
   "invalid-smartart": "図の項目を確かめてから、もう一度試してください。",
   "no-masters": "マスターのある文書を選んでください。",
   "not-smartart": "図を選び直してから、もう一度試してください。",
   "popup-blocked": "ポップアップを許可するか、ブラウザーで発表してください。",
-  "slide-size-differs": "スライドの大きさが同じ文書を選んでください。",
   "smartart-node-limit": "この図に入れられる項目の数の範囲を超えます。図の種類を変えてください。",
   "unsupported-smartart-layout": "この項目の数には使えません。項目の数か、図の種類を変えてください。",
   "unsupported-view-state": "この選択や絞り込みは保存できません。操作を変えてから、もう一度試してください。",

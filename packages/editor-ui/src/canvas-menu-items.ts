@@ -1,5 +1,6 @@
 // What the editor adds to the menu of the canvas: what its panels, its dialogs and its bubble offer for the same thing.
 import { COMMAND_NAMES, type MenuItem, type SlideCanvas } from "@ptica/canvas";
+import { isSlide, locateElement } from "@ptica/core/app-api";
 import { BULLET_KINDS, changeBulletLevel, LEVEL_NAMES, newBullet } from "./bullet-properties.ts";
 import type { ApplyEdit } from "./property-edit.ts";
 import type { SlideCommands } from "./slide-commands.ts";
@@ -16,7 +17,9 @@ interface MenuActions {
   openShapes(): void;
   openTables(): void;
   /** Opens the layouts with their pictures, where the slide can take another one. */
-  readonly openLayouts?: (() => void) | undefined;
+  openLayouts(): void;
+  /** Edits a layout or a master in the place of the slide, with one of its placeholders selected. */
+  editDesign(id: string, placeholderId: string): void;
   /** Shows the settings of what is selected. */
   openFormat(): void;
   openDescription(): void;
@@ -27,26 +30,39 @@ type Items = (MenuItem | null)[];
 
 /** The items of the canvas with those of the editor next to the related ones. */
 export function withEditorItems(items: Items, actions: MenuActions): Items {
-  const { selection, mode } = actions.canvas.state;
+  const { selection, mode, design } = actions.canvas.state;
   if (mode.kind === "text") return insertBefore(items, "select-all", [...textItems(actions), null]);
   if (!selection.length) {
-    const sized = items.map((item) => (item?.id === "insert-table" ? { ...item, run: () => actions.openTables() } : item));
+    const sized = design
+      ? items.filter((item) => item?.id !== "insert-table")
+      : items.map((item) => (item?.id === "insert-table" ? { ...item, run: () => actions.openTables() } : item));
     return [
       ...insertBefore(sized, "insert-image", [{ id: "insert-shape", label: "図形を挿入", run: () => actions.openShapes() }]),
       null,
       ...slideItems(actions),
     ];
   }
-  const numbered: Items = [
-    { id: "page-number-settings", label: "ページ番号の設定", run: () => actions.openSlideSettings("page-numbering") },
-  ];
+  const numbered: Items = design
+    ? []
+    : [{ id: "page-number-settings", label: "ページ番号の設定", run: () => actions.openSlideSettings("page-numbering") }];
   return [
     ...insertBefore(items, "page-number-to-text", numbered),
+    ...layoutItems(actions),
     ...(selection.length === 1 && !actions.canvas.state.cells
       ? [{ id: "description", label: "代替テキスト…", run: () => actions.openDescription() }]
       : []),
     { id: "format", label: "書式を設定", run: () => actions.openFormat() },
   ];
+}
+
+/** A placeholder of a slide leads to the one of the layout that gives it its place and format. */
+function layoutItems({ canvas, editDesign }: MenuActions): Items {
+  const { deck } = canvas.editor;
+  const { selection } = canvas.state;
+  const { surface, element } = (selection.length === 1 && locateElement(deck, selection[0]!)) || {};
+  const sourceId = element?.placeholder?.sourceId;
+  const source = surface && isSlide(surface) && sourceId ? locateElement(deck, sourceId)?.surface : undefined;
+  return source ? [{ id: "edit-layout", label: "レイアウトを編集", run: () => editDesign(source.id, sourceId!) }] : [];
 }
 
 function insertBefore(items: Items, id: string, added: Items): Items {
@@ -79,12 +95,12 @@ function textItems({ canvas, edit, keyOf, openLink }: MenuActions): Items {
 
 function slideItems({ canvas, commands, openLayouts, openSlideSettings }: MenuActions): Items {
   const { deck } = canvas.editor;
+  const background = { id: "background", label: "背景を変える", run: () => openSlideSettings("background") };
+  if (canvas.state.design) return [background];
   const slide = deck.slides[canvas.state.slideIndex];
   return [
-    ...(slide && openLayouts && deck.masterLayouts?.length
-      ? [layoutItem({ deck, commands, label: "レイアウトを変更", openPictures: openLayouts })]
-      : []),
-    ...(slide ? [{ id: "background", label: "背景を変える", run: () => openSlideSettings("background") }] : []),
+    ...(slide && deck.masterLayouts?.length ? [layoutItem({ deck, commands, label: "レイアウトを変更", openPictures: openLayouts })] : []),
+    ...(slide ? [background] : []),
     { id: "slide-settings", label: "スライドの設定", run: () => openSlideSettings() },
   ];
 }

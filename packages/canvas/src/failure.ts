@@ -102,7 +102,6 @@ const CANVAS_ADVICE: FailureAdvice = {
   "invalid-layout": null,
   "invalid-measurement": null,
   "invalid-metadata": null,
-  "invalid-mode": null,
   "invalid-offset": null,
   "invalid-operation": null,
   "invalid-plugin": null,
