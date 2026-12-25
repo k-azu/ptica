@@ -93,16 +93,19 @@ function elementOperations(deck: Deck, element: SlideElement, format: CopiedForm
   }
 }
 
-/** 読み取った書式を要素・セル・文字の範囲へ写す。表せない項目（画像の塗りなど）は飛ばす。 */
-export function applyFormat(deck: Deck, target: TextTarget, format: CopiedFormat): Operation[] {
-  const element = locateElement(deck, target.elementId)?.element;
-  if (!element) throw new OperationError("not-found", "Formatting destination not found.");
-  const ranged = target.from !== undefined && target.from !== target.to;
-  if (ranged || target.textSlot) return format.text ? textOperations(deck, target, format.text) : [];
-  if (target.cellId && element.type === "table")
-    return [
-      ...(format.fill ? setTableCellProps(deck, element.id, target.cellId, { fill: format.fill }) : []),
-      ...(format.text ? textOperations(deck, { elementId: element.id, cellId: target.cellId }, format.text) : []),
-    ];
-  return elementOperations(deck, element, format);
+/** Puts a copied format on elements, cells and ranges of text. It leaves out what one of them cannot have, as a fill of an image. */
+export function applyFormat(deck: Deck, target: TextTarget | readonly TextTarget[], format: CopiedFormat): Operation[] {
+  const cells = new Map<string, string[]>();
+  const operations = [target].flat().flatMap((one) => {
+    const element = locateElement(deck, one.elementId)?.element;
+    if (!element) throw new OperationError("not-found", "Formatting destination not found.");
+    const ranged = one.from !== undefined && one.from !== one.to;
+    if (ranged || one.textSlot) return format.text ? textOperations(deck, one, format.text) : [];
+    if (!one.cellId || element.type !== "table") return elementOperations(deck, element, format);
+    cells.set(element.id, [...(cells.get(element.id) ?? []), one.cellId]);
+    return format.text ? textOperations(deck, { elementId: element.id, cellId: one.cellId }, format.text) : [];
+  });
+  // A fill replaces the list of all cells of a table with the one of now, so it comes before the text.
+  const { fill } = format;
+  return [...(fill ? [...cells].flatMap(([id, cellIds]) => setTableCellProps(deck, id, cellIds, { fill })) : []), ...operations];
 }
