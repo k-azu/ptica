@@ -553,6 +553,8 @@ export class SlideCanvas {
       selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
       selectSlide: (index) => this.selectSlide(index),
       stepOut: () => this._update(canvasState.stepOut),
+      focus: () => this.focus(),
+      selectText: (anchor, focus) => this._setEditingSelection(anchor, focus),
       reveal: (ids) => this._reveal(ids),
       enterMode: (target) => {
         this._pointer.cancel();
@@ -601,7 +603,6 @@ export class SlideCanvas {
       this._surface,
       () => {
         if (this._busy) return false;
-        this._stopEditing();
         this._contextMenu.close(false);
         this._pointer.onPointerCancel();
         return true;
@@ -613,7 +614,7 @@ export class SlideCanvas {
       this._surface,
       () => {
         const { kind } = this._model.mode;
-        return !options.designMode && !this._busy && !this._interacting && kind !== "crop" && kind !== "custom";
+        return !options.designMode && !this._busy && !this._interacting && kind !== "crop" && kind !== "custom" && kind !== "text";
       },
       (direction) =>
         this._batch(() => {
@@ -722,8 +723,12 @@ export class SlideCanvas {
 
   /** Scrolls no further than it takes to show the elements, or as much of them as fits. */
   private _reveal(ids: readonly string[]): void {
+    this._revealBox(() => this._screenBox(ids));
+  }
+
+  private _revealBox(boxNow: () => DOMRect | undefined): void {
     this._afterCommit(() => {
-      const box = this._screenBox(ids);
+      const box = boxNow();
       if (!box) return;
       const free = this._freeView(SLIDE_MARGIN);
       // The nearer edge comes in, and what is inside the view or covers it stays, as with scrollIntoView and "nearest".
@@ -768,11 +773,12 @@ export class SlideCanvas {
       throw new OperationError("invalid-zoom", 'The zoom must be between 0.1 and 4, "fit" or "fit-width".');
     if (!this._movable()) return;
     this._batch(() => {
-      this._stopEditing();
       this._pointer.cancel();
       this._fit = typeof value === "number" ? null : value;
       if (typeof value === "number") this._zoom = value;
       this._fitCanvas();
+      // The person goes on typing at the new zoom, so the caret stays in view.
+      if (this._editing) this._revealBox(() => this._editing?.caretBox);
     });
   }
 
@@ -947,8 +953,7 @@ export class SlideCanvas {
 
   /**
    * Changes the structure of the document, such as its slides, and shows the result: a slide that run inserts, or else
-   * the slide shown before. Text editing ends before run builds the operations. keepSlides keeps those slides selected
-   * in the slide list. The person is told of a failure.
+   * the slide shown before. keepSlides keeps those slides selected in the slide list. The person is told of a failure.
    */
   editStructure(run: () => Operation[], options: { label: string; keepSlides?: string[]; mergeKey?: string }): void {
     const { label, keepSlides, mergeKey = this._mergeKey } = options;
@@ -958,7 +963,6 @@ export class SlideCanvas {
   }
 
   private _editStructure(run: () => Operation[], label: string, keepSlides: string[] | undefined, mergeKey: string | undefined): void {
-    this._stopEditing();
     try {
       const operations = run();
       if (!operations.length) return;
@@ -1454,7 +1458,6 @@ export class SlideCanvas {
     tableId: string,
     props: Partial<Pick<TableCell, "fill" | "borders">> | ((cell: TableCell) => Partial<Pick<TableCell, "fill" | "borders">>),
   ): void {
-    this._stopEditing();
     const table = locateElement(this.editor.deck, tableId)?.element;
     if (table?.type !== "table") return;
     const selected = new Set((this._cellRange(table) ? this._selectedCells(table) : table.cells).map((c) => c.id));
@@ -1475,13 +1478,10 @@ export class SlideCanvas {
   /** Sets the chosen edges of the cells that formatRange returns to one border, a line or none. */
   private _setCellBorders(tableId: string, target: TableBorderTarget, border: TableBorder): void {
     if (!this._editable()) return;
-    this._batch(() => {
-      this._stopEditing();
-      const table = locateElement(this.editor.deck, tableId)?.element;
-      if (table?.type !== "table") return;
-      const operations = setTableBorders(this.editor.deck, tableId, this._formatRange(table), target, border);
-      if (operations.length) this._commit(operations, "罫線の変更");
-    });
+    const table = locateElement(this.editor.deck, tableId)?.element;
+    if (table?.type !== "table") return;
+    const operations = setTableBorders(this.editor.deck, tableId, this._formatRange(table), target, border);
+    if (operations.length) this._commit(operations, "罫線の変更");
   }
 
   private _measureTable(table: TableElement): Record<string, number> {

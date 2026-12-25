@@ -345,6 +345,19 @@ export class TextEditing {
     this.#restoreSelection();
   }
 
+  /** Where the caret, or the end of the selection that moves, is on the screen. */
+  get caretBox(): DOMRect | undefined {
+    const root = this.#root;
+    if (!root) return undefined;
+    const { node, offset } = domFromTextPosition(root, this.selection.focus);
+    const range = root.ownerDocument.createRange();
+    range.setStart(node, offset);
+    const box = range.getBoundingClientRect();
+    if (box.width || box.height) return box;
+    // An empty line has no character that a range could measure.
+    return (node.nodeType === 1 ? (node as Element) : node.parentElement!).getBoundingClientRect();
+  }
+
   /** 画面上の点に最も近い位置にカーソルを置く（ダブルクリックで編集を始めたときなど）。 */
   placeCaretAt(clientX: number, clientY: number): void {
     const root = this.#root;

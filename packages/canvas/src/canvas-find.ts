@@ -26,9 +26,11 @@ type FindHost = Pick<
   | "notify"
   | "commit"
   | "showMessage"
-  | "exitMode"
   | "selectSlide"
   | "select"
+  | "exitMode"
+  | "selectText"
+  | "focus"
 >;
 
 /** 検索と置換。検索の状態と一致の表示を持つ。 */
@@ -74,7 +76,7 @@ export class CanvasFind {
   // -------------------------------------------------------------------------
   // 検索と置換
 
-  /** 検索の窓を開く。文字の編集中は選択中の文字を検索語にする。 */
+  /** Opens the search box. Words selected in the text being edited, which goes on, are what it searches for. */
   open(replace = false): void {
     if (!this._h.editable()) return;
     const editing = this._h.editing;
@@ -84,29 +86,46 @@ export class CanvasFind {
       to = selection ? Math.max(selection.anchor, selection.focus) : 0;
     const text =
       body && from !== to ? extractText(body, from, to).map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "")).join("")) : [];
-    this._h.exitMode("text");
     this._panel.open(replace, text.length === 1 ? text[0] : undefined);
     this._h.notify({ kind: "layout" });
   }
 
   close(): void {
+    const { matches, index } = this._find;
+    const found = matches[index] === this._shownMatch ? this._shownMatch : undefined;
     this._panel.close();
     this._shownMatch = undefined;
     this._find = { query: "", options: {}, matches: [], index: -1, source: null };
     this.layer.replaceChildren();
-    this._h.slideElement.focus({ preventScroll: true });
+    if (found && this._isEdited(found)) this._h.selectText(found.from, found.to);
+    else this._h.focus();
     this._h.notify({ kind: "find-match", notes: null });
     this._h.notify({ kind: "layout" });
+  }
+
+  /** Whether the match is in the text being edited. Moving to one elsewhere leaves that text. */
+  private _isEdited(match: TextMatch): boolean {
+    const { editing } = this._h;
+    return (
+      !!editing &&
+      !match.notes &&
+      match.elementId === editing.elementId &&
+      match.cellId === editing.cellId &&
+      match.textSlot === editing.textSlot
+    );
   }
 
   search(query: string, options: FindOptions): void {
     const source = this._h.shownDeck();
     const matches = findText(source, query, options);
-    // Start at the first match on the shown slide or after it.
+    // Start at the selection of the text being edited, or else at the first match on the shown slide or after it.
+    const selection = this._h.editing?.selection;
+    const caret = selection ? Math.min(selection.anchor, selection.focus) : 0;
     const current = source.slides[this._h.model.slideIndex]?.id;
     const order = new Map(source.slides.map((s, i) => [s.id, i]));
     const start = order.get(current ?? "") ?? 0;
-    const index = matches.findIndex((m) => order.get(m.slideId)! >= start);
+    const edited = matches.findIndex((m) => this._isEdited(m) && m.from >= caret);
+    const index = edited >= 0 ? edited : matches.findIndex((m) => order.get(m.slideId)! >= start);
     this._find = { query, options, matches, index: matches.length ? Math.max(0, index) : -1, source };
     this._showMatch();
   }
@@ -148,7 +167,6 @@ export class CanvasFind {
 
   private _replaceMatches(matches: readonly TextMatch[], text: string, label: string): boolean {
     return this._h.batch(() => {
-      this._h.exitMode("text");
       const done = this._h.commit(replaceMatches(this._h.editor.deck, matches, text), label);
       const { query, options } = this._find;
       const source = this._h.shownDeck();
@@ -201,7 +219,10 @@ export class CanvasFind {
         this._h.notify({ kind: "find-match", notes: { from: match.from, to: match.to } });
         return;
       }
-      this._h.select([topLevelId(this._h.shownDeck(), this._h.model.slideIndex, match.elementId)]);
+      if (!this._isEdited(match)) {
+        this._h.exitMode("text");
+        this._h.select([topLevelId(this._h.shownDeck(), this._h.model.slideIndex, match.elementId)]);
+      }
       this._h.afterCommit(() => {
         // Another match may have been shown in the meantime.
         if (this._find.matches[this._find.index] === match) this._drawMatch(match);

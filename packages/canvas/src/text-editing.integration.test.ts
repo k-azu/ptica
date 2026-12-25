@@ -6,13 +6,15 @@ import {
   createFrame,
   createParagraph,
   createSlide,
+  createTable,
   createTextBody,
   createTextBox,
   createTextRun,
   Editor,
   getTextBody,
+  resizeTableAxis,
 } from "@ptica/core/engine";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { SlideCanvas } from "./index.ts";
 
 const canvases: SlideCanvas[] = [];
@@ -50,7 +52,7 @@ function external(canvas: SlideCanvas, from: number, to: number, text: string, e
 
 function type(data: string) {
   const event = new InputEvent("beforeinput", { inputType: "insertText", data, bubbles: true, cancelable: true });
-  document.querySelector(".cx-text")!.dispatchEvent(event);
+  document.querySelector('[contenteditable="true"]')!.dispatchEvent(event);
   expect(event.defaultPrevented).toBe(true);
 }
 
@@ -208,4 +210,75 @@ it("gives the focus to the text for a host that focuses the canvas or sets the s
   canvas.exitMode("text");
   canvas.focus();
   expect(document.activeElement).toBe(document.querySelector(".pg-canvas"));
+});
+
+it("goes on with the text, at the same caret, through a zoom, a wider window and a change of the table around it", () => {
+  const canvas = mount();
+  canvas.text.setSelection(2, 5);
+  for (const change of [
+    () => canvas.view.setZoom(2),
+    () => canvas.view.setZoom("fit"),
+    () => canvas.view.setInsets({ bottom: 40 }),
+    () => external(canvas, 0, 0, "Another: ", "u"),
+  ]) {
+    change();
+    expect(selection(canvas)).toEqual({ anchor: 2, focus: 5 });
+    expect(document.activeElement).toBe(edited());
+  }
+
+  const table = createTable("table", createFrame(0, 4000000, 4000000, 1000000), 2, 2);
+  expect(
+    canvas.editor.transact({ operations: [{ type: "insertElement", slideId: "s", parentId: null, index: 2, element: table }] }),
+  ).toMatchObject({ ok: true });
+  const [cell] = table.cells;
+  canvas.startEditing("table", { cellId: cell!.id });
+  type("abc");
+  canvas.tables.setBorders("table", "all", { kind: "none" });
+  canvas.tables.setCellStyle("table", { fill: { kind: "none" } });
+  canvas.editStructure(() => resizeTableAxis(canvas.editor.deck, "table", "row", 0, 900000), { label: "行の高さ" });
+  expect(canvas.state.mode).toMatchObject({ kind: "text", elementId: "table", cellId: cell!.id, selection: { anchor: 3, focus: 3 } });
+});
+
+describe("searching while text is edited", () => {
+  const panel = () => document.querySelector<HTMLElement>(".pg-find")!;
+  const query = () => panel().querySelector<HTMLInputElement>('input[aria-label="検索する文字"]')!;
+
+  it("goes on with the text after the search box closes, at the caret from before or with the found words selected", () => {
+    const canvas = mount();
+    canvas.text.setSelection(6, 6);
+    canvas.find.open();
+    expect([canvas.state.mode.kind, document.activeElement]).toEqual(["text", query()]);
+    canvas.find.close();
+    expect(document.activeElement).toBe(edited());
+    expect(selection(canvas)).toEqual({ anchor: 6, focus: 6 });
+    // The search starts at the caret.
+    canvas.find.open();
+    canvas.find.search("o", {});
+    canvas.find.close();
+    expect(selection(canvas)).toEqual({ anchor: 7, focus: 8 });
+    type("O");
+    expect(plain(canvas)).toBe("Hello wOrld");
+  });
+
+  it("searches for the selected words from where they are", () => {
+    const canvas = mount();
+    external(canvas, 0, 0, "world ");
+    canvas.text.setSelection(12, 17);
+    canvas.find.open();
+    expect(query().value).toBe("world");
+    expect(panel().querySelector(".pg-find-count")!.textContent).toBe("2 / 2");
+    expect(selection(canvas)).toEqual({ anchor: 12, focus: 17 });
+  });
+
+  it("replaces words in the text without ending the editing, and leaves it for a match elsewhere", () => {
+    const canvas = mount();
+    canvas.text.setSelection(11, 11);
+    canvas.find.open(true);
+    canvas.find.search("ello", {});
+    canvas.find.replaceCurrent("i");
+    expect(plain(canvas)).toBe("Hi world");
+    expect(selection(canvas)).toEqual({ anchor: 8, focus: 8 });
+    canvas.find.search("Other", {});
+    expect(canvas.state).toMatchObject({ mode: { kind: "select" }, selection: ["u"] });
+  });
 });

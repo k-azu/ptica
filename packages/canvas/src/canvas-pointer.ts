@@ -243,11 +243,25 @@ export class CanvasPointer {
     this._h.outline(id !== undefined && !elements.ids.includes(id) ? id : undefined, connects);
   }
 
+  /** A press on a scroll bar moves the view. It is not one outside the text being edited or the selection. */
+  private _onScrollBar(e: PointerEvent): boolean {
+    const { surface } = this._h;
+    if (e.target !== surface) return false;
+    const { left, top } = surface.getBoundingClientRect();
+    const x = e.clientX - left - surface.clientLeft,
+      y = e.clientY - top - surface.clientTop;
+    return (
+      (surface.offsetWidth > surface.clientWidth && x >= surface.clientWidth) ||
+      (surface.offsetHeight > surface.clientHeight && y >= surface.clientHeight)
+    );
+  }
+
   readonly onPointerDown = (e: PointerEvent): void => {
     this.#link = undefined;
     const { mode } = this._h.model;
     // A drawing tool has the presses, also one that listens in the bubble phase without stopping them.
     if (e.button !== 0 || mode.kind === "draw") return;
+    if (this._onScrollBar(e)) return;
     const start = mode.kind === "select" ? connectionStart(e.target) : undefined;
     if (mode.kind === "place" || start) {
       const drag = this._h.insertion.begin(this._slidePoint(this._point(e)), start);

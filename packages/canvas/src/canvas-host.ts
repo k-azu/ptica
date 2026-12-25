@@ -121,6 +121,10 @@ export interface CanvasHost {
   reveal(ids: readonly string[]): void;
   enterMode(target: ModeTarget): void;
   exitMode(kind?: ModeState["kind"]): void;
+  /** Gives the focus to the text being edited, or else to the slide. */
+  focus(): void;
+  /** Selects positions in the text being edited, and gives it the focus. */
+  selectText(anchor: number, focus: number): void;
   startEditing(id: string, options?: { point?: { x: number; y: number }; cellId?: string; textSlot?: string }): void;
   startCropping(id: string): void;
   startCustomInteraction(id: string): boolean;

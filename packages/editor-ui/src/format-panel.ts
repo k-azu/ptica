@@ -530,7 +530,6 @@ export class FormatPanel {
               label: FIX_NAMES[fix.code],
               run: () => {
                 if (this.canvas.state.busy) return;
-                this.canvas.exitMode("text");
                 this._edit((deck) => fix.operations(deck), FIX_NAMES[fix.code]);
               },
             })),

@@ -283,7 +283,7 @@ describe("pointer gestures", () => {
     expect([...root.querySelectorAll<HTMLElement>('[data-element-id="s"]')].filter((node) => node.style.translate)).toEqual([]);
   });
 
-  it("moves to the next slide with the wheel unless a gesture is in progress, an image is cropped or a custom element takes input", () => {
+  it("moves to the next slide with the wheel unless a gesture is in progress, text is edited, an image is cropped or a custom element takes input", () => {
     const reached: Record<string, string | null> = {};
     const cases: [string, (mounted: ReturnType<typeof mount>) => void][] = [
       ["select", () => {}],
@@ -301,7 +301,7 @@ describe("pointer gestures", () => {
     }
     expect(reached).toEqual({
       select: "B",
-      text: "B",
+      text: "A",
       vertices: "B",
       crop: "A",
       custom: "A",
