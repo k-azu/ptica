@@ -531,6 +531,8 @@ export class StandardEditor {
     if (dialog && this._root.contains(dialog)) return false;
     const zoom = zoomForKey(event, this.canvas.state.view.zoom);
     if (zoom === undefined) return false;
+    // With nothing selected, Ctrl+2 is the second group of editors in VS Code.
+    if (zoom === "selection" && !selection.length && (event.ctrlKey || event.metaKey)) return false;
     if (zoom === "selection") this.canvas.view.zoomToSelection();
     else if (typeof zoom === "string" || zoomKeys.find(event) === "actual" || zoom !== this.canvas.state.view.zoom)
       this.canvas.view.setZoom(zoom);

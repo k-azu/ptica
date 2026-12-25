@@ -26,7 +26,8 @@ async function open(page: Page, width: number, height = 700): Promise<void> {
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
 }
 
-test("narrow-check: a small editor shows the two versions of a slide below each other", async ({ page }) => {
+// A small editor shows the two versions of a slide below each other.
+test("narrow-check", async ({ page }) => {
   await open(page, 320);
   await page.evaluate(async () => {
     const { canvas, callTool } = window.playground;

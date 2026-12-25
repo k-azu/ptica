@@ -1,5 +1,5 @@
 import type { CanvasDrawingContext } from "@ptica/canvas";
-import { KeyTable } from "@ptica/editor-ui";
+import { KeyTable, passesOn } from "@ptica/editor-ui";
 import { createFreeform, type FreeformNode } from "./freeform.ts";
 
 export const freeformKeys = new KeyTable({
@@ -182,7 +182,7 @@ class FreeformDrawing {
     else if (delta) {
       const step = this.canvasScale() * (e.shiftKey ? 10 : 1);
       this.cursor = { x: Math.round(this.cursor.x + delta[0]! * step), y: Math.round(this.cursor.y + delta[1]! * step) };
-    } else if (e.key === "Tab") return;
+    } else if (e.key === "Tab" || passesOn(e)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (!this.ended) this.render();

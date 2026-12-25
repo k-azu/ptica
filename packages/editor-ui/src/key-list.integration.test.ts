@@ -109,6 +109,10 @@ const PLACES: Record<string, () => Element> = {
     ui!.canvas.select(["s2-text"]);
     return surface();
   },
+  "2つ以上": () => {
+    ui!.canvas.select(["s2-shape", "s2-text"]);
+    return surface();
+  },
   グループ: () => {
     ui!.canvas.editStructure(() => groupElements(ui!.canvas.editor.deck, ["s2-shape", "s2-text"], "group"), { label: "グループ化" });
     return surface();

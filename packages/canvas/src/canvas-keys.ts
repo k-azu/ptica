@@ -140,9 +140,12 @@ export class CanvasKeys {
     });
   };
 
-  /** Bubble phase on the document: keys pressed in this canvas, after the text being edited had them. */
+  /**
+   * Bubble phase on the document: keys pressed in this canvas, after the text being edited had them. The search box has
+   * keys of its own.
+   */
   readonly onKeyDown = (e: KeyboardEvent): void => {
-    if (target(e)?.closest?.("[data-slide-editor]") !== this.#h.root) return;
+    if (target(e)?.closest?.("[data-slide-editor], .pg-find") !== this.#h.root) return;
     if (!this.handleStateKey(e)) this.handleShortcut(e);
   };
 
@@ -366,7 +369,7 @@ export class CanvasKeys {
 
   /**
    * Ctrl+F and Ctrl+H open find, also from a field; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format, also while
-   * editing text.
+   * editing text. With nothing to give the format to, Ctrl+Shift+V pastes the clipboard as plain text.
    */
   #findAndFormat(e: KeyboardEvent): true | undefined {
     const h = this.#h;
@@ -378,7 +381,7 @@ export class CanvasKeys {
     if (target(e)?.closest?.("input, textarea, select")) return undefined;
     let handled = false;
     if (shortcut === "copyFormat") handled = h.copyFormat();
-    else if (shortcut === "pasteFormat" && h.formatCopied) {
+    else if (shortcut === "pasteFormat" && h.formatCopied && h.model.elements.ids.length) {
       h.pasteFormat();
       handled = true;
     }

@@ -226,20 +226,27 @@ describe("pointer gestures", () => {
     }
   });
 
-  it("keeps typing and the canvas shortcuts in the find panel, and lets other keys with Ctrl reach the application", () => {
-    const { canvas } = mount();
+  it("keeps typing in the find panel, and lets the keys that the fields have no use for reach the application", () => {
+    const { canvas, editor } = mount();
+    canvas.select(["a"]);
+    const { deck } = editor;
     canvas.find.open();
     const query = canvas.view.layout.marqueeLayer.querySelector(".pg-find input")!;
     const seen: string[] = [];
     const listen = (event: KeyboardEvent) => seen.push(event.key);
     document.addEventListener("keydown", listen);
     try {
-      for (const init of [{ key: "a" }, { key: "Delete" }, { key: "z", ctrlKey: true }, { key: "s", ctrlKey: true }])
+      for (const init of [
+        ...[{ key: "a" }, { key: "Delete" }, { key: "F2" }],
+        ...["z", "v", "a", "s", "b", "d"].map((key) => ({ key, ctrlKey: true })),
+        { key: "F5" },
+      ])
         query.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
     } finally {
       document.removeEventListener("keydown", listen);
     }
-    expect(seen).toEqual(["s"]);
+    expect(seen).toEqual(["s", "b", "d", "F5"]);
+    expect(editor.deck).toBe(deck);
   });
 
   it("keeps Alt and Shift with a move or a resize, and gives plugins no keys during a move, a resize or a marquee", () => {

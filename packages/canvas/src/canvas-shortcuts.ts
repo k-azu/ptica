@@ -59,8 +59,8 @@ export function typingPlace(
 
 /**
  * Runs a shortcut. Returns true when it handled the key, and the caller then stops the default action and the
- * propagation. When the key starts typing, it stops only the propagation and returns false, so that the first character
- * goes to the native input.
+ * propagation. A key that has nothing to act on is not handled, so that VS Code gets it. When the key starts typing, it
+ * stops only the propagation and returns false, so that the first character goes to the native input.
  */
 export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): boolean {
   const shortcut = canvasKeys.find(e);
@@ -113,12 +113,19 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
           : { underline: style.underline === "none" ? "single" : "none" },
     );
   } else if (shortcut === "selectAll") canvas.select(canvas.editor.deck.slides[slideIndex]?.elements.map((el) => el.id) ?? []);
-  // A command that cannot be used now tells the person why.
-  else if (shortcut === "duplicate" || shortcut === "group" || shortcut === "ungroup") canvas.command(shortcut)?.run?.();
+  else if (shortcut === "duplicate" || shortcut === "group" || shortcut === "ungroup") {
+    const command = selection.length ? canvas.command(shortcut) : undefined;
+    if (!command) return false;
+    // A command that cannot be used now tells the person why.
+    command.run?.();
+  }
+  // The browser would undo what was typed in a field, so these two stay here also with nothing to undo.
   else if (shortcut === "undo") canvas.undo();
   else if (shortcut === "redo") canvas.redo();
-  else if (shortcut === "delete") canvas.deleteSelection();
-  else if (shortcut === "escape") return canvas.stepOut();
+  else if (shortcut === "delete") {
+    if (!selection.length) return false;
+    canvas.deleteSelection();
+  } else if (shortcut === "escape") return canvas.stepOut();
   else if (shortcut === "nextSlide") canvas.selectSlide(slideIndex + 1);
   else if (shortcut === "previousSlide") canvas.selectSlide(slideIndex - 1);
   else if (shortcut === "nudge" && canvas.model.cells) {

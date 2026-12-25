@@ -45,6 +45,7 @@ import { checkRelease } from "./release.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkSearching } from "./searching.ts";
+import { checkSharedKeys } from "./shared-keys.ts";
 import { checkSideBySide } from "./side-by-side.ts";
 import { checkSlidePaste } from "./slide-paste.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
@@ -561,6 +562,10 @@ export async function run(): Promise<void> {
     }
     if (process.env.PTICA_TEST_ONLY === "keyboard") {
       await checkKeyboard(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "shared-keys") {
+      await checkSharedKeys(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "file-changes") {
@@ -1779,6 +1784,7 @@ export async function run(): Promise<void> {
     await checkSideBySide(root, browser);
     await checkPlace(root, browser);
     await checkKeyboard(root, browser);
+    await checkSharedKeys(root, browser);
     await checkOpening(root, browser);
     await checkRelease(root, browser);
     await checkCommands(root, browser);

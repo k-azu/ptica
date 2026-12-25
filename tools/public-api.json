@@ -61,6 +61,7 @@
     "isOpenableUrl",
     "keyLabel",
     "openUrl",
+    "passesOn",
     "placingKeys",
     "queryLocalFontFamilies",
     "readImageFile",
@@ -407,6 +408,7 @@
     "detailsBlock",
     "iconButton",
     "pageMessage",
+    "passesOn",
     "propertyIcon",
     "shapingKeys",
     "showFieldProblem"

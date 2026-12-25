@@ -1,5 +1,8 @@
 import type { FindOptions } from "@ptica/core/engine";
-import { canvasKeys, findKeys } from "./key-table.ts";
+import { type CanvasKeyName, canvasKeys, findKeys, passesOn } from "./key-table.ts";
+
+/** The browser runs these in the fields. VS Code would run them for the document. */
+const FIELD_KEYS = new Set<CanvasKeyName>(["undo", "redo", "cut", "copy", "paste", "pasteFormat", "selectAll"]);
 
 interface FindPanelHost {
   search(query: string, options: FindOptions): void;
@@ -122,8 +125,8 @@ export class FindPanel {
       else if (pressed && event.target === this.#replacement) host.replace(this.#replacement.value);
       else if (shortcut === "find" || shortcut === "replace") this.open(shortcut === "replace");
       else {
-        // Typing here must not run the canvas shortcuts. Ctrl with another key goes on to the application, such as Ctrl+S.
-        if (shortcut || !(event.ctrlKey || event.metaKey)) event.stopPropagation();
+        // The canvas leaves the keys that go on from here alone, so that VS Code has them, such as Ctrl+S and Ctrl+B.
+        if (!passesOn(event) || (shortcut && FIELD_KEYS.has(shortcut))) event.stopPropagation();
         return;
       }
       event.preventDefault();

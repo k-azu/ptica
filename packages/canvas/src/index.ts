@@ -44,6 +44,7 @@ export {
   type KeyPress,
   KeyTable,
   keyLabel,
+  passesOn,
   placingKeys,
   shapingKeys,
   textKeys,
