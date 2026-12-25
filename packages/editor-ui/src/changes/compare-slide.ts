@@ -117,8 +117,10 @@ interface Layer {
 
 export class CompareSlide {
   readonly element: HTMLElement;
-  /** ‹ title › スライド3 1 / 2 ‹ › and 変更前 / 今, for the bar of the comparison. */
-  readonly controls: readonly HTMLElement[];
+  /** ‹ title › スライド3 1 / 2 ‹ ›, for the bar over the comparison. */
+  readonly heading: readonly HTMLElement[];
+  /** 変更前 / 変更後, for the same bar. */
+  readonly sides: HTMLElement;
   readonly #doc: Document;
   readonly #options: CompareSlideOptions;
   readonly #title: HTMLElement;
@@ -159,17 +161,17 @@ export class CompareSlide {
     this.#next = this.#button("›", tip("次のスライド", "next"), () => this.move(1), "次のスライド");
     const moves = this.#el("div", "pg-compare-moves");
     moves.append(this.#position, this.#previous, this.#next);
-    const sides = this.#el("div", "pg-compare-sides");
-    sides.setAttribute("role", "group");
-    sides.setAttribute("aria-label", "表示する版");
+    this.sides = this.#el("div", "pg-compare-sides");
+    this.sides.setAttribute("role", "group");
+    this.sides.setAttribute("aria-label", "表示する版");
     for (const side of ["before", "now"] as const) {
       const button = this.#button(options.sides[side], tip(`${options.sides.before}と${options.sides.now}を切り替え`, "side"), () =>
         this.setSide(side),
       );
       this.#sideButtons.set(side, button);
-      sides.append(button);
+      this.sides.append(button);
     }
-    this.controls = [back, separator, this.#title, moves, sides];
+    this.heading = [back, separator, this.#title, moves];
     this.#viewport = this.#el("div", "pg-compare-viewport");
     this.#viewport.tabIndex = 0;
     this.#viewport.setAttribute("role", "group");

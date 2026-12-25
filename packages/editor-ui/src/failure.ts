@@ -7,10 +7,8 @@ import type { EditorNoticeAction } from "./notices.ts";
 export const EDITOR_ADVICE: FailureAdvice = {
   "change-not-latest": "そのあとで文書が変わりました。1 つずつ元に戻してください。",
   "invalid-chart-data": "グラフのデータを確かめてから、もう一度試してください。",
-  "invalid-slide-count": "マスターとレイアウトは、スライドを 1 枚のままにしてください。",
   "invalid-smartart": "図の項目を確かめてから、もう一度試してください。",
   "no-masters": "マスターのある文書を選んでください。",
-  "no-slides": "スライドのある文書を選んでください。",
   "not-smartart": "図を選び直してから、もう一度試してください。",
   "popup-blocked": "ポップアップを許可するか、ブラウザーで発表してください。",
   "smartart-node-limit": "この図に入れられる項目の数の範囲を超えます。図の種類を変えてください。",

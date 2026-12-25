@@ -1,5 +1,5 @@
-import { type Changes, type Deck, fitTableRows, type Operation, type SlideElement, slideTheme } from "@ptica/core/app-api";
-import { deriveTextBoxLayout } from "@ptica/core/engine";
+import { type Changes, type Deck, fitTableRows, type Operation, type SlideElement, sameJson, slideTheme } from "@ptica/core/app-api";
+import { deriveTextBoxLayout, isSlide, type Surface, surfaces } from "@ptica/core/engine";
 import type { RenderOptions } from "./render.ts";
 import { measureTableCellHeights } from "./table-measure.ts";
 import { measureTextBody } from "./text-measure.ts";
@@ -30,21 +30,34 @@ export async function prepareImportedTables(
   return measure();
 }
 
-/** 入力と提案で同じ計測を使い、変わったスライドの配置と文字枠を確定する。 */
+/** Whether a text that did not change takes the same space in both documents: the themes that slides have are the same. */
+function sameMeasures(before: Deck, after: Deck): boolean {
+  const themes = ({ theme, strictFirstAndLastChars, slideSize, masters, masterLayouts }: Deck) => ({
+    theme,
+    strictFirstAndLastChars,
+    slideSize,
+    masters: masters?.map((master) => [master.id, master.theme]),
+    layouts: masterLayouts?.map((layout) => [layout.id, layout.masterId]),
+  });
+  return sameJson(themes(before), themes(after));
+}
+
+/**
+ * Settles the layout and the text boxes of the slides that changed, with the same measures for edits and proposals. With
+ * the document before the change, a change that every slide can show, such as one of a layout, measures only the text that
+ * changed with it.
+ */
 export function deriveTextLayout(
   deck: Deck,
   changes: Changes,
   options: Pick<RenderOptions, "document" | "fontMetrics"> & { previous?: Deck } = {},
 ): Operation[] {
   if (changes.scope === "order") return [];
+  const sameThemes = !!options.previous && sameMeasures(options.previous, deck);
+  if (sameThemes && changes.scope === "all") changes = { ...changes, scope: "deck" };
   const allSlides = changes.scope === "all";
-  // 不変文書の位置だけの変更では文字の必要寸法は変わらない。幅・高さ・本文・テーマが変われば再計測する。
-  if (
-    !allSlides &&
-    options.previous?.theme === deck.theme &&
-    options.previous?.masters === deck.masters &&
-    options.previous?.masterLayouts === deck.masterLayouts
-  ) {
+  // A change of the position alone leaves the space that the text takes. Its width, its height and the text do not.
+  if (options.previous && sameThemes) {
     const changed = new Set(changes.elements);
     const collect = (source: Deck) => {
       const found = new Map<string, SlideElement>();
@@ -54,7 +67,7 @@ export function deriveTextLayout(
           if (el.type === "group") visit(el.children);
         }
       };
-      for (const slide of source.slides) if (changes.slides.includes(slide.id)) visit(slide.elements);
+      for (const { id, elements } of surfaces(source)) if (changes.slides.includes(id)) visit(elements);
       return found;
     };
     const previous = collect(options.previous),
@@ -75,20 +88,22 @@ export function deriveTextLayout(
     }
     changes = { ...changes, elements: changes.elements.filter((id) => !unchanged.has(id)) };
   }
-  const affectedSlides = deck.slides.filter((slide) => allSlides || changes.slides.includes(slide.id));
-  const themes = new Map(affectedSlides.map((slide) => [slide.id, { ...deck, theme: slideTheme(deck, slide) }]));
+  // The boxes on a layout or a master keep their size until they change themselves.
+  const all = (surface: Surface) => allSlides && isSlide(surface);
+  const affected = surfaces(deck).filter((surface) => all(surface) || changes.slides.includes(surface.id));
+  const themes = new Map(affected.map((surface) => [surface.id, { ...deck, theme: slideTheme(deck, surface) }]));
   const operations = deriveTextBoxLayout(deck, changes, (body, width, slideId) =>
     measureTextBody(themes.get(slideId!) ?? deck, body, width, options),
   );
   const changed = new Set(changes.elements);
   const visit = (elements: Deck["slides"][number]["elements"], inherited: boolean, measured: Deck): void => {
     for (const element of elements) {
-      const affected = inherited || changed.has(element.id);
-      if (element.type === "group") visit(element.children, affected, measured);
-      else if (affected && element.type === "table")
+      const follows = inherited || changed.has(element.id);
+      if (element.type === "group") visit(element.children, follows, measured);
+      else if (follows && element.type === "table")
         operations.push(...fitTableRows(deck, element.id, measureTableCellHeights(measured, element, options)));
     }
   };
-  for (const slide of affectedSlides) visit(slide.elements, allSlides, themes.get(slide.id)!);
+  for (const surface of affected) visit(surface.elements, all(surface), themes.get(surface.id)!);
   return operations;
 }

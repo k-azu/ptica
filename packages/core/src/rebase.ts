@@ -17,6 +17,7 @@ import { elementIds } from "./element-traits.ts";
 import { place } from "./rebase/place.ts";
 import { changed, dependencies, describe, differs, type Index, index, named, same, type Target } from "./rebase/targets.ts";
 import { sameJson } from "./snapshot.ts";
+import { findSurface } from "./surface.ts";
 import type { Diagnostic } from "./validate.ts";
 
 /** An operation committed to the document, with the operations that undo it. */
@@ -52,7 +53,7 @@ function blockedTarget(op: Operation, deck: Deck): Target | null {
       const duplicate = elementIds(op.element).find((id) => locateElement(deck, id));
       if (duplicate !== undefined) return `element:${duplicate}`;
     }
-    if (op.parentId !== null && deck.slides.some((s) => s.id === op.slideId)) return `element:${op.parentId}`;
+    if (op.parentId !== null && findSurface(deck, op.slideId)) return `element:${op.parentId}`;
     return `slide:${op.slideId}`;
   }
   if (op.type === "insertSlide") return `slide:${op.slide.id}`;

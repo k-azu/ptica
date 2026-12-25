@@ -16,7 +16,7 @@ export function elementParentSpace(deck: Deck, id: string) {
   const loc = locateElement(deck, id)!;
   const frames: Frame[] = [];
   const ancestorIds = new Set<string>();
-  let elements = deck.slides[loc.slideIndex]!.elements;
+  let { elements } = loc.surface;
   for (const index of loc.path.slice(0, -1)) {
     const parent = elements[index]!;
     if (parent.type !== "group") break;

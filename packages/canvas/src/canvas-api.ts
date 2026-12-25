@@ -128,13 +128,19 @@ export type CanvasGesture = "move" | "resize" | "marquee" | "cells" | "place";
 /** The state of the canvas that a host reads. The same object until the state changes, so hosts can compare it. */
 export interface CanvasState {
   /**
-   * The shown slide, or null when the document has no slides. `shownDeck().slides[slideIndex].id === slideId` holds.
+   * The shown slide, or null when the document has no slides. `shownDeck().slides[slideIndex].id === slideId` holds,
+   * except while `design` is set: slideId is the ID of a layout or a master then, and slideIndex is -1.
    */
   readonly slideId: string | null;
   readonly slideIndex: number;
-  /** The slides selected in the slide list, in the order of the document. */
+  /**
+   * Set while SlideCanvas.openDesign shows a layout or a master. backTo is the slide that closeDesign goes back to, or
+   * null when the document has no slides.
+   */
+  readonly design: { readonly backTo: string | null } | null;
+  /** The slides selected in the slide list, in the order of the document. None while a layout or a master is shown. */
   readonly slides: { readonly ids: readonly string[]; readonly anchor: string | null };
-  /** The selected elements of the shown slide. */
+  /** The selected elements of the shown slide, layout or master. */
   readonly selection: readonly string[];
   readonly cells: CanvasCellRange | null;
   readonly mode: CanvasMode;
@@ -171,8 +177,9 @@ export interface CanvasTextApi {
   setSelection(anchor: number, focus: number): void;
   /** Gives the focus and the selection back to the text being edited, as after a field of a panel was used. */
   focus(): void;
-  /** The paragraph level that editing a placeholder of a layout or master changes. */
+  /** The list level, from 0, whose format changes while a placeholder of a layout or master is selected. */
   designLevel(id: string): number;
+  /** Chooses that level. A body placeholder without the level gets those up to it, in an undo step of its own. */
   setDesignLevel(id: string, level: number): void;
 }
 
@@ -355,8 +362,6 @@ export interface SlideCanvasOptions {
   findPanel?: boolean;
   /** The document of record. The app creates it, and the canvas does not dispose of it. */
   editor: Editor;
-  /** Editing masters and layouts: the canvas does not open master management inside itself. */
-  designMode?: boolean;
   /** The bytes of the image assets, by asset id. The app owns it, and inserted images go into it. See createImageStore. */
   images?: ImageStore;
   /** The width at which the slide is drawn, in CSS pixels. */

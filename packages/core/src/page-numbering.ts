@@ -4,6 +4,7 @@ import type { Deck, ShapeElement, Slide, SlideElement } from "./drawing-view.ts"
 import { documentIds, uniqueId } from "./element-traits.ts";
 import { createFrame, createParagraph, createTextBody, createTextBox, createTextRun, points } from "./factory.ts";
 import { memoizeOnSnapshot } from "./snapshot.ts";
+import { isSlide, type Surface } from "./surface.ts";
 
 const slots = memoizeOnSnapshot((slide: Slide) => slide.elements.find((el): el is ShapeElement => el.type === "shape" && !!el.pageNumber));
 
@@ -12,11 +13,24 @@ export function pageNumberElement(slide: Slide): ShapeElement | undefined {
   return slots(slide);
 }
 
-export function isElementVisible(deck: Deck, element: SlideElement): boolean {
-  return element.type !== "shape" || !element.pageNumber || (!!deck.pageNumbering?.enabled && element.pageNumber.visible);
+/**
+ * Whether an element shows on the slide, the layout or the master that holds it. A page number shows on slides only while
+ * the document has page numbers. A layout and a master show the place of theirs at all times.
+ */
+export function isElementVisible(deck: Deck, surface: Surface, element: SlideElement): boolean {
+  if (element.type !== "shape" || !element.pageNumber || !isSlide(surface)) return true;
+  return !!deck.pageNumbering?.enabled && element.pageNumber.visible;
 }
 
-function numberText(element: ShapeElement, value: number): ShapeElement["text"] {
+const placeholderNumber = memoizeOnSnapshot((element: ShapeElement): ShapeElement => ({ ...element, text: numberText(element, "‹#›") }));
+
+/** The elements of a slide, a layout or a master as it shows them. A layout and a master have a sign for the page number. */
+export function shownElements(deck: Deck, surface: Surface): SlideElement[] {
+  if (isSlide(surface)) return surface.elements.filter((element) => isElementVisible(deck, surface, element));
+  return surface.elements.map((element) => (element.type === "shape" && element.pageNumber ? placeholderNumber(element) : element));
+}
+
+function numberText(element: ShapeElement, value: number | string): ShapeElement["text"] {
   const body = element.text;
   if (!body) return body;
   const p = body.paragraphs[0]!;

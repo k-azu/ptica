@@ -88,6 +88,7 @@ describe("state", () => {
     expect(initial).toEqual({
       slideId: "A",
       slideIndex: 0,
+      design: null,
       slides: { ids: ["A"], anchor: "A" },
       selection: [],
       cells: null,

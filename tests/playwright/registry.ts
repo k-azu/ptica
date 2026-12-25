@@ -190,8 +190,8 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
-  "slide-import-check": {
-    file: "tests/browser/editor/slide-import-check.ts",
+  "slide-paste-check": {
+    file: "tests/browser/editor/slide-paste-check.ts",
     place: "A",
     servers: ["playground"],
   },

@@ -237,6 +237,8 @@ export class Editor {
   #deck: Deck;
   #version: number;
   #undo: HistoryEntry[] = [];
+  /** The last step, which can grow and be cancelled also without an undo history. */
+  #last: HistoryEntry | undefined;
   #redo: HistoryEntry[] = [];
   #log: LogEntry[] = [];
   #listeners = new Set<(e: ChangeEvent) => void>();
@@ -457,12 +459,13 @@ export class Editor {
       ...(input.label !== undefined ? { label: input.label } : {}),
       ...(input.mergeKey !== undefined ? { mergeKey: input.mergeKey } : {}),
     };
-    const last = this.#undo.at(-1);
+    const last = this.#last;
     if (input.mergeKey && last?.mergeKey === input.mergeKey && last.origin === entry.origin && last.version === this.#version - 1) {
       last.forward = [...last.forward, ...entry.forward];
       last.inverse = [...entry.inverse, ...last.inverse];
       last.version = last.after = this.#version;
     } else {
+      this.#last = entry;
       this.#undo.push(entry);
       if (this.#undo.length > this.#historyLimit) this.#undo.shift();
     }
@@ -488,17 +491,19 @@ export class Editor {
 
   /**
    * Takes back the last edit when it has this mergeKey, for an operation that the person gives up, such as a drag that
-   * ends with Escape. It leaves nothing to redo. Returns null when others changed the document since.
+   * ends with Escape. It leaves nothing to redo, and works without an undo history too. Returns null when others changed
+   * the document since.
    */
   cancel(mergeKey: string): TransactionResult | null {
     this.#hookGuard.assertOutside();
-    const entry = this.#undo.at(-1);
+    const entry = this.#last;
     if (entry?.mergeKey !== mergeKey || entry.version !== this.#version) return null;
     const applied = this.#applyAll(this.#deck, entry.inverse, "replay");
     // The key tells a host with an undo history of its own that the change belongs to the step it takes back.
     const result = applied.ok ? this.#commit(applied, "undo", entry.origin, { restores: entry.before, mergeKey }) : applied;
     if (!result.ok) return result;
-    this.#undo.pop();
+    this.#last = undefined;
+    if (this.#undo.at(-1) === entry) this.#undo.pop();
     this.#notify(result.event);
     return result.public;
   }
@@ -513,7 +518,8 @@ export class Editor {
       this.#redo.push(entry);
       return result;
     }
-    this.#undo.push({ ...entry, version: this.#version });
+    this.#last = { ...entry, version: this.#version };
+    this.#undo.push(this.#last);
     this.#notify(result.event);
     return result.public;
   }

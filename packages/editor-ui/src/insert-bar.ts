@@ -1,7 +1,10 @@
 // The one row of tools below the slide. A press on a tool, or on what its menu offers, gives the person a new thing to put
 // where they want it. The canvas does the placing.
 import { ContextMenu } from "@ptica/canvas";
+import { addPlaceholder, type PlaceholderKind } from "@ptica/core/app-api";
 import { EDGE_GAP } from "./bubble-place.ts";
+import type { DesignCommands } from "./design-commands.ts";
+import { kindChoices } from "./design-fields.ts";
 import { type IconName, icon } from "./editor-shell.ts";
 import type { EditorUiContext, EditorUiExtension, EditorUiMenuItem, EditorUiToolbarMenu } from "./extensions.ts";
 import { showFieldProblem } from "./field-problem.ts";
@@ -18,6 +21,7 @@ interface InsertBarHost {
   readonly root: HTMLElement;
   readonly toolbar: HTMLElement;
   readonly ui: EditorUiContext;
+  readonly designs: DesignCommands;
   readonly extensions: readonly EditorUiExtension[];
   /** The extensions whose things are in そのほか. Default: all of them. */
   readonly offered: readonly string[] | undefined;
@@ -49,7 +53,9 @@ export class InsertBar {
   readonly #shapes: HTMLButtonElement;
   readonly #tables: HTMLButtonElement;
   readonly #others: HTMLButtonElement;
-  readonly #separator: HTMLElement;
+  readonly #placeholders: HTMLButtonElement;
+  /** The lines that set a tool apart from the others, which show with it. */
+  readonly #lines: { readonly element: HTMLElement; readonly tool: HTMLButtonElement }[] = [];
   readonly #menu: ContextMenu;
   #popover: Popover | undefined;
 
@@ -59,7 +65,14 @@ export class InsertBar {
     this.#doc = toolbar.ownerDocument;
     this.#menu = new ContextMenu(root);
     const { canvas } = ui;
+    const onSlide = () => !canvas.state.design;
 
+    this.#placeholders = this.#tool("入力枠", "plus", (event) => this.#openPlaceholders(event.detail === 0), {
+      active: () => false,
+      opens: "menu",
+      available: () => !onSlide(),
+    });
+    this.#lines.push({ element: this.#line(), tool: this.#placeholders });
     this.#tool("テキスト", "text", () => this.#start("text", () => canvas.place({ kind: "text" })), {
       active: (tool) => tool === "text",
       keys: "insertText",
@@ -75,25 +88,25 @@ export class InsertBar {
     this.#tables = this.#tool("表", "table", () => this.openTables(), {
       active: (tool) => tool === "table",
       opens: "dialog",
+      available: onSlide,
     });
     const menus = extensions.flatMap(({ id, toolbarMenus = [] }) => toolbarMenus.map((menu) => ({ id, menu })));
     for (const { id, menu } of menus) {
       const button = this.#tool(menu.label, menu.icon, () => this.#open(button, `${menu.label}を挿入`, (own) => this.#choices(own, menu)), {
         active: (tool) => tool === id,
         opens: "dialog",
-        ...(menu.available && { available: () => menu.available!(ui) }),
+        available: () => onSlide() && (menu.available?.(ui) ?? true),
       });
     }
 
-    this.#separator = this.#doc.createElement("span");
-    this.#separator.className = "pg-toolbar-separator";
-    toolbar.append(this.#separator);
+    const line = this.#line();
     const named = new Set(["text", "shape", "line", "image", "table", DRAWING, ...menus.map(({ id }) => id)]);
     this.#others = this.#tool("そのほか", undefined, (event) => this.#openOthers(event.detail === 0), {
       active: (tool) => tool !== undefined && !named.has(tool),
       opens: "menu",
-      available: () => this.#otherItems().length > 0,
+      available: () => onSlide() && this.#otherItems().length > 0,
     });
+    this.#lines.push({ element: line, tool: this.#others });
     toolbar.addEventListener("keydown", this.#key);
     this.refresh();
   }
@@ -110,12 +123,12 @@ export class InsertBar {
     }
   }
 
-  /** Offers what the document can hold, after another one took its place. */
+  /** Offers what a slide of the document can hold, or a layout, after another one took its place. */
   refresh(): void {
     this.#popover?.close();
     this.#menu.close(false);
     for (const { button, available } of this.#tools) button.hidden = !(available?.() ?? true);
-    this.#separator.hidden = this.#others.hidden;
+    for (const { element, tool } of this.#lines) element.hidden = tool.hidden;
     this.#reach(this.#shown()[0]!);
     this.update();
   }
@@ -183,6 +196,13 @@ export class InsertBar {
     this.#h.toolbar.append(button);
     this.#tools.push({ button, ...tool });
     return button;
+  }
+
+  #line(): HTMLElement {
+    const line = this.#doc.createElement("span");
+    line.className = "pg-toolbar-separator";
+    this.#h.toolbar.append(line);
+    return line;
   }
 
   /** Gives the person a tool, or takes it away again when they have it. */
@@ -275,6 +295,35 @@ export class InsertBar {
       (size) => this.#above(button, size),
       byKey ? button : ui.canvas.view.layout.surface.querySelector<HTMLElement>(".pg-canvas")!,
       "そのほか",
+      button,
+    );
+  }
+
+  /** A new placeholder goes in its usual place at once, and the person can move it from there. */
+  #openPlaceholders(byKey: boolean): void {
+    const { ui, designs } = this.#h;
+    const { canvas } = ui;
+    const button = this.#placeholders;
+    const design = designs.shown;
+    if (!design) return;
+    this.#popover?.close();
+    this.#reach(button);
+    const add = (kind: PlaceholderKind) => {
+      const id = `placeholder-${crypto.randomUUID()}`;
+      ui.edit((deck) => addPlaceholder(deck, design.id, id, kind), "入力枠の追加");
+      canvas.select([id]);
+      canvas.focus();
+    };
+    this.#menu.open(
+      kindChoices(design).map(({ kind, label, reason }) => ({
+        id: `placeholder-${kind}`,
+        label,
+        ...(reason !== undefined && { disabled: true, reason }),
+        run: () => add(kind),
+      })),
+      (size) => this.#above(button, size),
+      byKey ? button : canvas.view.layout.surface.querySelector<HTMLElement>(".pg-canvas")!,
+      "入力枠",
       button,
     );
   }

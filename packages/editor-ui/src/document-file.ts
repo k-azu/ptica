@@ -15,7 +15,7 @@ export interface FileTransfers {
   exportPptx?(): Promise<PptxExport | undefined>;
   /** Asks for a format of the application's own and exports to it. Resolves with undefined when the person canceled. */
   exportOther?(): Promise<ExportedFile | undefined>;
-  /** Asks for another document, to take slides or masters from. */
+  /** Asks for another document, to take masters from. */
   loadDocumentSource?(): Promise<DocumentData | undefined>;
 }
 

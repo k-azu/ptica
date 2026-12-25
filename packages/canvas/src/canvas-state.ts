@@ -1,8 +1,8 @@
 // The state of the canvas as one immutable value, the transitions that change it and the normalization that keeps it
 // consistent with the document. Nothing here touches the DOM, so the rules for the selection, the modes and the shown
 // slide can be tested without a browser.
-import { type Deck, getTextBody, type Slide, type SlideElement } from "@ptica/core/app-api";
-import { isElementVisible, locateElement, nextSlideSelection } from "@ptica/core/engine";
+import { type Deck, findSurface, getTextBody, type SlideElement, type Surface } from "@ptica/core/app-api";
+import { designSurfaces, isElementVisible, locateElement, nextSlideSelection, surfaceMaster } from "@ptica/core/engine";
 import type { ShapePoint } from "./canvas-api.ts";
 
 /** A range of table cells, from the cell where it started to the cell where it ends. */
@@ -43,12 +43,24 @@ interface ElementSelectionState {
 
 type Selected = Pick<CanvasModel, "elements" | "cells">;
 
-export interface CanvasModel {
+/** The shown slide, and the slides selected in the slide list. */
+interface SlidePlace {
   readonly slideId: string | null;
   /** The position of the shown slide. normalize keeps it in step with slideId, and uses it when the slide is gone. */
   readonly slideIndex: number;
-  /** The slides selected in the slide list. */
   readonly slides: { readonly selected: ReadonlySet<string>; readonly anchor: string | undefined };
+}
+
+/** Set while a layout or a master shows. slideId has its ID then, slideIndex is -1 and no slide is selected. */
+interface DesignState {
+  /** The master that shows when the layout is gone. */
+  readonly masterId: string;
+  /** What showed before, to go back to. */
+  readonly back: SlidePlace;
+}
+
+export interface CanvasModel extends SlidePlace {
+  readonly design: DesignState | null;
   readonly elements: ElementSelectionState;
   readonly cells: CellRange | null;
   /** Coexists with selecting and with text editing only. */
@@ -68,11 +80,13 @@ export interface CanvasDecks {
 
 const SELECT_MODE: ModeState = Object.freeze({ kind: "select" });
 const NO_ELEMENTS: ElementSelectionState = Object.freeze({ ids: Object.freeze([]), parents: new Map() });
+const NO_SLIDES: SlidePlace["slides"] = Object.freeze({ selected: new Set<string>(), anchor: undefined });
 const NOTHING: Selected = Object.freeze({ elements: NO_ELEMENTS, cells: null });
 
 export function initialModel(deck: Deck, sessions = 0): CanvasModel {
   const first = deck.slides[0]?.id;
   return {
+    design: null,
     slideId: first ?? null,
     slideIndex: 0,
     slides: { selected: new Set(first ? [first] : []), anchor: first },
@@ -89,6 +103,9 @@ export function selectedSlideIds(model: CanvasModel, deck: Deck): string[] {
   return deck.slides.filter((slide) => model.slides.selected.has(slide.id)).map((slide) => slide.id);
 }
 
+/** The slide that a layout or a master was opened from, or else the shown slide. */
+export const currentSlide = (model: CanvasModel): SlidePlace => model.design?.back ?? model;
+
 // ---------------------------------------------------------------------------
 // Normalization
 
@@ -100,16 +117,21 @@ interface SlideElements {
 }
 const EMPTY_SLIDE: SlideElements = { visible: new Map(), parents: new Map() };
 /** Snapshots do not change, so the visible elements of a slide are collected once for each document and slide. */
-const slideElementCache = new WeakMap<Deck, WeakMap<Slide, SlideElements>>();
+const slideElementCache = new WeakMap<Deck, WeakMap<Surface, SlideElements>>();
 
-/** The element on the slide at slideIndex that holds id: id itself, or the outermost group it is in. Otherwise id. */
-export function topLevelId(deck: Deck, slideIndex: number, id: string): string {
-  const found = locateElement(deck, id);
-  return found?.slideIndex === slideIndex ? deck.slides[slideIndex]!.elements[found.path[0]!]!.id : id;
+/** What the canvas shows of a document: a slide, a layout or a master, or undefined for a document without slides. */
+export function shownSurface(model: Pick<CanvasModel, "slideId">, deck: Deck): Surface | undefined {
+  return model.slideId === null ? undefined : findSurface(deck, model.slideId);
 }
 
-/** The visible elements of a slide and the groups that contain them. */
-export function slideElements(deck: Deck, slide: Slide | undefined): SlideElements {
+/** The element on the shown slide that holds id: id itself, or the outermost group it is in. Otherwise id. */
+export function topLevelId(model: CanvasModel, deck: Deck, id: string): string {
+  const found = locateElement(deck, id);
+  return found?.surface.id === model.slideId ? found.surface.elements[found.path[0]!]!.id : id;
+}
+
+/** The visible elements of a slide, a layout or a master, and the groups that contain them. */
+export function slideElements(deck: Deck, slide: Surface | undefined): SlideElements {
   if (!slide) return EMPTY_SLIDE;
   let slides = slideElementCache.get(deck);
   const cached = slides?.get(slide);
@@ -118,7 +140,7 @@ export function slideElements(deck: Deck, slide: Slide | undefined): SlideElemen
   const parents = new Map<string, string>();
   const collect = (elements: readonly SlideElement[], parent?: string) => {
     for (const element of elements) {
-      if (!isElementVisible(deck, element)) continue;
+      if (!isElementVisible(deck, slide, element)) continue;
       visible.set(element.id, element);
       if (parent) parents.set(element.id, parent);
       if (element.type === "group") collect(element.children, element.id);
@@ -146,18 +168,50 @@ function hasText(deck: Deck, mode: Extract<ModeState, { kind: "text" }>): boolea
 
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
+/** The place in the slides that are left. Returns the same object when nothing changes. */
+function normalizePlace(place: SlidePlace, deck: Deck): SlidePlace {
+  let slideIndex = place.slideId === null ? -1 : deck.slides.findIndex((slide) => slide.id === place.slideId);
+  if (slideIndex < 0) slideIndex = Math.min(Math.max(place.slideIndex, 0), Math.max(deck.slides.length - 1, 0));
+  const slideId = deck.slides[slideIndex]?.id ?? null;
+
+  let { slides } = place;
+  const present = new Set(deck.slides.map((s) => s.id));
+  let selected = [...slides.selected].filter((id) => present.has(id));
+  if (slides.selected.size && !selected.length && slideId) selected = [slideId];
+  const anchor = slides.anchor !== undefined && present.has(slides.anchor) ? slides.anchor : (slideId ?? undefined);
+  if (selected.length !== slides.selected.size || selected.some((id) => !slides.selected.has(id)) || anchor !== slides.anchor)
+    slides = { selected: new Set(selected), anchor };
+
+  if (slideId === place.slideId && slideIndex === place.slideIndex && slides === place.slides) return place;
+  return { slideId, slideIndex, slides };
+}
+
+/** A layout that is gone gives its master, and a master the first one that is left, or else the slide from before. */
+function normalizeShown(model: CanvasModel, deck: Deck): Pick<CanvasModel, keyof SlidePlace | "design"> {
+  const { design } = model;
+  if (!design) return { ...normalizePlace(model, deck), design };
+  const back = normalizePlace(design.back, deck);
+  const all = designSurfaces(deck);
+  const shown = all.find(({ id }) => id === model.slideId) ?? all.find(({ id }) => id === design.masterId) ?? all[0];
+  if (!shown) return { ...back, design: null };
+  const masterId = surfaceMaster(deck, shown)!.id;
+  return {
+    slideId: shown.id,
+    slideIndex: -1,
+    slides: model.slides,
+    design: back === design.back && masterId === design.masterId ? design : { masterId, back },
+  };
+}
+
 /**
- * Brings the state in line with the documents: the shown slide exists, the selection holds only visible elements that
+ * Brings the state in line with the documents: what shows exists, the selection holds only visible elements that
  * stayed in the group they were selected in, the cell range lies in the selected table, and a mode keeps its target.
  * Returns the same object when nothing changes.
  */
 export function normalize(model: CanvasModel, decks: CanvasDecks): CanvasModel {
   const deck = decks.shown;
-  let slideIndex = model.slideId === null ? -1 : deck.slides.findIndex((slide) => slide.id === model.slideId);
-  if (slideIndex < 0) slideIndex = Math.min(Math.max(model.slideIndex, 0), Math.max(deck.slides.length - 1, 0));
-  const slide = deck.slides[slideIndex];
-  const slideId = slide?.id ?? null;
-  const { visible, parents } = slideElements(deck, slide);
+  const { slideId, slideIndex, slides, design } = normalizeShown(model, deck);
+  const { visible, parents } = slideElements(deck, shownSurface({ slideId }, deck));
 
   // Keep only the elements selected explicitly. When grouping or undo moves an element into another group, it leaves
   // the selection instead of putting a child of the group into formatting.
@@ -180,18 +234,10 @@ export function normalize(model: CanvasModel, decks: CanvasDecks): CanvasModel {
     if (!(kept.length === 1 && kept[0] === mode.elementId && hasText(decks.document, mode))) mode = SELECT_MODE;
   } else if (mode.kind === "crop" || mode.kind === "vertices" || mode.kind === "custom") {
     if (!(kept.length === 1 && kept[0] === mode.elementId)) mode = SELECT_MODE;
-  } else if (mode.kind === "place" && !slide) mode = SELECT_MODE;
+  } else if (mode.kind === "place" && slideId === null) mode = SELECT_MODE;
   if (mode.kind === "select" && model.mode.kind === "select") mode = model.mode;
 
   const brush = mode.kind !== "select" && mode.kind !== "text" ? null : model.brush;
-
-  let slides = model.slides;
-  const present = new Set(deck.slides.map((s) => s.id));
-  let selected = [...slides.selected].filter((id) => present.has(id));
-  if (slides.selected.size && !selected.length && slideId) selected = [slideId];
-  const anchor = slides.anchor !== undefined && present.has(slides.anchor) ? slides.anchor : (slideId ?? undefined);
-  if (selected.length !== slides.selected.size || selected.some((id) => !slides.selected.has(id)) || anchor !== slides.anchor)
-    slides = { selected: new Set(selected), anchor };
 
   if (
     slideId === model.slideId &&
@@ -200,10 +246,11 @@ export function normalize(model: CanvasModel, decks: CanvasDecks): CanvasModel {
     cells === model.cells &&
     mode === model.mode &&
     brush === model.brush &&
-    slides === model.slides
+    slides === model.slides &&
+    design === model.design
   )
     return model;
-  return { ...model, slideId, slideIndex, elements, cells, mode, brush, slides };
+  return { ...model, slideId, slideIndex, elements, cells, mode, brush, slides, design };
 }
 
 function withIds(ids: readonly string[], recorded: ReadonlyMap<string, string>): ElementSelectionState {
@@ -231,7 +278,7 @@ function groupsAround(parents: ReadonlyMap<string, string>, id: string): string[
  */
 function elementSelection(model: CanvasModel, deck: Deck, ids: readonly string[]): ElementSelectionState {
   if (!ids.length) return NO_ELEMENTS;
-  const { parents } = slideElements(deck, deck.slides[model.slideIndex]);
+  const { parents } = slideElements(deck, shownSurface(model, deck));
   const selected = new Set(ids);
   return withIds(
     ids.filter((id) => !groupsAround(parents, id).some((group) => selected.has(group))),
@@ -241,7 +288,7 @@ function elementSelection(model: CanvasModel, deck: Deck, ids: readonly string[]
 
 /** The groups around the selected elements, from the outside in. */
 export function openGroups(model: CanvasModel, deck: Deck): string[] {
-  const { parents } = slideElements(deck, deck.slides[model.slideIndex]);
+  const { parents } = slideElements(deck, shownSurface(model, deck));
   return [...new Set(model.elements.ids.flatMap((id) => groupsAround(parents, id).toReversed()))];
 }
 
@@ -263,7 +310,7 @@ export function pressedElement(model: CanvasModel, deck: Deck, path: readonly st
  * cannot be selected together with one inside, so the group takes the place of its children.
  */
 export function withElement(model: CanvasModel, deck: Deck, id: string): string[] {
-  const { parents } = slideElements(deck, deck.slides[model.slideIndex]);
+  const { parents } = slideElements(deck, shownSurface(model, deck));
   const level = parents.get(id);
   const beside = (selected: string) => [selected, ...groupsAround(parents, selected)].find((at) => parents.get(at) === level) ?? selected;
   return [...new Set([...model.elements.ids.map(beside), id])];
@@ -340,7 +387,7 @@ export function openGroup(model: CanvasModel): string | undefined {
 
 /** The visible elements beside the selected ones, in drawing order: those of the open group, or those of the slide. */
 function siblingIds(model: CanvasModel, deck: Deck): string[] {
-  const { visible, parents } = slideElements(deck, deck.slides[model.slideIndex]);
+  const { visible, parents } = slideElements(deck, shownSurface(model, deck));
   const group = openGroup(model);
   return [...visible.keys()].filter((id) => parents.get(id) === group);
 }
@@ -370,11 +417,33 @@ interface SlideSelectOptions {
   preserve?: boolean;
 }
 
+/** Shows a layout or a master in place of the slide, with nothing selected. Any mode ends. */
+export function openDesign(model: CanvasModel, deck: Deck, id: string): CanvasModel {
+  if (model.design && model.slideId === id) return model;
+  const { slideId, slideIndex, slides } = currentSlide(model);
+  return {
+    ...model,
+    ...NOTHING,
+    slideId: id,
+    slideIndex: -1,
+    slides: NO_SLIDES,
+    design: { masterId: surfaceMaster(deck, findSurface(deck, id)!)!.id, back: { slideId, slideIndex, slides } },
+    mode: SELECT_MODE,
+  };
+}
+
+/** Goes back to the slide that showed before the first layout or master, and to the slides selected then. */
+export function closeDesign(model: CanvasModel): CanvasModel {
+  return model.design ? { ...model, ...NOTHING, ...model.design.back, design: null, mode: SELECT_MODE } : model;
+}
+
 /**
  * Shows a slide and changes the selection of the slide list as a click in the list does. Showing another slide clears
- * the element selection and ends any mode except placing, which goes on there. Drawing ends in any case.
+ * the element selection and ends any mode except placing, which goes on there. Drawing ends in any case, and so does
+ * the view of a layout or a master.
  */
-export function selectSlide(model: CanvasModel, deck: Deck, index: number, options: SlideSelectOptions = {}): CanvasModel {
+export function selectSlide(before: CanvasModel, deck: Deck, index: number, options: SlideSelectOptions = {}): CanvasModel {
+  const model = closeDesign(before);
   const order = deck.slides.map((slide) => slide.id);
   const mode = model.mode.kind === "draw" ? SELECT_MODE : model.mode;
   if (!order.length) {
@@ -431,7 +500,8 @@ export function changeKind(previous: CanvasModel, next: CanvasModel): "order" | 
     previous.elements === next.elements &&
     previous.cells === next.cells &&
     previous.mode === next.mode &&
-    previous.slides === next.slides;
+    previous.slides === next.slides &&
+    previous.design === next.design;
   if (!rest) return "view";
   if (previous.brush !== next.brush) return previous.slideIndex === next.slideIndex ? "brush" : "view";
   return "order";

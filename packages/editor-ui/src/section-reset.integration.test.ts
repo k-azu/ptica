@@ -25,7 +25,7 @@ it("opens another document with its sections expanded", async () => {
   const root = document.createElement("div");
   document.body.append(root);
   ui = new StandardEditor(root, { deck: deckWithSections("a") });
-  const toggle = (id: string) => root.querySelector<HTMLButtonElement>(`.pg-section-header[data-section-id="${id}"] .pg-section-toggle`)!;
+  const toggle = (id: string) => root.querySelector<HTMLButtonElement>(`.pg-section-header[data-section-id="${id}"] .pg-section-title`)!;
   const hidden = () =>
     [...root.querySelectorAll<HTMLElement>(".pg-thumb")].filter((thumb) => thumb.hidden).map((thumb) => thumb.dataset.slideId);
   await new Promise((resolve) => setTimeout(resolve, 0));

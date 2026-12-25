@@ -132,8 +132,14 @@ export interface CanvasHost {
   select(ids: readonly string[]): void;
   selectCells(range: CellRange | null): void;
   selectSlide(index: number): void;
-  /** Takes the one step back that Escape takes. */
-  stepOut(): void;
+  /** Shows the slide, the layout or the master with this ID. */
+  show(id: string): void;
+  /** Shows the next slide or the one before, or the next layout or master. Returns whether there is one to show. */
+  showBeside(direction: 1 | -1): boolean;
+  /** Replaces the selection of the slide list. The shown slide stays. */
+  selectSlides(ids: readonly string[], anchor?: string): void;
+  /** Takes the one step back that Escape takes. Returns false when there is nothing left to leave. */
+  stepOut(): boolean;
   /** Scrolls no further than it takes to show the elements. */
   reveal(ids: readonly string[]): void;
   enterMode(target: ModeTarget): void;
@@ -187,5 +193,5 @@ export interface CanvasHost {
    * Pastes what is on the clipboard, near a point on the screen: without the format of its text for `plain`, and only a
    * table, as a new one, for `table`.
    */
-  paste(options: { at?: { x: number; y: number } | undefined; plain?: boolean; table?: boolean }): Promise<void>;
+  paste(options: { at?: { x: number; y: number } | undefined; plain?: boolean; table?: boolean; slides?: boolean }): Promise<void>;
 }

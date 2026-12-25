@@ -88,11 +88,10 @@ it("names the code of a view setting that it refuses", () => {
   expect(() => canvas.batch(async () => {})).toThrow(coded("invalid-batch"));
 });
 
-it("names the code of slides that it cannot insert", () => {
-  expect(() => mount({ designMode: true }).insertSlides({ deck: createEmptyDeck(), images: {} }, [])).toThrow(
-    coded("invalid-mode", "Slides cannot be inserted in design mode."),
-  );
-  const canvas = mount();
+it("names the code of slides that it cannot insert, and of a layout that it cannot show", () => {
+  expect(() => mount().openDesign("missing")).toThrow(coded("not-found", "Layout or master not found: missing"));
+  const canvas = mount({}, false, {});
+  canvas.execute([{ type: "deleteAsset", assetId: "a" }], "画像の削除");
   const source = mount().editor.deck;
   expect(() => canvas.insertSlides({ deck: source, images: {} }, ["missing"])).toThrow(
     coded("invalid-target", "The slides to insert must be slides of the source, each once: missing"),

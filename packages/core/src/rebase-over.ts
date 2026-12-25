@@ -7,7 +7,7 @@ import { applyOperation, type Changes, emptyChanges, getTextBody, locateElement,
 import { surfaceAssetIds } from "./asset-references.ts";
 import { coreValidation } from "./check-schemas.ts";
 import type { Operation, OperationOf } from "./drawing-operations.ts";
-import type { Deck, Section, Slide, SlideElement, TextBody } from "./drawing-view.ts";
+import type { Deck, Section, SlideElement, TextBody } from "./drawing-view.ts";
 import { RULES } from "./edit-rules.ts";
 import { documentIds, elementIds, mapElementReferences, mapElements, referenceResolves, uniqueId, walkElements } from "./element-traits.ts";
 import { followHeaderFooter } from "./header-footer.ts";
@@ -16,6 +16,7 @@ import { rebaseFrom } from "./rebase.ts";
 import { mergeSections } from "./sections.ts";
 import { semanticChecks } from "./semantics.ts";
 import { sameJson } from "./snapshot.ts";
+import { findSurface, type Surface, surfaces } from "./surface.ts";
 import { replaceParagraphs } from "./text-format.ts";
 import type { Diagnostic } from "./validate.ts";
 
@@ -129,7 +130,7 @@ function diagnosticOf(error: unknown): Diagnostic {
 /** Whether an element has nowhere to come back to: its slide is gone, or its group with everything else that was in it. */
 function homeless(op: Operation, next: Deck, latest: Deck, error: Diagnostic): boolean {
   if (op.type !== "insertElement" || error.code !== "not-found") return false;
-  if (op.parentId === null) return !latest.slides.some((slide) => slide.id === op.slideId);
+  if (op.parentId === null) return !findSurface(latest, op.slideId);
   if (locateElement(latest, op.parentId)) return false;
   return !childrenOf(next, op).some((sibling) => sibling !== op.element.id && locateElement(latest, sibling));
 }
@@ -324,7 +325,7 @@ function placeNear(
   if ("parentId" in op && op.parentId !== null) {
     const parent = locateElement(latest, op.parentId);
     if (parent) {
-      const slideId = latest.slides[parent.slideIndex]!.id;
+      const slideId = parent.surface.id;
       if (slideId !== op.slideId) placed = { ...op, slideId };
     }
   }
@@ -350,11 +351,10 @@ function placeNear(
   return at >= first && at <= last ? [] : [{ ...placed, index: last }];
 }
 
-/** The elements directly on the slide, or in the group on it. */
+/** The elements directly on the slide, layout or master, or in the group on it. */
 function childrenOf(deck: Deck, { slideId, parentId }: Pick<OperationOf<"insertElement">, "slideId" | "parentId">): string[] {
   const parent = parentId === null ? undefined : locateElement(deck, parentId)?.element;
-  const elements =
-    parentId === null ? deck.slides.find((slide) => slide.id === slideId)?.elements : parent?.type === "group" && parent.children;
+  const elements = parentId === null ? findSurface(deck, slideId)?.elements : parent?.type === "group" && parent.children;
   return (elements || []).map((element) => element.id);
 }
 
@@ -395,7 +395,7 @@ function settled(current: Deck, operations: readonly Operation[], sections?: (de
   };
   for (const op of operations) if (op.type !== "deleteAsset") add(op);
   if (result.length < operations.length) {
-    const shown = new Set([...deck.slides, ...(deck.masters ?? []), ...(deck.masterLayouts ?? [])].flatMap(surfaceAssetIds));
+    const shown = new Set(surfaces(deck).flatMap(surfaceAssetIds));
     for (const op of operations) if (op.type === "deleteAsset" && !shown.has(op.assetId)) add(op);
   }
   for (let empty = emptyGroup(deck, current); empty !== undefined; empty = emptyGroup(deck, current))
@@ -406,25 +406,25 @@ function settled(current: Deck, operations: readonly Operation[], sections?: (de
   return result;
 }
 
-const changedSlides = (deck: Deck, before: Deck): Slide[] => {
-  const known = new Set(before.slides);
-  return deck.slides.filter((slide) => !known.has(slide));
+const changedSurfaces = (deck: Deck, before: Deck): Surface[] => {
+  const known = new Set(surfaces(before));
+  return surfaces(deck).filter((surface) => !known.has(surface));
 };
 
 function emptyGroup(deck: Deck, before: Deck): string | undefined {
   let found: string | undefined;
-  for (const slide of changedSlides(deck, before))
-    walkElements(slide.elements, (element) => {
+  for (const { elements } of changedSurfaces(deck, before))
+    walkElements(elements, (element) => {
       if (element.type === "group" && !element.children.length) found ??= element.id;
     });
   return found;
 }
 
-/** The operations that let the shapes on the changed slides go of the elements that are not where a reference needs them. */
+/** The operations that let the shapes that changed go of the elements that are not where a reference needs them. */
 function detached(deck: Deck, before: Deck): Operation[] {
   const operations: Operation[] = [];
-  for (const slide of changedSlides(deck, before))
-    mapElements(slide.elements, (element: SlideElement, siblings) => {
+  for (const { elements } of changedSurfaces(deck, before))
+    mapElements(elements, (element: SlideElement, siblings) => {
       if (element.type !== "shape") return element;
       const next = mapElementReferences(element, (reference) =>
         referenceResolves(reference, element, siblings, () => new Set()) ? reference.id : undefined,

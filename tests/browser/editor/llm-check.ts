@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
-import { clickEditorButton, insertImageFile, openMasterEditor, panelToggle } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, editMaster, insertImageFile, leaveMasters, panelToggle } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1800, height: 1200 } });
@@ -363,36 +363,34 @@ test("llm-check", async ({ context }) => {
   );
 });
 
-test("an edit of the agent lands while the person edits masters in a dialog, and both stay", async ({ page }) => {
+test("an edit of the agent lands on a slide while the person edits a layout, and both stay", async ({ page }) => {
   await page.goto(serverURL("playground"));
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await openMasterEditor(page);
-  const editor = page.getByRole("dialog", { name: "マスター編集", exact: true });
-  await editor.waitFor();
-  await editor.locator(".pg-master-manage > summary").click();
-  await editor.getByRole("button", { name: "マスターを追加", exact: true }).click();
+  await editMaster(page);
+  await clickEditorButton(page, "レイアウトを追加");
   const state = () =>
     page.evaluate(() => {
       const { editor } = window.playground.canvas;
       return {
-        masters: editor.deck.masters?.length ?? 0,
+        shown: window.playground.canvas.state.slideId,
+        layouts: editor.deck.masterLayouts?.length ?? 0,
         text: editor.deck.slides.flatMap((slide) => slide.elements).some((element) => element.id === "by-agent"),
       };
     });
   const before = await state();
   const result = await page.evaluate(() => {
     const { canvas, callTool } = window.playground;
-    const slideId = canvas.editor.deck.slides[canvas.state.slideIndex]!.id;
+    const slideId = canvas.state.design!.backTo!;
     const rect = { x: 28, y: 28, width: 200, height: 40 };
     const edits = [{ type: "addTextBox", slideId, id: "by-agent", rect, text: "By the agent" }];
     return callTool("edit_deck", { baseVersion: canvas.editor.version, title: "Text", edits });
   });
   assert.equal(result.isError, false, result.content);
   assert.deepEqual(await state(), { ...before, text: true });
-  await editor.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
-  await editor.waitFor({ state: "hidden" });
-  assert.deepEqual(await state(), { masters: before.masters + 1, text: true });
+  await leaveMasters(page);
+  assert.deepEqual({ ...(await state()), shown: before.shown }, { ...before, text: true });
+  await page.locator('.pg-canvas [data-element-id="by-agent"]').waitFor();
   assert.deepEqual(errors, []);
 });
 
@@ -434,11 +432,8 @@ test("the dots, the outlines and the switch of a change stay visible in the colo
     assert.notEqual(color, behind, `${selector}${pseudo ?? ""}`);
   };
   await visible(".pg-thumb[data-unseen]", "::before");
-  await page.locator('.pg-section-header[data-section-id="rest"] .pg-section-toggle').click();
-  await visible(".pg-section-header[data-unseen]", "::before");
-  const header = (await page.locator(".pg-section-header[data-unseen]").boundingBox())!;
-  const list = (await page.locator(".pg-slides").boundingBox())!;
-  assert.ok(header.x - 12 >= list.x, "The dot of a section stays inside the list");
+  await page.locator('.pg-section-header[data-section-id="rest"] .pg-section-title').click();
+  await visible(".pg-section-header[data-unseen] .pg-section-count", "::after");
   await page.locator(".pg-notice").getByRole("button", { name: "確認する" }).click();
   await page.locator(".pg-compare-changed").first().waitFor();
   const outline = () =>
@@ -498,7 +493,7 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   assert.notEqual(await outline.evaluate((node) => getComputedStyle(node).boxShadow), "none");
   // One slide: a bar in one line, and a footer like that of the editor.
   await page.locator(".pg-compare-open").nth(1).click();
-  const bar = await inside(".pg-compare-bar");
+  const bar = await inside(".pg-way-back");
   assert.ok(bar.height <= 50, `The bar takes one line: ${bar.height}`);
   const oneZoom = await inside(".pg-compare-footer .pg-zoom");
   assert.equal(oneZoom.x + oneZoom.width, zoom.x + zoom.width, "The zoom ends where it does in the editor");
@@ -509,25 +504,25 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   await page.keyboard.press("0");
   assert.equal(await slideWidth(), fitted);
   await page.keyboard.press("Escape");
-  // Too narrow for the right panel: the buttons move below the cards.
-  await page.setViewportSize({ width: 336, height: 737 });
-  await page.locator(".pg-compare-bottom .pg-compare-details").waitFor();
-  await inside(".pg-compare-bottom");
-  // The one-slide view keeps the zoom, the way back and the buttons of the change within reach too.
+  const wayBack = page.getByRole("button", { name: "編集に戻る", exact: true });
+  const corner = async () => {
+    const [button, whole] = [(await wayBack.boundingBox())!, await inside(".pg-way-back")];
+    return { right: whole.x + whole.width - button.x - button.width, top: button.y - whole.y };
+  };
+  const place = await corner();
+  // Too narrow for the right panel: what the change is for moves above the cards.
+  await page.setViewportSize({ width: 320, height: 737 });
+  await page.locator(".pg-compare-list > .pg-compare-details").waitFor();
+  assert.deepEqual(await corner(), place, "The way back stays in its corner");
+  // The one-slide view keeps the zoom and the way back within reach too.
   await page.locator(".pg-compare-open").nth(1).click();
-  const [slide, zoomBar, buttons] = [
-    await inside(".pg-compare-viewport"),
-    await inside(".pg-compare-footer .pg-zoom"),
-    await inside(".pg-compare-bottom"),
-  ];
-  assert.ok(
-    slide.y + slide.height <= zoomBar.y && zoomBar.y + zoomBar.height <= buttons.y,
-    "The slide, the footer and the buttons follow one another",
-  );
-  assert.ok((await inside(".pg-compare-bar")).height <= 80, "The bar takes two lines");
+  const [slide, zoomBar] = [await inside(".pg-compare-viewport"), await inside(".pg-compare-footer .pg-zoom")];
+  assert.ok(slide.y + slide.height <= zoomBar.y, "The footer follows the slide");
+  assert.ok((await inside(".pg-way-back")).height <= 80, "The bar takes two lines");
+  assert.deepEqual(await corner(), place, "The way back stays in its corner");
   await page.locator(".pg-compare-back").click();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.getByRole("button", { name: "閉じる", exact: true }).click();
+  await wayBack.click();
   await page.locator(".pg-compare-pane").waitFor({ state: "hidden" });
   const left = await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck).includes("by-agent"));
   assert.equal(left, true);

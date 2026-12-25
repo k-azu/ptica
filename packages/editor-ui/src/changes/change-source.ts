@@ -28,7 +28,6 @@ export interface EditorChangeComparison extends EditorChange {
 export interface ComparisonWords {
   /** The name of the comparison for a screen reader. */
   name: string;
-  pill: string;
   before: string;
   now: string;
   /** In place of a slide that the side before, or the side now, does not have. */

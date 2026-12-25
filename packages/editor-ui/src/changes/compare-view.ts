@@ -7,6 +7,7 @@ import { sameJson } from "@ptica/core/engine";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
 import { isSmall } from "../breakpoints.ts";
 import { tooltip } from "../icon-controls.ts";
+import type { WayBack } from "../way-back.ts";
 import type { Comparison, ComparisonWords } from "./change-source.ts";
 import { CompareDetails } from "./compare-details.ts";
 import {
@@ -27,7 +28,6 @@ const SLIDE_WIDTH = 960;
 
 const CHANGE_WORDS: ComparisonWords = {
   name: "AI の変更を確認",
-  pill: "AI の変更",
   before: "変更前",
   now: "変更後",
   missingBefore: "（新しいスライド）",
@@ -37,7 +37,6 @@ const CHANGE_WORDS: ComparisonWords = {
 
 export const compareKeys = new KeyTable({
   outlines: [{ key: "h", shift: "any" }],
-  close: [{ key: "Escape", shift: "any" }],
 });
 
 interface CompareViewOptions {
@@ -47,6 +46,8 @@ interface CompareViewOptions {
   workspace: HTMLElement;
   /** The AI tab panel, where the details sit while the editor is wide enough. */
   aside: HTMLElement;
+  /** The bar over the workspace, which leads back to editing. */
+  wayBack: WayBack;
   /** A document as the renderer draws it. */
   drawn: (deck: Deck) => DrawingDeck;
   renderOptions: () => RenderOptions;
@@ -91,14 +92,11 @@ export class CompareView {
   readonly #options: CompareViewOptions;
   readonly #doc: Document;
   readonly #pane: HTMLElement;
-  readonly #bar: HTMLElement;
-  readonly #barPill: HTMLElement;
   readonly #barTitle: HTMLElement;
   readonly #switch: HTMLButtonElement;
   /** Holds the cards, and the one-slide view in their place. */
   readonly #main: HTMLElement;
   readonly #list: HTMLElement;
-  readonly #bottom: HTMLElement;
   readonly #details: CompareDetails;
   readonly #resize: ResizeObserver | undefined;
   readonly #views = new Map<HTMLElement, SlideView>();
@@ -130,19 +128,16 @@ export class CompareView {
     this.#pane.hidden = true;
     // A press on an area without a control gives the pane the focus, so that the keys of the comparison keep working.
     this.#pane.tabIndex = -1;
-    // The bar stays while the comparison draws its cards again, so that the switch keeps the focus it starts with.
-    this.#bar = this.#el("div", "pg-compare-bar");
-    this.#barPill = this.#el("span", "pg-pill pg-pill-accent");
+    // These stay while the comparison draws its cards again, so that the switch keeps the focus it starts with.
     this.#barTitle = this.#el("span", "pg-compare-bar-title");
     this.#switch = this.#outlineSwitch();
     this.#list = this.#el("div", "pg-compare-list");
     this.#list.addEventListener("scroll", () => this.#followScroll(), { passive: true });
-    this.#bottom = this.#el("div", "pg-compare-bottom");
     this.#main = this.#el("div", "pg-compare-main");
     this.#main.append(this.#list);
-    this.#pane.append(this.#bar, this.#main, this.#bottom);
+    this.#pane.append(this.#main);
     options.workspace.append(this.#pane);
-    this.#details = new CompareDetails(this.#doc, { close: () => this.close() });
+    this.#details = new CompareDetails(this.#doc);
     const Observer = this.#doc.defaultView?.ResizeObserver;
     this.#resize = Observer
       ? new Observer(() => {
@@ -216,13 +211,13 @@ export class CompareView {
     this.#details.reset();
     this.#pane.hidden = false;
     this.#pane.setAttribute("aria-label", this.#words.name);
-    setText(this.#barPill, this.#words.pill);
+    this.#options.wayBack.open(this.#words.name, () => this.close());
     this.#options.root.dataset.comparing = comparison.id ?? "";
     this.#resize?.observe(this.#options.root);
     this.#current = this.#asked = undefined;
+    this.#place();
     this.#build();
     this.#list.scrollTop = this.#listScroll = 0;
-    this.#place();
     this.#options.changed();
     this.focus();
   }
@@ -257,6 +252,7 @@ export class CompareView {
     this.#current = this.#asked = undefined;
     this.#list.replaceChildren();
     this.#details.element.remove();
+    this.#options.wayBack.close();
     this.#options.changed();
     if (held) this.#options.leave();
   }
@@ -278,10 +274,7 @@ export class CompareView {
       this.#setOutlines(!this.#outlines);
       return true;
     }
-    if (this.#one?.keydown(event)) return true;
-    if (key !== "close" || typing) return false;
-    this.close();
-    return true;
+    return this.#one?.keydown(event) ?? false;
   }
 
   #partOf(slideId: string): PartView | undefined {
@@ -327,9 +320,9 @@ export class CompareView {
     this.#setOutlines(this.#outlines);
     this.#renderBar();
     this.#renderDetails();
-    // While the details are compact, what the change is for sits above the cards.
+    // Without the AI tab beside it, what the change is for sits above the cards.
     const none = this.#parts.length || !this.#words.none ? [] : [this.#text("p", "pg-compare-none", this.#words.none)];
-    reconcile(this.#list, [this.#details.head, ...this.#parts.map((view) => this.#card(view)), ...none]);
+    reconcile(this.#list, [...(this.#narrow ? [this.#details.element] : []), ...this.#parts.map((view) => this.#card(view)), ...none]);
     this.#layout();
     // A further write can join parts, which gives the slide on screen another card.
     const entry = one && (this.#entry(one.entry) ?? this.#entries.find(({ slideId }) => slideId === oneSlide));
@@ -349,18 +342,19 @@ export class CompareView {
     return this.#entries.find((entry) => entry.id === id);
   }
 
-  /** Whether the focus is somewhere in the comparison: the pane, or the details in the AI tab. */
+  /** Whether the focus is somewhere in the comparison: the bar over it, the pane, or the details in the AI tab. */
   #holds(node: Element | null): boolean {
-    return !!node && (this.#pane.contains(node) || this.#details.element.contains(node));
+    return !!node && [this.#options.wayBack.element, this.#pane, this.#details.element].some((part) => part.contains(node));
   }
 
   /** The title over the cards, or the way back to them with the controls of the one-slide view. */
   #renderBar(): void {
-    reconcile(this.#bar, [this.#barPill, ...(this.#one ? this.#one.controls : [this.#barTitle]), this.#switch]);
+    const { heading, sides } = this.#one ?? { heading: [this.#barTitle] };
+    this.#options.wayBack.show(heading, [...(sides ? [sides] : []), this.#switch]);
   }
 
   #renderDetails(): void {
-    if (this.#comparison) this.#details.render({ change: this.#comparison, compact: this.#narrow });
+    if (this.#comparison) this.#details.render(this.#comparison);
   }
 
   #outlineSwitch(): HTMLButtonElement {
@@ -580,7 +574,8 @@ export class CompareView {
     const first = !this.#details.element.isConnected;
     if (!first && narrow === this.#narrow) return;
     this.#narrow = narrow;
-    (narrow ? this.#bottom : this.#options.aside).append(this.#details.element);
+    if (narrow) this.#list.prepend(this.#details.element);
+    else this.#options.aside.append(this.#details.element);
     this.#renderDetails();
     this.#details.measure();
     // The editor keeps the AI tab open for the details, and closed once the comparison carries them itself.

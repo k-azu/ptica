@@ -6,7 +6,7 @@
 //   "ab" | "c"  → 位置 0 a 1 b 2 ¶ 3 c 4
 
 import { OperationError } from "@ptica/drawingml";
-import type { Color, ColorTransform, Deck, FontRef, Inline, Paragraph, TextBody, TextStyle } from "./drawing-view.ts";
+import type { Color, ColorTransform, Deck, FontRef, Inline, Paragraph, SlideElement, TextBody, TextStyle } from "./drawing-view.ts";
 import { mapElements, mapElementTextBodies } from "./element-traits.ts";
 
 /** A text offset or range that the text does not have. Its code is invalid-range. */
@@ -207,11 +207,19 @@ export function normalizeTextBody(body: TextBody): TextBody {
   return paragraphs.every((p, i) => p === body.paragraphs[i]) ? body : { ...body, paragraphs };
 }
 
-/** ドキュメント中のすべてのテキストを正規化する。編集を始める前に一度だけ行う。 */
+/** The slide, the layout or the master with normalized text, or itself when that changes nothing. */
+export function normalizeSurface<T extends { elements: SlideElement[] }>(surface: T): T {
+  const elements = mapElements(surface.elements, (el) => mapElementTextBodies(el, normalizeTextBody));
+  return elements.every((el, i) => el === surface.elements[i]) ? surface : { ...surface, elements };
+}
+
+/** Normalizes all text of the document. The editor does it once, before the first edit. */
 export function normalizeDeck(deck: Deck): Deck {
   return {
     ...deck,
-    slides: deck.slides.map((s) => ({ ...s, elements: mapElements(s.elements, (el) => mapElementTextBodies(el, normalizeTextBody)) })),
+    slides: deck.slides.map(normalizeSurface),
+    ...(deck.masters && { masters: deck.masters.map(normalizeSurface) }),
+    ...(deck.masterLayouts && { masterLayouts: deck.masterLayouts.map(normalizeSurface) }),
   };
 }
 

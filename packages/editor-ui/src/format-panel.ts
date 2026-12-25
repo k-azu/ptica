@@ -2,9 +2,23 @@
 // is in element-sections.ts. Here are the path and the problems above them, and when and how the panel draws itself again.
 import type { CanvasMode, SlideCanvas } from "@ptica/canvas";
 import { type DescribedIssue, describeSlideIssues } from "@ptica/core";
-import { type CustomElement, type Deck, documentFonts, getTextBody, locateElement, type SlideElement } from "@ptica/core/app-api";
+import {
+  type CustomElement,
+  type Deck,
+  documentFonts,
+  findSurface,
+  getTextBody,
+  isSlide,
+  locateElement,
+  type Slide,
+  type SlideElement,
+  type Surface,
+} from "@ptica/core/app-api";
+import { surfaceMaster } from "@ptica/core/engine";
 import type { ArrangeChoices } from "./arrange-properties.ts";
 import { controlPlaces, fieldKeys, redrawControls } from "./control-places.ts";
+import { type DesignCommands, isLayout } from "./design-commands.ts";
+import { designFields } from "./design-fields.ts";
 import type { EditorShell } from "./editor-shell.ts";
 import { elementKind, elementSections, type SectionsContext, type SplitFields } from "./element-sections.ts";
 import type { EditorUiBubbleControl, EditorUiContext, EditorUiExtension } from "./extensions.ts";
@@ -41,7 +55,7 @@ const SECTION_CHOICES = "panel-sections";
 /** What the panel gets from the standard editor. */
 interface FormatPanelHost {
   readonly canvas: SlideCanvas;
-  readonly options: Pick<StandardEditorOptions, "designMode" | "title" | "inspector" | "selectionBubble">;
+  readonly options: Pick<StandardEditorOptions, "inspector" | "selectionBubble">;
   /** The font catalog and target environments, which StandardEditor.setFonts replaces. */
   fonts(): StandardEditorOptions["fonts"];
   readonly shell: EditorShell;
@@ -50,9 +64,12 @@ interface FormatPanelHost {
   readonly choices: ViewChoices;
   propertyEditing(): boolean;
   toggleLink(control: HTMLElement): void;
-  openLayoutChange(): void;
-  /** Edits the masters and layouts of the document. */
-  openMasters(): void;
+  /** Opens the pictures of the layouts beside the control. */
+  openLayouts(opener: HTMLElement): void;
+  readonly designs: DesignCommands;
+  /** Edits a layout or a master in the place of the slide. */
+  editDesign(id: string): void;
+  importMasters(): void;
   readonly failed: ShowFailure;
   /** Logs a failure, and says it for a place of its own in the panel. */
   failureText(what: string, error: unknown): string;
@@ -129,7 +146,7 @@ export class FormatPanel {
   private _propertyContext = "";
   /** The person looks at the settings of the document. They end once an element or another slide is selected. */
   private _documentScope = false;
-  #slideId: string | undefined;
+  #slideId: string | null = null;
   /** The folds that the user left open. They stay open when another element is selected. */
   private _openDetails = new Set<string>();
   /** The sections that a command such as データを編集 opened for what is selected now. */
@@ -251,16 +268,23 @@ export class FormatPanel {
   /** What the panel shows the settings of. */
   get inspectorScope(): InspectorScope {
     if (this._textMode()) return "text";
-    if (this.canvas.state.selection.length) return "element";
+    const { selection, design } = this.canvas.state;
+    if (selection.length) return "element";
+    if (design) return "slide";
     return this._documentScope || !this.canvas.editor.deck.slides.length ? "document" : "slide";
   }
   /** Shows the settings of a scope. The element and text scopes follow what is selected and edited. */
   showScope(scope: InspectorScope): void {
     if (this.canvas.state.busy) return;
+    const { shown } = this._host.designs;
+    if (scope === "document" && shown) {
+      if (isLayout(shown)) this._host.editDesign(shown.masterId);
+      return;
+    }
     if (scope === "document" || scope === "slide") {
       this.canvas.exitMode("text");
       this._documentScope = scope === "document";
-      this.#slideId = this.canvas.editor.deck.slides[this.canvas.state.slideIndex]?.id;
+      this.#slideId = this.canvas.state.slideId;
       if (this.canvas.state.selection.length) this.canvas.select([]);
       else this.renderPanels();
       return;
@@ -272,8 +296,8 @@ export class FormatPanel {
   }
   /** Tells what the panel shows from anything else that it can show. */
   #context(): string {
-    const { slideIndex, selection, cells } = this.canvas.state;
-    return [this.canvas.editor.deck.slides[slideIndex]?.id, this.inspectorScope, selection.join(), cells?.anchor, cells?.focus].join(":");
+    const { slideId, selection, cells } = this.canvas.state;
+    return [slideId, this.inspectorScope, selection.join(), cells?.anchor, cells?.focus].join(":");
   }
   /**
    * Opens a section of what the panel shows and goes to its first control. It stays open until something else is
@@ -300,6 +324,7 @@ export class FormatPanel {
   }
 
   private _nameOf(element: SlideElement): string {
+    if (element.placeholder && this.canvas.state.design) return "入力枠";
     for (const extension of this._host.uiExtensions) {
       const label = this._safeExtension(() => extension.elementLabel?.(element), undefined);
       if (label) return label;
@@ -318,11 +343,12 @@ export class FormatPanel {
     }
   }
   private _scopeItems(deck: Deck): InspectorScopeItem[] {
-    const design = !!this._options.designMode;
+    const { shown } = this._host.designs;
     const { selection, slideIndex, cells } = this.canvas.state;
-    const items: InspectorScopeItem[] = [{ scope: "document", label: design ? "テーマ" : "文書" }];
-    if (deck.slides.length)
-      items.push({ scope: "slide", label: design ? (this._options.title ?? "レイアウト") : `スライド${slideIndex + 1}` });
+    const items: InspectorScopeItem[] = [];
+    if (!shown || isLayout(shown)) items.push({ scope: "document", label: shown ? "マスター" : "文書" });
+    if (shown) items.push({ scope: "slide", label: isLayout(shown) ? shown.name : "マスター" });
+    else if (deck.slides.length) items.push({ scope: "slide", label: `スライド${slideIndex + 1}` });
     if (selection.length) {
       const found = locateElement(deck, selection[0]!);
       const groups: InspectorScopeItem[] = [];
@@ -392,8 +418,7 @@ export class FormatPanel {
     for (const [details, key] of detailsKeys(this.element))
       if (details.open) this._openDetails.add(key);
       else this._openDetails.delete(key);
-    const { slideIndex, selection } = this.canvas.state;
-    const slideId = this.canvas.editor.deck.slides[slideIndex]?.id;
+    const { slideId, selection } = this.canvas.state;
     if (selection.length || slideId !== this.#slideId) this._documentScope = false;
     this.#slideId = slideId;
     const scope = this.inspectorScope;
@@ -431,7 +456,7 @@ export class FormatPanel {
   /** Names what is selected, and the slide of the notes, by their place in the document. */
   showPlace(deck = this.canvas.editor.drawingDeck()): void {
     const { slideIndex } = this.canvas.state;
-    this.notes.update(this._options.designMode ? undefined : deck.slides[slideIndex], slideIndex);
+    this.notes.update(deck.slides[slideIndex], slideIndex);
     this.scopeBar.update(this._scopeItems(deck));
   }
 
@@ -456,7 +481,9 @@ export class FormatPanel {
       scope === "document"
         ? { kind: scope, sections: this.#documentSections(deck) }
         : scope === "slide"
-          ? { kind: scope, sections: this.#slideSections(deck) }
+          ? this.canvas.state.design
+            ? { kind: "design", sections: this.#designSections(deck) }
+            : { kind: scope, sections: this.#slideSections(deck) }
           : this.#elementSections(deck);
     for (const section of sections) this.#drawSection(body, kind, section);
     // The folds start closed, and only the user opens or closes them, so the panel opens those the user left open.
@@ -539,19 +566,11 @@ export class FormatPanel {
     });
   }
 
-  /** The settings of the whole document. The editor of a master has only those of its theme. */
-  #documentSections(deck: Deck): PanelSection[] {
-    const { designMode } = this._options;
-    const { theme, owner, apply } = designMode
-      ? {
-          theme: deck.theme,
-          owner: undefined,
-          apply: (change: Parameters<ReturnType<typeof documentTheme>["apply"]>[0]) =>
-            this._edit((deck) => [{ type: "setDeckProps", props: { theme: change(deck.theme) } }], "マスターのテーマの変更"),
-        }
-      : documentTheme(deck, deck.slides[this.canvas.state.slideIndex], this._edit);
-    const of = owner ? `（${owner}）` : "";
-    const sections: PanelSection[] = [
+  /** The colors and the fonts of what shows: those of its master, or else those of the document. */
+  #themeSections(deck: Deck, surface: Surface | undefined): PanelSection[] {
+    const { theme, owner, apply } = documentTheme(deck, surface, this._edit);
+    const of = owner && !this.canvas.state.design ? `（${owner}）` : "";
+    return [
       { id: "theme-colors", title: `配色${of}`, open: true, render: (host) => themeColorFields(host, theme, apply) },
       {
         id: "theme-fonts",
@@ -561,9 +580,13 @@ export class FormatPanel {
         render: (host) => themeFontFields(host, theme, apply, this.#fonts()),
       },
     ];
-    if (designMode) return sections;
+  }
+
+  /** The settings of the whole document. */
+  #documentSections(deck: Deck): PanelSection[] {
+    const slide = deck.slides[this.canvas.state.slideIndex];
     return [
-      ...sections,
+      ...this.#themeSections(deck, slide),
       {
         id: "page-numbering",
         title: "ページ番号",
@@ -582,25 +605,56 @@ export class FormatPanel {
         id: "masters",
         title: "マスター",
         open: true,
-        render: (host) => {
-          new PropertyFields(host).button("マスターを編集", () => this._host.openMasters());
-        },
+        render: (host) => this.#masterFields(host, deck, slide),
       },
     ];
   }
 
-  /** The settings of the slide that shows. The editor of a layout has only its background. */
+  /** Leads to the master of the slide that shows. A document without masters gets one first. */
+  #masterFields(host: HTMLElement, deck: Deck, slide: Slide | undefined): void {
+    const { designs, editDesign, importMasters } = this._host;
+    const master = (slide && surfaceMaster(deck, slide)) ?? deck.masters?.[0];
+    const fields = new PropertyFields(host);
+    if (master) fields.button("マスターを編集", () => editDesign(master.id));
+    else {
+      fields.button("標準マスターを追加", () => designs.addStandardMaster());
+      fields.button("別のファイルから取り込む", importMasters);
+    }
+  }
+
+  #backgroundSection(deck: Deck, surface: Surface): PanelSection {
+    return {
+      id: "background",
+      title: "背景",
+      summary: fillSummary(surface.background, false, deck),
+      open: true,
+      render: (host) => backgroundFields(host, this.canvas, deck, surface, this.gradientStop, this._edit),
+    };
+  }
+
+  /** The settings of the layout or the master that shows. The layouts of a master share its colors and its fonts. */
+  #designSections(deck: Deck): PanelSection[] {
+    const { designs } = this._host;
+    const { shown } = designs;
+    const design = shown && findSurface(deck, shown.id);
+    if (!design || isSlide(design)) return [];
+    return [
+      {
+        id: "design",
+        title: isLayout(design) ? "レイアウト" : "マスター",
+        summary: design.name,
+        open: true,
+        render: (host) => designFields(host, design, designs, this._edit),
+      },
+      this.#backgroundSection(deck, design),
+      ...(isLayout(design) ? [] : this.#themeSections(deck, design)),
+    ];
+  }
+
+  /** The settings of the slide that shows. */
   #slideSections(deck: Deck): PanelSection[] {
     const slide = deck.slides[this.canvas.state.slideIndex];
     if (!slide) return [];
-    const background: PanelSection = {
-      id: "background",
-      title: "背景",
-      summary: fillSummary(slide.background, false, deck),
-      open: true,
-      render: (host) => backgroundFields(host, this.canvas, deck, slide, this.gradientStop, this._edit),
-    };
-    if (this._options.designMode) return [background];
     return [
       {
         id: "layout",
@@ -609,7 +663,7 @@ export class FormatPanel {
         open: true,
         render: (host) => layoutFields(host, deck, slide, this._edit, this._host),
       },
-      background,
+      this.#backgroundSection(deck, slide),
       {
         id: "visibility",
         title: "表示",
@@ -686,7 +740,7 @@ export class FormatPanel {
       canvas: this.canvas,
       edit: this._edit,
       failed: this._host.failed,
-      designMode: !!this._options.designMode,
+      design: this._host.designs.shown,
       bubble: this._options.selectionBubble !== false,
       pen: this.borderPen,
       gradientStop: this.gradientStop,

@@ -66,7 +66,7 @@ it("shows a change that arrives, compares it with the document without it, and f
   host.edits[host.done++]!.redo();
   await settle();
   expect([host.text("a"), host.text("b")]).toEqual(["By the agent", "By the agent"]);
-  button(".pg-compare-details", "閉じる").click();
+  button(".pg-way-back", "編集に戻る").click();
 });
 
 it("draws an image that only the document without the change uses", async () => {
@@ -87,7 +87,7 @@ it("draws an image that only the document without the change uses", async () => 
   const [before, now] = [...document.querySelectorAll(".pg-compare-figure")].map((figure) => figure.querySelector("img"));
   expect(before?.src).toMatch(/^(blob|data):/);
   expect(now).toBeNull();
-  button(".pg-compare-details", "閉じる").click();
+  button(".pg-way-back", "編集に戻る").click();
 });
 
 it("routes the latest notice through ordinary host undo", async () => {

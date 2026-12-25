@@ -43,6 +43,7 @@ import { checkRelease } from "./release.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkSideBySide } from "./side-by-side.ts";
+import { checkSlidePaste } from "./slide-paste.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
 import {
   chooseInMenu,
@@ -370,14 +371,13 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   console.log(`VSCode実機: ${viaHost ? "ホストコマンド" : "キー入力"}経由の要素・文字のコピー・切り取り・貼り付けとUndoが合格`);
 }
 
-/** Opens the editor of the masters, from the settings of the document in the right panel. */
-async function openMasterEditor(frame: Frame): Promise<void> {
+/** Goes to the settings of the document in the right panel, which lead to the masters. */
+async function showDocumentSettings(frame: Frame): Promise<void> {
   // A message of VS Code lies over the lower part of the panel until it is closed.
   await clearVscodeMessages();
   if ((await frame.locator(".pg-panel-toggle").getAttribute("aria-expanded")) === "false") await frame.locator(".pg-panel-toggle").click();
   await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
   await frame.locator('.pg-scope-bar [data-scope="document"]').click();
-  await frame.getByRole("button", { name: "マスターを編集", exact: true }).click();
 }
 
 async function checkRename(root: vscode.Uri, browser: import("playwright").Browser): Promise<void> {
@@ -609,6 +609,10 @@ export async function run(): Promise<void> {
       await checkConcurrentEdits(root, browser);
       return;
     }
+    if (process.env.PTICA_TEST_ONLY === "slide-paste") {
+      await checkSlidePaste(root, browser);
+      return;
+    }
     if (process.env.PTICA_TEST_ONLY === "typing-undo") {
       await checkTypingUndo(root, browser);
       return;
@@ -665,13 +669,13 @@ export async function run(): Promise<void> {
     assert.equal(doc.getText(), beforeEnter, "Enterの追加を1回のUndoで戻せる");
     await frame.getByRole("button", { name: "レイアウトから追加", exact: true }).click();
     let layouts = frame.getByRole("dialog", { name: "レイアウトから追加", exact: true });
-    assert.equal(await layouts.locator(".pg-template-gallery > button").count(), 6);
-    await layouts.getByRole("button", { name: "追加: 標準マスター / 白紙", exact: true }).click();
+    assert.equal(await layouts.getByRole("radio").count(), 6);
+    await layouts.getByRole("radio", { name: "白紙", exact: true }).click();
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides.length, 2);
-    await chooseInMenu(frame, frame.locator('.pg-thumb[aria-pressed="true"]'), "レイアウトを変更");
+    await chooseInMenu(frame, frame.locator('.pg-thumb[aria-pressed="true"]'), "レイアウト", "絵で選ぶ…");
     layouts = frame.getByRole("dialog", { name: "レイアウトを変更", exact: true });
-    await layouts.getByRole("button", { name: "適用: 標準マスター / 左右比較", exact: true }).click();
+    await layouts.getByRole("radio", { name: "左右比較", exact: true }).click();
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides[1]!.elements.length, 3);
     await vscode.commands.executeCommand("undo");
@@ -688,17 +692,18 @@ export async function run(): Promise<void> {
     await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(sourceUri, ".."));
     await vscode.workspace.fs.writeFile(sourceUri, sourceBytes);
     await vscode.workspace.getConfiguration("files").update("simpleDialog.enable", true, vscode.ConfigurationTarget.Workspace);
-    await openMasterEditor(frame);
-    await frame.locator(".pg-master-manage > summary").click();
-    await frame.getByRole("button", { name: "別のファイルから取り込む", exact: true }).click();
+    await showDocumentSettings(frame);
+    await frame.getByRole("button", { name: "マスターを編集", exact: true }).click();
+    await frame.getByRole("button", { name: "マスターを追加", exact: true }).click();
+    await frame.getByRole("menuitem", { name: "別のファイルから取り込む…", exact: true }).click();
     await frame.getByRole("button", { name: "Pticaファイルを選ぶ", exact: true }).click();
     await enterFileDialogPath(frame.page(), sourceUri.fsPath);
     await frame.getByRole("checkbox", { name: "取り込む: 別ファイルの原本", exact: true }).check();
-    await frame.getByRole("button", { name: "選択したマスターを取り込む", exact: true }).click();
+    await frame.getByRole("button", { name: "選んだマスターを取り込む", exact: true }).click();
     await frame.locator(".pg-master-import").waitFor({ state: "detached" });
-    await frame.locator(".pg-master-editor .pg-canvas img").waitFor();
-    assert.equal(doc.getText(), importBefore, "保存するまで元文書は変わらない");
-    await frame.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
+    // The first of the masters shows, with its image.
+    await frame.locator(".pg-canvas img").waitFor();
+    await frame.getByRole("button", { name: "編集に戻る", exact: true }).click();
     await tool("read_deck");
     const importAfter = doc.getText(),
       importedDeck = parseDeck(importAfter);
@@ -721,20 +726,19 @@ export async function run(): Promise<void> {
     await tool("read_deck");
     console.log("VSCode実機: 別文書の画像付きマスター取り込み・画像複製・保存・Undo/Redoが合格");
     const sectionsBefore = doc.getText();
-    await chooseInMenu(frame, frame.getByRole("button", { name: "スライド 2", exact: true }), "このスライドからセクションを追加");
-    const sectionName = frame.getByRole("dialog", { name: "セクションを追加", exact: true });
-    await sectionName.getByLabel("セクション名", { exact: true }).fill("後半");
-    await sectionName.getByRole("button", { name: "確定", exact: true }).click();
+    await chooseInMenu(frame, frame.getByRole("button", { name: "スライド 2", exact: true }), "ここからセクション");
+    const sectionName = frame.getByRole("textbox", { name: "セクション名", exact: true });
+    await sectionName.fill("後半");
+    await sectionName.press("Enter");
+    const heading = frame.getByRole("button", { name: "セクション: 後半 1枚", exact: true });
     await tool("read_deck");
     const sectionsAdded = doc.getText();
     assert.deepEqual(
       parseDeck(sectionsAdded).sections!.map((s) => s.slideIds.length),
       [1, 1],
     );
-    await frame.getByRole("button", { name: "折りたたむ: 後半", exact: true }).click();
-    await frame
-      .getByRole("button", { name: "セクション: 後半", exact: true })
-      .dragTo(frame.locator(".pg-section-header").first(), { targetPosition: { x: 10, y: 1 } });
+    await heading.click();
+    await heading.dragTo(frame.locator(".pg-section-header").first(), { targetPosition: { x: 10, y: 1 } });
     await tool("read_deck");
     const sectionsMoved = doc.getText();
     assert.equal(parseDeck(sectionsMoved).sections![0]!.name, "後半");
@@ -744,15 +748,16 @@ export async function run(): Promise<void> {
         .slides.map((s) => s.id)
         .toReversed(),
     );
-    await chooseInMenu(frame, frame.getByRole("button", { name: "セクション: 後半", exact: true }), "セクションとスライドを削除");
+    await chooseInMenu(frame, heading, "セクションとスライド1枚を削除");
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides.length, 1);
-    await vscode.commands.executeCommand("undo");
-    assert.equal(doc.getText(), sectionsMoved);
+    await frame.locator(".pg-notice").getByRole("button", { name: "元に戻す", exact: true }).click();
+    await untilEqual(() => doc.getText(), sectionsMoved, "The notice brings back the section and its slides");
+    assert.equal(await frame.locator(".pg-notice").count(), 0);
     await vscode.commands.executeCommand("undo");
     assert.equal(doc.getText(), sectionsAdded);
     await tool("read_deck");
-    await chooseInMenu(frame, frame.getByRole("button", { name: "セクション: 後半", exact: true }), "セクションを解除（スライドは残す）");
+    await chooseInMenu(frame, heading, "セクションを解除（スライドは残す）");
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides.length, 2);
     await vscode.commands.executeCommand("undo");
@@ -799,50 +804,40 @@ export async function run(): Promise<void> {
     );
     assert.equal(await frame.getByLabel("表示倍率", { exact: true }).inputValue(), "fit");
     const uiBefore = doc.getText();
-    await chooseInMenu(frame, frame.locator('.pg-thumb[aria-current="true"]'), "別の文書からスライドを追加");
-    const slideImport = frame.getByRole("dialog", { name: "別の文書からスライドを追加", exact: true });
-    await slideImport.locator('input[type="file"]').setInputFiles({
-      name: "source.ptica",
-      mimeType: "application/zip",
-      buffer: Buffer.from(officeSdk.saveDocument(parseDeck(uiBefore), {})),
-    });
-    await slideImport.getByLabel("1枚目を選択", { exact: true }).check();
-    assert.equal(doc.getText(), uiBefore, "追加元の読み込み・選択は文書を書き換えない");
-    await slideImport.getByRole("button", { name: "選択した1枚を追加", exact: true }).click();
-    await untilEqual(() => parseDeck(doc.getText()).slides.length, 2, "A slide added from another document reaches the host");
-    const withLayout = doc.getText();
-    await vscode.commands.executeCommand("undo");
-    await frame.waitForFunction(() => document.querySelectorAll(".pg-thumb").length === 1);
-    assert.equal(doc.getText(), uiBefore);
-    await vscode.commands.executeCommand("redo");
-    await frame.waitForFunction(() => document.querySelectorAll(".pg-thumb").length === 2);
-    assert.equal(doc.getText(), withLayout);
-    await vscode.commands.executeCommand("undo");
-    await frame.waitForFunction(() => document.querySelectorAll(".pg-thumb").length === 1);
-    assert.equal(doc.getText(), uiBefore);
-    console.log("VSCode実機: 別資料の読み込み・スライド挿入・ネイティブUndo/Redoが合格");
     const inspectorToggle = frame.locator(".pg-panel-toggle");
     if ((await inspectorToggle.getAttribute("aria-expanded")) === "false") await inspectorToggle.click();
     await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
-    await openMasterEditor(frame);
-    await frame.locator(".pg-master-manage > summary").click();
-    await frame.getByRole("button", { name: "マスターを追加", exact: true }).click();
-    await frame.getByRole("button", { name: "配色・フォント", exact: true }).click();
+    await showDocumentSettings(frame);
+    await frame.getByRole("button", { name: "標準マスターを追加", exact: true }).click();
+    // Each change reaches the document at once, and its undo is that of VS Code.
+    await until(() => parseDeck(doc.getText()).masters?.length, "A new master reaches the document");
     // The editor does not offer to read the fonts of the machine, and the menu picks from the supported fonts.
-    await frame.locator('.pg-master-editor [aria-label="本文 日本語フォント"][aria-busy="false"]').waitFor();
+    await frame.locator('[aria-label="本文 日本語フォント"][aria-busy="false"]').waitFor();
     assert.equal(await frame.getByRole("button", { name: "端末のフォント一覧を取得", exact: true }).count(), 0);
-    await chooseInMenu(frame, frame.locator('.pg-master-item[aria-pressed="true"]'), "レイアウトを追加");
-    await chooseInMenu(frame, frame.locator('.pg-master-item[aria-pressed="true"]'), "追加時の既定に設定");
-    await frame.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
-    await until(() => parseDeck(doc.getText()).masters?.length, "The saved masters reach the document");
-    // The dialog closes at once, but goes with its own editor on the close event, which can come after the document.
-    await frame.locator(".pg-master-editor").waitFor({ state: "detached" });
-    assert.equal(parseDeck(doc.getText()).masterLayouts?.length, 1);
+    const master = doc.getText();
+    const design = frame.locator('.pg-design .pg-thumb[aria-current="true"]');
+    await chooseInMenu(frame, design, "レイアウトを追加");
+    await until(() => parseDeck(doc.getText()).masterLayouts!.length === 7, "A new layout reaches the document");
+    const withLayout = doc.getText();
+    await chooseInMenu(frame, design, "既定にする");
+    await until(() => doc.getText() !== withLayout, "The new default reaches the document");
     const withMaster = doc.getText();
-    assert.equal(parseDeck(withMaster).defaultMasterLayoutId, parseDeck(withMaster).masterLayouts![0]!.id);
+    const [layout] = parseDeck(withMaster).masterLayouts!.slice(-1);
+    assert.equal(parseDeck(withMaster).defaultMasterLayoutId, layout!.id);
+    // The keys that turn the slides turn the masters and layouts here.
+    await frame.locator(".pg-canvas").focus();
+    await frame.page().keyboard.press("ArrowUp");
+    await frame.locator('.pg-design .pg-thumb[aria-current="true"][aria-label="レイアウト「白紙」"]').waitFor();
+    await vscode.commands.executeCommand("undo");
+    assert.equal(doc.getText(), withLayout);
+    await vscode.commands.executeCommand("undo");
+    assert.equal(doc.getText(), master);
+    await design.waitFor();
     await vscode.commands.executeCommand("undo");
     assert.equal(doc.getText(), uiBefore);
-    await vscode.commands.executeCommand("redo");
+    // The master that showed is gone, so the slide from before shows again.
+    await frame.getByRole("button", { name: "編集に戻る", exact: true }).waitFor({ state: "hidden" });
+    for (const _ of ["the master", "the layout", "the default"]) await vscode.commands.executeCommand("redo");
     assert.equal(doc.getText(), withMaster);
     await pinSlides(frame);
     await frame.getByRole("button", { name: "スライドを追加", exact: true }).click();
@@ -851,9 +846,9 @@ export async function run(): Promise<void> {
     assert.equal(parseDeck(doc.getText()).slides.filter((s) => s.masterLayoutId === parseDeck(withMaster).defaultMasterLayoutId).length, 1);
     await vscode.commands.executeCommand("undo");
     assert.equal(doc.getText(), withMaster);
-    await vscode.commands.executeCommand("undo");
+    for (const _ of ["the default", "the layout", "the master"]) await vscode.commands.executeCommand("undo");
     assert.equal(doc.getText(), uiBefore);
-    console.log("VSCode実機: マスター・レイアウトの一括保存とネイティブUndo/Redoが合格");
+    console.log("VS Code: each change of a master reaches the document, and the undo and redo of VS Code pass");
     await frame.locator('.pg-menu > summary[aria-label="書き出す"]').click();
     assert.ok(await frame.getByRole("button", { name: "PowerPoint（.pptx）", exact: true }).isVisible());
     await frame.page().keyboard.press("Escape");
@@ -904,7 +899,7 @@ export async function run(): Promise<void> {
       .last()
       .click({ modifiers: ["Shift"] });
     assert.equal(await frame.locator('.pg-thumb[aria-pressed="true"]').count(), 2);
-    await chooseInMenu(frame, frame.locator(".pg-thumb").first(), "スライドを複製");
+    await chooseInMenu(frame, frame.locator(".pg-thumb").first(), "2枚を複製");
     await tool("read_deck");
     assert.equal(parseDeck(doc.getText()).slides.length, 4, "複数スライドの複製を一括でホストへ反映する");
     assert.equal(await frame.locator('.pg-thumb[aria-pressed="true"]').count(), 2);
@@ -918,7 +913,7 @@ export async function run(): Promise<void> {
     await frame
       .locator(".pg-thumb")
       .first()
-      .dragTo(frame.locator(".pg-thumb").last(), { targetPosition: { x: 60, y: 100 } });
+      .dragTo(frame.locator(".pg-thumb").last(), { targetPosition: { x: 60, y: 80 } });
     await tool("read_deck");
     assert.deepEqual(
       parseDeck(doc.getText()).slides.map((s) => s.id),
@@ -1297,9 +1292,10 @@ export async function run(): Promise<void> {
     await frame.locator('.pg-thumb[data-slide-id="slide-1"]').click({ button: "right" });
     const moveStarted = performance.now();
     const moveTime = await frame.evaluate(() => {
-      const button = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
-        (node) => node.textContent === "スライドを末尾へ",
-      )!;
+      const item = (label: string) =>
+        [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((node) => node.firstChild!.textContent === label)!;
+      item("並べ替え").click();
+      const button = item("末尾へ");
       const table = document.querySelector('.pg-canvas [data-element-id="dense-table"]');
       const start = performance.now();
       button.click();
@@ -1320,12 +1316,14 @@ export async function run(): Promise<void> {
     assert.deepEqual(parseDeck(doc.getText()), dense, "並べ替えのUndoで内容も保持する");
     for (const [label, expectedCount] of [
       ["スライドを追加", dense.slides.length + 1],
-      ["スライドを削除", dense.slides.length],
+      ["削除", dense.slides.length],
     ] as const) {
       await frame.locator('.pg-thumb[aria-current="true"]').click({ button: "right" });
       const started = performance.now();
       const layout: number = await frame.evaluate((label) => {
-        const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((node) => node.textContent === label)!;
+        const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+          (node) => node.firstChild!.textContent === label,
+        )!;
         const start = performance.now();
         item.click();
         document.querySelector(".pg-canvas")!.getBoundingClientRect();
@@ -1770,6 +1768,7 @@ export async function run(): Promise<void> {
     await checkExtensions(root, browser);
     await checkTypingUndo(root, browser);
     await checkConcurrentEdits(root, browser);
+    await checkSlidePaste(root, browser);
     await checkRename(root, browser);
     await checkMoves(root, browser);
     await checkSavePoint(root, browser);

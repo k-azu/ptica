@@ -2,7 +2,7 @@
 // a presentation and the exported files do not have it.
 import type { SlideCanvas } from "@ptica/canvas";
 import type { CustomElement } from "@ptica/core";
-import { locateElement, type SlideElement } from "@ptica/core/app-api";
+import { findSurface, locateElement, type SlideElement } from "@ptica/core/app-api";
 
 /** What a drawing depends on. The document shares what did not change, so the data is the same object. */
 const drawing = ({ data, frame }: CustomElement) => [data, frame.cx, frame.cy];
@@ -44,7 +44,7 @@ export class EmptyNotes {
         if (reason) found.push([element.id, reason]);
       }
     };
-    if (state.gesture !== "move" && state.gesture !== "resize") look(deck.slides[state.slideIndex]?.elements ?? []);
+    if (state.gesture !== "move" && state.gesture !== "resize") look(findSurface(deck, state.slideId ?? "")?.elements ?? []);
     if (!found.length && !this.#layer.childElementCount) return;
     const space = this.#layer.parentElement!.getBoundingClientRect();
     const scale = space.width / view.width || 1;

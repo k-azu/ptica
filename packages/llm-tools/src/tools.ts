@@ -30,13 +30,16 @@ import {
   distributeTableAxis,
   duplicateSlide,
   type Editor,
+  type ElementLocation,
   type ExtensionRegistry,
   type FontCheckOptions,
   type Frame,
+  findSurface,
   findText,
   fitImage,
   groupElements,
   type ImageAsset,
+  isSlide,
   locateElement,
   mergeTableCells,
   moveBy,
@@ -52,6 +55,7 @@ import {
   replaceMatches,
   resetMasterLayout,
   resizeTableAxis,
+  type Slide,
   sameJson,
   schemaErrors,
   setDefaultMasterLayout,
@@ -224,13 +228,13 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
     if (elementId !== undefined && elementIds !== undefined) return fail("invalid-input", "Specify either elementId or elementIds.");
     if (elementIds !== undefined) {
       // Only the elements asked for, grouped by slide, with all table cells and custom data.
-      const found = elementIds.map((id) => ({ id, at: locateElement(deck, id) }));
+      const found = elementIds.map((id) => ({ id, at: onSlide(deck, id) }));
       const missing = found.filter(({ at }) => !at).map(({ id }) => id);
       if (missing.length) return fail("not-found", `Elements not found: ${missing.join(", ")}`, { elementIds: missing });
-      const bySlide = new Map<number, NonNullable<ReturnType<typeof locateElement>>[]>();
-      for (const { at } of found) bySlide.set(at!.slideIndex, [...(bySlide.get(at!.slideIndex) ?? []), at!]);
-      const surfaces = [...bySlide].map(([index, items]) => {
-        const { layout: _layout, ...surface } = deck.slides[index]!;
+      const bySlide = new Map<Slide, NonNullable<ReturnType<typeof onSlide>>[]>();
+      for (const { at } of found) bySlide.set(at!.slide, [...(bySlide.get(at!.slide) ?? []), at!]);
+      const surfaces = [...bySlide].map(([slide, items]) => {
+        const { layout: _layout, ...surface } = slide;
         return { ...surface, elements: items.map((item) => item.element) };
       });
       if (slideId !== undefined && surfaces.some((surface) => surface.id !== slideId))
@@ -258,9 +262,9 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       };
     }
     if (elementId !== undefined) {
-      const found = locateElement(deck, elementId),
-        slide = found && deck.slides[found.slideIndex];
-      if (!found || !slide || (slideId !== undefined && slideId !== slide.id)) return fail("not-found", `Element not found: ${elementId}`);
+      const found = onSlide(deck, elementId);
+      if (!found || (slideId !== undefined && slideId !== found.slide.id)) return fail("not-found", `Element not found: ${elementId}`);
+      const { slide } = found;
       const { layout: _layout, ...surface } = slide;
       const view = readPoints(deck, [{ ...surface, elements: [found.element] }], includeDesigns, "elements");
       show(elementTargets([found.element]));
@@ -434,7 +438,9 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
         );
       }
       try {
-        apply(yield* expandSteps(deck, edit as Command | Operation, host));
+        const expanded = yield* expandSteps(deck, edit as Command | Operation, host);
+        for (const op of expanded) refuseDesignTarget(deck, op);
+        apply(expanded);
       } catch (error) {
         // A missing target or a value out of range goes back to the agent to correct. Anything else is a fault here.
         if (!(error instanceof OperationError)) throw error;
@@ -731,14 +737,39 @@ function shorthand(edit: unknown): unknown {
   return edit;
 }
 
-/** 付いていたslideIdが、要素のあるスライドと違うときは取り違えとして返す。 */
+/** The element and the slide that it is on. Undefined for one on a layout or a master. */
+function onSlide(deck: Deck, elementId: string): (ElementLocation & { slide: Slide }) | undefined {
+  const found = locateElement(deck, elementId);
+  return found && isSlide(found.surface) ? { ...found, slide: found.surface } : undefined;
+}
+
+/**
+ * Layouts and masters have commands of their own, which tell an agent what they change. So an edit of a slide does not
+ * reach the content of a layout or a master.
+ */
+function refuseDesignTarget(deck: Deck, operation: Operation): void {
+  const target = operation.type === "setMetadata" ? operation.target : operation;
+  const surface =
+    "elementId" in target
+      ? locateElement(deck, target.elementId)?.surface
+      : "slideId" in target
+        ? findSurface(deck, target.slideId)
+        : undefined;
+  if (!surface || isSlide(surface)) return;
+  const kind = "masterId" in surface ? "layout" : "master";
+  throw editError(
+    "invalid-target",
+    `${"elementId" in target ? `Element ${target.elementId} belongs to` : "The slideId names"} the ${kind} ${surface.id}. Use addDesignContent, updateDesignContent or removeDesignElement with designId ${surface.id}.`,
+  );
+}
+
+/** Reports a slideId that is not the slide of the element, since the two were mixed up. */
 function misplacedSlide(deck: Deck, edit: unknown, at: (string | number)[]): Diagnostic | undefined {
   const original = edit && typeof edit === "object" ? (edit as Record<string, unknown>) : undefined;
   const key = typeof original?.type === "string" ? SLIDE_FROM_ELEMENT[original.type] : undefined;
   if (!original || !key || typeof original.slideId !== "string" || typeof original[key] !== "string") return;
   const elementId = original[key] as string;
-  const loc = locateElement(deck, elementId);
-  const actual = loc ? deck.slides[loc.slideIndex]!.id : undefined;
+  const actual = onSlide(deck, elementId)?.slide.id;
   if (!actual || actual === original.slideId) return;
   return {
     severity: "error",
@@ -769,7 +800,7 @@ function validateEdit(edit: unknown, at: (string | number)[], model: ModelValida
 
 /** 画像の一部を囲み、説明文へつなぐ。囲みは画像に結び付け（attachedTo）、線は囲みと説明文に接続する。 */
 function annotateImage(deck: Deck, edit: Extract<Command, { type: "annotateImage" }>, options: DeckToolsOptions): Operation[] {
-  const found = locateElement(deck, edit.imageId);
+  const found = onSlide(deck, edit.imageId);
   if (found?.element.type !== "image" || found.parentId !== null) {
     // 登録画像のID（assetId）との取り違えが多いので、スライド上の画像要素のIDを示す。
     const candidates = deck.slides.flatMap((slide) =>
@@ -795,7 +826,7 @@ function annotateImage(deck: Deck, edit: Extract<Command, { type: "annotateImage
     width: Math.max(1, share(width, asset.pixelWidth)),
     height: Math.max(1, share(height, asset.pixelHeight)),
   };
-  const slideId = deck.slides[found.slideIndex]!.id;
+  const slideId = found.slide.id;
   const look = edit.line;
   const box = createShape(edit.id, edit.geometry ?? "rect", attachedFrame(image, region, image.frame), {
     fill: { kind: "none" },
@@ -1098,7 +1129,7 @@ function expand(
       const copy = edit.id === undefined ? insert : { ...insert, slide: { ...insert.slide, id: edit.id } };
       if (!edit.title) return [copy];
       const source = locateElement(deck, edit.title.elementId);
-      if (!source || deck.slides[source.slideIndex]?.id !== edit.slideId)
+      if (source?.surface.id !== edit.slideId)
         throw editError("invalid-target", "Set title.elementId to the title element on the source slide.");
       let elements = copy.slide.elements;
       for (const index of source.path.slice(0, -1)) {

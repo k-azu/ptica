@@ -8,8 +8,8 @@ import {
   type ImageElement,
   locateElement,
   OperationError,
-  type Slide,
   type SlideElement,
+  type Surface,
   slideTheme,
   themedDeck,
   validateDeck,
@@ -47,7 +47,7 @@ interface Job {
   renderer: StaticRenderer;
   source: string;
   key: string;
-  slide: Slide | undefined;
+  surface: Surface | undefined;
 }
 
 // A chart draws on the page and encodes its PNG in a Worker, so a few charts at once keep both busy.
@@ -102,10 +102,10 @@ export class StaticImageCache {
 function plan(element: CustomElement, renderer: StaticRenderer, deck: Deck): Job {
   const source = customRenderSource(element, deck, renderer.revision);
   const located = locateElement(deck, element.id);
-  const slide = located ? deck.slides[located.slideIndex] : undefined;
+  const surface = located?.surface;
   // The source covers the theme of the document. An element on a slide with another theme draws with that theme.
-  const themed = slide ? themedDeck(deck, slide.id) : deck;
-  return { element, renderer, source, key: themed === deck ? source : customRenderSource(element, themed, renderer.revision), slide };
+  const themed = surface ? themedDeck(deck, surface.id) : deck;
+  return { element, renderer, source, key: themed === deck ? source : customRenderSource(element, themed, renderer.revision), surface };
 }
 
 function drawCached(drawings: Map<string, Promise<Drawing>> | undefined, job: Job, deck: Deck, doc: Document): Promise<Drawing> {
@@ -121,17 +121,17 @@ function drawCached(drawings: Map<string, Promise<Drawing>> | undefined, job: Jo
   return drawing;
 }
 
-async function draw({ element, renderer, slide }: Job, deck: Deck, doc: Document): Promise<Drawing> {
+async function draw({ element, renderer, surface }: Job, deck: Deck, doc: Document): Promise<Drawing> {
   const warnings: string[] = [],
     errors: unknown[] = [];
-  // Pass the theme of the slide of the element, the colors and fonts of its master, as the page does. An element on no slide
-  // draws with the theme of the deck, which the cache key covers.
+  // Pass the theme of the slide of the element, the colors and fonts of its master, as the page does. An element that is
+  // not in the document draws with the theme of the deck, which the cache key covers.
   let image: Awaited<ReturnType<typeof renderer.render>>;
   try {
     image = await renderer.render(structuredClone(element), {
       document: doc,
       deck,
-      theme: slide ? slideTheme(deck, slide) : deck.theme,
+      theme: surface ? slideTheme(deck, surface) : deck.theme,
       scale: 1 / EMU_PER_PX,
       viewId: `static-${element.id}`,
       interactive: false,

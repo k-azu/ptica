@@ -3,6 +3,7 @@
 // follows the document while the editor behind it is locked.
 
 import {
+  createDeck,
   createEmptyDeck,
   createFrame,
   createParagraph,
@@ -48,6 +49,7 @@ async function look(edits: readonly unknown[], about: Parameters<EditedByAi["wri
 const notes = (slideId: string, text: string) => ({ type: "setSpeakerNotes", slideId, text });
 const write = (elementId: string, text: string) => ({ type: "setPlainText", elementId, text });
 const pane = () => root.querySelector<HTMLElement>(".pg-compare-pane")!;
+const bar = () => root.querySelector<HTMLElement>(".pg-way-back")!;
 const details = () => root.querySelector<HTMLElement>(".pg-compare-details")!;
 const cardOf = (part: string) => root.querySelector<HTMLElement>(`.pg-compare-card[data-part="${part}"]`)!;
 const cards = () =>
@@ -75,7 +77,7 @@ it("shows each part before and after, and says beside the slides what the change
     request: "期限を入れて",
     summary: "二枚に入れました",
   });
-  expect(root.querySelector(".pg-compare-bar")!.textContent).toBe("AI の変更期限を入れる変更箇所を囲む");
+  expect(bar().textContent).toBe("期限を入れる変更箇所を囲む編集に戻る");
   expect(cards()).toEqual([
     { title: "スライド1「書き直した」", outlined: ["s1-text"] },
     { title: "スライド2「二枚目」", outlined: [] },
@@ -85,9 +87,8 @@ it("shows each part before and after, and says beside the slides what the change
   expect(before!.querySelector(".cx-slide")!.textContent).toContain("一枚目");
   expect(now!.querySelector(".cx-slide")!.textContent).toContain("書き直した");
   expect(details().parentElement).toBe(app.ui.aside);
-  expect(details().textContent).toBe("期限を入れる依頼「期限を入れて」続きを読むAI の説明二枚に入れました続きを読む閉じる");
-  const shown = [...details().querySelectorAll<HTMLElement>("button, .pg-pill, .pg-compare-warning")].filter((node) => !node.hidden);
-  expect(shown.map((node) => node.textContent)).toEqual(["閉じる"]);
+  expect(details().textContent).toBe("期限を入れる依頼「期限を入れて」続きを読むAI の説明二枚に入れました続きを読む");
+  expect([...details().querySelectorAll("button:not([hidden])")]).toEqual([]);
 });
 
 it("names added, deleted and moved slides and a theme change", async () => {
@@ -240,7 +241,7 @@ it("keeps the slide list and the menus from changing the document it hides", asy
   setup();
   await look([notes("s1", "一つ目")]);
   const before = deck();
-  for (const label of ["スライドを追加", "マスターを編集"]) {
+  for (const label of ["スライドを追加", "レイアウトを追加"]) {
     expect(buttonIn(root, label), label).toBeTruthy();
     buttonIn(root, label).click();
   }
@@ -324,18 +325,13 @@ it("moves the details into the comparison while the editor is narrow, and back w
   setup();
   const rect = vi.spyOn(root, "getBoundingClientRect").mockReturnValue(sized(480));
   await look([notes("s1", "一つ目")], { title: "ノートを書く", request: "書いて" });
-  const head = root.querySelector<HTMLElement>(".pg-compare-head")!;
-  const shown = () => [...details().querySelectorAll<HTMLElement>("button:not([hidden])")].map((button) => button.textContent);
-  expect(details().parentElement!.className).toBe("pg-compare-bottom");
-  expect([shown(), root.dataset.inspectorCollapsed]).toEqual([["閉じる"], "true"]);
   // What the change is for sits above the cards.
-  expect(head.textContent).toContain("ノートを書く");
-  expect(head.nextElementSibling).toBe(cardOf("slide:s1"));
+  expect(details().nextElementSibling).toBe(cardOf("slide:s1"));
+  expect(root.dataset.inspectorCollapsed).toBe("true");
   rect.mockReturnValue(sized(1200));
   for (const callback of resized) callback();
-  expect([details().parentElement, head.textContent, root.dataset.inspectorCollapsed]).toEqual([app.ui.aside, "", "false"]);
+  expect([details().parentElement, root.dataset.inspectorCollapsed]).toEqual([app.ui.aside, "false"]);
   expect(details().textContent).toContain("「書いて」");
-  expect(shown()).toEqual(["閉じる"]);
 });
 
 it("outlines what the change added, changed and restacked in one way, until the switch or the H key turns that off", async () => {
@@ -406,9 +402,8 @@ it("shows one slide from the breadcrumb bar with its rows, and Esc goes back to 
   const opener = root.querySelectorAll<HTMLButtonElement>(".pg-compare-open")[1]!;
   expect(opener.getAttribute("aria-label")).toBe("スライド1の変更後を1枚で表示");
   opener.click();
-  const bar = () => root.querySelector(".pg-compare-bar")!.textContent;
   const one = () => root.querySelector<HTMLElement>(".pg-compare-one")!;
-  expect([pane().dataset.mode, bar()]).toEqual(["one", "AI の変更‹ ノートを書く›スライド11 / 2‹›変更前変更後変更箇所を囲む"]);
+  expect([pane().dataset.mode, bar().textContent]).toEqual(["one", "‹ ノートを書く›スライド11 / 2‹›変更前変更後変更箇所を囲む編集に戻る"]);
   expect(rowsOf(one())).toEqual(["ノート（なし）→一つ目"]);
   press("ArrowRight");
   expect(rowsOf(one())).toEqual(["ノート（なし）→二つ目"]);
@@ -416,7 +411,7 @@ it("shows one slide from the breadcrumb bar with its rows, and Esc goes back to 
   expect(root.querySelector('.pg-compare-sides button[aria-pressed="true"]')?.textContent).toBe("変更前");
   expect(rowsOf(one())).toEqual(["ノート（なし）→二つ目"]);
   press("Escape");
-  expect([pane().dataset.mode, bar()]).toEqual([undefined, "AI の変更ノートを書く変更箇所を囲む"]);
+  expect([pane().dataset.mode, bar().textContent]).toEqual([undefined, "ノートを書く変更箇所を囲む編集に戻る"]);
   expect(rowsOf(root)).toEqual([]);
   expect(document.activeElement?.closest(".pg-compare-card")).toBe(cardOf("slide:s2"));
   press("Escape");
@@ -435,7 +430,7 @@ it("selects the slide that it shows in the slide list, without moving the canvas
   expect(root.querySelector(".pg-thumb[data-unseen]")).toBeNull();
   // A further write keeps the slide on screen.
   await app.write([notes("s1", "書き直した")], { changeId: id });
-  expect(root.querySelector(".pg-compare-bar h3")?.textContent).toBe("スライド2");
+  expect(bar().querySelector("h3")?.textContent).toBe("スライド2");
   expect(pressed()).toBe("s2");
   // A press in the list goes to the card of the slide.
   root.querySelector<HTMLButtonElement>('.pg-thumb[data-slide-id="s1"]')!.click();
@@ -450,16 +445,16 @@ it("keeps the focus where the person is while the cards are drawn again, and giv
   expect(document.activeElement).toBe(root.querySelectorAll(".pg-compare-open")[3]);
   press("h", document.activeElement!);
   expect(pane().dataset.outlines).toBe("hidden");
-  buttonIn(details(), "閉じる").focus();
+  buttonIn(bar(), "編集に戻る").focus();
   await app.write([notes("s2", "これも")], { changeId: id });
-  expect(document.activeElement).toBe(buttonIn(details(), "閉じる"));
+  expect(document.activeElement).toBe(buttonIn(bar(), "編集に戻る"));
   press("Escape", document.activeElement!);
   expect(document.activeElement).toBe(root.querySelector(".pg-canvas"));
   // A comparison closed while the person types elsewhere leaves the focus there.
   const prompt = document.body.appendChild(document.createElement("textarea"));
   await look([notes("s1", "また")]);
   prompt.focus();
-  buttonIn(details(), "閉じる").click();
+  buttonIn(bar(), "編集に戻る").click();
   expect(document.activeElement).toBe(prompt);
 });
 
@@ -496,7 +491,7 @@ it("measures the texts again when the one-slide view that covered them closes", 
   vi.spyOn(proto, "clientHeight", "get").mockImplementation(height(54));
   const id = await look([notes("s1", "一つ目")], { summary: "長い説明".repeat(40) });
   const more = () =>
-    [...root.querySelectorAll<HTMLButtonElement>(".pg-compare-head button:not([hidden])")].map((button) => button.textContent);
+    [...root.querySelectorAll<HTMLButtonElement>(".pg-compare-details button:not([hidden])")].map((button) => button.textContent);
   await vi.waitFor(() => expect(more()).toEqual(["続きを読む"]));
   root.querySelector<HTMLButtonElement>(".pg-compare-open")!.click();
   await app.write([notes("s1", "続き")], { changeId: id, summary: "もっと長い説明".repeat(40) });
@@ -554,7 +549,7 @@ it("gives the editor back when the host connects the changes again while it show
   app.ui.followChanges({ subscribe: () => () => {}, list: () => [], compare: () => undefined });
   expect(root.dataset.comparing).toBeUndefined();
   expect(app.ui.aside.hasAttribute("data-comparing")).toBe(false);
-  expect([tab("デザイン").disabled, buttonIn(root, "マスターを編集").disabled]).toEqual([false, false]);
+  expect([tab("デザイン").disabled, buttonIn(root, "レイアウトから追加").disabled]).toEqual([false, false]);
   expect(root.querySelector<HTMLElement>(".pg-slide-actions")!.inert).toBe(false);
   expect(canvas().canExecute("edit")).toBe(true);
   expect(root.querySelectorAll(".pg-compare-pane, .pg-compare-details")).toHaveLength(1);
@@ -619,7 +614,7 @@ it("names only the values that changed when a text comes back with its propertie
   expect(allRows()).toEqual(["テキストの太字なし→あり"]);
 });
 
-it("shows the first slide of a section that the person presses in the list, and leaves the canvas where it was", async () => {
+it("folds a section of the list as ever, and leaves the canvas where it was", async () => {
   setup((deck) => {
     deck.sections = [
       { id: "one", name: "前", slideIds: ["s1"] },
@@ -628,7 +623,33 @@ it("shows the first slide of a section that the person presses in the list, and 
   });
   await look([notes("s1", "一つ目"), notes("s2", "二つ目")]);
   const { slideId, slides } = canvas().state;
-  buttonIn(root, "セクション: 後").click();
+  const shown = () => [...root.querySelectorAll<HTMLElement>(".pg-thumb:not([hidden])")].map((thumb) => thumb.dataset.slideId);
+  const heading = buttonIn(root, "セクション: 後 1枚");
+  heading.click();
+  expect(shown()).toEqual(["s1"]);
+  heading.click();
+  expect(shown()).toEqual(["s1", "s2"]);
   expect(canvas().state).toMatchObject({ slideId, slides });
-  expect(root.querySelector<HTMLElement>('.pg-thumb[aria-current="true"]')!.dataset.slideId).toBe("s2");
+});
+
+it("covers a layout that is open, which shows again after it with what the change made of it", async () => {
+  setup((deck) => {
+    const { masters, masterLayouts } = createDeck();
+    Object.assign(deck, { masters, masterLayouts });
+  });
+  const [layout] = deck().masterLayouts!;
+  canvas().openDesign(layout!.id);
+  const lists = () => [".pg-slides", ".pg-designs"].map((list) => root.querySelector<HTMLElement>(list)!.hidden);
+  expect(lists()).toEqual([true, false]);
+  await look([write("s1-text", "書き直した")]);
+  expect(lists()).toEqual([false, true]);
+  expect(bar().textContent).not.toContain("マスター編集");
+  expect(root.querySelector<HTMLElement>(".pg-design-effect")!.hidden).toBe(true);
+  buttonIn(bar(), "編集に戻る").click();
+  await app.settle();
+  expect(lists()).toEqual([true, false]);
+  expect(canvas().state).toMatchObject({ slideId: layout!.id, design: { backTo: "s1" } });
+  expect(bar().textContent).toContain(`マスター編集${layout!.name}`);
+  buttonIn(bar(), "編集に戻る").click();
+  expect(canvas().state).toMatchObject({ slideId: "s1", design: null });
 });

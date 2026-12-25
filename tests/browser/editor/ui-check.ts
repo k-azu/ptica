@@ -172,7 +172,7 @@ test("lines the view menu up, and opens what the insert tools have inside the wi
     // What a tool opens lies above the toolbar, inside the window, and scrolls when it is higher than the room.
     const dock = (await page.locator(".pg-toolbar").boundingBox())!;
     assert.equal(dock.height, 38);
-    assert.equal(await page.locator(".pg-toolbar .pg-button-label").first().isVisible(), width >= 480);
+    assert.equal(await page.locator(".pg-toolbar .pg-button-label", { hasText: "図形" }).isVisible(), width >= 480);
     for (const tool of ["図形", "表", "グラフ"]) {
       await takeTool(page, tool);
       const box = (await page.locator(".pg-insert-popover").boundingBox())!;
@@ -298,7 +298,7 @@ test("ui-check", async ({ context }) => {
   await slidePanel.hover({ position: { x: 30, y: 20 } });
   assert.ok(await slidePanel.isVisible(), "マーカーから一覧へ移動しても表示を保つ");
   await page.locator(".pg-thumb").first().click({ button: "right" });
-  await page.getByRole("menuitem", { name: "スライドを複製", exact: true }).hover();
+  await page.getByRole("menuitem", { name: "複製", exact: true }).hover();
   assert.ok(await slidePanel.isVisible(), "一覧から右クリックメニューへ移動しても表示を保つ");
   await page.keyboard.press("Escape");
   await workspace.hover();

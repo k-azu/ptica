@@ -128,20 +128,20 @@ describe("in the settings of the document", () => {
   });
 });
 
-it("changes the theme of a master in the editor of the masters, and keeps that of the document", async () => {
+it("changes the theme of the master that shows, and keeps that of the document", async () => {
   const { theme } = await setup(undefined, true);
   const before = theme();
   press(document, "マスターを編集");
-  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
-  dialog.querySelector<HTMLButtonElement>('.pg-scope-bar button[data-scope="document"]')!.click();
   await nextFrame();
-  await fields(dialog).choose("配色の組", "赤");
-  await fields(dialog).choose("フォントの組", "メイリオ／メイリオ");
-  press(dialog, "変更を保存して終了");
+  await fields(document).choose("配色の組", "赤");
+  await fields(document).choose("フォントの組", "メイリオ／メイリオ");
+  press(document, "編集に戻る");
   await nextFrame();
   const { masters } = ui.canvas.editor.deck;
   expect(theme()).toEqual(before);
   expect(masters![0]!.theme).toEqual({ ...before, colors: COLOR_SETS.get("赤"), fonts: FONT_SETS.get("メイリオ／メイリオ") });
+  document.querySelector<HTMLButtonElement>('.pg-scope-bar button[data-scope="document"]')!.click();
+  await nextFrame();
   expect(fields(document).chosen("配色の組")).toBe("赤");
 });
 

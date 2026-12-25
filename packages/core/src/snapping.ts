@@ -1,6 +1,7 @@
 import { locateElement, OperationError } from "./apply.ts";
 import type { Deck } from "./drawing-view.ts";
 import { type Rect, visualBounds } from "./geometry.ts";
+import { findSurface } from "./surface.ts";
 
 export interface SnapGuide {
   axis: "x" | "y";
@@ -31,11 +32,11 @@ const end = (box: Rect, axis: Axis) => box[axis] + box[SIZE[axis]];
  */
 export function snapPoint(
   deck: Deck,
-  slideIndex: number,
+  slideId: string,
   point: { readonly x: number; readonly y: number },
   tolerance: number,
 ): { x: number; y: number; guides: SnapGuide[] } {
-  const targets: Rect[] = [{ x: 0, y: 0, ...deck.slideSize }, ...(deck.slides[slideIndex]?.elements ?? []).map(visualBounds)];
+  const targets: Rect[] = [{ x: 0, y: 0, ...deck.slideSize }, ...(findSurface(deck, slideId)?.elements ?? []).map(visualBounds)];
   const guides: SnapGuide[] = [];
   const snap = (axis: Axis): number => {
     const positions = targets.flatMap((target) => [0, 0.5, 1].map((edge) => Math.round(target[axis] + target[SIZE[axis]] * edge)));
@@ -91,14 +92,14 @@ export function snapMove(
     throw new OperationError("invalid-snap", "Supply a finite displacement and a nonnegative tolerance.");
   const selected = [...new Set(ids)].map((id) => locateElement(deck, id));
   const first = selected[0];
-  if (!first || selected.some((loc) => !loc || loc.parentId !== null || loc.slideIndex !== first.slideIndex))
+  if (!first || selected.some((loc) => !loc || loc.parentId !== null || loc.surface !== first.surface))
     throw new OperationError("invalid-target", "Select top-level elements on the same slide.");
   const moving = selected.map((loc) => visualBounds(loc!.element));
   const x = Math.min(...moving.map((b) => b.x)),
     y = Math.min(...moving.map((b) => b.y));
   const box = { x, y, cx: Math.max(...moving.map((b) => end(b, "x"))) - x, cy: Math.max(...moving.map((b) => end(b, "y"))) - y };
   const dragged = new Set(copies ? [] : ids);
-  const others = deck.slides[first.slideIndex]!.elements.filter((e) => !dragged.has(e.id)).map(visualBounds);
+  const others = first.surface.elements.filter((e) => !dragged.has(e.id)).map(visualBounds);
   const targets: Rect[] = [{ x: 0, y: 0, ...deck.slideSize }, ...others];
   const wanted = { ...box, x: box.x + dx, y: box.y + dy };
 

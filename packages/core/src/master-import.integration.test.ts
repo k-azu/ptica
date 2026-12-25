@@ -12,7 +12,9 @@ import {
   createTable,
   Editor,
   importMasters,
+  type MasterLayout,
   masterPlaceholder,
+  type SlideMaster,
   upsertSlideMaster,
   validateDeck,
 } from "@ptica/core/app-api";
@@ -104,15 +106,35 @@ it("空文書への取り込みでも既定は設定せず、適用は別操作�
   expect(editor.deck.assets).toEqual([]);
 });
 
-it("寸法違い・不正な原本・空の選択は変更を返さず失敗する", () => {
+it("scales the masters and layouts of another slide size like pasted slides", () => {
+  const original = source();
+  const target = { ...createEmptyDeck(), slideSize: { cx: original.slideSize.cx * 2, cy: original.slideSize.cy * 3 } };
+  const editor = new Editor(target);
+  expect(editor.transact({ operations: importMasters(target, original, ["standard"]).operations }).ok).toBe(true);
+  const place = ({ x, y, cx, cy }: { x: number; y: number; cx: number; cy: number }) => ({ x, y, cx, cy });
+  const [from, to] = [original, editor.deck].map(({ masters, masterLayouts }) => [
+    masters![0]!,
+    masterLayouts!.find(({ name }) => name === "本文")!,
+  ]);
+  for (const [i, surface] of from!.entries()) {
+    const { x, y, cx, cy } = surface.elements[0]!.frame;
+    // All of it shows, in the middle of the higher slides.
+    const shift = original.slideSize.cy / 2;
+    expect(place(to![i]!.elements[0]!.frame)).toEqual({ x: x * 2, y: y * 2 + shift, cx: cx * 2, cy: cy * 2 });
+  }
+  const size = (surface: MasterLayout | SlideMaster) => {
+    const [title] = surface.elements;
+    return title?.type === "shape" ? title.text?.paragraphs[0]?.endStyle.size : undefined;
+  };
+  expect(size(to![0]!)).toBe(size(from![0]!)! * 2);
+});
+
+it("returns no change for a broken source, an empty choice or a wrong prefix", () => {
   const target = createDeck(),
     original = structuredClone(source());
   expect(() => importMasters(target, original, [])).toThrow("master");
   expect(() => importMasters(target, original, ["missing"])).toThrow("master");
   expect(() => importMasters(target, original, ["standard"], "不正")).toThrow("prefix");
-  original.slideSize.cx++;
-  expect(() => importMasters(target, original, ["standard"])).toThrow("dimensions");
-  original.slideSize = target.slideSize;
   original.masterLayouts![0]!.masterId = "missing";
   expect(() => importMasters(target, original, ["standard"])).toThrow("master");
 });

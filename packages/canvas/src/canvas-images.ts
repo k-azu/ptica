@@ -5,6 +5,7 @@ import {
   createFrame,
   createImage,
   type Fill,
+  findSurface,
   type ImageAsset,
   type ImageElement,
   imagePlacement,
@@ -29,7 +30,6 @@ type ImageInsertTarget =
 type ImagesHost = Pick<
   CanvasHost,
   | "doc"
-  | "options"
   | "editor"
   | "model"
   | "images"
@@ -39,7 +39,7 @@ type ImagesHost = Pick<
   | "commit"
   | "showFailure"
   | "exitMode"
-  | "selectSlide"
+  | "show"
   | "select"
   | "insertion"
 >;
@@ -142,7 +142,7 @@ export class CanvasImages {
   /** The selected picture placeholder, which takes an image. */
   private _placeholder(): string | undefined {
     const { ids } = this._h.model.elements;
-    if (this._h.options.designMode || ids.length !== 1) return undefined;
+    if (this._h.model.design || ids.length !== 1) return undefined;
     return locateElement(this._h.editor.deck, ids[0]!)?.element.placeholder?.kind === "picture" ? ids[0] : undefined;
   }
 
@@ -150,10 +150,10 @@ export class CanvasImages {
   private _insertNew(image: InsertableImage, fileName: string, { slideId, at }: Extract<ImageInsertTarget, { kind: "new" }>): void {
     this._h.exitMode("text");
     const { deck } = this._h.editor;
-    const index = deck.slides.findIndex((slide) => slide.id === slideId);
-    if (slideId && index < 0) throw new Refusal("slide-deleted", "The slide to insert on was deleted while the image was read.");
+    if (slideId && !findSurface(deck, slideId))
+      throw new Refusal("slide-deleted", "The slide to insert on was deleted while the image was read.");
     const thing = newImage(image, fileName, deck.slideSize);
-    const { x, y, cx, cy } = this._h.insertion.standardPlace(thing, index, at);
+    const { x, y, cx, cy } = this._h.insertion.standardPlace(thing, slideId, at);
     const id = `element-${crypto.randomUUID()}`;
     this._transact(
       [
@@ -163,7 +163,7 @@ export class CanvasImages {
       "画像の挿入",
       Object.fromEntries(thing.images.map(({ asset, bytes }) => [asset.id, bytes])),
     );
-    this._h.selectSlide(Math.max(0, index));
+    this._h.show(locateElement(this._h.editor.deck, id)!.surface.id);
     this._h.select([id]);
   }
 
@@ -175,20 +175,17 @@ export class CanvasImages {
     const operations = images.map(({ asset }, index): Operation => ({ type: "insertAsset", index: deck.assets.length + index, asset }));
     const location = locateElement(deck, target.elementId);
     const old = location?.element;
-    if (
-      target.kind === "placeholder" &&
-      (!location || deck.slides[location.slideIndex]?.id !== target.slideId || old?.placeholder?.kind !== "picture")
-    )
+    if (target.kind === "placeholder" && (!location || location.surface.id !== target.slideId || old?.placeholder?.kind !== "picture"))
       throw new Refusal("placeholder-changed", "The picture placeholder to fill moved or changed while the image was read.");
     if (old?.type === "shape" && old.placeholder?.kind === "picture") {
-      const slide = deck.slides.find((s) => s.elements.includes(old))!;
+      const { surface } = location!;
       operations.push(
         { type: "deleteElement", elementId: old.id },
         {
           type: "insertElement",
-          slideId: slide.id,
+          slideId: surface.id,
           parentId: null,
-          index: slide.elements.indexOf(old),
+          index: surface.elements.indexOf(old),
           element: createImage(old.id, asset.id, old.frame, {
             name: old.name,
             placeholder: old.placeholder,
@@ -206,7 +203,7 @@ export class CanvasImages {
       });
     }
     this._transact(operations, "画像の差し替え", Object.fromEntries(images.map(({ asset, bytes }) => [asset.id, bytes])));
-    this._h.selectSlide(locateElement(this._h.editor.deck, old.id)!.slideIndex);
+    this._h.show(locateElement(this._h.editor.deck, old.id)!.surface.id);
     this._h.select([old.id]);
   }
 

@@ -176,12 +176,12 @@ it("marks a collapsed section that hides a slide with a dot", async () => {
     },
   ] as never);
   const header = (id: string) => root.querySelector<HTMLElement>(`.pg-section-header[data-section-id="${id}"]`)!;
-  const toggle = () => header("b").querySelector<HTMLButtonElement>(".pg-section-toggle")!;
+  const toggle = () => header("b").querySelector<HTMLButtonElement>(".pg-section-title")!;
   await app.write([notes("s3", "三")]);
   expect(header("b").hasAttribute("data-unseen")).toBe(false);
   toggle().click();
   expect([header("a"), header("b")].map((node) => node.hasAttribute("data-unseen"))).toEqual([false, true]);
-  expect(header("b").querySelector(".pg-section-title")!.getAttribute("aria-label")).toBe("セクション: 後半（AI が変更）");
+  expect(header("b").querySelector(".pg-section-title")!.getAttribute("aria-label")).toBe("セクション: 後半 2枚（AI が変更）");
   toggle().click();
   expect(header("b").hasAttribute("data-unseen")).toBe(false);
   toggle().click();

@@ -4,6 +4,7 @@ import {
   createEmptyDeck,
   createSlide,
   type Deck,
+  findSurface,
   linkCopies,
   locateElement,
   pasteElements,
@@ -16,11 +17,10 @@ export const ELEMENT_CLIPBOARD = "application/x-ptica-elements";
 const PREFIX = "ptica-elements:";
 export function encodeElements(deck: Deck, ids: string[], images: Record<string, Uint8Array>, codec = basicDocumentCodec): string {
   const found = ids.length ? locateElement(deck, ids[0]!) : undefined;
-  const slide = found && deck.slides[found.slideIndex];
-  if (!slide) throw new Refusal("select-elements", "Select the elements to copy.");
+  if (!found) throw new Refusal("select-elements", "Select the elements to copy.");
   let snapshot: Deck = {
     ...createEmptyDeck(),
-    theme: slideTheme(deck, slide),
+    theme: slideTheme(deck, found.surface),
     slideSize: deck.slideSize,
     slides: [createSlide("clipboard")],
   };
@@ -49,9 +49,7 @@ export function decodeElements(
     throw new OperationError("unsupported-format", "The clipboard does not contain Ptica elements.");
   const source = codec.loadDocument(Uint8Array.from(atob(text.slice(PREFIX.length)), (c) => c.charCodeAt(0)));
   const elements = source.deck.slides[0]?.elements ?? [];
-  const taken = new Set(
-    deck.slides.find(({ id }) => id === slideId)?.elements.map(({ type, frame }) => `${type} ${frame.x} ${frame.y}`) ?? [],
-  );
+  const taken = new Set(findSurface(deck, slideId)?.elements.map(({ type, frame }) => `${type} ${frame.x} ${frame.y}`) ?? []);
   let offset = 0;
   while (elements.some(({ type, frame }) => taken.has(`${type} ${frame.x + offset} ${frame.y + offset}`))) offset += SHIFT;
   const pasted = pasteElements(

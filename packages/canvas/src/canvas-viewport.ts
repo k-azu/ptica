@@ -1,6 +1,6 @@
 // The space around the slide and the grid over it. The space lets every element, and the text being edited, be
 // scrolled into view; the grid is a display setting that the document does not store.
-import { type Deck, isElementVisible, type Slide, visualBounds } from "@ptica/core/engine";
+import { type Deck, type Surface, shownElements, visualBounds } from "@ptica/core/engine";
 import { type EmuBox, sameBox } from "./canvas-text-host.ts";
 
 type SlideSpace = { left: number; top: number; right: number; bottom: number };
@@ -41,10 +41,9 @@ export class CanvasSpace {
   }
 
   /** Collects how far the visible elements of the slide extend beyond its edges, without arrays for every element. */
-  collect(deck: Deck, slide: Slide | undefined): void {
+  collect(deck: Deck, slide: Surface | undefined): void {
     const extent = { left: 0, top: 0, right: 0, bottom: 0 };
-    for (const element of slide?.elements ?? []) {
-      if (!isElementVisible(deck, element)) continue;
+    for (const element of slide ? shownElements(deck, slide) : []) {
       const key = element.type === "group" ? element : element.frame;
       let bounds = this.#bounds.get(key);
       if (!bounds) {

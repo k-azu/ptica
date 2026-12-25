@@ -329,8 +329,10 @@ export function shapeXml(el: ShapeElement, ctx: SlideContext, path: (string | nu
   const guides = adjustmentGuides(el);
   // プレースホルダーはテキストボックスにはできない（PowerPointの書き出しと同じく、グループ化を禁じる印を付ける）。
   const ph = ctx.placeholders.get(el.id);
+  // The text of a placeholder of a layout is its prompt. PowerPoint shows its own prompt in the slides without this mark.
+  const prompts = ctx.design && !el.pageNumber && el.text?.paragraphs.some(({ inlines }) => inlines.length);
   const nv = ph
-    ? `<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr>${ph}</p:nvPr>`
+    ? `<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr>${prompts ? ph.replace("/>", ' hasCustomPrompt="1"/>') : ph}</p:nvPr>`
     : `<p:cNvSpPr${attrs({ txBox: el.textBox || undefined })}/><p:nvPr/>`;
   const source = ctx.inherited.get(el.id);
   const inherited = source?.type === "shape" ? source : undefined;

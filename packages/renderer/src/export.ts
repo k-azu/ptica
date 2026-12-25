@@ -10,7 +10,7 @@ import {
   type SlideElement,
   slideTheme,
 } from "@ptica/core/app-api";
-import { isElementVisible, masterGraphics, visualBounds } from "@ptica/core/engine";
+import { masterGraphics, shownElements, visualBounds } from "@ptica/core/engine";
 import { refreshTextLayout } from "./alignment.ts";
 import { prepareCustomAssetSelection } from "./custom-static.ts";
 import { freezeExportStyles } from "./export-style.ts";
@@ -57,11 +57,10 @@ export async function renderElementsPng(deck: Deck, ids: string[], options: Rend
   if (!Number.isInteger(maximum) || maximum < 1 || maximum > 4096)
     throw new OperationError("invalid-size", "The longer image side must be 1 to 4096 px.");
   const found = ids.length ? locateElement(deck, ids[0]!) : undefined;
-  const slide = found && deck.slides[found.slideIndex];
-  if (!slide) throw new OperationError("not-found", "Select the elements to copy.");
+  if (!found) throw new OperationError("not-found", "Select the elements to copy.");
   let snapshot: Deck = {
     ...createEmptyDeck(),
-    theme: slideTheme(deck, slide),
+    theme: slideTheme(deck, found.surface),
     slides: [{ ...createSlide("clipboard"), background: { kind: "none" } }],
   };
   const copied = pasteElements(snapshot, "clipboard", deck, ids, 0, 0);
@@ -103,14 +102,13 @@ export async function prepareStaticRender(deck: Deck, options: RenderOptions, se
   const slides = selected === undefined ? deck.slides : deck.slides.filter((slide) => selected.has(slide.id));
   if (selected !== undefined && !slides.length) throw new OperationError("not-found", "No slides to export.");
   const ids = new Set<string>();
-  const visit = (elements: SlideElement[]) => {
+  const visit = (elements: readonly SlideElement[]) => {
     for (const element of elements) {
-      if (!isElementVisible(deck, element)) continue;
       if (element.type === "custom") ids.add(element.id);
       if (element.type === "group") visit(element.children);
     }
   };
-  for (const slide of slides) visit([...masterGraphics(deck, slide), ...slide.elements]);
+  for (const slide of slides) visit([...masterGraphics(deck, slide), ...shownElements(deck, slide)]);
   const prepared = await prepareCustomAssetSelection(deck, {}, options, ids);
   deck = prepared.deck;
   const originalResolver = options.resolveAssetUrl;

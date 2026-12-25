@@ -4,6 +4,7 @@ import type { Deck, Frame, SlideElement } from "./drawing-view.ts";
 import { walkElements } from "./element-traits.ts";
 import { childFrameToParent, normalizeAngle, parentVectorToFrame } from "./geometry.ts";
 import { copyJson } from "./snapshot.ts";
+import type { Surface } from "./surface.ts";
 
 /** Elements inside groups as they are on the slide, for edits that measure and move them in the slide's coordinates. */
 interface SlideSpace {
@@ -31,7 +32,7 @@ function groupsAround(deck: Deck, id: string): Extract<SlideElement, { type: "gr
   const loc = locateElement(deck, id);
   if (!loc) throw new OperationError("not-found", `Element not found: ${id}`);
   const groups: Extract<SlideElement, { type: "group" }>[] = [];
-  let elements = deck.slides[loc.slideIndex]!.elements;
+  let { elements } = loc.surface;
   for (const index of loc.path.slice(0, -1)) {
     const parent = elements[index]!;
     if (parent.type !== "group") break;
@@ -62,9 +63,8 @@ export function slideSpace(deck: Deck, ids: readonly string[]): SlideSpace {
       });
       return [next];
     });
-  const slides = deck.slides.map((slide) =>
-    slide.elements.some((el) => opened.has(el.id)) ? { ...slide, elements: place(slide.elements, []) } : slide,
-  );
+  const open = <T extends Surface>(surface: T): T =>
+    surface.elements.some((el) => opened.has(el.id)) ? { ...surface, elements: place(surface.elements, []) } : surface;
 
   const back = (id: string, frame: Frame): Frame => {
     const { inside, placed, groups } = moved.get(id)!;
@@ -87,7 +87,12 @@ export function slideSpace(deck: Deck, ids: readonly string[]): SlideSpace {
   };
 
   return {
-    deck: { ...deck, slides },
+    deck: {
+      ...deck,
+      slides: deck.slides.map(open),
+      ...(deck.masterLayouts && { masterLayouts: deck.masterLayouts.map(open) }),
+      ...(deck.masters && { masters: deck.masters.map(open) }),
+    },
     operations: (operations) => {
       const set = new Map<string, Frame>();
       for (const op of operations) if (op.type === "setElementProps" && op.props.frame) set.set(op.elementId, op.props.frame);

@@ -85,7 +85,7 @@ test("context-check", async ({ context }) => {
   assert.equal((await state()).version, selectionVersion, "サムネイルの複数選択は文書を変更しない");
   await thumb("s0").click();
   await thumb("s2").click({ modifiers: ["Control"] });
-  await thumb("s0").dragTo(thumb("s4"), { targetPosition: { x: 60, y: 100 } });
+  await thumb("s0").dragTo(thumb("s4"), { targetPosition: { x: 60, y: 80 } });
   assert.deepEqual(
     (await state()).deck.slides.slice(0, 5).map((slide) => slide.id),
     ["s1", "s3", "s4", "s0", "s2"],
@@ -97,7 +97,7 @@ test("context-check", async ({ context }) => {
   await thumb("s2").click({ modifiers: ["Control"] });
   await thumb("s0").click({ button: "right" });
   assert.deepEqual(await selectedSlides(), ["s0", "s2"]);
-  await item("スライド2枚を削除").click();
+  await item("2枚を削除").click();
   assert.deepEqual(
     (await state()).deck.slides.slice(0, 3).map((slide) => slide.id),
     ["s1", "s3", "s4"],
@@ -107,22 +107,24 @@ test("context-check", async ({ context }) => {
 
   await thumb("s1").click({ button: "right" });
   assert.equal((await state()).slide, "s1");
-  await item("スライドを複製").click();
+  await item("複製").click();
   assert.equal((await state()).deck.slides.length, 15);
   await undo();
   assert.deepEqual((await state()).deck, original.deck);
   await thumb("s0").click({ button: "right" });
-  assert.equal(await item("スライドを前へ").isDisabled(), true);
+  await item("並べ替え").click();
+  assert.equal(await item("前へ").isDisabled(), true);
   await page.keyboard.press("Escape");
   assert.equal(await thumb("s0").evaluate((el) => el === document.activeElement), true);
   await page.keyboard.press("Shift+F10");
-  await item("レイアウトから追加").click();
-  const layouts = page.getByRole("dialog", { name: "レイアウトから追加", exact: true });
-  await layouts.getByRole("button", { name: "追加: 標準マスター / 左右比較", exact: true }).click();
-  assert.equal((await state()).deck.slides[1]!.elements.length, 3);
-  assert.ok((await state()).deck.slides[1]!.masterLayoutId);
+  await item("レイアウト").click();
+  await item("絵で選ぶ…").click();
+  const layouts = page.getByRole("dialog", { name: "レイアウトを変更", exact: true });
+  await layouts.getByRole("radio", { name: "左右比較", exact: true }).click();
+  assert.ok((await state()).deck.slides[0]!.masterLayoutId);
+  assert.equal(await thumb("s0").evaluate((el) => el === document.activeElement), true);
   await undo();
-  await thumb("s0").dragTo(thumb("s2"), { targetPosition: { x: 60, y: 100 } });
+  await thumb("s0").dragTo(thumb("s2"), { targetPosition: { x: 60, y: 80 } });
   assert.deepEqual(
     (await state()).deck.slides.slice(0, 3).map((s) => s.id),
     ["s1", "s2", "s0"],

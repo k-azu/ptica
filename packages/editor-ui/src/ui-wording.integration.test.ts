@@ -2,11 +2,10 @@
 // A person reads why the editor UI did not take a value in its Japanese, below the field. A host that calls a public
 // method reads the code and the English message of the error it throws.
 import { type CustomElement, createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/core";
-import { addStandardMaster, Editor, ExtensionRegistry, JsonValue, OperationError } from "@ptica/core/app-api";
+import { ExtensionRegistry, JsonValue, OperationError } from "@ptica/core/app-api";
 import { CustomRendererRegistry } from "@ptica/renderer";
 import { afterEach, expect, it, vi } from "vitest";
 import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
-import { openMasterLibrary } from "./master-library.ts";
 import { PropertyFields } from "./property-fields.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
@@ -123,30 +122,4 @@ it("throws an English error with a code when a host reads a field that holds no 
   const fields = new PropertyFields(document.body);
   fields.number("size", "大きさ", undefined);
   expect(() => fields.stored("size")).toThrow(new OperationError("invalid-number", "The field size holds no number."));
-});
-
-it("tells of a master that was edited into more than one slide", () => {
-  const editor = new Editor(createEmptyDeck());
-  editor.transact({ operations: [{ type: "insertSlide", index: 0, slide: createSlide("s") }] });
-  editor.transact({ operations: addStandardMaster(editor.deck, "m") });
-  const sdk = createEditorSdk();
-  const root = document.createElement("div");
-  document.body.append(root);
-  let child!: StandardEditor;
-  const failures: string[] = [];
-  openMasterLibrary(root, {
-    sdk,
-    current: () => ({ deck: editor.deck, images: {}, slideId: "s", version: editor.version }),
-    apply: () => true,
-    failed: (_what, error) => failures.push((error as OperationError).code),
-    edit: (host, data) => {
-      child = new StandardEditor(host, { ...data, sdk, designMode: true });
-      editors.push(child);
-      return child;
-    },
-  });
-  child.canvas.editor.transact({ operations: [{ type: "insertSlide", index: 1, slide: createSlide("extra") }] });
-  const dialog = root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
-  [...dialog.querySelectorAll("button")].find((button) => button.textContent === "標準マスターを追加")!.click();
-  expect(failures).toEqual(["invalid-slide-count"]);
 });
