@@ -67,7 +67,7 @@ it("switches sides in place, moves between slides and returns to the cards from 
   const { panel, view, drawn, close, release } = open();
   const viewport = panel.querySelector<HTMLElement>(".pg-compare-viewport")!;
   expect(viewport.getAttribute("aria-label")).toBe("スライド1の変更後");
-  expect(view.heading.map((node) => node.textContent)).toEqual(["一覧", "スライド1", "1 / 2", ""]);
+  expect(view.heading.map((node) => node.textContent)).toEqual(["一覧", "スライド1 1 / 2", ""]);
   expect(view.sides.textContent).toBe("変更前変更後");
   expect(button(panel, "前のスライド").disabled).toBe(true);
   // Both sides are drawn, and only the current one is visible.

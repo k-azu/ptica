@@ -1975,6 +1975,12 @@ body {
   height: 20px;
   border-right: 1px solid var(--pg-border);
 }
+.pg-compare-place {
+  display: flex;
+  align-items: center;
+  gap: var(--pg-space-8);
+  min-width: 0;
+}
 .pg-compare-moves {
   display: flex;
   flex: none;
@@ -1984,6 +1990,7 @@ body {
   color: var(--pg-muted);
   font: var(--pg-font-label);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .pg-compare-sides {
   display: inline-flex;
@@ -3754,6 +3761,18 @@ body {
 .ptica-editor[data-small] .pg-compare-back {
   margin-right: 0;
 }
+/* The name of a slide and its count go on in a second line where one is too short, so that nothing is cut. */
+.ptica-editor[data-small] .pg-compare-place {
+  display: block;
+}
+.ptica-editor[data-small] .pg-compare-place > * {
+  display: inline;
+}
+.ptica-editor[data-small] .pg-compare-place > h3 {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .ptica-editor[data-small] .pg-compare-back > span,
 .ptica-editor[data-small] .pg-compare-back::after {
   display: none;
@@ -3769,6 +3788,11 @@ body {
   }
   .pg-compare-footer {
     height: var(--pg-size-control);
+  }
+  /* The buttons beside the name are blank around their icons, and take the press where it lies over them. */
+  .ptica-editor[data-small] .pg-compare-place {
+    margin: 0 calc(-1 * var(--pg-space-16)) 0 calc(-1 * var(--pg-space-12));
+    pointer-events: none;
   }
   .pg-slide-marker {
     pointer-events: none;

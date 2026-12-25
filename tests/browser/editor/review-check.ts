@@ -75,3 +75,37 @@ test("review-check", async ({ page }) => {
     )
     .toEqual([0, true]);
 });
+
+for (const touch of [false, true])
+  test.describe(`the slide that is large in a small window, ${touch ? "a finger" : "a mouse"}`, () => {
+    test.use({ hasTouch: touch, isMobile: touch });
+    test("has its whole name, also with a long number and as a new slide", async ({ page }) => {
+      await open(page, { width: 320, height: 700 });
+      await page.evaluate(async () => {
+        const { canvas, callTool } = window.playground;
+        const edits = Array.from({ length: 8 }, (_, i) => ({ type: "addSlide", id: `new${i}` }));
+        await callTool("edit_deck", { baseVersion: canvas.editor.version, title: "増やす", edits });
+      });
+      await page.locator(".pg-notice").getByRole("button", { name: "確認する" }).click();
+      await page.locator('.pg-compare-open:enabled[data-focus*="new7"]').click();
+      const name = page.locator(".pg-way-back h3");
+      await expect(name).toHaveText("スライド14（追加）");
+      // The letters are wider in some fonts, which the size stands for.
+      for (const size of [13, 15]) {
+        await name.evaluate((name, size) => (name.style.fontSize = `${size}px`), size);
+        const over = await page.locator(".pg-way-back").evaluate((bar) => {
+          const text = document.createRange();
+          text.selectNodeContents(bar.querySelector("h3")!);
+          const lines = [...text.getClientRects()];
+          const [back, previous] = [...bar.querySelectorAll(".pg-way-back-what svg")].map((icon) => icon.getBoundingClientRect());
+          return {
+            icons: lines.some(({ left, right }) => left < back!.right || right > previous!.left),
+            bar: lines.some(({ top, bottom }) => top < bar.getBoundingClientRect().top || bottom > bar.getBoundingClientRect().bottom),
+          };
+        });
+        assert.deepEqual(over, { icons: false, bar: false }, `letters of ${size}px`);
+      }
+      await page.locator(".pg-compare-back").click({ position: { x: 24, y: 14 } });
+      await expect(page.locator(".pg-compare-card").first()).toBeVisible();
+    });
+  });

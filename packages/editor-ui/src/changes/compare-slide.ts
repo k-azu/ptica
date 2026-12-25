@@ -179,7 +179,9 @@ export class CompareSlide {
       this.#sideButtons.set(side, button);
       this.sides.append(button);
     }
-    this.heading = [back, this.#title, this.#position, moves];
+    const place = this.#el("div", "pg-compare-place");
+    place.append(this.#title, " ", this.#position);
+    this.heading = [back, place, moves];
     this.#viewport = this.#el("div", "pg-compare-viewport");
     this.#viewport.tabIndex = 0;
     this.#viewport.setAttribute("role", "group");

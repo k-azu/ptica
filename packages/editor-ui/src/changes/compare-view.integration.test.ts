@@ -407,7 +407,7 @@ it("shows one slide large with its rows, and Esc goes back to the cards and then
   opener.click();
   expect(root.querySelector(".pg-compare-footer .pg-zoom")).not.toBeNull();
   const one = () => root.querySelector<HTMLElement>(".pg-compare-one")!;
-  expect([pane().dataset.mode, bar().textContent]).toEqual(["one", "一覧スライド11 / 2変更前変更後変更箇所を囲む編集に戻る"]);
+  expect([pane().dataset.mode, bar().textContent]).toEqual(["one", "一覧スライド1 1 / 2変更前変更後変更箇所を囲む編集に戻る"]);
   expect(rowsOf(one())).toEqual(["ノート（なし）→一つ目"]);
   press("ArrowRight");
   expect(rowsOf(one())).toEqual(["ノート（なし）→二つ目"]);
