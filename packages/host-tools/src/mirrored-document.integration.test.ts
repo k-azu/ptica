@@ -215,6 +215,20 @@ describe("an edit that another change overtakes", () => {
   });
 });
 
+it("sends no image that an edit takes back while it waits, and one that the edit adds again", () => {
+  const { mirror } = new Pair();
+  const asset = (id: string) => ({ id, kind: "image", uri: `asset:${id}`, mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 }) as const;
+  const insert = (id: string): Operation => ({ type: "insertAsset", index: 0, asset: asset(id) });
+  const mergeKey = "paste";
+  mirror.edited([insert("logo"), insert("photo")], { mergeKey, images: { logo: Uint8Array.of(1), photo: Uint8Array.of(2) } });
+  mirror.edited(
+    ["photo", "logo"].map((assetId) => ({ type: "deleteAsset", assetId })),
+    { mergeKey },
+  );
+  mirror.edited([insert("photo")], { mergeKey, images: { photo: Uint8Array.of(2) } });
+  expect(mirror.next()!.images).toEqual({ photo: Uint8Array.of(2) });
+});
+
 describe("the messages of the host", () => {
   const deck = sampleDeck();
   const typed = (at: Deck, text: string) => type(at, "a1", 4, text);
