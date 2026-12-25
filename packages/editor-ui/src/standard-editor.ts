@@ -505,6 +505,7 @@ export class StandardEditor {
       linkKey: textKeys.label("link", this._doc.defaultView!.navigator.platform),
       openLink: () => this._openLink(),
       openShapes: () => this._insertBar.openShapes(),
+      openTables: () => this._insertBar.openTables(),
       openLayouts: this._openLayoutChange,
       openFormat: () => this._shell.showTab("design"),
       openDescription: () => this.showSection("description"),

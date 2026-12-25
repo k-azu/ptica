@@ -169,6 +169,9 @@ export interface CanvasHost {
    * null is for none. Without one, the first image goes to `at`, a point in EMU on the slide.
    */
   insertImages(files: readonly File[], place: ImagePlace): Promise<boolean>;
-  /** Pastes what is on the clipboard, near a point on the screen, and without the format of its text for `plain`. */
-  paste(options: { at?: { x: number; y: number } | undefined; plain?: boolean }): Promise<void>;
+  /**
+   * Pastes what is on the clipboard, near a point on the screen: without the format of its text for `plain`, and only a
+   * table, as a new one, for `table`.
+   */
+  paste(options: { at?: { x: number; y: number } | undefined; plain?: boolean; table?: boolean }): Promise<void>;
 }

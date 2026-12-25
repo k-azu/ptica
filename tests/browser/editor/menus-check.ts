@@ -18,6 +18,7 @@ import {
 } from "@ptica/extension-office/model";
 import { expect, type Page } from "playwright/test";
 import { PNG } from "pngjs";
+import { takeTool } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1280, height: 800 }, permissions: ["clipboard-read", "clipboard-write"] });
@@ -216,7 +217,16 @@ test("the menu pastes what another program copied, where the person opened it", 
   near(pasted.frame.x, 40);
   near(pasted.frame.y, 30);
   await copy({ "text/plain": "a\tb", "text/html": "<table><tr><td>a</td><td>b</td></tr></table>" });
-  expect((await pasteAt(40, 200)).type).toBe("table");
+  const table = await pasteAt(40, 200);
+  expect(table.type).toBe("table");
+  // The table tool makes another one, also while text is edited, and in a free place.
+  await element(page, pasted.id).dblclick();
+  await takeTool(page, "表", "表計算からコピーした表を貼り付け");
+  await expect.poll(async () => (await elements(page)).map(({ type }) => type)).toEqual(["shape", "table", "table"]);
+  expect(await words(page, pasted.id)).toEqual(["ほかのアプリの文字"]);
+  const { frame } = await last(page);
+  expect(frame.y + frame.cy <= table.frame.y || frame.y >= table.frame.y + table.frame.cy).toBe(true);
+  await expect(slide).toBeFocused();
   await copy({ "image/png": png(40, 20) });
   const image = await pasteAt(width - 20, 20);
   expect([image.type, image.frame.x + image.frame.cx]).toEqual(["image", createDeck().slideSize.cx]);

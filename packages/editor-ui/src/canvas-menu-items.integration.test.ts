@@ -55,6 +55,14 @@ const edit = () => {
 };
 const section = (id: string) => root.querySelector(`.pg-properties [data-section="${id}"]`);
 
+it("opens the shapes and the sizes of a table that the toolbar offers", () => {
+  const opened = () => root.querySelector('.pg-insert-popover[role="dialog"]')?.getAttribute("aria-label");
+  for (const name of ["図形を挿入", "表を挿入"]) {
+    choose(name);
+    expect(opened()).toBe(name);
+  }
+});
+
 it("ends each menu of a selection with its settings, after the description of a single thing", () => {
   ui.canvas.select(["shape"]);
   choose("代替テキスト…");

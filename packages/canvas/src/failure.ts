@@ -17,6 +17,7 @@ export const REFUSALS = {
   "no-slides-to-paste": "スライドをコピーし直してから、貼り付けてください。",
   "slide-size-differs": "スライドの寸法が違います。同じ寸法の文書のスライドを使ってください。",
   "nothing-to-paste": "文字、表、画像のどれかをコピーしてから、もう一度試してください。",
+  "no-table": "表計算で範囲をコピーしてから、もう一度試してください。",
   "clipboard-blocked": "Ctrl+V（Mac は ⌘+V）を押して貼り付けてください。",
   "no-target-table": "貼り付ける表を選び直してください。",
   "table-too-large": "表は 100 行 100 列までです。コピーする範囲を小さくしてください。",

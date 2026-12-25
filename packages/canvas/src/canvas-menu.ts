@@ -226,6 +226,7 @@ export class CanvasMenu {
     const common: Definitions = {
       paste: paste(false),
       "paste-plain": paste(true),
+      "paste-table": () => ({ run: () => void h.paste({ table: true }) }),
       "select-all": () => ({
         run: () => (h.editing ? this.#inText("selectAll") : h.select(slide!.elements.map(({ id }) => id))),
         reason: !h.editing && !slide?.elements.length && "スライドに何もありません",

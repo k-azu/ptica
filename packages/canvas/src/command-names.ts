@@ -9,6 +9,7 @@ export const COMMAND_NAMES = {
   copy: "コピー",
   paste: "貼り付け",
   "paste-plain": "書式なしで貼り付け",
+  "paste-table": "表計算からコピーした表を貼り付け",
   "copy-format": "書式をコピー",
   "paste-format": "書式を貼り付け",
   "copy-image": "画像としてコピー",

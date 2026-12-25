@@ -83,6 +83,8 @@ interface Landing {
   readonly into?: string | null;
   /** Without the format of the text. */
   readonly plain?: boolean | undefined;
+  /** Only a table, as a new one, also while cells are selected or text is edited. */
+  readonly table?: boolean | undefined;
   /** It goes where the pointer is, and not into the selected cells. */
   readonly dropped?: boolean;
 }
@@ -115,6 +117,7 @@ type PasteHost = Pick<
   | "hit"
   | "outline"
   | "exitMode"
+  | "focus"
   | "commit"
   | "insertion"
   | "insertImages"
@@ -138,15 +141,20 @@ export class CanvasPaste {
   };
 
   /**
-   * Pastes what is on the clipboard, as the menu does. `at` is where the person opened the menu, and `plain` leaves the
-   * format of the text behind.
+   * Pastes what is on the clipboard, as the menu does. `at` is where the person opened the menu.
    */
-  async paste({ at, plain }: Pick<Landing, "at" | "plain"> = {}): Promise<void> {
+  async paste({ at, plain, table }: Pick<Landing, "at" | "plain" | "table"> = {}): Promise<void> {
     const h = this.#h;
     if (!h.editable()) return;
+    if (table) {
+      h.exitMode("text");
+      // When the page cannot read the clipboard, the notice asks for a key, which is for the slide.
+      h.focus();
+    }
+    const label = COMMAND_NAMES[table ? "paste-table" : "paste"];
     const place = () => `${h.generation} ${h.model.mode.kind === "text" && h.model.mode.session}`;
     const before = place();
-    const failed = (error: unknown) => h.showFailure(editFailed(COMMAND_NAMES.paste), error);
+    const failed = (error: unknown) => h.showFailure(editFailed(label), error);
     const clipboard: Partial<Clipboard> | undefined = h.doc.defaultView!.navigator.clipboard;
     const { copied } = h.clipboard;
     let content = copied && !copied.written ? ownCopy(copied.content) : undefined;
@@ -160,7 +168,7 @@ export class CanvasPaste {
     // An event of the browser can still have what the page may not read, such as a file.
     else if (!content || !(content.html || content.text || content.files.length))
       failed(new Refusal("clipboard-blocked", "The page cannot read the clipboard, or it holds nothing that the page can read."));
-    else this.#take(content, COMMAND_NAMES.paste, { at, plain });
+    else this.#take(content, label, { at, plain, table });
   }
 
   readonly onDragStart = (event: DragEvent): void => {
@@ -217,7 +225,7 @@ export class CanvasPaste {
     return element?.type === "shape" && element.placeholder?.kind === "picture" ? id : undefined;
   }
 
-  #take(content: Arrival, label: string, { at, into, plain = false, dropped = false }: Landing): void {
+  #take(content: Arrival, label: string, { at, into, plain = false, table: tableOnly = false, dropped = false }: Landing): void {
     const h = this.#h;
     const paragraphs = parseClipboardHtml(h.doc, content.html);
     const words = hasWords(paragraphs);
@@ -228,16 +236,16 @@ export class CanvasPaste {
       h.editing.paste(plain ? { text } : { html: content.html, text });
       return;
     }
-    if (content.elements) {
+    if (content.elements && !tableOnly) {
       h.clipboard.pasteElements(content.elements);
       return;
     }
-    if (content.slides && !h.options.designMode) {
+    if (content.slides && !tableOnly && !h.options.designMode) {
       h.clipboard.pasteSlides(content.slides);
       return;
     }
     try {
-      const cells = dropped ? undefined : h.selectedTable();
+      const cells = dropped || tableOnly ? undefined : h.selectedTable();
       const { slideSize } = h.editor.deck;
       const size = { cx: Math.round(slideSize.cx * 0.6), cy: Math.round(slideSize.cy * 0.3) };
       const table = parseClipboardTable(h.doc, content.html, `table-${crypto.randomUUID()}`, createFrame(0, 0, size.cx, size.cy));
@@ -248,7 +256,8 @@ export class CanvasPaste {
             { tool: "table", name: "表", size: () => size, shrinks: false, build: (id, frame) => ({ ...table, id, frame }) },
             at && this.#onSlide(at),
           );
-      } else if (files.length) this.#insertImages(files, at, into);
+      } else if (tableOnly) throw new Refusal("no-table", "The clipboard holds no table.");
+      else if (files.length) this.#insertImages(files, at, into);
       else if (cells && content.text)
         h.commit(pasteTableTsv(h.editor.deck, cells.table.id, cells.range.row, cells.range.column, content.text), label);
       else if (words || content.text)

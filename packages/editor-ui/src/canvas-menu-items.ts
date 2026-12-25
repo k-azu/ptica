@@ -12,6 +12,7 @@ interface MenuActions {
   readonly linkKey: string;
   openLink(): void;
   openShapes(): void;
+  openTables(): void;
   /** Opens the layouts with their pictures, where the slide can take another one. */
   readonly openLayouts?: (() => void) | undefined;
   /** Shows the settings of what is selected. */
@@ -26,12 +27,14 @@ type Items = (MenuItem | null)[];
 export function withEditorItems(items: Items, actions: MenuActions): Items {
   const { selection, mode } = actions.canvas.state;
   if (mode.kind === "text") return insertBefore(items, "select-all", [...textItems(actions), null]);
-  if (!selection.length)
+  if (!selection.length) {
+    const sized = items.map((item) => (item?.id === "insert-table" ? { ...item, run: () => actions.openTables() } : item));
     return [
-      ...insertBefore(items, "insert-image", [{ id: "insert-shape", label: "図形を挿入", run: () => actions.openShapes() }]),
+      ...insertBefore(sized, "insert-image", [{ id: "insert-shape", label: "図形を挿入", run: () => actions.openShapes() }]),
       null,
       ...slideItems(actions),
     ];
+  }
   const numbered: Items = [
     { id: "page-number-settings", label: "ページ番号の設定", run: () => actions.openSlideSettings("page-numbering") },
   ];

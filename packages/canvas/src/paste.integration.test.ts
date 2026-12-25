@@ -160,6 +160,23 @@ describe("a paste from the menu", () => {
     await vi.waitFor(() => expect([words(mounted.last()), bold()]).toEqual(["太", [false]]));
   });
 
+  it("makes a new table of a copied range for the table tool, and says when none is copied", async () => {
+    const table = createTable("table", frame, 2, 2);
+    const mounted = mount([table]);
+    const pasteTable = () => mounted.canvas.menu.command("paste-table")!.run!();
+    const cell = table.cells[0]!.id;
+    mounted.canvas.selectCells({ tableId: "table", anchor: cell, focus: cell });
+    systemClipboard({ "text/plain": "a\tb", "text/html": "<table><tr><td>a</td><td>b</td></tr></table>" });
+    pasteTable();
+    await vi.waitFor(() => expect(mounted.elements()).toHaveLength(2));
+    expect(cellWords(mounted.last())).toEqual(["00a", "01b"]);
+    expect(mounted.elements()[0]).toEqual(table);
+    systemClipboard({ "text/plain": "x" });
+    pasteTable();
+    await vi.waitFor(() => expect(status(mounted)).toMatch(/表計算で範囲をコピーしてから/));
+    expect(mounted.elements()).toHaveLength(2);
+  });
+
   it("asks for the key where the page may not read the clipboard", async () => {
     const mounted = mount();
     Object.defineProperty(navigator, "clipboard", {
