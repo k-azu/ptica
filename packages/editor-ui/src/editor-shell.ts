@@ -117,14 +117,16 @@ export class EditorShell {
   #peekHovered = false;
   #peekSuppressed = false;
   #draggingSlides = false;
-  /** The only tab the inspector may show, while a comparison holds it. */
-  #lockedTab: string | undefined;
-  /** Why the tab is locked, for the controls that cannot be used meanwhile. */
-  #lockReason = "";
-  /** The tab and whether the inspector was closed when a lock took it, which releasing the lock gives back. */
-  #beforeLock: { tab: string; collapsed: boolean } | undefined;
-  /** The tab of the slides, while a master or a layout shows. */
-  #beforeDesign: string | undefined;
+  /** The tab that the person chose for the slides, and the one for the masters and layouts. */
+  readonly #chosen: Record<"slides" | "designs", string> = { slides: "design", designs: "design" };
+  /** What the list shows. */
+  #listed: "slides" | "designs" = "slides";
+  /**
+   * The only tab that the inspector may show, while a comparison holds it, and why, for the controls that cannot be used
+   * meanwhile. `shown` is false while the comparison carries what the tab has. `collapsed` says whether the inspector was
+   * closed before, which releasing it gives back.
+   */
+  #lock: { readonly tab: string; readonly reason: string; shown: boolean; collapsed: boolean } | undefined;
   /** borrowTab opened the inspector, so that ending it closes the inspector again. */
   #borrowed = false;
   /** An agent's change waits for the person to look at it, which the AI tab says, and the button of a closed panel. */
@@ -246,7 +248,6 @@ export class EditorShell {
       tabs.append(button);
     }
     this.inspector.append(tabs, this.design, this.notes, this.assistant);
-    this.#selectTab("design");
     this.#nameList();
     this.position = el("span", "pg-slide-position");
     this.#doc.addEventListener("pointerdown", this.#outside, true);
@@ -326,7 +327,7 @@ export class EditorShell {
       if (this.#small) {
         this.#setInspectorCollapsed(true);
         // A lock taken before the first layout gives back the panel as a small editor starts, closed.
-        if (this.#beforeLock) this.#beforeLock.collapsed = true;
+        if (this.#lock) this.#lock.collapsed = true;
       }
     } else if (this.#narrow !== wasNarrow) {
       view?.clearTimeout(this.#narrowTimer);
@@ -361,17 +362,25 @@ export class EditorShell {
     this.#panelToggle.setAttribute("aria-expanded", String(open));
     this.#panelToggle.toggleAttribute("data-unseen", waiting);
     nameIcon(this.#panelToggle, open ? "右のパネルを閉じる" : `右のパネルを開く${waiting ? "（見ていない AI の変更があります）" : ""}`);
-    this.#panelToggle.disabled = this.#lockedTab !== undefined;
-    if (this.#lockedTab !== undefined) this.#panelToggle.title = this.#lockReason;
+    this.#panelToggle.disabled = this.#lock !== undefined;
+    if (this.#lock) this.#panelToggle.title = this.#lock.reason;
     this.#syncTabs();
   }
-  /** The tab that shows needs no dot: its cards say which change waits. */
+  /** Shows the panel of the one tab, without opening or closing the inspector. */
   #syncTabs(): void {
-    for (const [name, { button }] of this.#tabs) {
-      const waiting = name === "ai" && this.#unseen && button.getAttribute("aria-selected") !== "true";
-      button.disabled = this.#lockedTab !== undefined && name !== this.#lockedTab;
+    const { tab } = this;
+    for (const [name, { button, panel }] of this.#tabs) {
+      const active = name === tab;
+      button.setAttribute("aria-selected", String(active));
+      button.tabIndex = active ? 0 : -1;
+      panel.hidden = !active;
+      // The notes belong to a slide. A master or a layout has none.
+      button.hidden = name === "notes" && this.#listed === "designs";
+      // The tab that shows needs no dot: its cards say which change waits.
+      const waiting = name === "ai" && this.#unseen && !active;
+      button.disabled = this.#lock !== undefined && name !== this.#lock.tab;
       button.toggleAttribute("data-unseen", waiting);
-      if (button.disabled) button.title = this.#lockReason;
+      if (button.disabled) button.title = this.#lock!.reason;
       else if (waiting) button.title = "まだ見ていない変更があります";
       else button.removeAttribute("title");
     }
@@ -602,7 +611,7 @@ export class EditorShell {
   }
   /** The heading of the list: how many slides the document has, or how many of several are selected. */
   showSlideCount(slides: number, selected: number): void {
-    if (this.#beforeDesign !== undefined) this.#showListTitle("マスターとレイアウト");
+    if (this.#listed === "designs") this.#showListTitle("マスターとレイアウト");
     else if (selected > 1) this.#showListTitle(`${selected}枚を選択中`);
     else this.#showListTitle("スライド", String(slides));
   }
@@ -612,37 +621,38 @@ export class EditorShell {
   }
   /** The tab the inspector shows. */
   get tab(): string {
-    for (const [name, { button }] of this.#tabs) if (button.getAttribute("aria-selected") === "true") return name;
-    return "design";
+    return this.#lock?.shown ? this.#lock.tab : this.#chosen[this.#listed];
   }
   /** The tab that the person chose for the slides, which a lock and the masters give back. */
   get chosenTab(): string {
-    return this.#beforeLock?.tab ?? this.#beforeDesign ?? this.tab;
+    return this.#chosen.slides;
   }
   /** Shows the tab that the person had chosen when the document was open before, and leaves the inspector open or closed. */
   restoreTab(key: unknown): void {
-    if (typeof key === "string" && this.#tabs.has(key)) this.#selectTab(key);
+    if (typeof key !== "string" || !this.#tabs.has(key)) return;
+    this.#chosen.slides = key;
+    this.#syncTabs();
   }
   /**
-   * Shows what is there for masters and layouts in place of that for slides: their list, and the one tab that they have.
-   * The slides get back the tab that they had.
+   * Shows what is there for masters and layouts in place of that for slides: their list, and the tabs that they have. They
+   * start at their settings, and the slides get back the tab that they had. `covered` says that a comparison takes the
+   * masters away only for a while, so they keep their tab.
    */
-  showDesign(on: boolean): void {
-    if (on === (this.#beforeDesign !== undefined)) return;
-    const before = this.#beforeDesign;
-    this.#beforeDesign = on ? this.tab : undefined;
+  showDesign(on: boolean, covered = false): void {
+    const listed = on ? "designs" : "slides";
+    if (this.#listed === listed) return;
+    this.#listed = listed;
+    if (!on && !covered) this.#chosen.designs = "design";
     this.slideActions.hidden = on;
     this.designActions.hidden = !on;
-    for (const [key, { button }] of this.#tabs) button.hidden = on && key !== "design";
-    this.#selectTab(before ?? "design");
     this.#nameList();
   }
   get #listName(): string {
-    return this.#beforeDesign === undefined ? "スライド一覧" : "マスターとレイアウトの一覧";
+    return this.#listed === "slides" ? "スライド一覧" : "マスターとレイアウトの一覧";
   }
   #nameList(): void {
     this.slidePanel.setAttribute("aria-label", this.#listName);
-    this.slideMarkers.setAttribute("aria-label", this.#beforeDesign === undefined ? "スライドの移動" : "マスターとレイアウトの移動");
+    this.slideMarkers.setAttribute("aria-label", this.#listed === "slides" ? "スライドの移動" : "マスターとレイアウトの移動");
     this.#syncToggles();
   }
   /**
@@ -652,19 +662,11 @@ export class EditorShell {
    * carry its own controls, and a release with open false leaves it closed, so that it never covers the slide after it.
    */
   lockTab(key: string | null, reason = "", { open = true }: { open?: boolean } = {}): void {
-    if (key !== null) this.#beforeLock ??= { tab: this.tab, collapsed: this.#root.dataset.inspectorCollapsed === "true" };
-    this.#lockedTab = key ?? undefined;
-    this.#lockReason = reason;
-    if (key !== null) {
-      if (open) this.#selectTab(key);
-      this.#setInspectorCollapsed(!open);
-    }
-    const before = key === null ? this.#beforeLock : undefined;
-    if (before) {
-      this.#beforeLock = undefined;
-      this.#selectTab(before.tab);
-      this.#setInspectorCollapsed(before.collapsed || !open);
-    }
+    const collapsed = this.#lock?.collapsed ?? this.#root.dataset.inspectorCollapsed === "true";
+    const held = this.#lock !== undefined;
+    this.#lock = key === null ? undefined : { tab: key, reason, shown: open, collapsed };
+    if (this.#lock) this.#setInspectorCollapsed(!open);
+    else if (held) this.#setInspectorCollapsed(collapsed || !open);
     this.#syncToggles();
   }
   /**
@@ -682,22 +684,13 @@ export class EditorShell {
     this.#borrowed = borrowed;
   }
   showTab(key: string): void {
-    if ((this.#lockedTab !== undefined && key !== this.#lockedTab) || this.#tabs.get(key)?.button.hidden) return;
+    if ((this.#lock && key !== this.#lock.tab) || this.#tabs.get(key)?.button.hidden) return;
     this.#borrowed = false;
+    if (this.#lock) this.#lock.shown = true;
+    else this.#chosen[this.#listed] = key;
     this.#setInspectorCollapsed(false);
-    if (!this.#small && this.#lockedTab === undefined) this.#keep({ panel: true });
-    this.#selectTab(key);
+    if (!this.#small && !this.#lock) this.#keep({ panel: true });
     this.#onTab?.();
-  }
-  /** Shows a tab's panel without opening or closing the inspector. */
-  #selectTab(key: string): void {
-    for (const [name, { button, panel }] of this.#tabs) {
-      const active = name === key;
-      button.setAttribute("aria-selected", String(active));
-      button.tabIndex = active ? 0 : -1;
-      panel.hidden = !active;
-    }
-    this.#syncTabs();
   }
   #outside = (event: Event) => {
     if (this.#root.dataset.slidesPeek === "true" && !this.#peekContains(event.target)) this.#setPeek(false);

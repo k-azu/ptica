@@ -74,7 +74,7 @@ export class DesignView {
     const { activeElement } = this.effect.ownerDocument;
     list.element.hidden = !on;
     this.effect.hidden = !on;
-    shell.showDesign(on);
+    shell.showDesign(on, this.#host.covered());
     if (on) {
       wayBack.open("マスター編集", () => {
         canvas.closeDesign();

@@ -331,20 +331,43 @@ it("does not take a panel that a narrow editor closed, or that lay over the slid
   expect(next.root.dataset.inspectorCollapsed).toBe("false");
 });
 
-it("shows the settings alone while a layout is edited, and the tab from before after it", () => {
+it("has no notes while a layout is edited, starts at its settings, and shows the tab from before after it", () => {
   const { shell, root } = mount(1280);
   const tab = (name: string) => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find(({ textContent }) => textContent === name)!;
+  const open = () => root.querySelector('[role="tab"][aria-selected="true"]')!.textContent;
+  const hidden = () => ["デザイン", "ノート", "AI"].map((name) => tab(name).hidden);
   tab("ノート").click();
   shell.showDesign(true);
-  expect(["デザイン", "ノート", "AI"].map((name) => tab(name).hidden)).toEqual([false, true, true]);
-  expect(tab("デザイン").getAttribute("aria-selected")).toBe("true");
+  expect([hidden(), open()]).toEqual([[false, true, false], "デザイン"]);
   expect(shell.slideMarkers.getAttribute("aria-label")).toBe("マスターとレイアウトの移動");
   expect([shell.slideActions.hidden, shell.designActions.hidden]).toEqual([true, false]);
+  shell.showTab("notes");
+  expect(open()).toBe("デザイン");
+  tab("AI").click();
+  expect([open(), shell.chosenTab]).toEqual(["AI", "notes"]);
   shell.showDesign(false);
-  expect(["デザイン", "ノート", "AI"].map((name) => tab(name).hidden)).toEqual([false, false, false]);
-  expect(tab("ノート").getAttribute("aria-selected")).toBe("true");
+  expect([hidden(), open()]).toEqual([[false, false, false], "ノート"]);
   expect(shell.slideMarkers.getAttribute("aria-label")).toBe("スライドの移動");
   expect([shell.slideActions.hidden, shell.designActions.hidden]).toEqual([false, true]);
+  shell.showDesign(true);
+  expect(open()).toBe("デザイン");
+});
+
+it("gives each its own tab back after a comparison took the place of a layout, in whichever order the two come and go", () => {
+  const { shell } = mount(1280);
+  shell.showTab("notes");
+  shell.showDesign(true);
+  shell.showTab("ai");
+  shell.lockTab("ai", "比較中");
+  shell.showDesign(false, true);
+  expect([shell.tab, shell.chosenTab]).toEqual(["ai", "notes"]);
+  shell.showTab("design");
+  expect(shell.tab).toBe("ai");
+  shell.showDesign(true);
+  shell.lockTab(null);
+  expect(shell.tab).toBe("ai");
+  shell.showDesign(false);
+  expect(shell.tab).toBe("notes");
 });
 
 it("says on the button of the closed panel that an agent's change waits", () => {
