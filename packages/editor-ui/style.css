@@ -2262,6 +2262,10 @@ body {
 .ptica-editor[data-small] .pg-compare-list {
   padding: var(--pg-space-12);
 }
+.ptica-editor[data-small] .pg-compare-columns {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--pg-space-12);
+}
 /* The two values take the whole width, below what they are of. */
 .ptica-editor[data-small] .pg-compare-row {
   flex-wrap: wrap;

@@ -87,6 +87,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
+  "narrow-check": { file: "tests/browser/editor/narrow-check.ts", place: "A", servers: ["playground"] },
   "format-check": {
     file: "tests/browser/text/format-check.ts",
     place: "A",

@@ -447,7 +447,7 @@ export class CompareView {
     return card;
   }
 
-  /** The two versions of a slide, side by side. */
+  /** The two versions of a slide, side by side, or one below the other in a small editor. */
   #sides(view: PartView, slideId: string): HTMLElement {
     const row = this.#el("div", "pg-compare-columns");
     row.append(this.#figure(view, slideId, "before"), this.#figure(view, slideId, "now"));
@@ -629,7 +629,10 @@ export class CompareView {
     if (!first) this.#options.changed();
   }
 
-  /** Each column takes its share of its row's width, and the pair stays within the height of the list. */
+  /**
+   * Each column takes its share of its row's width, and the pair stays within the height of the list. In a small editor
+   * the two versions are below each other, and each of them with its caption stays within that height.
+   */
   #layout(again = true): void {
     const width = this.#list.clientWidth || this.#pane.clientWidth;
     const height = this.#list.clientHeight;
@@ -638,9 +641,11 @@ export class CompareView {
     // away the scroll bar of the list.
     const row = this.#frames[0]?.frame.closest(".pg-compare-columns");
     const gap = row ? Number.parseFloat(this.#doc.defaultView?.getComputedStyle(row).columnGap ?? "") || 0 : 0;
-    const column = (row?.clientWidth ? row.clientWidth - gap : width - 64) / 2;
+    const room = row?.clientWidth || width - 64;
+    const column = this.#narrow ? room : (room - gap) / 2;
+    const around = this.#narrow ? 40 : 180;
     for (const { frame, slide, size } of this.#frames) {
-      const capped = height ? Math.min(column, ((height - 180) * size.width) / size.height) : column;
+      const capped = height ? Math.min(column, ((height - around) * size.width) / size.height) : column;
       const scale = Math.max(120, capped) / size.width;
       frame.style.width = `${size.width * scale}px`;
       frame.style.height = `${size.height * scale}px`;
