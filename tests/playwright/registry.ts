@@ -205,6 +205,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
+  "vertical-cell-check": { file: "tests/browser/table/vertical-cell-check.ts", place: "A", servers: ["playground"] },
   "table-measure-check": {
     file: "tests/browser/table/table-measure-check.ts",
     place: "A",
