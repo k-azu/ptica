@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { chmod } from "node:fs/promises";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
-import { loadDocument } from "../../../tests/fixtures/office-sdk.ts";
-import { createDocument, openDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { createDocument, openDocument, ScenarioDocument, savedDocument, testApi } from "./scenario-document.ts";
 import { editorFrame, sleep, until, untilEqual, vscodeMessages } from "./wait.ts";
 
 /** A project that still has the old setting of the extension is told once what to set instead. */
@@ -41,7 +40,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
       vscode.window.tabGroups.all
         .flatMap((group) => group.tabs)
         .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString());
-    const onDisk = async () => loadDocument(await vscode.workspace.fs.readFile(uri)).deck.slides[0]!.notes;
+    const onDisk = async () => (await savedDocument(uri)).deck.slides[0]!.notes;
     const type = async (text: string) => {
       await notes.fill(text);
       await until(() => tab()?.isDirty, "VS Code shows the typing as unsaved");
@@ -94,7 +93,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
       .context()
       .newCDPSession(frame)
       .catch(() => page.context().newCDPSession(page));
-    const texts = async () => JSON.stringify(loadDocument(await vscode.workspace.fs.readFile(uri)).deck.slides[0]!.elements);
+    const texts = async () => JSON.stringify((await savedDocument(uri)).deck.slides[0]!.elements);
     await page.keyboard.type("before ");
     await ime.send("Input.imeSetComposition", { text: "へんかん", selectionStart: 4, selectionEnd: 4 });
     await until(async () => (await editable.textContent())?.includes("へんかん"), "The composition shows in the text");

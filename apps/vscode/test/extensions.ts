@@ -4,15 +4,16 @@ import { createVegaLite, sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { unzipSync } from "fflate";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
-import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
+import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
+import { savedDocument } from "./scenario-document.ts";
 import { editorFrame, findFrame, hasElement, until, untilEqual } from "./wait.ts";
 
 export async function checkExtensions(root: vscode.Uri, browser: Browser): Promise<void> {
   const uri = vscode.Uri.joinPath(root, "slides/拡張.ptica");
   await vscode.commands.executeCommand("ptica.newDocument", { target: uri });
-  const readSaved = async () => loadDocument(await vscode.workspace.fs.readFile(uri));
+  const readSaved = () => savedDocument(uri);
   const call = (name: string, args: Record<string, unknown> = {}) =>
     bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString(), ...args } });
   const read = async () => (await call("read_deck", { includeModel: true, slideId: "slide-1" })) as { version: number; slide: Slide };
