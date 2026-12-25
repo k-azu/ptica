@@ -73,7 +73,7 @@ it("draws the pen on edges of the whole table and removes a line that is already
   // A width the document cannot store stays out of the pen.
   await change(control(panel(root), "罫線の太さ(pt)"), "5000");
   expect(pressed(panel(root))).toEqual(["横罫線（内側）", "上罫線", "下罫線"]);
-  expect(control(panel(root), "罫線の太さ(pt)").value).toBe("0.75");
+  expect(panel(root).querySelector(".pg-field-problem")?.textContent).toContain("の範囲で入力してください");
 
   // Changing the pen changes no border, and the edges no longer have the pen's line.
   const before = table();

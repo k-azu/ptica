@@ -62,6 +62,21 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
       await look();
     }
   },
+  "a value that a field cannot take, in the panel and in the bubble": async (page, look) => {
+    await select(page, "shape");
+    await page.getByRole("tab", { name: "配置", exact: true }).click();
+    await page.getByLabel("回転(度)", { exact: true }).fill("999");
+    await page.getByLabel("位置X(cm)", { exact: true }).fill("");
+    await page.getByLabel("位置Y(cm)", { exact: true }).focus();
+    await expect(page.locator(".pg-field-problem")).toHaveCount(2);
+    await look();
+    await select(page, "text");
+    const size = page.locator('.pg-bubble [aria-label="文字の大きさ(pt)"]');
+    await size.fill("9999");
+    await size.press("Tab");
+    await expect(page.locator(".pg-bubble .pg-field-problem")).toBeVisible();
+    await look();
+  },
   "the panel and the bubble of table cells whose values differ": async (page, look) => {
     await page.locator(".pg-canvas .cx-cell").first().click();
     await page.locator('.pg-bubble [aria-label="文字を斜体"]').click();
@@ -142,6 +157,11 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
     await openMasterEditor(page);
     await look();
     await page.locator("dialog[open]").getByRole("button", { name: "変更を破棄して終了", exact: true }).click();
+  },
+  "the page of a document without slides": async (page, look) => {
+    await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());
+    await page.getByText("まだスライドがありません").waitFor();
+    await look();
   },
 };
 

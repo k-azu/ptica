@@ -98,7 +98,9 @@ export interface CanvasHost {
   /** Space is held on the slide: a drag moves the view. */
   holdToPan(): void;
   /** Tells the person something once the canvas has drawn the current change. */
-  showMessage(text: string, kind?: CanvasMessage["kind"]): void;
+  showMessage(text: string): void;
+  /** Tells the person what could not be done, such as 「画像を読み込めませんでした」, and what to do next about the error. */
+  showFailure(what: string, error: unknown, action?: CanvasMessage["action"]): void;
   /** The kind of pointer gesture in progress changed. */
   gestureChanged(): void;
 

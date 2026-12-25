@@ -19,27 +19,30 @@ import {
   points,
 } from "@ptica/extension-office/model";
 import { ToolError } from "@ptica/host-tools";
-import { chromium, type Frame, type Page } from "playwright";
+import { chromium, type Frame } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { exportPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { checkArchive } from "./archive.ts";
-import { checkAutoSave } from "./auto-save.ts";
+import { checkAutoSave, checkOldAutoSave } from "./auto-save.ts";
 import { checkCommands } from "./commands.ts";
 import { checkConcurrentEdits } from "./concurrent-edits.ts";
 import { checkConnectors } from "./connectors.ts";
 import { checkDense } from "./dense.ts";
 import { checkDocuments } from "./documents.ts";
 import { checkExtensions } from "./extensions.ts";
+import { checkFileChanges } from "./file-changes.ts";
 import { checkImages } from "./images.ts";
 import { checkMoves } from "./moves.ts";
+import { checkOpening, checkPlace } from "./opening.ts";
 import { checkRelease } from "./release.ts";
 import { checkSavePoint } from "./save-point.ts";
-import { parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { checkSideBySide } from "./side-by-side.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
-import { editorFrame, sleep, until, untilEqual } from "./wait.ts";
+import { editorFrame, enterFileDialogPath, sleep, until, untilEqual } from "./wait.ts";
 
 async function checkInitialClipboard(frame: Frame, doc: ScenarioDocument): Promise<void> {
   const original = doc.getText();
@@ -349,20 +352,6 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   console.log(`VSCode実機: ${viaHost ? "ホストコマンド" : "キー入力"}経由の要素・文字のコピー・切り取り・貼り付けとUndoが合格`);
 }
 
-/**
- * Type a path into VS Code's simple file dialog and accept it. When the dialog first lists its starting folder, it
- * writes that folder into the input, and text typed before then can be replaced or end up after the folder. So type
- * only after the list appears.
- */
-async function enterFileDialogPath(page: Page, path: string): Promise<void> {
-  const dialog = page.locator(".quick-input-widget");
-  const input = dialog.locator("input").first();
-  await dialog.getByRole("option").first().waitFor();
-  await input.fill(path);
-  await input.press("Enter");
-  await dialog.waitFor({ state: "hidden" }).catch(async () => assert.fail(`The file dialog stays open with ${await input.inputValue()}`));
-}
-
 /** Opens the editor of the masters, from the settings of the document in the right panel. */
 async function openMasterEditor(frame: Frame): Promise<void> {
   if ((await frame.locator(".pg-panel-toggle").getAttribute("aria-expanded")) === "false") await frame.locator(".pg-panel-toggle").click();
@@ -385,7 +374,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   );
   await vscode.workspace.fs.createDirectory(vscode.Uri.joinPath(root, "slides"));
   await vscode.workspace.fs.writeFile(source, officeSdk.saveDocument(deck, {}));
-  await vscode.commands.executeCommand("vscode.openWith", source, "ptica.archive");
+  await openDocument(source);
   let frame = await find(oldName);
   const activeTab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
   const shownUnsaved = () => until(() => activeTab()?.isDirty, "VS Code shows the document as unsaved");
@@ -418,21 +407,16 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   await shownUnsaved();
   await rename(source, target);
   frame = await find(newName);
-  assert.equal(await frame.getByLabel("表示倍率", { exact: true }).inputValue(), "fit", "改名後は初期倍率に戻る");
-  assert.equal(
-    await frame.locator('.pg-thumb[aria-pressed="true"]').getAttribute("data-slide-id"),
-    "rename-first",
-    "改名後は先頭スライドから開く",
-  );
-  assert.equal(await frame.locator(".pg-selection").count(), 0, "図形の選択を復元しない");
-  assert.equal(
+  // The document opens again at its new path, where the person was. What was selected is not selected again.
+  const place = async () => [
+    await frame.locator(".pg-slide-marker[aria-current=true]").getAttribute("data-slide-id"),
+    await frame.getByLabel("表示倍率", { exact: true }).inputValue(),
+    await frame.locator('.pg-tab[aria-selected="true"]').textContent(),
     await frame.locator("#app").getAttribute("data-slides-collapsed"),
-    "true",
-    "A document that opens has the panels as the person left them.",
-  );
-  await frame.locator(".pg-slide-marker").first().focus();
-  await frame.page().keyboard.press("Enter");
-  await frame.locator('.pg-thumb[data-slide-id="rename-second"]').click();
+  ];
+  const left = ["rename-second", "1.5", "ノート", "true"];
+  assert.deepEqual(await place(), left);
+  assert.equal(await frame.locator(".pg-selection").count(), 0);
   await until(() => {
     const input = activeTab()?.input;
     return input instanceof vscode.TabInputCustom && input.uri.toString() === target.toString();
@@ -451,6 +435,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   frame = await find(nextName);
   assert.deepEqual(await savedNotes(nextPath), ["", "保存後の追加編集"], "改名のたびに未保存の編集を保存する");
   await saved(nextPath, "The document renamed again is saved");
+  assert.deepEqual(await place(), left, "A second rename keeps the place too");
   // Undo back to the saved version shows the document as saved in VS Code too.
   await showNotes();
   await frame.getByLabel("発表者ノート本文").fill("改名後の編集");
@@ -480,7 +465,7 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
   const diffTab = vscode.window.tabGroups.all.flatMap((group) => group.tabs).find(({ input }) => input instanceof vscode.TabInputTextDiff);
   assert.ok(diffTab && (await vscode.window.tabGroups.close(diffTab)));
   await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
-  await vscode.commands.executeCommand("vscode.openWith", nextPath, "ptica.archive");
+  await openDocument(nextPath);
   const cleanName = `${nextName}-保存済み`;
   const cleanPath = vscode.Uri.joinPath(root, "slides", `${cleanName}.ptica`);
   await rename(nextPath, cleanPath);
@@ -542,8 +527,21 @@ export async function run(): Promise<void> {
     for (const context of browser.contexts()) for (const page of context.pages()) await page.setViewportSize({ width: 1600, height: 1000 });
     if (process.env.PTICA_TEST_ONLY === "rename") {
       await checkRename(root, browser);
-      await checkMoves(root);
+      await checkMoves(root, browser);
       await checkSavePoint(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "file-changes") {
+      await checkFileChanges(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "opening") {
+      await checkPlace(root, browser);
+      await checkOpening(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "side-by-side") {
+      await checkSideBySide(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "release") {
@@ -554,6 +552,7 @@ export async function run(): Promise<void> {
       await checkArchive(root, browser);
       return;
     }
+    if (!process.env.PTICA_TEST_ONLY || process.env.PTICA_TEST_ONLY === "auto-save") await checkOldAutoSave(browser);
     if (process.env.PTICA_TEST_ONLY === "auto-save") {
       await checkAutoSave(root, browser);
       return;
@@ -767,7 +766,7 @@ export async function run(): Promise<void> {
     const hiddenStart = performance.now();
     await tool("render_slide", { slideId: "slide-1", width: 640 });
     console.log(`VSCode実機: 非表示タブのPNG取得 ${Math.round(performance.now() - hiddenStart)} ms`);
-    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+    await openDocument(uri);
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
@@ -1032,7 +1031,7 @@ export async function run(): Promise<void> {
     await sidebar.waitFor({ state: "visible" });
     await keyboard.press("Control+b");
     await sidebar.waitFor({ state: "hidden" });
-    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+    await openDocument(uri);
     console.log("VSCode実機: 書式・複製・Undo/Redoは一度だけ実行、保存とコード画面のCtrl+BはVSCodeで実行");
     await vscode.commands.executeCommand("undo");
     await vscode.commands.executeCommand("undo");
@@ -1494,7 +1493,7 @@ export async function run(): Promise<void> {
     assert.deepEqual(loadDocument(await readFile(tableArchive.fsPath)).deck, fitted, "行高の確定をRedo・保存できる");
     assert.equal(await doc.save(), true);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+    await openDocument(uri);
     await tool("read_deck");
     assert.deepEqual(parseDeck(doc.getText()), withImage);
     const valid = doc.getText();
@@ -1761,8 +1760,12 @@ export async function run(): Promise<void> {
     await checkTypingUndo(root, browser);
     await checkConcurrentEdits(root, browser);
     await checkRename(root, browser);
-    await checkMoves(root);
+    await checkMoves(root, browser);
     await checkSavePoint(root, browser);
+    await checkFileChanges(root, browser);
+    await checkSideBySide(root, browser);
+    await checkPlace(root, browser);
+    await checkOpening(root, browser);
     await checkRelease(root, browser);
     await checkCommands(root, browser);
   } finally {

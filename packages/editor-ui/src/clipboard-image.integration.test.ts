@@ -28,19 +28,20 @@ function paste(target: Element, image = true) {
 }
 // The pasted bytes are not an image, so an insertion that takes the file fails to read it and tells why. That shows that
 // the paste reached the insertion of the canvas.
-const READ_ERROR = "Select a PNG, JPEG, GIF, or SVG image.";
+const READ_ERROR = "画像を貼り付けられませんでした。PNG、JPEG、GIF、SVG のどれかを選んでください。";
 const insertionFailed = () => vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: READ_ERROR }));
+const closeNotice = () => root.querySelector<HTMLButtonElement>(".pg-notice-close")!.click();
 /** Lets an insertion that a paste would have started read its file and fail. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 it("hands a pasted image to the insertion of the canvas, also while text is edited", async () => {
   expect(paste(root.querySelector(".pg-canvas")!).defaultPrevented).toBe(true);
   await insertionFailed();
-  ui.dismissNotice();
+  closeNotice();
   ui.canvas.startEditing("text");
   const text = root.querySelector('[contenteditable="true"]')!;
   expect(paste(text).defaultPrevented).toBe(true);
   await insertionFailed();
-  ui.dismissNotice();
+  closeNotice();
   expect(paste(text, false).defaultPrevented).toBe(true);
   expect(getTextBody(ui.canvas.editor.deck, "text").paragraphs[0]!.inlines[0]).toMatchObject({ type: "text", text: "本文" });
   await settled();

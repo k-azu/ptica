@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./frame": "./src/frame.ts",
     "./style.css": "./style.css"
   },
   "publishConfig": {
@@ -14,6 +15,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./frame": {
+        "types": "./dist/frame.d.ts",
+        "default": "./dist/frame.js"
       },
       "./style.css": "./style.css"
     }

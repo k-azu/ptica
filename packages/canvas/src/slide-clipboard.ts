@@ -1,7 +1,7 @@
 import { OperationError } from "@ptica/core/app-api";
 import { applyOperation, createEmptyDeck, type Deck, duplicateSlide, type Operation, sameJson, surfaceAssetIds } from "@ptica/core/engine";
 import { basicDocumentCodec } from "./document-codec.ts";
-import { Refusal } from "./refusal.ts";
+import { Refusal } from "./failure.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
 
 export const SLIDE_CLIPBOARD = "application/x-ptica-slides";

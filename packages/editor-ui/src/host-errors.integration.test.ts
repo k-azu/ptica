@@ -77,21 +77,34 @@ it("rejects a UI part whose custom element the SDK does not register at its vers
   expect(createEditorSdk({ ...card, ui: [part(2)] }).ui.map((p) => p.id)).toEqual(["test.card"]);
 });
 
-it("shows a person the message of a failed save or download in a notice, without the name of the error class", async () => {
-  const save = async () => {
+it("says in a notice what failed and what to do next, offers another try, and gives the reason to the log", async () => {
+  const save = vi.fn(async () => {
     throw new OperationError("storage-full", "The disk is full.");
-  };
-  const { ui, root } = mount({ deck: deck(), files: { owner: "editor", save } });
+  });
+  const log = { write: vi.fn(), open: vi.fn() };
+  const { ui, root } = mount({
+    deck: deck(),
+    files: { owner: "editor", save },
+    log,
+    failureAdvice: { "storage-full": "空き容量を増やしてください。" },
+  });
   const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label)!;
 
   button("保存").click();
-  await vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: "The disk is full." }));
+  await vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: "文書を保存できませんでした。空き容量を増やしてください。" }));
+  expect(log.write).toHaveBeenLastCalledWith("文書を保存できませんでした", expect.objectContaining({ message: "The disk is full." }));
+  expect(button("詳しい記録")).toBeUndefined();
+  button("もう一度").click();
+  await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
 
   vi.spyOn(ui.canvas.output, "renderSlidePng").mockRejectedValue(new Error("The slide could not be drawn."));
   button("PNG　このスライド").click();
-  await vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: "PNG を書き出せませんでした: The slide could not be drawn." }));
+  await vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: "PNG を書き出せませんでした。もう一度試してください。" }));
+  // No advice helps with an error without a code, so the person can read the reason.
+  button("詳しい記録").click();
+  expect(log.open).toHaveBeenCalledTimes(1);
 
   vi.spyOn(ui.canvas.output, "exportPdf").mockRejectedValue(new Error("The pages could not be drawn."));
   button("PDF　全スライド").click();
-  await vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: "PDF を書き出せませんでした: The pages could not be drawn." }));
+  await vi.waitFor(() => expect(ui.notice).toEqual({ kind: "error", text: "PDF を書き出せませんでした。もう一度試してください。" }));
 });

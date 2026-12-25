@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { OperationError } from "@ptica/extension-office/model";
+import * as vscode from "vscode";
 
 export interface SetupEntry {
   path: string;
@@ -28,8 +30,9 @@ export async function setupAI(root: string, bundle: Uint8Array, skill: string): 
   const jsonPath = ".mcp.json",
     tomlPath = ".codex/config.toml";
   const previous = await readOptional(join(root, jsonPath));
-  const json = previous === null ? {} : JSON.parse(previous.toString("utf8"));
-  if (!record(json) || (json.mcpServers !== undefined && !record(json.mcpServers))) throw new Error("Invalid .mcp.json format.");
+  const json = previous === null ? {} : readConfig(previous.toString("utf8"));
+  if (!record(json) || (json.mcpServers !== undefined && !record(json.mcpServers)))
+    throw new OperationError("invalid-mcp-config", "Invalid .mcp.json format.");
   const servers = (json.mcpServers ?? {}) as Record<string, unknown>;
   const existingConfig = Object.hasOwn(servers, "ptica") ? canonical(servers.ptica) : null;
   const desiredConfig = canonical(config);
@@ -79,15 +82,24 @@ export async function setupAI(root: string, bundle: Uint8Array, skill: string): 
   }
 }
 
-/** 通知は要約、詳細は全ファイルの結果と更新候補を表示する。 */
+/** The message is a summary. The details, for the log, have the result of each file and the candidates for an update. */
 export function setupNotice(result: SetupResult): { message: string; details: string; warning: boolean } {
   const labels = { created: "Created", updated: "Updated", unchanged: "Current", preserved: "Preserved" };
-  const counts = Object.entries(labels)
-    .map(([status, label]) => `${label}: ${result.entries.filter((e) => e.status === status).length}`)
-    .join(", ");
-  const preserved = result.entries.some((e) => e.status === "preserved");
+  const count = (status: keyof typeof labels) => result.entries.filter((e) => e.status === status).length;
+  const preserved = count("preserved") > 0;
   return {
-    message: `AI integration: ${counts}. ${preserved ? "Existing customizations or untracked files were preserved. " : ""}${result.warnings.length ? "Update history could not be verified. " : ""}Reconnect MCP in your AI client.`,
+    message: [
+      vscode.l10n.t(
+        "AI integration: Created: {0}, Updated: {1}, Current: {2}, Preserved: {3}.",
+        count("created"),
+        count("updated"),
+        count("unchanged"),
+        count("preserved"),
+      ),
+      ...(preserved ? [vscode.l10n.t("Existing customizations or untracked files were preserved.")] : []),
+      ...(result.warnings.length ? [vscode.l10n.t("Update history could not be verified.")] : []),
+      vscode.l10n.t("Reconnect MCP in your AI client."),
+    ].join(" "),
     warning: preserved || result.warnings.length > 0,
     details: [
       "AI integration setup",
@@ -147,6 +159,13 @@ function canonical(value: unknown): string {
           )
         : v;
   return JSON.stringify(sort(value));
+}
+function readConfig(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new OperationError("invalid-mcp-config", `Invalid .mcp.json format: ${(error as Error).message}`, { cause: error });
+  }
 }
 async function readState(root: string, warnings: string[]): Promise<SetupState> {
   const bytes = await readOptional(join(root, statePath));

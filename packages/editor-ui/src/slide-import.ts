@@ -1,14 +1,17 @@
 import { imageMatchesAsset, readImageFile } from "@ptica/canvas";
+import { OperationError } from "@ptica/core/app-api";
 import { type DocumentData, loadDocument } from "@ptica/document";
 import type { SlideView } from "@ptica/renderer";
 import type { RenderSdk } from "@ptica/sdk/render";
+import { FILE_ADVICE, type ShowFailure } from "./failure.ts";
 
 interface Options {
   sdk: RenderSdk;
   slideSize(): DocumentData["deck"]["slideSize"];
   load?: (() => Promise<DocumentData | undefined>) | undefined;
-  /** Returns false when the editor cannot take the slides now, as while a change of an agent is compared. */
+  /** Returns false when the document did not take the slides, of which it told the person. */
   insert(source: DocumentData, slideIds: string[]): boolean;
+  failed: ShowFailure;
 }
 
 export class SlideImport {
@@ -87,16 +90,19 @@ export class SlideImport {
       browse.disabled = busy;
     };
     /** Clears what a document showed and tells why it cannot be added. */
-    const fail = (message: string) => {
+    const fail = (error: unknown) => {
       choices.clear();
       this.#release();
       gallery.replaceChildren();
       this.#observer?.disconnect();
-      status.setAttribute("role", "alert");
-      status.textContent = message;
+      status.textContent = "";
+      this.#options.failed("この文書のスライドは追加できませんでした", error, {
+        advice: FILE_ADVICE,
+        actions: [{ label: "選び直す", run: () => browse.click() }],
+      });
     };
-    /** read gives the document, undefined when the person cancels, or the message to show when the file cannot be read. */
-    const load = async (read: () => Promise<DocumentData | string | undefined>) => {
+    /** read gives the document, or undefined when the person cancels. */
+    const load = async (read: () => Promise<DocumentData | undefined>) => {
       if (busy) return;
       busy = true;
       source = undefined;
@@ -107,7 +113,6 @@ export class SlideImport {
       for (const url of this.#urls) URL.revokeObjectURL(url);
       this.#urls = [];
       update();
-      status.setAttribute("role", "status");
       status.textContent = "文書を読み込んでいます…";
       try {
         const data = await read();
@@ -116,17 +121,20 @@ export class SlideImport {
           status.textContent = "ファイルの選択をキャンセルしました。";
           return;
         }
-        if (typeof data === "string") return fail(data);
         const size = this.#options.slideSize();
         if (data.deck.slideSize.cx !== size.cx || data.deck.slideSize.cy !== size.cy)
-          return fail("スライド寸法が異なるため追加できません。同じ寸法の文書を選んでください。");
-        if (!data.deck.slides.length) return fail("この文書にはスライドがありません。");
+          throw new OperationError("slide-size-differs", "The document to add slides from has another slide size.");
+        if (!data.deck.slides.length) throw new OperationError("no-slides", "The document to add slides from has no slides.");
         for (const asset of data.deck.assets) {
           const bytes = data.images[asset.id];
-          if (!bytes?.length) return fail(`画像データがありません: ${asset.id}`);
+          if (!bytes?.length) throw new OperationError("missing-media", `The document has no bytes for the image ${asset.id}.`);
           const image = await readImageFile(new File([bytes as Uint8Array<ArrayBuffer>], asset.id), doc, { allowSvg: true });
           if (!active()) return;
-          if (!imageMatchesAsset(image, asset)) return fail(`画像と文書内の寸法・形式が一致しません: ${asset.id}`);
+          if (!imageMatchesAsset(image, asset))
+            throw new OperationError(
+              "invalid-image",
+              `The image ${asset.id} does not have the size or the format that the document records.`,
+            );
         }
         const urls = new Map<string, string>();
         for (const asset of data.deck.assets) {
@@ -178,7 +186,7 @@ export class SlideImport {
         source = data;
         status.textContent = `${data.deck.slides.length}枚を読み込みました。追加するスライドを選択してください。`;
       } catch (error) {
-        if (active()) fail(error instanceof Error ? error.message : String(error));
+        if (active()) fail(error);
       } finally {
         if (active()) {
           busy = false;
@@ -193,11 +201,10 @@ export class SlideImport {
     file.onchange = () => {
       const selected = file.files?.[0];
       if (selected)
-        void load(async () =>
-          selected.size > 100 * 1024 * 1024
-            ? "文書ファイルは100MiB以内にしてください"
-            : loadDocument(new Uint8Array(await selected.arrayBuffer())),
-        );
+        void load(async () => {
+          if (selected.size > 100 * 1024 * 1024) throw new OperationError("limit-exceeded", "The document file is larger than 100 MiB.");
+          return loadDocument(new Uint8Array(await selected.arrayBuffer()));
+        });
       file.value = "";
     };
     const browse = button("文書を選ぶ", () => (this.#options.load ? void load(this.#options.load) : file.click()));
@@ -217,13 +224,8 @@ export class SlideImport {
           [...choices].filter(([, check]) => check.checked).map(([id]) => id),
         );
         if (inserted) this.#dialog.close();
-        else {
-          status.setAttribute("role", "alert");
-          status.textContent = "編集中の入力を確定してから追加してください";
-        }
       } catch (error) {
-        status.setAttribute("role", "alert");
-        status.textContent = error instanceof Error ? error.message : String(error);
+        this.#options.failed("スライドを追加できませんでした", error);
       }
     });
     accept.className = "pg-outline";

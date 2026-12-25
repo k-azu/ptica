@@ -28,12 +28,22 @@ const method = <A extends TSchema, R extends TSchema>(args: A, result: R) => ({ 
 
 /** A version of the document, in the stored form, with the images that the receiver does not have yet. */
 const DocumentState = { deck: Opaque<StoredDeck>(), version: Type.Number(), images: Images };
-const Snapshot = Type.Object({
-  ...DocumentState,
-  extensions: Capabilities,
+/** What the tab and the view show of the file. */
+const FileState = {
   title: Type.String(),
   dirty: Type.Boolean(),
-});
+  /** The file has content that the unsaved edits do not know of. Null when it has none. */
+  conflict: Type.Union([
+    Type.Object({
+      id: Type.Number(),
+      readable: Type.Boolean(),
+      changes: Type.Optional(Type.Object({ slides: Type.Array(Type.Number()), removed: Type.Number(), rest: Type.Boolean() })),
+    }),
+    Type.Null(),
+  ]),
+};
+export type FileState = Static<ReturnType<typeof Type.Object<typeof FileState>>>;
+const Snapshot = Type.Object({ ...DocumentState, ...FileState, extensions: Capabilities });
 export type Snapshot = Static<typeof Snapshot>;
 /** The document that went into a PPTX, without its images, and what the file does not reproduce, by position in it. */
 const PptxExport = Type.Object({ deck: Opaque<StoredDeck>(), diagnostics: Type.Array(Opaque<Diagnostic>()) });
@@ -50,9 +60,36 @@ const DocumentPatch = Type.Object({
   restores: Type.Optional(Type.Boolean()),
 });
 export type DocumentPatch = Static<typeof DocumentPatch>;
+const Conflict = Type.Object({ id: Type.Number() });
+/** What the extension host could not do. The view and VS Code's messages have a sentence for each. */
+const FailedOperation = Type.Union([
+  Type.Literal("save"),
+  Type.Literal("save-as"),
+  Type.Literal("save-before-rename"),
+  Type.Literal("revert"),
+  Type.Literal("read-file"),
+  Type.Literal("restore-edits"),
+  Type.Literal("export-pptx"),
+  Type.Literal("export"),
+  Type.Literal("open"),
+  Type.Literal("create"),
+  Type.Literal("create-project"),
+  Type.Literal("import-pptx"),
+  Type.Literal("set-up-ai"),
+  Type.Literal("connect-ai"),
+  Type.Literal("message"),
+]);
+export type FailedOperation = Static<typeof FailedOperation>;
 /** The requests that the view sends and the extension host handles. */
 export const hostMethods = {
+  /** The document. Fails with the reason while it does not open. */
   state: method(None, Snapshot),
+  /** Opens a document again that did not open. The answer comes as `reopened`, to all views of the file. */
+  reopen: method(None, Done),
+  /** Whether the last commit has a document that opens in the file. */
+  hasGitVersion: method(None, Type.Boolean()),
+  /** Opens the document of the last commit in place of one that does not open. The answer comes as for `reopen`. */
+  openGitVersion: method(None, Done),
   ready: method(None, Done),
   transact: method(
     Type.Object({ baseVersion: Type.Number(), operations: Operations, images: Images, mergeKey: Type.Optional(Type.String()) }),
@@ -61,6 +98,11 @@ export const hostMethods = {
   ),
   undo: method(None, Done),
   redo: method(None, Done),
+  /** Saves the document. False when nothing was saved, which the host tells of itself. */
+  save: method(None, Type.Boolean()),
+  /** Writes what a person does not read about a failure to the log of the extension. */
+  log: method(Type.Object({ what: Type.String(), message: Type.String(), code: Type.Optional(Type.String()) }), Done),
+  showLog: method(None, Done),
   /** Saves a file that the view made. False when the person canceled. */
   download: method(Type.Object({ data: Bytes, name: Type.String() }), Type.Boolean()),
   loadDocumentSource: method(None, Type.Union([Type.Object({ deck: Opaque<StoredDeck>(), images: Images }), Type.Null()])),
@@ -70,11 +112,19 @@ export const hostMethods = {
   exportOther: method(None, Type.Union([ExportedFile, Type.Null()])),
   /** Keeps what the person chose for the view, such as the panels that are open, for the views that open later. */
   keepChoice: method(Type.Object({ key: Type.String(), value: Type.String() }), Done),
+  /** Keeps where the person is in the document, such as the slide, for when it opens again. */
+  keepPlace: method(Type.Object({ key: Type.String(), value: Type.String() }), Done),
   /** What agents changed, the change written last first, with what the document says about each part. */
   changes: method(None, Type.Array(Opaque<ChangeEntry>())),
   /** Historical snapshots of one change. Null when there is none. */
   compareChange: method(Type.Object({ id: Type.String() }), Type.Union([Opaque<ChangeComparison>(), Type.Null()])),
   undoLatest: method(Type.Object({ version: Type.Integer() }), Type.Boolean()),
+  /** The document in the file, for the conflict with an ID. Null when the file has other content by now. */
+  fileContent: method(Conflict, Type.Union([Type.Object({ deck: Opaque<StoredDeck>(), images: Images }), Type.Null()])),
+  /** Takes the content of the file as an edit. False when the file has other content by now. */
+  takeFile: method(Conflict, Type.Boolean()),
+  /** Saves over the content of the file. False when nothing was saved. */
+  overwriteFile: method(Conflict, Type.Boolean()),
 };
 
 const ImageInfo = { mimeType: Type.Unsafe<ImageAsset["mimeType"]>(Type.String()), pixelWidth: Type.Number(), pixelHeight: Type.Number() };
@@ -97,7 +147,8 @@ export const viewMethods = {
     Type.Object({ fonts: Type.Array(Opaque<FontChoice>()) }),
   ),
   flush: method(None, Done),
-  auto_save_ready: method(None, Type.Boolean()),
+  settle: method(None, Done),
+  idle: method(None, Type.Boolean()),
   inspect_slide: method(SlideRequest, Opaque<Awaited<ReturnType<HostDocument["inspect"]>> & { version: number }>()),
   render_slide: method(SlideRequest, Type.Object({ version: Type.Number(), mimeType: Type.Literal("image/png"), data: Type.String() })),
   layout: method(
@@ -112,7 +163,15 @@ export const viewMethods = {
 const HostEvent = Type.Union([
   Type.Object({ kind: Type.Literal("state"), state: Snapshot }),
   Type.Object({ kind: Type.Literal("patch"), patch: DocumentPatch }),
-  Type.Object({ kind: Type.Literal("file_state"), title: Type.String(), dirty: Type.Boolean() }),
+  Type.Object({ kind: Type.Literal("file_state"), ...FileState }),
+  /** A save wrote nothing, since the file has content that the edits do not know of. */
+  Type.Object({ kind: Type.Literal("save_refused") }),
+  /** The host tried to open the document again, so the view asks for it. */
+  Type.Object({ kind: Type.Literal("reopened") }),
+  /** The document took the content that another program wrote to the file. */
+  Type.Object({ kind: Type.Literal("file_read") }),
+  /** An operation failed that the view did not ask for, or whose answer does not tell of it. */
+  Type.Object({ kind: Type.Literal("failure"), operation: FailedOperation, message: Type.String(), code: Type.Optional(Type.String()) }),
   /** A command of VS Code wrote a file. */
   Type.Object({ kind: Type.Literal("exported"), made: ExportedFile }),
   /** The command that shows the keys, whose own key the person can change. */
@@ -216,9 +275,12 @@ export function viewError(code: string, message: string): Error & { code: string
   return Object.assign(new Error(message), { code });
 }
 
+/** VS Code gives an error of a file that it has no code for as Unknown, with the code of the system in the message. */
+const SYSTEM_CODE = /\b(?:EACCES|EBUSY|ENOSPC|EROFS)\b/;
 /** The error part of a reply: the message without the error type, such as "Error:", and the code if the error has one. */
 export function replyError(error: unknown): Pick<Reply, "error" | "code"> {
   if (!(error instanceof Error)) return { error: String(error) };
   const { code } = error instanceof ToolError ? error.body : (error as Error & { code?: unknown });
-  return { error: error.message, ...(typeof code === "string" ? { code } : {}) };
+  const known = code === "Unknown" ? (SYSTEM_CODE.exec(error.message)?.[0] ?? code) : code;
+  return { error: error.message, ...(typeof known === "string" ? { code: known } : {}) };
 }

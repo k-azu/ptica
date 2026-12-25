@@ -40,6 +40,7 @@ const shape = (id: string) => document.querySelector<HTMLElement>(`.pg-canvas .c
 const shown = (id: string) => shape(id)?.querySelector(".cx-text")?.textContent?.replaceAll("\u200b", "");
 const editable = () => document.querySelector<HTMLElement>('.pg-canvas [contenteditable="true"]');
 const errors = () => document.querySelector(".pg-notice-error .pg-notice-text")?.textContent ?? "";
+const closeNotice = () => document.querySelector<HTMLElement>(".pg-notice-close");
 const pointer = (type: string, target: Element, x: number) =>
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: 10 }));
 /** Starts editing the text of a shape, with the caret at its end. */
@@ -63,7 +64,7 @@ function compose(data: string): void {
 // times that under the concurrent load of a full check.
 beforeAll(async () => {
   connectView(host);
-  document.body.innerHTML = '<div id="app"></div><div id="error"></div>';
+  document.body.innerHTML = '<div id="app"></div>';
   await host.open(deck());
   await import("./webview.ts");
   await vi.waitFor(() => expect(shown("a")).toBe("Hello"), { timeout: 20_000 });
@@ -73,11 +74,12 @@ beforeEach(async () => {
   if (editable()) editable()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await settle();
   await host.open(deck());
-  host.post({ kind: "state", state: snapshot(host.model, host.panel, true) });
+  host.post({ kind: "state", state: snapshot(host.model, host.view, true) });
   await settle();
   // An undo can have left the view on the other slide.
   document.querySelector<HTMLElement>(".pg-thumb")!.click();
   expect([shown("a"), shown("b")]).toEqual(["Hello", "Other"]);
+  for (let close = closeNotice(); close; close = closeNotice()) close.click();
   host.requests.length = 0;
 });
 
@@ -137,7 +139,7 @@ it("says once that an edit lost its shape, and keeps the edits of others", async
   await settle();
   expect(host.text("a")).toBeUndefined();
   expect(shape("a")).toBeNull();
-  expect(errors()).toBe("ほかの変更と重なったため、反映できなかった編集があります。");
+  expect(errors()).toBe("一部の編集を反映できませんでした。ほかの変更と重なりました。文書を確かめて、足りない編集をやり直してください。");
   const version = host.session.editor.version;
   edit("b");
   type("!");
@@ -235,7 +237,12 @@ it("shows a change that waited for a composition which made the text that it cha
 
 it("drops an edit that the host does not take, and keeps the one after it", async () => {
   const propose = host.session.editor.propose.bind(host.session.editor);
-  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({ ...propose(input), preview: null, operations: null }));
+  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({
+    ...propose(input),
+    preview: null,
+    operations: null,
+    errors: [{ severity: "error", code: "invalid-operation", message: "Invalid operation.", path: [] }],
+  }));
   edit("a");
   type("1");
   document.dispatchEvent(new Event("selectionchange"));
@@ -248,20 +255,25 @@ it("drops an edit that the host does not take, and keeps the one after it", asyn
 
 it("keeps the reason why an edit was refused in view when the person drags as it arrives", async () => {
   const propose = host.session.editor.propose.bind(host.session.editor);
-  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({ ...propose(input), preview: null, operations: null }));
+  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({
+    ...propose(input),
+    preview: null,
+    operations: null,
+    errors: [{ severity: "error", code: "invalid-operation", message: "Invalid operation.", path: [] }],
+  }));
   edit("a");
   type("1");
   editable()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   pointer("pointerdown", shape("b"), 10);
   pointer("pointermove", shape("b"), 60);
   await settle();
-  expect(errors()).toBe("Invalid operation.");
+  expect(errors()).toBe("編集を反映できませんでした。もう一度試してください。");
   // The document that came with the refusal shows only now.
   pointer("pointerup", shape("b"), 60);
   await settle();
   expect(shown("a")).toBe("Hello");
   expect(host.frameX("b")).toBeGreaterThan(0);
-  expect(errors()).toBe("Invalid operation.");
+  expect(errors()).toBe("編集を反映できませんでした。もう一度試してください。");
 });
 
 it("lands an agent's write while the person types elsewhere, and one undo removes it alone", async () => {
@@ -303,7 +315,12 @@ it("holds an agent's write until a composition ends, and then refuses it where t
 
 it("shows the document of the host after a refusal that arrives while the person composes text on top of the refused edit", async () => {
   const propose = host.session.editor.propose.bind(host.session.editor);
-  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({ ...propose(input), preview: null, operations: null }));
+  vi.spyOn(host.session.editor, "propose").mockImplementationOnce((input) => ({
+    ...propose(input),
+    preview: null,
+    operations: null,
+    errors: [{ severity: "error", code: "invalid-operation", message: "Invalid operation.", path: [] }],
+  }));
   edit("a");
   type("1");
   editable()!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
@@ -313,7 +330,7 @@ it("shows the document of the host after a refusal that arrives while the person
   // The person goes on with the text that the view shows, so the words of the refused edit go to the host again.
   expect(host.text("a")).toBe("Hello1変換");
   expect(shown("a")).toBe("Hello1変換");
-  expect(errors()).toBe("Invalid operation.");
+  expect(errors()).toBe("編集を反映できませんでした。もう一度試してください。");
   await host.commit([setText("b", "By the agent")]);
   await settle();
   expect([shown("a"), shown("b")]).toEqual(["Hello1変換", "By the agent"]);
@@ -366,7 +383,7 @@ it("lets a write that is not the person's wait for a drag, and gives up on a com
   let ready = false;
   const waiting = host.ask("flush").then(() => (ready = true));
   await settle();
-  expect([ready, await host.ask("auto_save_ready")]).toEqual([false, false]);
+  expect([ready, await host.ask("idle")]).toEqual([false, false]);
   pointer("pointerup", shape("a"), 60);
   await waiting;
   // The drag has reached the host by then.

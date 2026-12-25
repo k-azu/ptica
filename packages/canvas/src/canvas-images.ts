@@ -13,10 +13,11 @@ import {
   type Operation,
 } from "@ptica/core/engine";
 import type { CanvasHost } from "./canvas-host.ts";
+import { Refusal, transactionError } from "./failure.ts";
 import { readInsertableImage } from "./image-file.ts";
-import { failureText, Refusal } from "./refusal.ts";
 
 const ACCEPT = "image/png,image/jpeg,image/gif,image/svg+xml";
+const INSERT_FAILED = "画像を入れられませんでした";
 type InsertableImage = Awaited<ReturnType<typeof readInsertableImage>>;
 
 type ImageInsertTarget =
@@ -36,7 +37,7 @@ type ImagesHost = Pick<
   | "disposed"
   | "editable"
   | "commit"
-  | "showMessage"
+  | "showFailure"
   | "exitMode"
   | "selectSlide"
   | "select"
@@ -51,7 +52,7 @@ export class CanvasImages {
 
   choose(replaceId?: string): void {
     if (!this._h.editable()) return;
-    this._pick((file) => void this.insert(file, replaceId).catch((error) => this._h.showMessage(failureText(error), "error")));
+    this._pick((file) => void this.insert(file, replaceId).catch((error) => this._readFailed(error, () => this.choose(replaceId))));
   }
 
   /**
@@ -76,9 +77,7 @@ export class CanvasImages {
             { [asset.id]: image.bytes },
           );
         })
-        .catch((error) => {
-          if (!this._h.disposed) this._h.showMessage(failureText(error), "error");
-        });
+        .catch((error) => this._readFailed(error, () => this.chooseFill(size, target)));
     });
   }
 
@@ -119,7 +118,7 @@ export class CanvasImages {
       }
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
-      if (!this._h.disposed) this._h.showMessage(failureText(error), "error");
+      if (!this._h.disposed) this._h.showFailure(INSERT_FAILED, error);
       return false;
     }
     return true;
@@ -241,6 +240,13 @@ export class CanvasImages {
     input.click();
   }
 
+  /** Tells why the chosen file did not become an image of the document, with the way to choose another. */
+  private _readFailed(error: unknown, chooseAgain: () => void): void {
+    if (this._h.disposed) return;
+    if (error instanceof Refusal) this._h.showFailure(INSERT_FAILED, error);
+    else this._h.showFailure("画像を読み込めませんでした", error, { label: "選び直す", run: chooseAgain });
+  }
+
   /** Refuses to go on with an image read for another document, or when the canvas cannot edit any more. */
   private _assertCurrent(generation: number): void {
     if (this._h.generation !== generation) throw new Refusal("document-switched", "The document was replaced while the image was read.");
@@ -254,7 +260,7 @@ export class CanvasImages {
     const result = this._h.editor.transact({ operations, label, origin: "user" });
     if (!result.ok) {
       for (const id of Object.keys(bytes)) delete images[id];
-      throw new OperationError(result.errors[0]!.code, result.errors.map((e) => e.message).join(" / "));
+      throw transactionError(result.errors);
     }
   }
 }

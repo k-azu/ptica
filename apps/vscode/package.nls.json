@@ -1,0 +1,13 @@
+{
+  "description": "A slide editor for people and AI assistants",
+  "command.createProject": "Create Slide Project",
+  "command.newDocument": "New Slide Document",
+  "command.open": "Open in Slide Editor",
+  "command.setupAI": "Set Up AI Integration",
+  "command.importPptx": "Import PPTX",
+  "command.exportPptx": "Export PPTX",
+  "command.exportDocument": "Export Slide Document",
+  "command.exportWith": "Choose Export Format",
+  "command.showKeys": "Show Keyboard Shortcuts of the Slide Editor",
+  "editor": "Ptica Slide Editor"
+}

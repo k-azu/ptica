@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Deck as StoredDeck } from "@ptica/core";
+import { editorFrame } from "@ptica/editor-ui/frame";
 import { Editor } from "@ptica/extension-office/app-api";
 import { createEmptyDeck, type Deck, type ImageAsset, OperationError } from "@ptica/extension-office/model";
 import {
@@ -15,14 +16,25 @@ import {
 import { createDeckTools } from "@ptica/llm-tools";
 import type { PreparedCustomDocument } from "@ptica/renderer";
 import * as vscode from "vscode";
-import { autoSaveDelay, DocumentAutoSave } from "./auto-save.ts";
 import { startBridge } from "./bridge.ts";
 import { documentExtensions, documentSdk } from "./extensions.ts";
+import { collectFailures, log, tellFailure } from "./failures.ts";
+import { committedVersion } from "./git-version.ts";
 import { readWorkspaceImage } from "./image-source.ts";
-import { ImageTransfer } from "./image-transfer.ts";
-import { createModel, documents, imagesFor, type OpenDocument, post, postFileState, showVersion, snapshot } from "./open-documents.ts";
+import {
+  createView,
+  type DocumentView,
+  documents,
+  imagesFor,
+  type OpenDocument,
+  post,
+  postFileState,
+  snapshot,
+  viewInUse,
+} from "./open-documents.ts";
 import {
   type ExportedFile,
+  type FailedOperation,
   type HostArgs,
   type HostCall,
   type HostMethod,
@@ -38,9 +50,10 @@ import {
   viewResult,
 } from "./protocol.ts";
 import { setupAI, setupNotice } from "./setup.ts";
-import { collectErrors, showError } from "./show-error.ts";
 import { checkFileSize, encodeArchive } from "./slide-document.ts";
-import { registerSlideEditor, reloadCount, SLIDE_EDITOR, saveThroughVsCode } from "./slide-editor.ts";
+import { files, registerSlideEditor, reloadCount, SLIDE_EDITOR, saveThroughVsCode } from "./slide-editor.ts";
+import type { SlideFile } from "./slide-file.ts";
+import { fileChoices, generalChoices, keepFileChoice, keepGeneralChoice, keepViewChoicesIn, openPanels } from "./view-choices.ts";
 import { applyViewEdit } from "./view-edit.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
 
@@ -57,32 +70,36 @@ export interface PticaTestApi {
   replaceDocument(uri: vscode.Uri, deck: Deck): void;
   /** What the extension holds of an open document, weakly, to check that nothing keeps it once its editor is closed. */
   held(uri: vscode.Uri): WeakRef<object> | undefined;
-  /** The error messages that the extension has shown. */
-  errors(): string[];
+  /** What failed, as the extension told the person, with the reasons. */
+  failures(): string[];
   /** Send a request from the slide editor of an open document, as its view does. The request is checked as one from the view. */
   viewRequest(uri: vscode.Uri, method: string, args?: unknown): Promise<unknown>;
 }
 
-/** Where the choices of a person for the view stand, under one key. A webview has a storage of its own for each document. */
-const VIEW_CHOICES = "viewChoices";
-let globalState: vscode.Memento;
-const viewChoices = () => globalState.get<Record<string, string>>(VIEW_CHOICES, {});
+/**
+ * `ptica.autoSave` once saved slide documents by itself. VS Code's own setting does that now, but for the files of all
+ * editors, so the person who had it on decides about that. Told once for each place that sets it.
+ */
+async function tellOfAutoSave({ globalState, workspaceState }: vscode.ExtensionContext): Promise<void> {
+  const old = vscode.workspace.getConfiguration("ptica").inspect("autoSave");
+  const values = [old?.workspaceFolderValue, old?.workspaceValue, old?.globalValue];
+  if (values.find((value) => value !== undefined) !== "afterDelay") return;
+  if (vscode.workspace.getConfiguration("files").get("autoSave") !== "off") return;
+  const state = old?.globalValue === "afterDelay" ? globalState : workspaceState;
+  if (state.get(AUTO_SAVE_TOLD)) return;
+  await state.update(AUTO_SAVE_TOLD, true);
+  const open = vscode.l10n.t("Open Setting");
+  const choice = await vscode.window.showWarningMessage(
+    vscode.l10n.t("Slide documents are no longer saved automatically by ptica.autoSave. Set files.autoSave instead."),
+    open,
+  );
+  if (choice === open) await vscode.commands.executeCommand("workbench.action.openSettings", "files.autoSave");
+}
+const AUTO_SAVE_TOLD = "autoSaveTold";
 
 export async function activate(context: vscode.ExtensionContext): Promise<PticaTestApi | undefined> {
-  globalState = context.globalState;
-  const autoSaveOutput = vscode.window.createOutputChannel("Ptica autosave");
-  context.subscriptions.push(
-    autoSaveOutput,
-    {
-      dispose: () => {
-        for (const model of documents.values()) model.autoSave?.dispose();
-      },
-    },
-    vscode.workspace.onDidChangeConfiguration((event) => {
-      for (const model of documents.values())
-        if (event.affectsConfiguration("ptica", model.document.uri) || event.affectsConfiguration("files")) model.autoSave?.changed();
-    }),
-  );
+  keepViewChoicesIn(context);
+  void tellOfAutoSave(context);
   const reference = createDeckTools(new Editor(createEmptyDeck(), { extensions: documentExtensions() }));
   const workspace: HostWorkspace = {
     reference,
@@ -103,7 +120,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
             return {
               document: uri.toString(),
               path: vscode.workspace.asRelativePath(uri),
-              open: Boolean(model?.panels.size),
+              open: Boolean(model?.views.size),
               ...(model ? { version: model.session.editor.version, dirty: model.document.isDirty } : {}),
             };
           }),
@@ -118,7 +135,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
           : undefined;
       if (folder?.uri.scheme !== "file") throw toolError("invalid-input", "Specify a workspace from list_documents.");
       const uri = vscode.Uri.file(await createProjectDocument(folder.uri.fsPath, input.path, input.template));
-      const model = await openSlideDocument(uri);
+      const model = await openForAgent(uri);
       return { document: uri.toString(), version: model.session.editor.version };
     },
     async openDocument(document) {
@@ -126,7 +143,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       const folder = vscode.workspace.getWorkspaceFolder(uri);
       if (!folder || uri.scheme !== "file") throw toolError("invalid-input", "Specify a document within the workspace.");
       await documentPath(folder.uri.fsPath, uri.fsPath);
-      const model = await openSlideDocument(uri);
+      const model = await openForAgent(uri);
       return { document: uri.toString(), version: model.session.editor.version, dirty: model.document.isDirty };
     },
     async document(uri) {
@@ -138,9 +155,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   let bridge: Promise<Awaited<ReturnType<typeof startBridge>>> | undefined;
   const ensureBridge = async () => {
     if (bridge) return bridge;
-    if (!vscode.workspace.isTrusted) throw new Error("Configure AI integration in a trusted project.");
+    if (!vscode.workspace.isTrusted) throw new OperationError("no-project", "Configure AI integration in a trusted project.");
     const roots = (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === "file").map((f) => f.uri.fsPath);
-    if (!roots.length) throw new Error("Open a local or remote project.");
+    if (!roots.length) throw new OperationError("no-project", "Open a local or remote project.");
     bridge = startBridge(roots, {
       definitions: () => hostToolDefinitions(reference),
       call: (name, args) => callHostTool(workspace, name, args),
@@ -150,19 +167,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     });
     await bridge;
   };
-  const setupOutput = vscode.window.createOutputChannel("Ptica AI integration");
-  const importOutput = vscode.window.createOutputChannel("Ptica PPTX import");
-  context.subscriptions.push(setupOutput, importOutput);
+  context.subscriptions.push(log);
   let settingAI = false;
   const installAI = async () => {
     if (settingAI) {
-      void vscode.window.showInformationMessage("Updating AI integration settings. Wait for the completion notification.");
+      void vscode.window.showInformationMessage(vscode.l10n.t("Updating AI integration settings. Wait for the completion notification."));
       return;
     }
     settingAI = true;
     try {
       const folder = vscode.workspace.workspaceFolders?.[0];
-      if (folder?.uri.scheme !== "file") throw new Error("Open the project folder.");
+      if (folder?.uri.scheme !== "file") throw new OperationError("no-project", "Open the project folder.");
       const result = await setupAI(
         folder.uri.fsPath,
         await readFile(vscode.Uri.joinPath(context.extensionUri, "dist/mcp.cjs").fsPath),
@@ -170,140 +185,107 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       );
       await ensureBridge();
       const notice = setupNotice(result);
-      setupOutput.appendLine(`\nWorkspace: ${folder.uri.fsPath}\n${notice.details}`);
+      log.info(`Workspace: ${folder.uri.fsPath}\n${notice.details}`);
+      const show = vscode.l10n.t("Show details");
       const notification = notice.warning
-        ? vscode.window.showWarningMessage(notice.message, "Show details")
-        : vscode.window.showInformationMessage(notice.message, "Show details");
+        ? vscode.window.showWarningMessage(notice.message, show)
+        : vscode.window.showInformationMessage(notice.message, show);
       void notification.then((action) => {
-        if (action === "Show details") setupOutput.show(true);
+        if (action === show) log.show(true);
       });
     } finally {
       settingAI = false;
     }
   };
   let bridgeFailure: string | undefined;
-  const resolveEditor = async (model: OpenDocument, panel: vscode.WebviewPanel) => {
-    let disposed = false;
-    let ready: { promise: Promise<void>; resolve(): void } | undefined;
-    // Register disposal before any await so closing the tab early cannot leak panels or autoSave.
+  const resolveEditor = async (file: SlideFile, panel: vscode.WebviewPanel) => {
+    const view = createView(panel);
+    const { views } = file;
+    const { ready, requests } = view;
+    // Register disposal before any await so closing the tab early cannot leak panels.
     panel.onDidDispose(() => {
-      disposed = true;
-      model.panels.delete(panel);
-      if (!model.panels.size) {
-        model.autoSave?.dispose();
-        delete model.autoSave;
-      }
-      ready?.resolve();
-      model.ready.delete(panel);
-      for (const p of model.requests.values()) p.reject(toolError("editor-closed", "The editor view closed."));
-      model.requests.clear();
+      views.delete(view);
+      ready.resolve();
+      for (const p of requests.values()) p.reject(toolError("editor-closed", "The editor view closed."));
+      requests.clear();
     });
-    // The slide editor works without AI integration. Each editor that opens tries again, and shows a reason once.
+    views.add(view);
+    // The slide editor works without AI integration. Each editor that opens tries again, and tells of a reason once.
     if (vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length)
-      await ensureBridge().catch((error: unknown) => {
+      void ensureBridge().catch(async (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         if (message === bridgeFailure) return;
         bridgeFailure = message;
-        void vscode.window.showWarningMessage(`Ptica AI integration is not available: ${message}`);
+        tellFailure("connect-ai", error, await file.open().catch(() => undefined));
       });
-    if (disposed) return;
-    model.panels.add(panel);
-    if (!model.autoSave) {
-      model.autoSave = new DocumentAutoSave({
-        delay: () => {
-          const config = vscode.workspace.getConfiguration("ptica", model.document.uri);
-          // The native afterDelay of a custom document uses the settings of no folder or language.
-          const native = vscode.workspace.getConfiguration("files");
-          return autoSaveDelay(config.get("autoSave"), config.get("autoSaveDelay"), native.get("autoSave"));
-        },
-        dirty: () => model.document.isDirty && model.panels.size > 0,
-        prepare: async () => {
-          for (const view of model.panels) if (!(await requestView(model, "auto_save_ready", undefined, view))) return false;
-          return true;
-        },
-        save: () => saveThroughVsCode(model.document),
-        error: (error) => {
-          autoSaveOutput.appendLine(`${model.document.uri.toString()}: ${String(error)}`);
-          void vscode.window
-            .showWarningMessage("Ptica autosave failed. Unsaved changes are available. Try saving manually.", "Show details")
-            .then((action) => {
-              if (action) autoSaveOutput.show(true);
-            });
-        },
-      });
-      model.autoSave.changed();
-    }
-    let resolveReady!: () => void;
-    const promise = new Promise<void>((resolve) => {
-      resolveReady = resolve;
-    });
-    ready = { promise, resolve: resolveReady };
-    model.ready.set(panel, ready);
-    model.transfers.set(panel, new ImageTransfer());
     const focusActiveCanvas = () => {
-      if (model.panels.has(panel) && panel.active && panel.visible) void post(panel, { kind: "focus_canvas" });
+      if (views.has(view) && panel.active && panel.visible) void post(view, { kind: "focus_canvas" });
     };
     panel.onDidChangeViewState(() => {
-      if (panel.active && panel.visible) void ready!.promise.then(focusActiveCanvas);
+      if (panel.active && panel.visible) void ready.promise.then(focusActiveCanvas);
     });
     panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "dist")] };
     const js = panel.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, "dist/webview.js"));
     // A style of the same document, whose CSSOM can be read, so that a PNG export takes only the declarations that apply.
     const css = await readFile(vscode.Uri.joinPath(context.extensionUri, "dist/editor.css").fsPath, "utf8");
-    if (disposed) return;
+    if (!views.has(view)) return;
     // VS Code drops the listener with the panel. A subscription of the extension would keep the document until VS Code ends.
     panel.webview.onDidReceiveMessage(async (received: unknown) => {
       let message: ReturnType<typeof hostReceives>;
       try {
         message = hostReceives(received);
       } catch (error) {
-        showError(error);
+        tellFailure("message", error, file.model);
         return;
       }
       if (message.kind === "reply") {
-        const p = model.requests.get(message.id);
-        model.requests.delete(message.id);
+        const p = requests.get(message.id);
+        requests.delete(message.id);
         if (message.error !== undefined) p?.reject(message.code ? toolError(message.code, message.error) : new Error(message.error));
         else p?.resolve(message.value);
         return;
       }
       try {
         const request = hostCall(message);
-        if (request.method !== "state") model.session.editor.extensions.assertCapabilities(message.extensions);
-        const value = await dispatch(model, request, panel);
-        if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, value });
+        if (request.method !== "state" && !Object.hasOwn(fileHandlers, request.method))
+          (await file.open()).session.editor.extensions.assertCapabilities(message.extensions);
+        const value = await dispatch(file, request, view);
+        if (views.has(view)) await post(view, { kind: "reply", id: message.id, value });
         if (request.method === "ready") {
-          ready!.resolve();
+          ready.done = true;
+          ready.resolve();
           focusActiveCanvas();
         }
       } catch (error) {
         // The message only, without "Error:", which the view would show twice when it wraps the message again.
-        if (model.panels.has(panel)) await post(panel, { kind: "reply", id: message.id, ...replyError(error) });
+        if (views.has(view)) await post(view, { kind: "reply", id: message.id, ...replyError(error) });
       }
     });
     const nonce = randomBytes(16).toString("hex");
-    panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-view-choices="${attribute(JSON.stringify(viewChoices()))}"><div id="app"></div><div id="error" class="pg-theme" role="alert"></div><script nonce="${nonce}" src="${js}"></script></body></html>`;
+    panel.webview.html = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; worker-src blob:; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body data-view-choices="${attribute(JSON.stringify(generalChoices()))}" data-file-choices="${attribute(JSON.stringify(fileChoices(file.uri)))}"><div id="app">${editorFrame(openPanels(file.uri))}</div><script nonce="${nonce}" src="${js}"></script></body></html>`;
   };
-  context.subscriptions.push(...registerSlideEditor({ createModel, resolveEditor, requestView, showVersion, postFileState }));
-  const register = (name: string, run: (...args: unknown[]) => unknown) =>
+  context.subscriptions.push(...registerSlideEditor({ resolveEditor, settle, idle }));
+  const register = (name: string, operation: FailedOperation, run: (...args: unknown[]) => unknown) =>
     context.subscriptions.push(
       vscode.commands.registerCommand(`ptica.${name}`, async (...args: unknown[]) => {
         try {
           return await run(...args);
         } catch (error) {
-          showError(error);
+          tellFailure(operation, error);
         }
       }),
     );
-  register("open", async (value?: unknown) => {
+  register("open", "open", async (value?: unknown) => {
     const uri = value instanceof vscode.Uri ? value : undefined;
-    const file = uri ?? (await vscode.window.showOpenDialog({ filters: { "Ptica documents": ["ptica"] }, canSelectMany: false }))?.[0];
-    if (file) await openSlideDocument(file);
+    const file =
+      uri ??
+      (await vscode.window.showOpenDialog({ filters: { [vscode.l10n.t("Ptica documents")]: ["ptica"] }, canSelectMany: false }))?.[0];
+    if (file) await openForPerson(file);
   });
-  register("setupAI", installAI);
-  register("newDocument", async (value?: unknown) => {
+  register("setupAI", "set-up-ai", installAI);
+  register("newDocument", "create", async (value?: unknown) => {
     const folder = vscode.workspace.workspaceFolders?.[0];
-    if (!folder) throw new Error("Open the project folder first.");
+    if (!folder) throw new OperationError("no-project", "Open the project folder first.");
     const explicit =
       value && typeof value === "object" && "target" in value && value.target instanceof vscode.Uri ? value.target : undefined;
     let directory = vscode.Uri.joinPath(folder.uri, "slides");
@@ -319,45 +301,67 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       }));
     if (!uri) return;
     const owner = vscode.workspace.getWorkspaceFolder(uri);
-    if (!owner || uri.scheme !== "file") throw new Error("Create the file inside the workspace.");
+    if (!owner || uri.scheme !== "file") throw new OperationError("invalid-input", "Create the file inside the workspace.");
     await createProjectDocument(owner.uri.fsPath, uri.fsPath);
-    await openSlideDocument(uri);
+    await openForPerson(uri);
     return uri;
   });
-  register("createProject", async () => {
+  register("createProject", "create-project", async () => {
     const folder = vscode.workspace.workspaceFolders?.[0];
-    if (!folder) throw new Error("Open the project folder first.");
-    if (folder.uri.scheme !== "file") throw new Error("Open a local or remote project.");
+    if (!folder) throw new OperationError("no-project", "Open the project folder first.");
+    if (folder.uri.scheme !== "file") throw new OperationError("no-project", "Open a local or remote project.");
     const uri = vscode.Uri.file(await createProjectDocument(folder.uri.fsPath, "slides/presentation.ptica"));
     await installAI();
-    await openSlideDocument(uri);
+    await openForPerson(uri);
   });
-  const registerExport = (name: string, run: (model: OpenDocument, ...args: unknown[]) => Promise<ExportedFile | undefined>) =>
-    register(name, async (...args) => {
+  const registerExport = (
+    name: string,
+    operation: "export-pptx" | "export",
+    run: (model: OpenDocument, ...args: unknown[]) => Promise<ExportedFile | undefined>,
+  ) =>
+    register(name, operation, async (...args) => {
       const model = activeModel();
-      const made = await run(model, ...args);
-      if (made) for (const panel of model.panels) if (panel.visible) void post(panel, { kind: "exported", made });
-      return made;
+      try {
+        const made = await run(model, ...args);
+        const view = viewInUse(model);
+        if (made && view?.panel.visible) void post(view, { kind: "exported", made });
+        return made;
+      } catch (error) {
+        tellFailure(operation, error, model);
+        return undefined;
+      }
     });
   const uriOf = (value: unknown) => (value instanceof vscode.Uri ? value : undefined);
-  registerExport("exportPptx", (model, target) => exportPptx(model, uriOf(target)));
-  registerExport("exportWith", (model, format, target) =>
+  registerExport("exportPptx", "export-pptx", (model, target) => exportPptx(model, uriOf(target)));
+  registerExport("exportWith", "export", (model, format, target) =>
     exportOther(model, typeof format === "string" ? format : undefined, uriOf(target)),
   );
-  registerExport("exportDocument", (model, target) => exportDocument(model, uriOf(target)));
-  register("showKeys", () => {
-    for (const panel of activeModel().panels) if (panel.active) void post(panel, { kind: "toggle_key_list" });
+  registerExport("exportDocument", "export", (model, target) => exportDocument(model, uriOf(target)));
+  register("showKeys", "message", () => {
+    for (const { views } of documents.values())
+      for (const view of views) if (view.panel.active) void post(view, { kind: "toggle_key_list" });
   });
-  register("importPptx", async (value?: unknown, output?: unknown) => {
+  register("importPptx", "import-pptx", async (value?: unknown, output?: unknown) => {
     const source =
       value instanceof vscode.Uri
         ? value
         : (await vscode.window.showOpenDialog({ filters: { PowerPoint: ["pptx"] }, canSelectMany: false }))?.[0];
     if (!source) return;
-    if ((await vscode.workspace.fs.stat(source)).size > 100 * 1024 * 1024) throw new Error("Files must be at most 100 MiB.");
-    const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Importing PPTX" }, async () =>
-      documentSdk().importPptx(await vscode.workspace.fs.readFile(source)),
-    );
+    if ((await vscode.workspace.fs.stat(source)).size > 100 * 1024 * 1024)
+      throw new OperationError("limit-exceeded", "Files must be at most 100 MiB.");
+    const bytes = await vscode.workspace.fs.readFile(source);
+    const result = await vscode.window
+      .withProgress({ location: vscode.ProgressLocation.Notification, title: vscode.l10n.t("Importing PPTX") }, async () =>
+        documentSdk().importPptx(bytes),
+      )
+      .then(undefined, (error: unknown) => {
+        // The codes name parts of the file format, which all come to the same for a person: a file that is not good.
+        if (error instanceof OperationError && error.code !== "limit-exceeded") {
+          const { part } = error as OperationError & { part?: string };
+          throw new OperationError("not-powerpoint", `${error.message} [${error.code}${part ? ` in ${part}` : ""}]`, { cause: error });
+        }
+        throw error;
+      });
     const target =
       output instanceof vscode.Uri
         ? output
@@ -375,42 +379,44 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     if (!target) return;
     // An open document would keep its version, and the row heights below would be measured for it.
     if (documents.has(target.toString()))
-      throw new Error(`${target.path.split("/").pop()} is open in the slide editor. Close it, or import into another file.`);
+      throw new OperationError("document-is-open", `${target.path.split("/").pop()} is open in the slide editor.`);
     await vscode.workspace.fs.writeFile(target, encodeArchive(result));
-    const model = await openSlideDocument(target);
+    const model = await openForPerson(target);
+    if (!model) return;
     const baseVersion = model.session.editor.version;
     const operations = await requestView(model, "prepare_imported_tables", model.session.editor.deck);
     if (operations.length) {
       await model.session.apply(operations, baseVersion);
       // Through VS Code, so that its save point follows.
-      if (!(await saveThroughVsCode(model.document))) throw new Error("Could not save the imported table row heights.");
+      if (!(await saveThroughVsCode(model.document))) return;
     }
     if (!result.diagnostics.length) {
-      void vscode.window.showInformationMessage(`Imported ${result.deck.slides.length} slides.`);
+      void vscode.window.showInformationMessage(vscode.l10n.t("Imported {0} slides.", result.deck.slides.length));
       return;
     }
-    importOutput.clear();
-    importOutput.appendLine(`Some content in ${source.fsPath} could not be imported faithfully.`);
-    for (const d of result.diagnostics)
-      importOutput.appendLine(
-        `- ${d.message} (${{ omitted: "omitted", approximated: "approximated", image: "image fallback", missing: "missing" }[d.action]}, ${d.count} occurrences)`,
-      );
-    const choice = await vscode.window.showWarningMessage(
-      `Imported ${result.deck.slides.length} slides with ${result.diagnostics.length} types of fidelity issues.`,
-      "Show details",
+    const actions = { omitted: "omitted", approximated: "approximated", image: "image fallback", missing: "missing" };
+    log.info(
+      [
+        `Some content in ${source.fsPath} could not be imported faithfully.`,
+        ...result.diagnostics.map((d) => `- ${d.message} (${actions[d.action]}, ${d.count} occurrences)`),
+      ].join("\n"),
     );
-    if (choice) importOutput.show(true);
+    const choice = await vscode.window.showWarningMessage(
+      vscode.l10n.t("Imported {0} slides with {1} types of fidelity issues.", result.deck.slides.length, result.diagnostics.length),
+      vscode.l10n.t("Show details"),
+    );
+    if (choice) log.show(true);
   });
   context.subscriptions.push({
     dispose: () => {
       documents.clear();
-      void bridge?.then((server) => server.close()).catch(showError);
+      void bridge?.then((server) => server.close()).catch((error: unknown) => log.error(String(error)));
     },
   });
   if (context.extensionMode !== vscode.ExtensionMode.Test) return undefined;
-  const errors = collectErrors();
+  const failures = collectFailures();
   return {
-    errors,
+    failures,
     document(uri) {
       const model = documents.get(uri.toString());
       return (
@@ -426,9 +432,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       return model && new WeakRef(model);
     },
     async viewRequest(uri, method, args) {
-      const model = documents.get(uri.toString());
-      if (!model) throw new Error(`The document is not open: ${uri.toString()}`);
-      return dispatch(model, hostCall({ method, args }), viewPanel(model));
+      const file = files.get(uri.toString());
+      if (!file) throw new Error(`The document is not open: ${uri.toString()}`);
+      return dispatch(file, hostCall({ method, args }), viewOf(file));
     },
     replaceDocument(uri, deck) {
       const model = documents.get(uri.toString());
@@ -450,18 +456,18 @@ function documentHost(model: OpenDocument): HostDocument {
   return {
     session: model.session,
     async settle() {
-      if (model.panels.size) await requestView(model, "flush", undefined);
+      await askViews(model, "flush");
     },
     measure: (write) => requestView(model, "measure", write),
     async inspect(deck, slideId, version) {
-      const panel = viewPanel(model);
-      const state = { deck: stored(deck), version, images: model.transfers.get(panel)!.take({}) };
-      return requestView(model, "inspect_slide", { state, slideId, width: 1280 }, panel);
+      const view = viewOf(model);
+      const state = { deck: stored(deck), version, images: view.transfer.take({}) };
+      return requestView(model, "inspect_slide", { state, slideId, width: 1280 }, view);
     },
     async render(deck, slideId, version, width) {
-      const panel = viewPanel(model);
-      const state = { deck: stored(deck), version, images: model.transfers.get(panel)!.take(imagesFor(model, deck)) };
-      return requestView(model, "render_slide", { state, slideId, width }, panel);
+      const view = viewOf(model);
+      const state = { deck: stored(deck), version, images: view.transfer.take(imagesFor(model, deck)) };
+      return requestView(model, "render_slide", { state, slideId, width }, view);
     },
     listFonts: (families) => requestView(model, "list_fonts", families ? { families } : {}),
     async layout(deck, command) {
@@ -484,16 +490,26 @@ function documentHost(model: OpenDocument): HostDocument {
 }
 function activeModel(): OpenDocument {
   const models = [...documents.values()];
-  const model = models.find((m) => [...m.panels].some((p) => p.active)) ?? (models.length === 1 ? models[0] : undefined);
-  if (!model) throw new Error("Open the slide document to edit.");
+  const model = models.find(({ views }) => [...views].some(({ panel }) => panel.active)) ?? (models.length === 1 ? models[0] : undefined);
+  if (!model) throw new OperationError("no-active-document", "Open the slide document to edit.");
   return model;
 }
 async function openSlideDocument(uri: vscode.Uri): Promise<OpenDocument> {
   await vscode.commands.executeCommand("vscode.openWith", uri, SLIDE_EDITOR);
-  const model = documents.get(uri.toString());
-  if (!model) throw toolError("document-open-failed", "Could not open the slide document.");
-  return model;
+  const file = files.get(uri.toString());
+  if (!file) throw new Error("VS Code did not open the slide editor.");
+  return file.open();
 }
+const openForAgent = (uri: vscode.Uri): Promise<OpenDocument> =>
+  openSlideDocument(uri).catch((error: unknown) => {
+    throw toolError("document-open-failed", `Could not open the slide document. ${error instanceof Error ? error.message : String(error)}`);
+  });
+/** Undefined when the document does not open, which the editor then tells of in its place. */
+const openForPerson = (uri: vscode.Uri): Promise<OpenDocument | undefined> =>
+  openSlideDocument(uri).catch((error: unknown) => {
+    if (files.has(uri.toString())) return undefined;
+    throw error;
+  });
 /**
  * Draw the static images of custom elements, such as Vega-Lite charts, in the view, since the extension host has no DOM.
  * The images are made for each export and are not added to the document, so edits, undo and saving do not wait for them.
@@ -505,14 +521,14 @@ async function drawInView(
   images: Readonly<Record<string, Uint8Array>>,
   ids: ReadonlySet<string>,
 ): Promise<PreparedCustomDocument> {
-  if (!model.panels.size) throw new Error("Open the slide editor to export this document. The editor draws its charts as images.");
-  const panel = viewPanel(model);
+  if (!model.views.size) throw new Error("Open the slide editor to export this document. The editor draws its charts as images.");
+  const view = viewOf(model);
   // A chart can take seconds to draw, so the time limit grows with the number of charts.
   const response = await requestView(
     model,
     "prepare_custom",
-    { deck, version: model.session.editor.version, images: model.transfers.get(panel)!.take(images), ids: [...ids] },
-    panel,
+    { deck, version: model.session.editor.version, images: view.transfer.take(images), ids: [...ids] },
+    view,
     VIEW_TIMEOUT_MS * ids.size,
   );
   const prepared: Record<string, Uint8Array> = Object.assign(Object.create(null), images);
@@ -530,13 +546,13 @@ async function stageWorkspaceImage(model: OpenDocument, path: string): Promise<I
   if (folder?.uri.scheme !== "file") throw toolError("invalid-image", "Specify an image inside the workspace.");
   const bytes = await readWorkspaceImage(folder.uri.fsPath, path);
   const assetId = `image-${randomUUID()}`;
-  const panel = viewPanel(model);
+  const view = viewOf(model);
   type Metadata = Pick<ImageAsset, "mimeType" | "pixelWidth" | "pixelHeight">;
   const { vector, png, ...metadata } = await requestView(
     model,
     "decode_image",
-    { assetId, images: model.transfers.get(panel)!.take({ [assetId]: bytes }) },
-    panel,
+    { assetId, images: view.transfer.take({ [assetId]: bytes }) },
+    view,
   ).catch((error) => {
     releaseStagedImage(model, assetId);
     // An image the view cannot read, by its format or its SVG content, is an image error. A timeout or another failure of
@@ -554,23 +570,23 @@ async function stageWorkspaceImage(model: OpenDocument, path: string): Promise<I
 function releaseStagedImage(model: OpenDocument, id: string): void {
   delete model.stagedImages[id];
   if (model.images[id]) return;
-  for (const panel of model.panels) {
-    model.transfers.get(panel)!.forget(id);
-    void post(panel, { kind: "release_image", id });
+  for (const view of model.views) {
+    view.transfer.forget(id);
+    void post(view, { kind: "release_image", id });
   }
 }
 
-function viewPanel(model: OpenDocument): vscode.WebviewPanel {
-  const panel = [...model.panels].find((panel) => panel.visible) ?? [...model.panels][0];
-  if (!panel) throw toolError("editor-not-open", "Open the slide editor for measurement using open_document.");
-  return panel;
+function viewOf(model: Pick<OpenDocument, "views">): DocumentView {
+  const view = viewInUse(model);
+  if (!view) throw toolError("editor-not-open", "Open the slide editor for measurement using open_document.");
+  return view;
 }
 const VIEW_TIMEOUT_MS = 10000;
 function requestView<M extends ViewMethod>(
   model: OpenDocument,
   method: M,
   args: ViewArgs<M>,
-  panel = viewPanel(model),
+  view = viewOf(model),
   timeoutMs = VIEW_TIMEOUT_MS,
 ): Promise<ViewResult<M>> {
   const id = ++requestId;
@@ -578,10 +594,10 @@ function requestView<M extends ViewMethod>(
   const call = { method, args } as ViewCall;
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
-      model.requests.delete(id);
+      view.requests.delete(id);
       reject(toolError("editor-timeout", `The editor did not respond to ${method}. Wait briefly and retry.`));
     }, timeoutMs);
-    model.requests.set(id, {
+    view.requests.set(id, {
       resolve: (value) => {
         clearTimeout(timeout);
         try {
@@ -596,11 +612,11 @@ function requestView<M extends ViewMethod>(
       },
     });
     const failed = (error: Error) => {
-      model.requests.get(id)?.reject(error);
-      model.requests.delete(id);
+      view.requests.get(id)?.reject(error);
+      view.requests.delete(id);
     };
-    void (model.ready.get(panel)?.promise ?? Promise.resolve())
-      .then(() => (model.requests.has(id) ? post(panel, { kind: "request", id, ...call }) : false))
+    void view.ready.promise
+      .then(() => (view.requests.has(id) ? post(view, { kind: "request", id, ...call }) : false))
       .then(
         (sent) => {
           if (!sent) failed(new Error(`Cannot send the request to the editor (${method}).`));
@@ -609,21 +625,60 @@ function requestView<M extends ViewMethod>(
       );
   });
 }
+/** Asks every view of a document that has opened it. One that has not has no edits, and may never answer. */
+const askViews = <M extends "flush" | "settle" | "idle">(model: OpenDocument, method: M): Promise<ViewResult<M>[]> =>
+  Promise.all(
+    [...model.views].flatMap((view) =>
+      // The three methods take no arguments, which TypeScript does not find out for one of them.
+      view.ready.done ? [requestView(model, method, undefined as ViewArgs<M>, view)] : [],
+    ),
+  );
+const settle = async (model: OpenDocument) => void (await askViews(model, "settle"));
+const idle = async (model: OpenDocument) => (await askViews(model, "idle")).every(Boolean);
 const attribute = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-async function dispatch(model: OpenDocument, request: HostCall, panel?: vscode.WebviewPanel): Promise<unknown> {
+async function dispatch(file: SlideFile, { method, args }: HostCall, view: DocumentView): Promise<unknown> {
   // TypeScript does not relate the arguments in the union of requests to the handler of their method.
-  const handle = hostHandlers[request.method] as (model: OpenDocument, args: unknown, panel?: vscode.WebviewPanel) => Promise<unknown>;
-  return handle(model, request.args, panel);
+  if (Object.hasOwn(fileHandlers, method)) {
+    const handle = fileHandlers[method as FileMethod] as (file: SlideFile, args: unknown) => Promise<unknown>;
+    return handle(file, args);
+  }
+  type Handler = (model: OpenDocument, args: unknown, view: DocumentView) => Promise<unknown>;
+  const handle = documentHandlers[method as Exclude<HostMethod, FileMethod>] as Handler;
+  return handle(await file.open(), args, view);
 }
-/** The handler of each request of the view, by its method. */
-const hostHandlers: {
-  [M in HostMethod]: (model: OpenDocument, args: HostArgs<M>, panel?: vscode.WebviewPanel) => Promise<HostResult<M>>;
+/** The requests of the view that need no document, so that it can tell of one that does not open. */
+type FileMethod = "reopen" | "hasGitVersion" | "openGitVersion" | "log" | "showLog";
+const fileHandlers: { [M in FileMethod]: (file: SlideFile, args: HostArgs<M>) => Promise<HostResult<M>> } = {
+  reopen: async (file) => {
+    await file.retry();
+    return true;
+  },
+  hasGitVersion: async ({ uri }) => (await committedVersion(uri)) !== undefined,
+  openGitVersion: async (file) => {
+    // As unsaved edits, so that the file stays as it is until the person saves.
+    file.unsaved = { data: async () => (await committedVersion(file.uri))! };
+    await file.retry();
+    return true;
+  },
+  log: async ({ uri }, { what, message, code }) => {
+    log.error(`${uri.path.split("/").pop()}: ${what} ${message}${code ? ` [${code}]` : ""}`);
+    return true;
+  },
+  showLog: async () => {
+    log.show(true);
+    return true;
+  },
+};
+/** The handler of each other request of the view, by its method. */
+const documentHandlers: {
+  [M in Exclude<HostMethod, FileMethod>]: (model: OpenDocument, args: HostArgs<M>, view: DocumentView) => Promise<HostResult<M>>;
 } = {
   ready: async () => true,
-  state: async (model, _, panel) => snapshot(model, panel ?? viewPanel(model), true),
-  transact: async (model, args, panel) => {
-    const result = await applyViewEdit(model, args);
-    if (panel && Object.keys(args.images).length) model.transfers.get(panel)?.remember(args.images);
+  save: async ({ document }) => saveThroughVsCode(document),
+  state: async (model, _, view) => snapshot(model, view, true),
+  transact: async (model, args, view) => {
+    const result = await applyViewEdit(model, args, view);
+    view.transfer.remember(args.images);
     return result;
   },
   undo: async () => {
@@ -644,12 +699,12 @@ const hostHandlers: {
   loadDocumentSource: async (model) => {
     const [uri] =
       (await vscode.window.showOpenDialog({
-        title: "Select a presentation to import",
+        title: vscode.l10n.t("Select a presentation to import"),
         canSelectMany: false,
         filters: { Ptica: ["ptica"] },
       })) ?? [];
     if (!uri) return null;
-    if (!uri.path.toLowerCase().endsWith(".ptica")) throw new Error("Select a .ptica file.");
+    if (!uri.path.toLowerCase().endsWith(".ptica")) throw new OperationError("unsupported-format", "Select a .ptica file.");
     checkFileSize((await vscode.workspace.fs.stat(uri)).size);
     // The editor of the view checks the document when it takes slides from it.
     const { deck, images } = model.session.sdk.loadDocument(await vscode.workspace.fs.readFile(uri), { validate: false });
@@ -658,21 +713,44 @@ const hostHandlers: {
   exportPptx: async (model) => (await exportPptx(model)) ?? null,
   exportOther: async (model) => (await exportOther(model)) ?? null,
   keepChoice: async (_, { key, value }) => {
-    await globalState.update(VIEW_CHOICES, { ...viewChoices(), [key]: value });
+    await keepGeneralChoice(key, value);
+    return true;
+  },
+  keepPlace: async ({ document }, { key, value }) => {
+    await keepFileChoice(document.uri, key, value);
     return true;
   },
   changes: async ({ session }) => session.changes.list(),
   compareChange: async ({ session }, { id }) => session.changes.compare(id) ?? null,
-  undoLatest: async (model, { version }, panel) => {
-    if (!panel?.active || model.session.editor.version !== version) return false;
+  undoLatest: async (model, { version }, { panel }) => {
+    if (!panel.active || model.session.editor.version !== version) return false;
     await vscode.commands.executeCommand("undo");
     return true;
+  },
+  fileContent: async ({ document: { conflict } }, { id }) => {
+    const file = conflict?.id === id ? conflict.file : undefined;
+    return file ? { deck: stored(file.deck), images: file.images } : null;
+  },
+  takeFile: async (model, { id }) => {
+    const taken = await model.document.takeFile(id);
+    postFileState(model);
+    // VS Code counts the edit as unsaved until a save, which finds the content in the file already and writes nothing.
+    if (taken) await saveThroughVsCode(model.document);
+    return taken;
+  },
+  overwriteFile: async ({ document }, { id }) => {
+    document.allowOverwrite(id);
+    try {
+      return await saveThroughVsCode(document);
+    } finally {
+      document.allowOverwrite(undefined);
+    }
   },
 };
 /** Where to write a file of another format: beside the document, unless the person or the command names another place. */
 async function exportTarget(model: OpenDocument, extension: string, output?: vscode.Uri): Promise<vscode.Uri | undefined> {
   // The file holds what the person has just done in the view.
-  if (model.panels.size) await requestView(model, "flush", undefined);
+  await askViews(model, "flush");
   if (output) return output;
   const name = model.document.uri.path
     .split("/")
@@ -700,7 +778,7 @@ async function exportDocument(model: OpenDocument, output?: vscode.Uri): Promise
   if (!target) return undefined;
   if (target.toString() !== model.document.uri.toString())
     await vscode.workspace.fs.writeFile(target, encodeArchive({ deck: model.session.editor.deck, images: model.images }));
-  else if (!(await saveThroughVsCode(model.document))) throw new Error("Could not save the document.");
+  else if (!(await saveThroughVsCode(model.document))) return undefined;
   return { format: DOCUMENT_FORMAT.label };
 }
 const DOCUMENT_FORMAT = { id: "ptica", label: "Ptica (.ptica)" };
@@ -710,7 +788,7 @@ async function exportOther(model: OpenDocument, id?: string, output?: vscode.Uri
   const formats = [{ id: "pptx", label: "PowerPoint (.pptx)" }, DOCUMENT_FORMAT, ...sdk.exporters];
   const format =
     id === undefined
-      ? await vscode.window.showQuickPick(formats, { placeHolder: "Select an output format" })
+      ? await vscode.window.showQuickPick(formats, { placeHolder: vscode.l10n.t("Select an output format") })
       : formats.find((item) => item.id === id);
   if (!format) {
     if (id === undefined) return undefined;

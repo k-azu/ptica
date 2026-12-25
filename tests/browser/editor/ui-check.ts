@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import type { StandardEditor } from "@ptica/editor-ui";
+import { editorFrame } from "@ptica/editor-ui/frame";
 import {
   createEmptyDeck,
   createFrame,
@@ -11,6 +12,7 @@ import {
   createTextBox,
   createTextRun,
 } from "@ptica/extension-office/model";
+import type { Page } from "playwright";
 import { expect } from "playwright/test";
 import { PNG } from "pngjs";
 import { closeSlideSidebar, hoverSlideSidebar, panelToggle, pinSlideSidebar, resizeEditor } from "../../playwright/editor-controls.ts";
@@ -559,9 +561,10 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
         owner: "editor",
         save: () => {},
         rename: async () => {
-          throw new Error("同名のファイルがあります");
+          throw Object.assign(new Error("A file with this name exists."), { code: "name-taken" });
         },
       },
+      failureAdvice: { "name-taken": "同名のファイルがあります。別の名前にしてください。" },
     });
     ui.setFileState({ dirty: true });
     (window as unknown as { renameUi: typeof ui }).renameUi = ui;
@@ -570,7 +573,10 @@ test("文書名の入力・ホスト連携・ヘッダーの配置", async ({ pa
   await host.getByRole("button", { name: "文書名を変更" }).click();
   await host.getByRole("textbox", { name: "文書名（拡張子を除く）" }).fill("重複");
   await host.getByRole("textbox", { name: "文書名（拡張子を除く）" }).press("Enter");
-  assert.equal(await host.locator(".pg-title-error").textContent(), "同名のファイルがあります");
+  assert.equal(
+    await host.locator(".pg-title-error").textContent(),
+    "この名前にできませんでした。同名のファイルがあります。別の名前にしてください。",
+  );
   assert.equal(await host.getByRole("textbox", { name: "文書名（拡張子を除く）" }).inputValue(), "重複");
   assert.equal(await host.locator(".pg-save-state").textContent(), "未保存");
 });
@@ -746,4 +752,32 @@ test("同名の別文書へクリックで切り替えても前の入力で改�
   assert.equal(await next.getAttribute("data-rename-calls"), "[]");
   assert.equal(await host.getByRole("button", { name: "文書名を変更" }).textContent(), "資料");
   assert.equal(await next.evaluate((node) => document.activeElement === node), true);
+});
+
+test("the frame that shows before the document arrives has its parts where the editor puts them", async ({ page }) => {
+  const parts = (page: Page) =>
+    page.evaluate(() =>
+      ["header", "slide-panel", "slide-markers", "workspace", "inspector", "footer"].map((name) => {
+        const { x, y, width, height } = document.querySelector(`.ptica-editor > .pg-${name}`)!.getBoundingClientRect();
+        return [name, x, y, width, height];
+      }),
+    );
+  for (const [width, keeps] of [
+    [1280, { slides: true, panel: true }],
+    [1280, { slides: false, panel: false }],
+    [800, { slides: true, panel: true }],
+    [320, { slides: true, panel: true }],
+  ] as const) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.addInitScript((panels) => localStorage.setItem("ptica.panels", JSON.stringify(panels)), keeps);
+    await page.goto(serverURL("playground"));
+    await page.locator(".pg-canvas .cx-slide").waitFor();
+    // An application that opens documents by itself, which has a use for the frame, owns the file too.
+    await page.evaluate(() => document.querySelector(".pg-header-file")?.remove());
+    const editor = await parts(page);
+    await page.evaluate((html) => {
+      document.querySelector(".ptica-editor")!.outerHTML = html;
+    }, editorFrame(keeps));
+    expect(await parts(page), `at ${width}px`).toEqual(editor);
+  }
 });

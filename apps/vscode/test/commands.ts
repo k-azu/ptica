@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { chmod } from "node:fs/promises";
 import type { Browser, Page } from "playwright";
 import * as vscode from "vscode";
-import { createDocument } from "./scenario-document.ts";
-import { editorFrame, untilEqual } from "./wait.ts";
+import { createDocument, openDocument } from "./scenario-document.ts";
+import { editorFrame, untilEqual, vscodeMessages } from "./wait.ts";
 
 /** The commands of Ptica that the command palette offers. */
 async function palette(page: Page): Promise<string[]> {
@@ -38,7 +39,7 @@ export async function checkCommands(root: vscode.Uri, browser: Browser): Promise
   const forDocument = ["Choose Export Format", "Export PPTX", "Export Slide Document", "Show Keyboard Shortcuts of the Slide Editor"];
   await untilEqual(() => palette(page), always, "Without an open document the palette offers none of the commands that need one");
   await createDocument(uri);
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+  await openDocument(uri);
   const frame = await editorFrame(browser, "keys");
   await untilEqual(() => palette(page), [...always, ...forDocument].toSorted(), "An open document has its commands in the palette");
 
@@ -57,6 +58,21 @@ export async function checkCommands(root: vscode.Uri, browser: Browser): Promise
   await press(1, "The key opens the list from a field");
   await page.keyboard.press("Escape");
   await untilEqual(opened, 0, "Escape closes the list");
+  // A command that fails tells of it in the editor that it works on.
+  const target = vscode.Uri.joinPath(folder, "locked.pptx");
+  await vscode.workspace.fs.writeFile(target, new Uint8Array());
+  await chmod(target.fsPath, 0o444);
+  await vscode.commands.executeCommand("ptica.exportPptx", target);
+  const failure = frame.locator(".pg-notice-error");
+  await untilEqual(
+    () => failure.locator(".pg-notice-text").allTextContents(),
+    ["PPTX を書き出せませんでした。ファイルの権限を確かめてから、もう一度試してください。"],
+    "An export from the palette that fails tells of it in the editor",
+  );
+  assert.deepEqual(await vscodeMessages(browser), []);
+  await failure.getByRole("button", { name: "閉じる" }).click();
+  await untilEqual(() => failure.count(), 0, "The person closes the notice");
+
   await frame.getByRole("button", { name: "キーの一覧", exact: true }).click();
   await untilEqual(opened, 1, "The button in the footer opens the list");
   await page.keyboard.press("Escape");

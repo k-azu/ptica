@@ -1,159 +1,132 @@
 import assert from "node:assert/strict";
-import {
-  createEmptyDeck,
-  createFrame,
-  createParagraph,
-  createShape,
-  createSlide,
-  createTextBody,
-  createTextRun,
-  type Deck,
-  type Slide,
-} from "@ptica/extension-office/model";
-import { ToolError } from "@ptica/host-tools";
+import { chmod } from "node:fs/promises";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
-import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
-import { bridgeRequest } from "../src/bridge.ts";
-import { editorFrame, sleep, until } from "./wait.ts";
+import { loadDocument } from "../../../tests/fixtures/office-sdk.ts";
+import { createDocument, openDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { editorFrame, sleep, until, untilEqual, vscodeMessages } from "./wait.ts";
 
+/** A project that still has the old setting of the extension is told once what to set instead. */
+export async function checkOldAutoSave(browser: Browser): Promise<void> {
+  const workbench = browser
+    .contexts()
+    .flatMap((context) => context.pages())
+    .find((page) => page.url().includes("workbench"))!;
+  const message = workbench.locator(".notifications-toasts .notification-list-item", { hasText: "files.autoSave" });
+  await message.waitFor();
+  await message.getByRole("button", { name: "Open Setting" }).click();
+  await workbench.locator(".settings-editor").getByText("Auto Save", { exact: true }).first().waitFor();
+  await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+}
+
+/** VS Code's own setting saves slide documents, as it saves the files of other editors. */
 export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise<void> {
+  const api = await testApi();
   const settings = vscode.workspace.getConfiguration();
-  const keys = ["files.autoSave", "files.autoSaveDelay", "ptica.autoSave", "ptica.autoSaveDelay"];
+  const keys = ["files.autoSave", "files.autoSaveDelay"];
   const before = keys.map((key) => settings.inspect(key)?.workspaceValue);
-  const others: vscode.TextDocument[] = [];
-  const opened: vscode.Uri[] = [];
+  const autoSave = (mode: string) => settings.update("files.autoSave", mode, vscode.ConfigurationTarget.Workspace);
+  const uri = vscode.Uri.joinPath(root, "auto-save", "deck.ptica");
+  const other = vscode.Uri.joinPath(root, "auto-save", "other.txt");
   try {
-    await settings.update("files.autoSave", "off", vscode.ConfigurationTarget.Workspace);
-    await settings.update("ptica.autoSave", "off", vscode.ConfigurationTarget.Workspace);
-    await settings.update("ptica.autoSaveDelay", 500, vscode.ConfigurationTarget.Workspace);
-    for (const name of ["対象外.txt", "対象外.json"]) {
-      const uri = vscode.Uri.joinPath(root, name);
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(name.endsWith("json") ? "{}" : "original"));
-      const doc = await vscode.workspace.openTextDocument(uri);
-      const edit = new vscode.WorkspaceEdit();
-      edit.insert(uri, new vscode.Position(0, 0), " ");
-      assert.ok(await vscode.workspace.applyEdit(edit));
-      others.push(doc);
-    }
-    const otherBytes = await Promise.all(others.map((doc) => vscode.workspace.fs.readFile(doc.uri)));
-    for (const doc of others) {
-      const edit = new vscode.WorkspaceEdit();
-      edit.insert(doc.uri, new vscode.Position(0, 0), " ");
-      assert.ok(await vscode.workspace.applyEdit(edit));
-    }
-    const uri = vscode.Uri.joinPath(root, "slides/自動保存.ptica");
-    const deck = createEmptyDeck();
-    const shape = createShape("text", "rect", createFrame(500000, 500000, 4000000, 1000000));
-    shape.text = createTextBody([createParagraph([createTextRun("保存テスト")])]);
-    deck.slides = [createSlide("slide-1", [shape])];
-    await vscode.workspace.fs.writeFile(uri, officeSdk.saveDocument(deck, {}));
-    await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
-    opened.push(uri);
-    const call = (name: string, args: Record<string, unknown> = {}) =>
-      bridgeRequest(root.fsPath, "/call", { name, arguments: { document: uri.toString(), ...args } });
-    const read = async () => (await call("read_deck", { includeModel: true, slideId: "slide-1" })) as { version: number; slide: Slide };
-    await read();
-    const disk = async (): Promise<Deck> => {
-      const bytes = await vscode.workspace.fs.readFile(uri);
-      return loadDocument(bytes).deck;
-    };
-    const notes = async () => (await disk()).slides[0]!.notes;
-    const editNotes = async (notes: string) => {
-      await call("edit_deck", {
-        baseVersion: (await read()).version,
-        title: "自動保存の検証",
-        edits: [{ type: "setSlideProps", slideId: "slide-1", props: { notes } }],
-      });
-    };
-    const clean = () =>
-      !vscode.window.tabGroups.all
-        .flatMap((group) => group.tabs)
-        .find(
-          (tab) =>
-            (tab.input instanceof vscode.TabInputCustom || tab.input instanceof vscode.TabInputText) &&
-            tab.input.uri.toString() === uri.toString(),
-        )?.isDirty;
-    // 保存中のZIPを読まず、保存完了後の内容と未保存表示を照合する。
-    const saved = (value: string) =>
-      until(async () => clean() && (await notes()) === value, "The document saves by itself and shows as saved");
-    await editNotes("無効な間の変更");
-    // Longer than the 500 ms autosave delay, since the check is that no save happens.
-    await sleep(800);
-    assert.equal(await notes(), "", "専用設定がoffなら保存しない");
-    await settings.update("ptica.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
-    await saved("無効な間の変更");
-    await editNotes("有効な間の変更");
-    await saved("有効な間の変更");
-    await vscode.commands.executeCommand("undo");
-    await saved("無効な間の変更");
-    await vscode.commands.executeCommand("redo");
-    await saved("有効な間の変更");
-    assert.ok(
-      others.every((doc) => doc.isDirty),
-      "通常のテキストとJSONは自動保存しない",
-    );
-    for (let i = 0; i < others.length; i++) assert.deepEqual(await vscode.workspace.fs.readFile(others[i]!.uri), otherBytes[i]);
-
-    const frame = await editorFrame(browser, "自動保存");
-    await settings.update("ptica.autoSave", "off", vscode.ConfigurationTarget.Workspace);
-    await editNotes("IME確定待ち");
-    await frame.locator('.pg-canvas [data-element-id="text"]').first().dblclick();
-    const editable = frame.locator('[contenteditable="true"]');
-    await editable.focus();
-    await editable.evaluate((node) => node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })));
-    // A tool does not read the document while text is being composed, and its error says why in English with a code.
-    await assert.rejects(
-      call("read_deck"),
-      (error: unknown) =>
-        error instanceof ToolError && error.body.code === "editor-busy" && /^The user is composing text/.test(error.body.error),
-    );
-    await settings.update("ptica.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
-    // Over twice the 500 ms autosave delay, since the check is that no save happens while text is being composed.
-    await sleep(1200);
-    assert.equal(await notes(), "有効な間の変更", "IME変換中は保存を延期する");
-    await editable.evaluate((node) => node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確定" })));
-    await saved("IME確定待ち");
-    const afterIme = (await disk()).slides[0]!.elements[0]!;
-    assert.ok(
-      afterIme.type === "shape" &&
-        afterIme.text?.paragraphs.some((p) => p.inlines.some((i) => i.type === "text" && i.text.includes("確定"))),
-    );
-    await frame.page().keyboard.press("Escape");
-
-    // 標準afterDelayに任せる間は専用の準備要求を送らない。
-    const requests = await frame.evaluateHandle(() => {
-      let count = 0;
-      const listener = (event: MessageEvent) => {
-        if (event.data?.method === "auto_save_ready") count++;
-      };
-      window.addEventListener("message", listener);
-      return { count: () => count, dispose: () => window.removeEventListener("message", listener) };
-    });
+    await autoSave("off");
     await settings.update("files.autoSaveDelay", 300, vscode.ConfigurationTarget.Workspace);
-    await settings.update("files.autoSave", "afterDelay", vscode.ConfigurationTarget.Workspace);
-    await editNotes("標準自動保存");
-    await saved("標準自動保存");
-    assert.equal(
-      await requests.evaluate((watch) => {
-        watch.dispose();
-        return watch.count();
-      }),
-      0,
-    );
-    await requests.dispose();
-    await settings.update("files.autoSave", "off", vscode.ConfigurationTarget.Workspace);
-    await settings.update("ptica.autoSave", "off", vscode.ConfigurationTarget.Workspace);
-    await editNotes("停止後の変更");
-    // Longer than the 500 ms autosave delay, since the check is that no save happens.
+    await createDocument(uri);
+    await vscode.workspace.fs.writeFile(other, new Uint8Array());
+    const doc = new ScenarioDocument(api, uri);
+    const frame = await editorFrame(browser, "deck");
+    const page = frame.page();
+    const notes = frame.getByLabel("発表者ノート本文");
+    const tab = () =>
+      vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .find(({ input }) => input instanceof vscode.TabInputCustom && input.uri.toString() === uri.toString());
+    const onDisk = async () => loadDocument(await vscode.workspace.fs.readFile(uri)).deck.slides[0]!.notes;
+    const type = async (text: string) => {
+      await notes.fill(text);
+      await until(() => tab()?.isDirty, "VS Code shows the typing as unsaved");
+    };
+    const saved = (text: string, message: string) =>
+      untilEqual(async () => [tab()?.isDirty, doc.isDirty, await onDisk()], [false, false, text], message);
+    if (!(await frame.getByRole("tab", { name: "ノート", exact: true }).isVisible())) await frame.locator(".pg-panel-toggle").click();
+    await frame.getByRole("tab", { name: "ノート", exact: true }).click();
+
+    await type("off");
+    // Longer than the delay, since the check is that no save happens.
     await sleep(800);
-    assert.equal(await notes(), "標準自動保存", "設定変更で自動保存を停止できる");
-    await vscode.workspace.save(uri);
-    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
-    console.log("VSCode実機: 専用afterDelay・Undo/Redo・IME延期・対象外ファイル・標準保存への委譲・無効化が合格");
+    assert.equal(await onDisk(), "", "nothing saves while the setting is off");
+    await autoSave("afterDelay");
+    await saved("off", "turning the setting on saves the edits made before");
+    await type("after a delay");
+    await saved("after a delay", "a pause saves");
+    await vscode.commands.executeCommand("undo");
+    await saved("off", "undo is saved too");
+    await vscode.commands.executeCommand("redo");
+    await saved("after a delay", "and so is redo");
+
+    await autoSave("onFocusChange");
+    await type("on a change of the focus");
+    await sleep(800);
+    assert.equal(await onDisk(), "after a delay", "time alone saves nothing in this mode");
+    await vscode.window.showTextDocument(other);
+    await saved("on a change of the focus", "going to another editor saves");
+    await openDocument(uri);
+
+    await autoSave("onWindowChange");
+    await type("on a change of the window");
+    await vscode.window.showTextDocument(other);
+    await openDocument(uri);
+    await sleep(800);
+    assert.equal(await onDisk(), "on a change of the focus", "another editor of the same window saves nothing in this mode");
+    const windows = page.context().pages();
+    await vscode.commands.executeCommand("workbench.action.newEmptyEditorWindow");
+    await saved("on a change of the window", "going to another window saves");
+    await until(() => page.context().pages().length > windows.length, "The other window opens");
+    for (const window of page.context().pages()) if (!windows.includes(window)) await window.evaluate(() => globalThis.close());
+    await until(() => page.context().pages().length === windows.length, "The other window closes");
+
+    // A save during a composition takes what was there before it, and neither ends it nor waits for it.
+    await autoSave("afterDelay");
+    await frame.locator(".pg-canvas [data-element-id]").first().dblclick();
+    const editable = frame.locator('[contenteditable="true"]');
+    await editable.waitFor();
+    const ime = await page
+      .context()
+      .newCDPSession(frame)
+      .catch(() => page.context().newCDPSession(page));
+    const texts = async () => JSON.stringify(loadDocument(await vscode.workspace.fs.readFile(uri)).deck.slides[0]!.elements);
+    await page.keyboard.type("before ");
+    await ime.send("Input.imeSetComposition", { text: "へんかん", selectionStart: 4, selectionEnd: 4 });
+    await until(async () => (await editable.textContent())?.includes("へんかん"), "The composition shows in the text");
+    await until(async () => (await texts()).includes("before "), "the text before the composition is saved");
+    // Longer than the 5 seconds for which a write of an agent waits for a composition. No save waits for one.
+    await sleep(6000);
+    assert.ok(!(await texts()).includes("へんかん"), "what is not decided yet is not saved");
+    assert.ok((await editable.textContent())?.includes("へんかん"), "the composition goes on");
+    const messages = async () => (await vscodeMessages(browser)).filter((message) => message.includes("deck.ptica"));
+    assert.deepEqual(await messages(), []);
+    assert.equal(await frame.locator(".pg-notice-error").count(), 0);
+    await ime.send("Input.insertText", { text: "変換" });
+    await until(async () => (await texts()).includes("before 変換"), "the composed text is saved once it is finished");
+    await page.keyboard.press("Escape");
+    await until(() => tab()?.isDirty === false, "VS Code shows the document as saved");
+
+    // A save that fails is reported, and the next change saves again.
+    const failure = frame.locator(".pg-notice-error");
+    await chmod(uri.fsPath, 0o444);
+    await type("not writable");
+    await until(
+      async () => /文書を保存できませんでした。ファイルの権限/.test((await failure.textContent({ timeout: 100 }).catch(() => null)) ?? ""),
+      "a save that failed by itself is reported",
+    );
+    assert.deepEqual(await messages(), [], "VS Code tells of nothing that the editor tells of");
+    assert.deepEqual([tab()?.isDirty, doc.isDirty], [true, true], "the edits stay unsaved");
+    await chmod(uri.fsPath, 0o644);
+    await type("writable again");
+    await saved("writable again", "the next change saves again");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    console.log("VS Code: each mode of files.autoSave saves slide documents, during a composition too, and a failed save is reported");
   } finally {
-    for (const uri of opened) await vscode.workspace.save(uri);
-    for (const doc of others) await doc.save();
     for (let i = 0; i < keys.length; i++) await settings.update(keys[i]!, before[i], vscode.ConfigurationTarget.Workspace);
   }
 }

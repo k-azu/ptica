@@ -34,7 +34,7 @@ function mount(width: number, { designOnly = false } = {}) {
   root.className = "ptica-editor";
   document.body.append(root);
   const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
-  const shell = new EditorShell(root, { designOnly, choices: new ViewChoices(document, storage) });
+  const shell = new EditorShell(root, { designOnly, choices: new ViewChoices(storage) });
   shells.push(shell);
   root.append(shell.header, shell.slidePanel, shell.slideMarkers, shell.workspace, shell.inspector);
   Observer.resize(root, width);

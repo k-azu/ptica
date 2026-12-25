@@ -1,4 +1,4 @@
-import { ContextMenu, type MenuItem } from "@ptica/canvas";
+import { ContextMenu, editFailed, failureText, type MenuItem, transactionError } from "@ptica/canvas";
 import {
   addStandardMaster,
   applyMasterLayout,
@@ -20,6 +20,7 @@ import { deleteMasterLayout, deleteSlideMaster, prepareMasterStyles } from "@pti
 import type { SlideView } from "@ptica/renderer/adapter";
 import type { RenderSdk } from "@ptica/sdk/render";
 import type { DocumentData } from "./document-data.ts";
+import type { ShowFailure } from "./failure.ts";
 import { masterImportPanel } from "./master-import.ts";
 import { createSdkEditor, renderSdkSlide } from "./sdk-document.ts";
 import type { StandardEditor } from "./standard-editor.ts";
@@ -29,20 +30,15 @@ interface Options {
   sdk: RenderSdk;
   /** slideId is null when the document has no slides. */
   current(): DocumentData & { slideId: string | null; slideIds?: string[]; version: number };
+  /** Returns false when the document did not take the change, of which it told the person. As does insert. */
   apply(operations: Operation[], images?: Record<string, Uint8Array>): boolean;
   insert?(layoutId: string, index: number): boolean;
   loadDocumentSource?: (() => Promise<DocumentData | undefined>) | undefined;
   /** title names what the editor edits, in the format panel. */
   edit(root: HTMLElement, data: DocumentData, title: string): StandardEditor;
+  failed: ShowFailure;
 }
 type Source = SlideMaster | MasterLayout;
-
-/** The status text of a failure in the dialogs: the dialog's own text for a code it knows, or else the message. */
-function failureText(error: unknown): string {
-  if (error instanceof OperationError && error.code === "invalid-slide-count")
-    return "マスターとレイアウトは、スライド1枚で編集してください。";
-  return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * What a dialog made of a list of the document, on what others made of the list while it was open. Where both changed an
@@ -91,25 +87,29 @@ function sourceDeck(deck: Deck, source: Source): Deck {
   return projected;
 }
 
-function surface(root: HTMLElement, label: string, className: string, sdk: RenderSdk) {
+function surface(root: HTMLElement, label: string, className: string, { sdk, failed }: Options) {
   const doc = root.ownerDocument,
     dialog = doc.createElement("dialog");
   dialog.className = className;
   dialog.setAttribute("aria-label", label);
   const status = doc.createElement("p");
   status.setAttribute("role", "status");
-  const button = (label: string, run: () => void) => {
-    const b = doc.createElement("button");
-    b.type = "button";
-    b.textContent = label;
-    b.onclick = () => {
+  /** Runs what a button or a menu item does, and tells the person when it fails. */
+  const safe =
+    (label: string, run: () => void, what = editFailed(label)) =>
+    () => {
       try {
         status.textContent = "";
         run();
       } catch (error) {
-        status.textContent = failureText(error);
+        failed(what, error);
       }
     };
+  const button = (label: string, run: () => void, what?: string) => {
+    const b = doc.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.onclick = safe(label, run, what);
     return b;
   };
   // 管理ボタンから背面の通常スライドへショートカットを通さない。
@@ -149,7 +149,7 @@ function surface(root: HTMLElement, label: string, className: string, sdk: Rende
     dialog.remove();
   });
   root.append(dialog);
-  return { doc, dialog, status, button, preview, release };
+  return { doc, dialog, status, safe, button, preview, release };
 }
 
 /** 複数の原本を1つの作業領域で編集し、確定時だけ親文書へ反映する。 */
@@ -159,7 +159,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   draft.transact({ operations: prepareMasterStyles(draft.deck) });
   const prepared = draft.deck;
   const images = { ...initial.images };
-  const { doc, dialog, status, button, preview, release } = surface(root, "マスター編集", "pg-master-editor", options.sdk);
+  const { doc, dialog, status, safe, button, preview, release } = surface(root, "マスター編集", "pg-master-editor", options);
   const menu = new ContextMenu(dialog);
   dialog.addEventListener("close", () => menu.dispose());
   const bar = doc.createElement("header");
@@ -208,7 +208,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   const transact = (operations: Operation[]) => {
     if (!operations.length) return;
     const result = draft.transact({ operations });
-    if (!result.ok) throw new OperationError(result.errors[0]!.code, result.errors.map((e) => e.message).join(" / "));
+    if (!result.ok) throw transactionError(result.errors);
   };
   const flush = () => {
     if (!child || !baseline) return;
@@ -262,8 +262,10 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
       const group = doc.createElement("section");
       for (const source of [master, ...(draft.deck.masterLayouts ?? []).filter((l) => l.masterId === master.id)]) {
         const isLayout = "masterId" in source;
-        const item = button(source.name + (draft.deck.defaultMasterLayoutId === source.id ? "（追加時の既定）" : ""), () =>
-          select(source.id),
+        const item = button(
+          source.name + (draft.deck.defaultMasterLayoutId === source.id ? "（追加時の既定）" : ""),
+          () => select(source.id),
+          `${isLayout ? "レイアウト" : "マスター"}を切り替えられませんでした`,
         );
         item.className = `pg-master-item${isLayout ? " pg-master-layout" : ""}`;
         item.setAttribute("aria-label", `${isLayout ? "レイアウト" : "マスター"}: ${source.name}`);
@@ -333,9 +335,8 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
     baseline = child?.canvas.editor.deck;
     select(id ?? selectedId);
   };
-  const openSourceMenu = (id: string, x: number, y: number) => {
-    try {
-      status.textContent = "";
+  const openSourceMenu = (id: string, x: number, y: number) =>
+    safe("マスターの操作", () => {
       if (id !== selectedId) select(id);
       const source = selected();
       if (!source) return;
@@ -345,69 +346,47 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
       try {
         remove();
       } catch (error) {
-        reason = error instanceof Error ? error.message : String(error);
+        reason = failureText(`この${isLayout ? "レイアウト" : "マスター"}は削除できません`, error);
       }
-      const safe = (run: () => void) => () => {
-        try {
-          status.textContent = "";
-          run();
-        } catch (error) {
-          status.textContent = failureText(error);
-        }
-      };
+      const item = (label: string, run: () => void, disabled = false): MenuItem => ({ label, disabled, run: safe(label, run) });
       const items: MenuItem[] = [
-        ...(isLayout
-          ? [
-              {
-                label: "追加時の既定に設定",
-                disabled: draft.deck.defaultMasterLayoutId === id,
-                run: safe(() =>
-                  editDraft(() => {
-                    transact(setDefaultMasterLayout(draft.deck, id));
-                    return id;
-                  }),
-                ),
-              },
-            ]
-          : [
-              {
-                label: "レイアウトを追加",
-                run: safe(() =>
-                  editDraft(() => {
-                    const layoutId = `layout-${crypto.randomUUID()}`;
-                    transact(createMasterLayout(draft.deck, id, layoutId, "新しいレイアウト"));
-                    return layoutId;
-                  }),
-                ),
-              },
-            ]),
-        {
-          label: "名前を変更",
-          run: safe(() => {
-            name.value = selected().name;
-            rename.hidden = false;
-            name.focus();
-            name.select();
-          }),
-        },
-        {
-          label: isLayout ? "レイアウトを削除" : "マスターを削除（配下のレイアウトを含む）",
-          disabled: Boolean(reason),
-          run: safe(() =>
+        isLayout
+          ? item(
+              "追加時の既定に設定",
+              () =>
+                editDraft(() => {
+                  transact(setDefaultMasterLayout(draft.deck, id));
+                  return id;
+                }),
+              draft.deck.defaultMasterLayoutId === id,
+            )
+          : item("レイアウトを追加", () =>
+              editDraft(() => {
+                const layoutId = `layout-${crypto.randomUUID()}`;
+                transact(createMasterLayout(draft.deck, id, layoutId, "新しいレイアウト"));
+                return layoutId;
+              }),
+            ),
+        item("名前を変更", () => {
+          name.value = selected().name;
+          rename.hidden = false;
+          name.focus();
+          name.select();
+        }),
+        item(
+          isLayout ? "レイアウトを削除" : "マスターを削除（配下のレイアウトを含む）",
+          () =>
             editDraft(() => {
               transact(remove());
               return isLayout ? source.masterId : (draft.deck.masters?.[0]?.id ?? "");
             }),
-          ),
-        },
+          Boolean(reason),
+        ),
       ];
       const focus = [...tree.querySelectorAll<HTMLButtonElement>("[data-source-id]")].find((b) => b.dataset.sourceId === id)!;
       status.textContent = reason;
       menu.open(items, x, y, focus, isLayout ? "レイアウトの操作" : "マスターの操作");
-    } catch (error) {
-      status.textContent = failureText(error);
-    }
-  };
+    })();
   actions.append(
     button("別のファイルから取り込む", () => {
       flush();
@@ -416,6 +395,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
         load: options.loadDocumentSource,
         preview,
         release,
+        failed: options.failed,
         apply: (operations, importedImages, id) =>
           editDraft(() => {
             transact(operations);
@@ -519,7 +499,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
           },
         ],
       });
-      if (!result.ok) status.textContent = result.errors.map((e) => e.message).join(" / ");
+      if (!result.ok) throw transactionError(result.errors);
     }),
   );
   const themeButton = button("配色・フォント", () => {
@@ -585,7 +565,6 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
         options.apply(operations, Object.fromEntries(assets.filter((a) => images[a.id]).map((a) => [a.id, images[a.id]!])))
       )
         dialog.close();
-      else status.textContent = "マスターを保存できませんでした。";
     }),
     button("変更を破棄して終了", () => dialog.close()),
   );
@@ -617,24 +596,22 @@ export function openLayoutPicker(root: HTMLElement, options: Options, insertionI
   const ids = current.slideIds?.length ? current.slideIds : current.slideId === null ? [] : [current.slideId];
   const inserting = insertionIndex !== undefined;
   const label = inserting ? "レイアウトから追加" : "レイアウトを変更";
-  const { doc, dialog, status, button, preview } = surface(root, label, "pg-template-library", options.sdk);
+  const { doc, dialog, button, preview } = surface(root, label, "pg-template-library", options);
   const heading = doc.createElement("h2");
   heading.textContent = label;
   const hint = doc.createElement("p");
   hint.textContent = inserting
     ? "追加するレイアウトを選択してください。今回の選択で追加時の既定は変わりません。"
     : `選択した${ids.length}枚のレイアウトを変更します。入力済みの本文は保持します。`;
-  /** Applies or inserts the layout, or returns why it cannot. */
-  const choose = (layoutId: string): string | undefined => {
+  const choose = (layoutId: string) => {
     const { deck } = options.current();
     if (!deck.masterLayouts?.some((layout) => layout.id === layoutId) || ids.some((id) => !deck.slides.some((slide) => slide.id === id)))
-      return "文書が更新されました。レイアウトの一覧を開き直してください。";
+      throw new OperationError("not-found", "The layout or a slide to give it to was removed while the dialog was open.");
     if (inserting) {
       // After the same slide, wherever it is by now.
       const previous = current.deck.slides[insertionIndex - 1]?.id;
       const index = previous === undefined ? 0 : deck.slides.findIndex((slide) => slide.id === previous) + 1 || insertionIndex;
-      if (!options.insert?.(layoutId, index)) return "スライドを追加できませんでした";
-      dialog.close();
+      if (options.insert?.(layoutId, index)) dialog.close();
       return;
     }
     const draft = createSdkEditor(options.sdk, deck),
@@ -642,11 +619,10 @@ export function openLayoutPicker(root: HTMLElement, options: Options, insertionI
     for (const id of ids) {
       const next = applyMasterLayout(draft.deck, id, layoutId),
         result = draft.transact({ operations: next });
-      if (!result.ok) return result.errors.map((e) => e.message).join(" / ");
+      if (!result.ok) throw transactionError(result.errors);
       operations.push(...next);
     }
-    if (!options.apply(operations)) return "レイアウトを変更できませんでした";
-    dialog.close();
+    if (options.apply(operations)) dialog.close();
   };
   dialog.append(heading, hint);
   for (const master of current.deck.masters ?? []) {
@@ -656,9 +632,11 @@ export function openLayoutPicker(root: HTMLElement, options: Options, insertionI
     gallery.className = "pg-template-gallery";
     for (const layout of current.deck.masterLayouts ?? [])
       if (layout.masterId === master.id) {
-        const item = button(layout.name + (layout.id === current.deck.defaultMasterLayoutId ? "（追加時の既定）" : ""), () => {
-          status.textContent = choose(layout.id) ?? "";
-        });
+        const item = button(
+          layout.name + (layout.id === current.deck.defaultMasterLayoutId ? "（追加時の既定）" : ""),
+          () => choose(layout.id),
+          inserting ? "スライドを追加できませんでした" : "レイアウトを変更できませんでした",
+        );
         item.setAttribute("aria-label", `${inserting ? "追加" : "適用"}: ${master.name} / ${layout.name}`);
         if (!inserting)
           item.setAttribute(
@@ -675,9 +653,6 @@ export function openLayoutPicker(root: HTMLElement, options: Options, insertionI
     empty.textContent = "この文書にはレイアウトがありません。「マスター編集」で追加してください。";
     dialog.append(empty);
   }
-  dialog.append(
-    button("閉じる", () => dialog.close()),
-    status,
-  );
+  dialog.append(button("閉じる", () => dialog.close()));
   dialog.showModal();
 }

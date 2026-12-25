@@ -1,8 +1,10 @@
+import { showFieldProblem } from "./property-fields.ts";
+
 /**
- * Section boundaries are managed on the thumbnails; this dialog only takes the name. apply returns the message to show
- * when it cannot use the name, or undefined when it did.
+ * Section boundaries are managed on the thumbnails; this dialog only takes the name. apply returns false when it could
+ * not use the name, of which it told the person.
  */
-export function editSectionName(root: HTMLElement, title: string, value: string, apply: (name: string) => string | undefined): void {
+export function editSectionName(root: HTMLElement, title: string, value: string, apply: (name: string) => boolean): void {
   const doc = root.ownerDocument,
     dialog = doc.createElement("dialog");
   dialog.className = "pg-section-name";
@@ -18,8 +20,6 @@ export function editSectionName(root: HTMLElement, title: string, value: string,
   input.required = true;
   input.maxLength = 120;
   label.append(input);
-  const status = doc.createElement("p");
-  status.setAttribute("role", "status");
   const save = doc.createElement("button"),
     cancel = doc.createElement("button");
   save.type = "submit";
@@ -28,17 +28,14 @@ export function editSectionName(root: HTMLElement, title: string, value: string,
   cancel.type = "button";
   cancel.textContent = "キャンセル";
   cancel.onclick = () => dialog.close();
-  form.append(label, save, cancel, status);
+  form.append(label, save, cancel);
+  form.noValidate = true;
+  input.oninput = () => showFieldProblem(input, undefined);
   form.onsubmit = (event) => {
     event.preventDefault();
-    try {
-      const name = input.value.trim();
-      const message = name ? apply(name) : "セクション名を入力してください";
-      if (message === undefined) dialog.close();
-      else status.textContent = message;
-    } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
-    }
+    const name = input.value.trim();
+    if (!name) showFieldProblem(input, "セクション名を入力してください");
+    else if (apply(name)) dialog.close();
   };
   dialog.addEventListener("keydown", (event) => event.stopPropagation());
   dialog.addEventListener("close", () => dialog.remove());

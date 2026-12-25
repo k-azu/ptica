@@ -1,7 +1,7 @@
 // What the editor shows of the changes that agents made. The host keeps the changes and gives them as plain data, so a
 // host whose document lives in another process posts the same data to its view.
 
-import type { ChangePart, Deck } from "@ptica/core/app-api";
+import type { ChangePart, Deck, ImageAsset } from "@ptica/core/app-api";
 
 /** What an agent changed for one request, with what the document says about each part of it. */
 export interface EditorChange {
@@ -22,6 +22,31 @@ export interface EditorChange {
 export interface EditorChangeComparison extends EditorChange {
   before: Deck;
   deck: Deck;
+}
+
+/** What a comparison calls its parts, where it does not show the change of an agent. */
+export interface ComparisonWords {
+  /** The name of the comparison for a screen reader. */
+  name: string;
+  pill: string;
+  before: string;
+  now: string;
+  /** In place of a slide that the side before, or the side now, does not have. */
+  missingBefore: string;
+  missingNow: string;
+  /** In place of the cards when the versions do not differ. */
+  none: string;
+}
+
+/** Two versions of the document side by side: the change of an agent, which has an ID, or what a host compares. */
+export interface Comparison extends Pick<EditorChange, "title" | "request" | "summary" | "parts"> {
+  id?: string;
+  version?: number;
+  before: Deck;
+  deck: Deck;
+  words?: ComparisonWords;
+  /** The images of `deck`, where the document that is open does not have them. */
+  imageUrl?: (asset: ImageAsset) => string;
 }
 
 export interface EditorChangeEvent {

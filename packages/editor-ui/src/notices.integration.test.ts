@@ -22,9 +22,10 @@ function setup() {
 }
 
 const toast = () => document.querySelector<HTMLElement>(".pg-notice");
-const buttons = () => [...document.querySelectorAll<HTMLButtonElement>(".pg-notice button")].map((button) => button.textContent);
-const press = (label: string) =>
-  [...document.querySelectorAll<HTMLButtonElement>(".pg-notice button")].find((button) => button.textContent === label)!.click();
+const nameOf = (button: HTMLButtonElement) => button.getAttribute("aria-label") ?? button.textContent;
+const buttons = () => [...document.querySelectorAll<HTMLButtonElement>(".pg-notice button")].map(nameOf);
+const press = (name: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>(".pg-notice button")].find((button) => nameOf(button) === name)!.click();
 
 it("shows the notice under the editing area and takes it away after its time", () => {
   vi.useFakeTimers();
@@ -51,11 +52,11 @@ it("shows one notice at a time, the newest one", () => {
   expect(ui.notice?.text).toBe("次");
 });
 
-it("runs the action it offers and closes, and offers to close only where it stays", () => {
+it("runs the action it offers and closes, and offers to close every notice", () => {
   setup();
   const undo = vi.fn();
   ui.notify({ text: "反映しました", actions: [{ label: "元に戻す", run: undo }] });
-  expect(buttons()).toEqual(["元に戻す"]);
+  expect(buttons()).toEqual(["元に戻す", "閉じる"]);
   press("元に戻す");
   expect(undo).toHaveBeenCalledOnce();
   expect(ui.notice).toBeUndefined();
@@ -70,10 +71,33 @@ it("keeps the red notice until the person closes it and tells a screen reader at
   setup();
   ui.notify({ kind: "error", text: "反映できませんでした。" });
   expect(toast()!.closest('[role="alert"], [role="status"]')!.getAttribute("role")).toBe("alert");
+  document.querySelector<HTMLElement>(".pg-notice-close")!.focus();
   vi.advanceTimersByTime(60_000);
   expect(toast()).not.toBeNull();
   press("閉じる");
   expect(toast()).toBeNull();
+  expect(document.activeElement).toBe(document.querySelector(".pg-canvas"));
+});
+
+it("keeps a failure over what comes after it, whose time runs once it is on screen", () => {
+  vi.useFakeTimers();
+  setup();
+  ui.notify({ kind: "change", text: "「A」を反映しました", actions: [{ label: "確認する", run: () => {} }] });
+  vi.advanceTimersByTime(5000);
+  ui.notify({ kind: "error", text: "保存できませんでした。" });
+  ui.canvas.undo();
+  ui.notify({ text: "ファイルの変更を読み込みました" });
+  vi.advanceTimersByTime(60_000);
+  expect(ui.notice).toEqual({ kind: "error", text: "保存できませんでした。" });
+  press("閉じる");
+  expect(ui.notice?.text).toBe("ファイルの変更を読み込みました");
+  vi.advanceTimersByTime(8000);
+  expect([ui.notice?.text, buttons()]).toEqual(["「A」を反映しました", ["確認する", "閉じる"]]);
+  // What was left of the eight seconds, and no more.
+  vi.advanceTimersByTime(2999);
+  expect(ui.notice).toBeDefined();
+  vi.advanceTimersByTime(2);
+  expect(ui.notice).toBeUndefined();
 });
 
 it("stops the clock while the pointer is over the notice and while the focus is inside it", () => {
@@ -125,5 +149,19 @@ it("auto-dismisses the next notice after a hovered notice is cleared by clicking
   expect(toast()).toBeNull();
   ui.notify({ text: "「B」を反映しました。" });
   vi.advanceTimersByTime(8001);
+  expect(toast()).toBeNull();
+});
+
+it("tells once of what finishes several times, until some time after the last", () => {
+  vi.useFakeTimers();
+  setup();
+  ui.notify({ text: "ファイルの変更を読み込みました" });
+  const shown = toast();
+  vi.advanceTimersByTime(5000);
+  ui.notify({ text: "ファイルの変更を読み込みました" });
+  expect(toast()).toBe(shown);
+  vi.advanceTimersByTime(5000);
+  expect(toast()).toBe(shown);
+  vi.advanceTimersByTime(3001);
   expect(toast()).toBeNull();
 });

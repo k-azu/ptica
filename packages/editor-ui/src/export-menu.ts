@@ -6,11 +6,13 @@ import type { DocumentFile, FileTransfers } from "./document-file.ts";
 import type { EditorSdk } from "./editor-sdk.ts";
 import type { EditorShell } from "./editor-shell.ts";
 import { type ExportedFile, type ExportLoss, ExportReport, exportLosses, type PptxExport } from "./export-report.ts";
+import type { ShowFailure } from "./failure.ts";
 import { nameIcon } from "./icon-controls.ts";
 import type { EditorNotice } from "./notices.ts";
 
 const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const LABEL = "書き出す";
+const OTHER = "ほかの形式";
 
 interface ExportMenuOptions {
   shell: EditorShell;
@@ -20,6 +22,7 @@ interface ExportMenuOptions {
   transfers: FileTransfers | undefined;
   fonts(): FontCheckOptions | undefined;
   notify(notice: EditorNotice): void;
+  failed: ShowFailure;
   /** Shows the document again, in place of a comparison that lies over it. */
   showDocument(): void;
 }
@@ -55,7 +58,7 @@ export class ExportMenu {
     const separator = this.#doc.createElement("div");
     separator.setAttribute("role", "separator");
     this.#panel.append(separator);
-    this.#item("ほかの形式…", () => this.#run("ほかの形式", () => transfers.exportOther!()));
+    this.#item("ほかの形式…", () => this.#run(OTHER, () => transfers.exportOther!()));
   }
 
   pptx(): Promise<void> {
@@ -98,10 +101,8 @@ export class ExportMenu {
       if (!this.#disposed && made) this.show(made === true ? { format: name } : made);
     } catch (error) {
       if (this.#disposed) return;
-      this.#options.notify({
-        kind: "error",
-        text: `${name} を書き出せませんでした: ${error instanceof Error ? error.message : String(error)}`,
-      });
+      const again = { label: "もう一度", run: () => void this.#run(name, make) };
+      this.#options.failed(`${name === OTHER ? "ファイル" : `${name} `}を書き出せませんでした`, error, { actions: [again] });
     } finally {
       this.#running = false;
       this.#show(LABEL);

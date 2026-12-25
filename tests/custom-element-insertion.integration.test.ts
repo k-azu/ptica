@@ -99,7 +99,7 @@ it("shows invalid input and an unknown extension on the status line and inserts 
   canvas.insertCustomElement("test:label", { text: "" });
   expect(canvas.view.layout.status.hasAttribute("data-error")).toBe(true);
   canvas.insertCustomElement("test:missing", {});
-  expect(canvas.view.layout.status.textContent).toContain("No creatable custom element: test:missing");
+  expect(canvas.view.layout.status.textContent).toContain("この文書を作ったアプリで編集してください");
   expect(editor.deck.slides.flatMap((slide) => slide.elements)).toEqual([]);
   expect(editor.canUndo).toBe(false);
 });

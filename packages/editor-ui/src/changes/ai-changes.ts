@@ -1,6 +1,8 @@
 // The changes of agents in the editor. It follows the host's changes and shows them in every place that tells of them: the
 // list in the AI tab, the dots of the slides, the notice of a change that just arrived, and the comparison.
 
+import { OperationError } from "@ptica/core/app-api";
+import type { ShowFailure } from "../failure.ts";
 import type { EditorNotice, Notices } from "../notices.ts";
 import { ChangeList } from "./change-list.ts";
 import type { EditorChange, EditorChangeEvent, EditorChangeSource } from "./change-source.ts";
@@ -9,6 +11,8 @@ import type { CompareView } from "./compare-view.ts";
 interface AiChangesOptions {
   source: EditorChangeSource;
   notices: Notices;
+  failed: ShowFailure;
+  log: (what: string, error: unknown) => void;
   compare: CompareView;
   /** The slides of the document. */
   slides: () => readonly { id: string }[];
@@ -17,11 +21,7 @@ interface AiChangesOptions {
   /** The dots changed, which the slide list shows. */
   marked: () => void;
   undoTitle: (title: string | undefined) => void;
-  /** Undo ran from a notice, and the focus went with the notice. */
-  leave: () => void;
 }
-
-const COMPARE_FAILED = "変更を表示できませんでした。もう一度お試しください。";
 
 export class AiChanges {
   readonly #options: AiChangesOptions;
@@ -35,7 +35,6 @@ export class AiChanges {
   readonly #unseen = new Map<string, Set<string>>();
   /** The notice of the change that arrived last, while it can be on screen. */
   #notice: { id: string; notice: EditorNotice } | undefined;
-  #failure: EditorNotice | undefined;
   #compareSeq = 0;
   #eventSeq = 0;
 
@@ -78,7 +77,6 @@ export class AiChanges {
     this.#options.undoTitle(undefined);
     // Its buttons speak of the changes of this source.
     if (this.#notice) this.#options.notices.dismiss(this.#notice.notice);
-    if (this.#failure) this.#options.notices.dismiss(this.#failure);
   }
 
   /** Shows the changes as the host has them now. The events that come during a read share the one after it. */
@@ -110,7 +108,7 @@ export class AiChanges {
       } catch (error) {
         // The next event asks again, and then the arrivals of this read are told too.
         this.#arrived.unshift(...arrived);
-        console.error("The changes of the AI could not be read:", error);
+        this.#options.log("AI の変更の一覧を読めませんでした", error);
       }
     }
     // In the same step as the last look at #again, so that a call which comes now starts a read of its own.
@@ -133,8 +131,8 @@ export class AiChanges {
   }
 
   /**
-   * Tells the person of a change that arrived, unless they are looking at it or an error waits for them to close it. A
-   * further write of the same change keeps its notice and gives it its whole time again.
+   * Tells the person of a change that arrived, unless they are looking at it. A further write of the same change keeps
+   * its notice and gives it its whole time again.
    */
   #tell(changes: readonly EditorChange[], arrived: readonly { id: string }[]): void {
     const { notices, compare } = this.#options;
@@ -146,7 +144,7 @@ export class AiChanges {
       this.#notice = undefined;
     }
     const kept = told && notices.update(this.#notice!.notice, this.#noticeOf(told), change === told);
-    if (!change || change.id === compare.id || (kept && change === told) || notices.shown?.kind === "error") return;
+    if (!change || change.id === compare.id || (kept && change === told)) return;
     const notice = this.#noticeOf(change);
     this.#notice = { id: change.id, notice };
     notices.show(notice);
@@ -155,23 +153,18 @@ export class AiChanges {
   #noticeOf({ id, title, version, latest }: EditorChange): EditorNotice {
     const actions = [{ label: "確認する", run: () => void this.compare(id) }];
     if (latest && this.#options.source.undoLatest) actions.push({ label: "元に戻す", run: () => void this.#undo(version) });
-    return { text: `「${title}」を反映しました`, actions };
+    return { kind: "change", text: `「${title}」を反映しました`, actions };
   }
 
   async #undo(version: number): Promise<void> {
     if (this.#disposed) return;
     try {
-      if (!(await this.#options.source.undoLatest?.(version))) {
-        this.#fail("文書が更新されたため、元に戻せませんでした。");
-      }
+      if (!(await this.#options.source.undoLatest?.(version)))
+        throw new OperationError("change-not-latest", "The document has changed since the change to undo.");
     } catch (error) {
-      console.error("Undo failed:", error);
-      this.#fail("元に戻せませんでした。");
+      if (!this.#disposed) this.#options.failed("AI の変更を元に戻せませんでした", error);
     }
-    if (!this.#disposed) {
-      if (this.#notice) this.#options.notices.dismiss(this.#notice.notice);
-      this.#options.leave();
-    }
+    if (!this.#disposed && this.#notice) this.#options.notices.dismiss(this.#notice.notice);
   }
 
   async compare(id: string): Promise<void> {
@@ -183,25 +176,13 @@ export class AiChanges {
       if (!comparison) return this.refresh();
       if (this.#notice?.id === id) this.#options.notices.dismiss(this.#notice.notice);
       this.#options.compare.open(comparison);
-      this.#succeeded();
       // If the document changed while compare was in flight, refresh so the opened comparison catches up.
       if (this.#eventSeq !== eventSeq) void this.refresh();
     } catch (error) {
       if (this.#disposed || seq !== this.#compareSeq) return;
-      console.error("The change of the AI could not be compared:", error);
-      this.#fail(COMPARE_FAILED);
+      this.#options.failed("AI の変更を表示できませんでした", error, {
+        actions: [{ label: "もう一度", run: () => void this.compare(id) }],
+      });
     }
-  }
-
-  #succeeded(): void {
-    if (this.#failure) this.#options.notices.dismiss(this.#failure);
-    this.#failure = undefined;
-  }
-
-  /** What went wrong is written for developers, so the person reads what failed and the console keeps the reason. */
-  #fail(text: string): void {
-    if (this.#disposed) return;
-    this.#failure = { kind: "error", text };
-    this.#options.notices.show(this.#failure);
   }
 }

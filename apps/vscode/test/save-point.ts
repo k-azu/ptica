@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
-import { createDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
-import { sleep, until, untilEqual } from "./wait.ts";
+import { createDocument, openDocument, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { editorFrame, sleep, until, untilEqual, vscodeMessages } from "./wait.ts";
 
 /**
  * VS Code decides from its own undo stack whether a document has unsaved edits. It keeps the position of its save point
@@ -55,12 +55,21 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
 
   // A file that cannot be read makes the revert fail, and the edits stay unsaved.
   const saved = await vscode.workspace.fs.readFile(uri);
-  const errors = api.errors().length;
+  const errors = api.failures().length;
   await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode("{"));
   await vscode.commands.executeCommand("workbench.action.files.revert");
-  await until(() => /Cannot revert deck\.ptica/.test(api.errors().slice(errors).join("\n")), "The revert of the file fails");
+  await until(() => /Cannot revert deck\.ptica/.test(api.failures().slice(errors).join("\n")), "The revert of the file fails");
   assert.equal(notes(), "D");
   await until(() => tab()?.isDirty === true, "VS Code keeps a document unsaved when its revert fails");
+  const failure = (await editorFrame(browser, "deck")).locator(".pg-notice-error .pg-notice-text");
+  assert.deepEqual(await failure.allTextContents(), [
+    "保存した内容に戻せませんでした。ファイルが途中で切れているか、壊れています。保存し直したものか、Git の前の版を使ってください。",
+  ]);
+  assert.deepEqual(
+    (await vscodeMessages(browser)).filter((text) => /revert/i.test(text)),
+    [],
+    "VS Code does not tell of it a second time",
+  );
   await vscode.workspace.fs.writeFile(uri, saved);
   await vscode.commands.executeCommand("workbench.action.files.revert");
   // VS Code shows the document as saved before the extension has read the file.
@@ -109,7 +118,7 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
   // extension once took the state of that tab for the state of the slides, which then stayed unsaved after an undo.
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   await vscode.commands.executeCommand("vscode.openWith", uri, "vscode.markdown.preview.editor", vscode.ViewColumn.One);
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive", vscode.ViewColumn.Two);
+  await openDocument(uri, vscode.ViewColumn.Two);
   await until(() => api.document(uri), "The extension opens the document again");
   const preview = () =>
     vscode.window.tabGroups.all
@@ -126,22 +135,22 @@ export async function checkSavePoint(root: vscode.Uri, browser: Browser): Promis
   );
   assert.ok(await vscode.window.tabGroups.close(preview()!));
   await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
+  await openDocument(uri);
 
   // Closing a document without saving reverts it, and VS Code closes its editor without waiting. A file that is gone
   // then shows no error for the closed document.
   edit("H");
   await until(() => tab()?.isDirty === true, "VS Code shows the edit as unsaved before the file is deleted");
   await vscode.workspace.fs.delete(uri);
-  await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive");
-  const shown = api.errors().length;
+  await openDocument(uri);
+  const shown = api.failures().length;
   await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
   // The check is that no error appears, which a wait on a state cannot show.
   await settle(1000);
   assert.equal(tab(), undefined);
   assert.deepEqual(
     api
-      .errors()
+      .failures()
       .slice(shown)
       .filter((message) => message.startsWith("Cannot revert")),
     [],

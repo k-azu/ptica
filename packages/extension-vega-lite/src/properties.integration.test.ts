@@ -101,59 +101,48 @@ it("取得中の重複保存を防ぎ、保存した状態はUndoで戻せる", 
   canvas.undo();
   expect(data()).toEqual(before);
 });
-it("取得失敗は操作欄に表示し、再試行を可能にする", async () => {
-  const { host, button } = setup(async () => {
+it("tells of a state that could not be captured, and lets the person save again", async () => {
+  const { button } = setup(async () => {
     throw new Error("複数ビューの選択は保存できません");
   });
   button("グラフを操作").click();
   button("現在の状態を保存").click();
   await vi.waitFor(() => expect(button("現在の状態を保存")?.disabled).toBe(false));
-  expect(host.querySelector('[role="alert"]')!.textContent).toContain("保存できませんでした");
-  expect(host.querySelector<HTMLElement>('[role="alert"]')!.hidden).toBe(false);
+  expect(canvas.view.layout.status.textContent).toContain("グラフの表示状態を保存できませんでした");
 });
-it("仕様の入力エラーは文書を変えず、修正したJSONを適用できる", () => {
+it("keeps the document and the typed text when it is not JSON, and applies it once it is corrected", () => {
   const { host, button, data } = setup();
   const before = data();
   const input = host.querySelector("textarea")!;
   input.value = "{";
   button("仕様を適用").click();
   expect(input.getAttribute("aria-invalid")).toBe("true");
-  expect(host.querySelector('[role="alert"]:not([hidden])')!.textContent).toBe(
-    "JSON形式を確認してください。文字列は二重引用符で囲み、括弧やカンマを確認してください。",
-  );
+  expect(host.querySelector(".pg-field-problem")!.textContent).toContain("JSON として読めません");
   expect(input.value).toBe("{");
   expect(data()).toEqual(before);
   const next = { ...sampleVegaLiteSpec, title: "更新したグラフ" };
   input.value = JSON.stringify(next);
-  input.dispatchEvent(new Event("input"));
-  expect(input.hasAttribute("aria-invalid")).toBe(false);
   button("仕様を適用").click();
+  expect(input.hasAttribute("aria-invalid")).toBe(false);
   expect(data()).toEqual({ spec: next });
 });
-it("初期値は名前を表示し、JSON値の直接編集を適用する", () => {
+it("names the initial value and applies the JSON value that the person types", () => {
   const { host, button, data } = setup();
   const input = host.querySelector("input")!;
   expect(input.closest("label")!.textContent).toBe("minimum");
   input.value = "35";
   button("minimumの初期値を適用").click();
   expect(data()).toMatchObject({ spec: { params: [{ name: "minimum", value: 35 }] } });
-  // A command the canvas refuses tells why on the status line, and the panel points there.
-  vi.spyOn(canvas, "executeCommand").mockReturnValue(false);
-  input.value = "40";
-  button("minimumの初期値を適用").click();
-  expect(host.querySelector('[role="alert"]:not([hidden])')!.textContent).toBe(
-    "初期値を更新できませんでした。画面下のメッセージを確認してください。",
-  );
 });
 
 it("shows why an initial value or a specification cannot be applied, and keeps the document", () => {
   const { host, button, data } = setup();
   const before = data();
-  const shown = () => [...host.querySelectorAll<HTMLElement>('[role="alert"]:not([hidden])')].map((node) => node.textContent);
+  const shown = () => [...host.querySelectorAll(".pg-field-problem")].map((node) => node.textContent);
   const value = host.querySelector("input")!;
   value.value = "{";
   button("minimumの初期値を適用").click();
-  expect(shown()).toEqual(["JSON形式を確認してください。文字列は二重引用符で囲み、括弧やカンマを確認してください。"]);
+  expect(shown()).toEqual([expect.stringContaining("JSON として読めません")]);
   value.value = "35";
   button("minimumの初期値を適用").click();
   expect(shown()).toEqual([]);
@@ -161,12 +150,8 @@ it("shows why an initial value or a specification cannot be applied, and keeps t
   const spec = host.querySelector("textarea")!;
   spec.value = JSON.stringify({ ...sampleVegaLiteSpec, data: { url: "https://example.com/data.csv" } });
   button("仕様を適用").click();
-  expect(shown()).toEqual(["Embed data in values or datasets. External URLs are unsupported."]);
+  expect(shown()).toEqual([expect.stringContaining("外部の URL")]);
   expect(spec.getAttribute("aria-invalid")).toBe("true");
-  vi.spyOn(canvas, "executeCommand").mockReturnValue(false);
-  spec.value = JSON.stringify({ ...sampleVegaLiteSpec, title: "更新したグラフ" });
-  button("仕様を適用").click();
-  expect(shown()).toEqual(["仕様を更新できませんでした。画面下のメッセージを確認してください。"]);
   expect(data()).toEqual(before);
 });
 

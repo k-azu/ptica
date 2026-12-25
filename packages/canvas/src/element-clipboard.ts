@@ -1,7 +1,7 @@
 import { OperationError } from "@ptica/core/app-api";
 import { applyOperation, createEmptyDeck, createSlide, type Deck, pasteElements, slideTheme } from "@ptica/core/engine";
 import { basicDocumentCodec } from "./document-codec.ts";
-import { Refusal } from "./refusal.ts";
+import { Refusal } from "./failure.ts";
 
 export const ELEMENT_CLIPBOARD = "application/x-ptica-elements";
 const PREFIX = "ptica-elements:";

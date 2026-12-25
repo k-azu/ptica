@@ -25,6 +25,21 @@ export function issueOptions(canvas: SlideCanvas): SlideIssueOptions {
   };
 }
 
+/** What the person reads of an issue, and the name of the edit that corrects it. */
+export function issueWords({ issue }: DescribedIssue): { text: string; fix: string } {
+  switch (issue.code) {
+    case "outside-slide":
+      return { text: "スライドの外にはみ出しています", fix: "スライドの中へ移動" };
+    case "image-distorted":
+      return { text: "画像の縦横比が変わっています", fix: "縦横比を戻す" };
+    case "text-line-overlap":
+      return { text: "文字の行が重なっています", fix: "行間を標準に戻す" };
+    case "text-overflow":
+      if (issue.cellId) return { text: "セルの文字が入りきりません", fix: "行の高さを合わせる" };
+      return { text: issue.withinInsets ? "文字が内側の余白にかかっています" : "文字が枠からはみ出しています", fix: "枠を広げる" };
+  }
+}
+
 /** The element on the shown slide that can be selected and that is or holds the element, such as its group. */
 export function selectableId(canvas: SlideCanvas, id: string): string | undefined {
   const deck = canvas.shownDeck();

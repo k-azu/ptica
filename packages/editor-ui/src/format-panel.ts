@@ -1,4 +1,4 @@
-import { type CanvasMode, readImageFile, type SlideCanvas } from "@ptica/canvas";
+import { type CanvasMode, editFailed, readImageFile, type SlideCanvas } from "@ptica/canvas";
 import { type DescribedIssue, describeSlideIssues } from "@ptica/core";
 import {
   addConnector,
@@ -11,6 +11,7 @@ import {
   groupElements,
   locateElement,
   type Operation,
+  OperationError,
   type PresetGeometry,
   points,
   reorderElements,
@@ -41,6 +42,7 @@ import { type ColorPicker, markColorMixed } from "./color-picker.ts";
 import type { EditorShell } from "./editor-shell.ts";
 import { elementInfoFields } from "./element-info.ts";
 import type { EditorUiContext, EditorUiExtension } from "./extensions.ts";
+import type { ShowFailure } from "./failure.ts";
 import { fillKindChoice } from "./fill-kinds.ts";
 import type { GradientStopState } from "./gradient-fields.ts";
 import { documentHeaderFooterFields, slideHeaderFooterFields } from "./header-footer.ts";
@@ -57,7 +59,7 @@ import {
 import { documentPageNumberingFields, slidePageNumberFields } from "./page-numbering.ts";
 import { decoratePropertyControls, propertyNumber } from "./property-controls.ts";
 import type { ApplyEdit } from "./property-edit.ts";
-import { fieldProblem, keepsPanel, PropertyFields } from "./property-fields.ts";
+import { fieldProblem, keepsPanel, PropertyFields, showFieldProblem } from "./property-fields.ts";
 import type { BubbleAction, TableCellControls } from "./selection-bubble.ts";
 import {
   DEFAULT_BACKGROUND,
@@ -70,7 +72,7 @@ import {
   lineFields,
   styleProperties,
 } from "./shape-properties.ts";
-import { issueOptions, type SlideCheck, selectableId } from "./slide-check.ts";
+import { issueOptions, issueWords, type SlideCheck, selectableId } from "./slide-check.ts";
 import type { StandardEditorOptions } from "./standard-editor.ts";
 import { TableBorderPen, tableActions, tableCellControls, tablePropertyFields, tableStyleFields } from "./table-properties.ts";
 import { textProperties } from "./text-properties.ts";
@@ -112,6 +114,7 @@ interface FormatPanelHost {
   openLayoutChange(): void;
   /** Edits the masters and layouts of the document. */
   openMasters(): void;
+  readonly failed: ShowFailure;
   readonly ui: EditorUiContext;
   /** The parts of the standard UI that the SDK registers. */
   readonly uiExtensions: readonly EditorUiExtension[];
@@ -173,6 +176,14 @@ function controlPlaces(root: HTMLElement): Map<string, HTMLElement> {
     places.set(`${field}\t${count}`, control);
   }
   return places;
+}
+
+/** The fields that say why their value cannot be taken, by their places, with what the person typed. */
+function wrongFields(root: HTMLElement): [string, string][] {
+  if (!root.querySelector("input[aria-invalid]")) return [];
+  return [...controlPlaces(root)].flatMap(([place, field]) =>
+    field.matches("input[aria-invalid]") ? [[place, (field as HTMLInputElement).value]] : [],
+  );
 }
 
 /** The key that remembers whether the user left each details open: the key of its summary, which detailsBlock gives. */
@@ -299,6 +310,8 @@ export class FormatPanel {
   /** 入力欄の変更で書式欄を作り直し、操作していた欄へフォーカスと入力中の値を戻す。 */
   watchChanges(container: HTMLElement): void {
     container.addEventListener("input", (event) => {
+      const field = event.target as HTMLInputElement;
+      if (field.hasAttribute("aria-invalid") && !fieldProblem(field)) showFieldProblem(field, undefined);
       if (event.target !== this.#typing?.field) this.#typing = { field: event.target as HTMLElement, redraw: false };
     });
     container.addEventListener("focusout", (event) => {
@@ -344,13 +357,15 @@ export class FormatPanel {
     container.addEventListener(
       "change",
       (event) => {
+        const owed = this.#typing?.redraw === true;
         this.#typing = undefined;
-        // A field that holds no value to apply changes nothing, and the rebuild shows the value again. Say why.
+        // A field that holds no value to apply changes nothing. It keeps what the person typed, and says why below it.
         const field = (event.target as Element).closest?.<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
           "input, select, textarea",
         );
-        const problem = field && fieldProblem(field);
-        if (problem) this.canvas.showMessage(problem, "error");
+        const problem = field ? fieldProblem(field) : undefined;
+        if (field) showFieldProblem(field, problem);
+        if (problem && !owed) return;
         // A field made with rebuildOnChange: false keeps the panel: a button applies its value, or its change handler
         // rebuilds the panel itself, so a rebuild here would lose the typed value or repeat that rebuild.
         if (keepsPanel(event.target)) return;
@@ -608,6 +623,7 @@ export class FormatPanel {
       return;
     }
     const scroll = sameContext ? this._shell.design.scrollTop : 0;
+    const wrong = sameContext ? wrongFields(this.element) : [];
     this._propertyContext = context;
     if (!sameContext) this._gradientStop.index = 0;
     try {
@@ -652,6 +668,13 @@ export class FormatPanel {
       const arrange = this.element.querySelector<HTMLElement>('[data-inspector-tab="arrange"]');
       if (info && arrange) elementInfoFields(arrange, info.element, this._edit);
       decoratePropertyControls(this.element);
+      const places = wrong.length ? controlPlaces(this.element) : undefined;
+      for (const [place, value] of wrong) {
+        const field = places!.get(place);
+        if (!(field instanceof this._doc.defaultView!.HTMLInputElement)) continue;
+        field.value = value;
+        showFieldProblem(field, fieldProblem(field));
+      }
       this._host.renderBubble();
       // The details start closed, and only the user opens or closes them, so the panel opens those the user left open.
       for (const [details, key] of detailsKeys(this.element)) if (this._openDetails.has(key)) details.open = true;
@@ -714,29 +737,32 @@ export class FormatPanel {
     const editing = this._textMode();
     return found
       .filter((issue) => !(editing && issue.issue.code === "text-overflow" && issue.elementId === editing.elementId))
-      .map((issue) => ({
-        key: issue.key,
-        severity: issue.severity,
-        message: issue.message,
-        elementId: issue.elementId,
-        actions: [
-          ...(issue.fix
-            ? [
-                {
-                  label: issue.fix.label,
-                  run: () => {
-                    if (this.canvas.state.busy) return;
-                    this.canvas.exitMode("text");
-                    this._edit((deck) => issue.fix!.operations(deck), issue.fix!.label);
+      .map((issue) => {
+        const { fix, elementId } = issue;
+        const words = issueWords(issue);
+        const name = elementIds?.length === 1 ? undefined : locateElement(this.canvas.editor.deck, elementId)?.element.name;
+        return {
+          key: issue.key,
+          severity: issue.severity,
+          message: name ? `${name}：${words.text}` : words.text,
+          elementId,
+          actions: [
+            ...(fix
+              ? [
+                  {
+                    label: words.fix,
+                    run: () => {
+                      if (this.canvas.state.busy) return;
+                      this.canvas.exitMode("text");
+                      this._edit((deck) => fix.operations(deck), words.fix);
+                    },
                   },
-                },
-              ]
-            : []),
-          ...(elementIds
-            ? []
-            : [{ label: "選択", run: () => this.canvas.select([selectableId(this.canvas, issue.elementId) ?? issue.elementId]) }]),
-        ],
-      }));
+                ]
+              : []),
+            ...(elementIds ? [] : [{ label: "選択", run: () => this.canvas.select([selectableId(this.canvas, elementId) ?? elementId]) }]),
+          ],
+        };
+      });
   }
 
   /** 文書の範囲: 配色・フォントとページ番号。原本編集ではマスターのテーマ。 */
@@ -1026,7 +1052,7 @@ export class FormatPanel {
           if (fields.dirty.has(side)) crop[side] = Math.round(value(side) * 1000);
         this.canvas.images.setLayout(el.id, fields.dirty.has("width") ? Math.round(value("width") * EMU_PER_CM) : image.frame.cx, crop);
       } catch (error) {
-        this.canvas.showMessage((error as Error).message, "error");
+        this.canvas.showFailure(editFailed("画像の大きさと切り抜き"), error);
       }
     });
   }
@@ -1233,7 +1259,7 @@ export class FormatPanel {
       try {
         this.canvas.text.format(style, paragraph, anchor);
       } catch (error) {
-        this.canvas.showMessage((error as Error).message, "error");
+        this.canvas.showFailure(editFailed("文字の書式"), error);
       }
     };
     const fonts = this._host.fonts();
@@ -1300,15 +1326,11 @@ export class FormatPanel {
           if (!file) return;
           void (async () => {
             const image = await readImageFile(file, this._doc);
-            if (!sameJson(chosen, texts())) {
-              this.canvas.showMessage("文書が変更されました。画像を選び直してください", "error");
-              return;
-            }
+            if (!sameJson(chosen, texts()))
+              throw new OperationError("document-changed", "The text of the bullets changed while the image was read.");
             // The person may have started composing text or comparing a change while they chose the file.
-            if (!this.canvas.canExecute("edit")) {
-              this.canvas.showMessage("編集中の変換や AI の変更の確認を終えてください", "error");
-              return;
-            }
+            if (!this.canvas.canExecute("edit"))
+              throw new OperationError("not-editable", "The canvas cannot edit now: the host locked it or text is being composed.");
             const { editor } = this.canvas;
             const id = `image-${crypto.randomUUID()}`;
             const operations: Operation[] = [
@@ -1330,7 +1352,12 @@ export class FormatPanel {
             ];
             this.canvas.images.store[id] = image.bytes;
             if (!this.canvas.execute(operations, "画像の箇条書き")) delete this.canvas.images.store[id];
-          })().catch((error) => this.canvas.showMessage(error.message, "error"));
+          })().catch((error) =>
+            this._host.failed("箇条書きの画像を読み込めませんでした", error, {
+              advice: { "unsupported-media": "PNG、JPEG、GIF のどれかを選んでください。" },
+              actions: [{ label: "選び直す", run: () => input.click() }],
+            }),
+          );
         };
         input.click();
       },

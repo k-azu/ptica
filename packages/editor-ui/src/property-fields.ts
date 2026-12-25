@@ -35,15 +35,20 @@ export interface FieldOptions {
   rebuildOnChange?: boolean;
   /** The visible text, when it is shorter than the label. The label stays the accessible name and the tooltip. */
   caption?: string;
+  /** An empty number field has a meaning, such as a limit that is chosen automatically. Read it with value(). */
+  mayBeEmpty?: boolean;
 }
+type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
 /**
  * Why a field holds no value to apply, in the words of the editor UI, or undefined when it holds one: a number field
  * that is empty or not a number, or a field that fails its HTML validation.
  */
-export function fieldProblem(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): string | undefined {
+export function fieldProblem(field: Field): string | undefined {
   const { validity } = field;
   const input = field instanceof field.ownerDocument.defaultView!.HTMLInputElement ? field : undefined;
-  if (validity.badInput || (input?.type === "number" && !isNumber(input.value))) return "数値を入力してください";
+  if (validity.badInput || (input?.type === "number" && !isNumber(input.value) && !(input.value === "" && mayBeEmpty.has(input))))
+    return "数値を入力してください";
   if (validity.valueMissing) return "値を入力してください";
   if (input && (validity.rangeUnderflow || validity.rangeOverflow)) {
     const { min, max } = input;
@@ -56,6 +61,35 @@ export function fieldProblem(field: HTMLInputElement | HTMLSelectElement | HTMLT
   if (input && validity.stepMismatch) return `${input.step} 単位で入力してください`;
   return validity.valid ? undefined : field.validationMessage;
 }
+/** The number fields for which an empty value is a value of its own. */
+const mayBeEmpty = new WeakSet<HTMLInputElement>();
+
+/** Says below a field why its value cannot be taken, or takes that away when problem is undefined. */
+export function showFieldProblem(field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, problem: string | undefined): void {
+  const shown = problems.get(field);
+  if (problem === undefined) {
+    shown?.remove();
+    problems.delete(field);
+    field.removeAttribute("aria-invalid");
+    field.removeAttribute("aria-describedby");
+    return;
+  }
+  const node = shown ?? field.ownerDocument.createElement("span");
+  if (node.textContent !== problem) node.textContent = problem;
+  if (shown) return;
+  node.id = `pg-field-problem-${++nextProblem}`;
+  node.className = "pg-field-problem";
+  node.setAttribute("role", "alert");
+  problems.set(field, node);
+  const label = field.closest("label");
+  if (label) label.append(node);
+  else (field.closest(".pg-number-control") ?? field).after(node);
+  field.setAttribute("aria-invalid", "true");
+  field.setAttribute("aria-describedby", node.id);
+}
+const problems = new WeakMap<Field, HTMLElement>();
+let nextProblem = 0;
+
 const isNumber = (value: string) => value.trim() !== "" && Number.isFinite(Number(value));
 
 const keepPanel = new WeakSet<EventTarget>();
@@ -72,6 +106,8 @@ export function keepsPanel(target: EventTarget | null): boolean {
 export class PropertyFields {
   readonly dirty = new Set<string>();
   readonly fields = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
+  /** The values that the document had when the fields were drawn. */
+  readonly #drawn = new Map<string, string>();
   readonly parent: HTMLElement;
   /** 欄を追加する先。details() の後はその中に追加する。 */
   #target: HTMLElement;
@@ -165,12 +201,7 @@ export class PropertyFields {
     this.add(key, label, node);
     return node;
   }
-  private add(
-    key: string,
-    label: string,
-    node: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
-    options: FieldOptions = {},
-  ): void {
+  private add(key: string, label: string, node: Field, options: FieldOptions = {}): void {
     const wrap = node.ownerDocument.createElement("label");
     wrap.textContent = options.caption ?? label;
     if (options.caption) wrap.title = label;
@@ -178,6 +209,7 @@ export class PropertyFields {
       node instanceof node.ownerDocument.defaultView!.HTMLInputElement && node.type === "checkbox" ? "pg-field pg-check" : "pg-field";
     if (options.wide) wrap.classList.add("pg-field-wide");
     if (options.rebuildOnChange === false) keepPanel.add(node);
+    if (options.mayBeEmpty) mayBeEmpty.add(node as HTMLInputElement);
     node.setAttribute("aria-label", label);
     node.dataset.fieldKey = key;
     node.addEventListener("input", () => this.dirty.add(key));
@@ -186,6 +218,7 @@ export class PropertyFields {
     this.#target.append(wrap);
     this.fields.set(key, node);
     if (node instanceof node.ownerDocument.defaultView!.HTMLInputElement) decoratePropertyInput(node);
+    this.#drawn.set(key, node.value);
   }
   value(key: string): string {
     return this.fields.get(key)!.value;
@@ -208,11 +241,23 @@ export class PropertyFields {
     this.#target.append(button);
     return button;
   }
-  /** Runs after a field changes, unless a changed field holds no value to apply (see fieldProblem). */
+  /**
+   * Runs after a field changes, unless it holds no value to apply (see fieldProblem). Another field that holds none
+   * counts as unchanged meanwhile, with the value of the document.
+   */
   onChange(run: (event: Event) => void): void {
     this.parent.addEventListener("change", (event) => {
-      if ([...this.fields].some(([key, field]) => this.dirty.has(key) && fieldProblem(field))) return;
-      run(event);
+      const wrong = [...this.fields].filter(([key, field]) => this.dirty.has(key) && fieldProblem(field));
+      if (wrong.some(([, field]) => field === event.target)) return;
+      const typed = wrong.map(([key, field]) => [field, field.value, this.#drawn.get(key) ?? ""] as const);
+      for (const [key] of wrong) this.dirty.delete(key);
+      for (const [field, , drawn] of typed) field.value = drawn;
+      try {
+        run(event);
+      } finally {
+        for (const [field, value] of typed) field.value = value;
+        for (const [key] of wrong) this.dirty.add(key);
+      }
     });
   }
 }

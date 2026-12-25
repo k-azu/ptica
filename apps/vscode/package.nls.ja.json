@@ -1,0 +1,13 @@
+{
+  "description": "人と AI がいっしょに編集するスライドエディター",
+  "command.createProject": "スライドのプロジェクトを作成",
+  "command.newDocument": "新しい文書",
+  "command.open": "スライドエディターで開く",
+  "command.setupAI": "AI 連携を設定",
+  "command.importPptx": "PPTX を取り込む",
+  "command.exportPptx": "PPTX を書き出す",
+  "command.exportDocument": "文書を書き出す",
+  "command.exportWith": "形式を選んで書き出す",
+  "command.showKeys": "スライドエディターのキーの一覧を表示",
+  "editor": "Ptica スライドエディター"
+}

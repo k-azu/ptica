@@ -1,8 +1,10 @@
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { setupAI, setupNotice } from "./setup.ts";
+
+vi.mock("vscode", () => import("../../../tests/fixtures/vscode-l10n.ts"));
 
 const agents = ".agents/skills/ptica/SKILL.md",
   claude = ".claude/skills/ptica/SKILL.md",
@@ -150,7 +152,7 @@ it("履歴の破損を通知し、不明な既存内容は上書きしない", a
 it("不正な共有設定は書き込み前に拒否する", async () => {
   await workspace(async (root, write, read) => {
     await write(".mcp.json", "{broken");
-    await expect(setupAI(root, bundle, skill)).rejects.toThrow(SyntaxError);
+    await expect(setupAI(root, bundle, skill)).rejects.toMatchObject({ code: "invalid-mcp-config" });
     await expect(read(helper)).rejects.toMatchObject({ code: "ENOENT" });
     expect(await read(".mcp.json")).toBe("{broken");
   });

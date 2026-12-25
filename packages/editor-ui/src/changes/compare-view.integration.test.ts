@@ -278,7 +278,7 @@ it("keeps an image bullet whose file the person chose before it opened from chan
   chosen();
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(deck()).toBe(before);
-  expect(root.querySelector(".pg-notice-error .pg-notice-text")?.textContent).toBe("編集中の変換や AI の変更の確認を終えてください");
+  expect(root.querySelector(".pg-notice-error .pg-notice-text")?.textContent).toContain("文字の変換や AI の変更の確認を終えてから");
   // Once the comparison closes, the same choice applies.
   press("Escape");
   canvas().select(["s1-text"]);

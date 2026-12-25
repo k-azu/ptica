@@ -1,18 +1,32 @@
-import { createDocumentEditor, getFontChoices, KeyTable, whenPersonIdle } from "@ptica/canvas";
+import { createDocumentEditor, failureAdvice, getFontChoices, KeyTable, transactionError, whenPersonIdle } from "@ptica/canvas";
 import { Editor as BasicEditor, type Deck as StoredDeck } from "@ptica/core";
-import { type EditorChangeEvent, type EditorChangeSource, StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
+import { OperationError } from "@ptica/core/app-api";
+import {
+  type EditorChangeEvent,
+  type EditorChangeSource,
+  type FailureOptions,
+  FILE_ADVICE,
+  pageMessage,
+  StandardEditor,
+  type StandardEditorOptions,
+  type ViewStorage,
+} from "@ptica/editor-ui";
 import type { Editor, EditorOptions, ImageAsset, Operation } from "@ptica/extension-office/model";
 import { MirroredDocument, type ViewUpdate } from "@ptica/host-tools";
 import { prepareImportedTables } from "@ptica/renderer/adapter";
 import { base64 } from "./base64.ts";
 import { vscodeEditorUi } from "./editor-ui.ts";
+import { HOST_ADVICE, HOST_FAILURES } from "./host-failures.ts";
 import { imageMetadata, prepareImage } from "./mcp-image.ts";
 import { inspectView, layoutView, measureView, renderView } from "./mcp-view.ts";
 
 import {
   type DocumentPatch,
+  type ExportedFile,
+  type FailedOperation,
   type HostArgs,
   type HostCall,
+  type HostEvent,
   type HostMethod,
   type HostResult,
   hostResult,
@@ -28,9 +42,16 @@ import {
   viewReceives,
 } from "./protocol.ts";
 import { RenderCache } from "./render-cache.ts";
+import { focusOnlyInUse } from "./view-focus.ts";
 
-declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
+declare function acquireVsCodeApi(): {
+  postMessage(message: unknown): void;
+  /** The state of the tab, which a reload of the window keeps. */
+  getState(): Choices | undefined;
+  setState(state: Choices): void;
+};
 const vscode = acquireVsCodeApi();
+focusOnlyInUse(window);
 const editorUi = vscodeEditorUi();
 const { sdk } = editorUi;
 const extensions = sdk.extensions;
@@ -60,8 +81,6 @@ const sync: {
   receivePatch: ((operations: readonly Operation[]) => void) | undefined;
   /** Images arrived that the canvas does not have. */
   newImages: boolean;
-  /** The person was told that an edit was left out, and has made no other edit since. */
-  lost: boolean;
   /** The version that the last undo or redo of the host made, until the view shows it. */
   restored: number | undefined;
 } = {
@@ -70,12 +89,11 @@ const sync: {
   snapshot: undefined,
   receivePatch: undefined,
   newImages: false,
-  lost: false,
   restored: undefined,
 };
 /**
  * The person composes text or drags. What the host sends waits for that to end, since showing it would cut the input
- * short, and so do the writes and the saves that ask with flush.
+ * short, and so do the writes and the exports that ask with flush.
  */
 const personBusy = () => ui?.personBusy ?? false;
 /** The width in CSS pixels at which the canvas shows a slide at 100%. */
@@ -185,30 +203,57 @@ function call<M extends HostMethod>(method: M, ...[args]: HostArgs<M> extends un
     post({ kind: "request", id, ...request, extensions: extensions.capabilities() });
   });
 }
-/**
- * Shows an error at the foot of the view: only its text, until the close button or the next action that succeeds.
- * The page's box shows an error that comes before the editor.
- */
-function showError(error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error);
-  if (ui) {
-    ui.notify({ kind: "error", text: message });
-    return;
-  }
-  const box = document.getElementById("error")!;
-  const text = document.createElement("span");
-  text.textContent = message;
-  const close = document.createElement("button");
-  close.type = "button";
-  close.textContent = "閉じる";
-  close.onclick = clearError;
-  box.replaceChildren(text, close);
+/** Writes a failure to the log of the extension. An answer about the log itself would only fail again. */
+function writeLog(what: string, error: unknown): void {
+  const { error: message = "", code } = replyError(error);
+  call("log", { what, message, ...(code !== undefined && { code }) }).catch((reason: unknown) => console.error(what, error, reason));
 }
-function clearError(): void {
-  // Only an error goes. Another notice stays for its time, even when the document arrives again.
-  if (ui) {
-    if (ui.notice?.kind === "error") ui.dismissNotice();
-  } else document.getElementById("error")!.replaceChildren();
+/** Tells that `what` could not be done. Before there is an editor, that keeps the document from opening. */
+function showFailure(what: string, error: unknown, options?: FailureOptions): void {
+  if (ui) ui.showFailure(what, error, options);
+  else showUnopened(error);
+}
+/** The grounds of the editor, which the page shows until the document opens. */
+const frame = [...root.childNodes];
+/** What the person chose on the page of a document that does not open, until they see what came of it. */
+let chosen: "again" | "git" | undefined;
+/** Tells in place of the editor why the document does not open, and offers what can help. */
+function showUnopened(error: unknown): void {
+  const what = "この文書を開けませんでした";
+  writeLog(what, error);
+  const choose = (choice: "again" | "git") => () => {
+    chosen = choice;
+    root.replaceChildren(...frame);
+    void call(choice === "again" ? "reopen" : "openGitVersion").catch(showUnopened);
+  };
+  const place = document.createElement("div");
+  place.className = "ptica-editor pg-theme";
+  place.setAttribute("role", "alert");
+  place.append(
+    pageMessage(document, {
+      title: what,
+      text:
+        failureAdvice(error, FILE_ADVICE, HOST_ADVICE) ?? "もう一度開いてください。それでも開けないときは、詳しい記録を確かめてください。",
+      actions: [
+        { label: "もう一度開く", run: choose("again") },
+        { label: "Git の前の版を開く", run: choose("git") },
+        { label: "詳しい記録", run: () => void call("showLog") },
+      ],
+    }),
+  );
+  const [reopen, git] = place.querySelectorAll("button");
+  // The Git extension can take a while to start, and the file can be new to Git.
+  git!.hidden = true;
+  call("hasGitVersion").then(
+    (has) => {
+      git!.hidden = !has;
+    },
+    (reason: unknown) => writeLog("Cannot look for a version in Git", reason),
+  );
+  root.replaceChildren(place);
+  // The keyboard goes back to where the person chose.
+  if (chosen) reopen!.focus();
+  chosen = undefined;
 }
 function receiveImages(images: Record<string, Uint8Array>): void {
   if (!Object.keys(images).length) return;
@@ -239,7 +284,7 @@ function catchUp(): void {
   sync.snapshot = undefined;
   if (state) installRest(state);
   tellLost(mirror);
-  if (mirror.behind) void call("state").then(install).catch(showError);
+  if (mirror.behind) readState();
 }
 function show(mirror: MirroredDocument, { deck, operations }: ViewUpdate): void {
   // The canvas takes new images only when it opens a document.
@@ -258,14 +303,19 @@ function show(mirror: MirroredDocument, { deck, operations }: ViewUpdate): void 
 /** An edit that no longer fits the document after another change, such as one of a deleted shape, is left out. The person hears of it once. */
 function tellLost(mirror: MirroredDocument): void {
   if (!mirror.takeLost()) return;
-  sync.lost = true;
-  showError("ほかの変更と重なったため、反映できなかった編集があります。");
+  showFailure("一部の編集を反映できませんでした", new OperationError("concurrent-edit", "An edit no longer fits the document."), {
+    advice: { "concurrent-edit": "ほかの変更と重なりました。文書を確かめて、足りない編集をやり直してください。" },
+  });
+}
+/** Asks the host for the whole document, when what the view has does not follow from its changes. */
+function readState(): void {
+  void call("state")
+    .then(install)
+    .catch((error: unknown) => showFailure("文書を読み込めませんでした", error));
 }
 function install(state: Snapshot): void {
   extensions.assertCapabilities(state.extensions);
   receiveImages(state.images);
-  // As the document arrives. The view can show it much later, and an error since then must stay.
-  if (!sync.lost) clearError();
   if (ui && sync.document) {
     // The host sends its documents in their order, but a snapshot that waits outlives the ones before it.
     if (state.version < Math.max(sync.snapshot?.version ?? -Infinity, sync.document.latest)) return;
@@ -279,8 +329,20 @@ function install(state: Snapshot): void {
 }
 /** Runs a request once the host has the edits made so far. */
 const afterEdits = <T>(run: () => Promise<T>): Promise<T> => sync.chain.then(run);
-/** What the person chose for the view, as the extension host kept it when this view opened. */
-const choices = new Map<string, string>(Object.entries(JSON.parse(document.body.dataset.viewChoices ?? "{}") as Record<string, string>));
+type Choices = Record<string, string>;
+/** What the person chose, as the extension host kept it when this view opened. */
+const kept = (name: "viewChoices" | "fileChoices") => JSON.parse(document.body.dataset[name] ?? "{}") as Choices;
+/** The host keeps a choice for the views that open later. Only this view has it when that fails, which costs the person nothing now. */
+const viewStorage = (choices: Choices, method: "keepChoice" | "keepPlace", keep?: () => void): ViewStorage => ({
+  getItem: (key) => choices[key] ?? null,
+  setItem: (key, value) => {
+    choices[key] = value;
+    keep?.();
+    void call(method, { key, value }).catch((error: unknown) => writeLog("Cannot keep a choice for the view", error));
+  },
+});
+/** Of two tabs with the document, each comes back where it was itself. */
+const place = { ...kept("fileChoices"), ...vscode.getState() };
 /** Creates the editor of the view with the first document. */
 function open(state: Snapshot): void {
   const options: StandardEditorOptions = {
@@ -290,16 +352,18 @@ function open(state: Snapshot): void {
     width: SLIDE_WIDTH,
     title: state.title,
     fitToViewport: true,
+    failureAdvice: HOST_ADVICE,
+    log: { write: writeLog, open: () => void call("showLog") },
     createEditor,
-    viewStorage: {
-      getItem: (key) => choices.get(key) ?? null,
-      setItem: (key, value) => {
-        choices.set(key, value);
-        void call("keepChoice", { key, value }).catch(showError);
-      },
-    },
+    viewStorage: viewStorage(kept("viewChoices"), "keepChoice"),
+    documentViewStorage: viewStorage(place, "keepPlace", () => vscode.setState(place)),
     files: {
       owner: "application",
+      conflict: {
+        read: async (id) => (await call("fileContent", { id })) ?? undefined,
+        take: (id) => afterEdits(() => call("takeFile", { id })),
+        overwrite: (id) => afterEdits(() => call("overwriteFile", { id })),
+      },
       loadDocumentSource: async () => (await call("loadDocumentSource")) ?? undefined,
       download: (data, name) => afterEdits(() => call("download", { data, name })),
       exportPptx: async () => (await afterEdits(() => call("exportPptx"))) ?? undefined,
@@ -322,7 +386,7 @@ function open(state: Snapshot): void {
 function installRest(state: Snapshot): void {
   // The header does not name the document, since the tab does. The page does, for a screen reader.
   document.title = state.title;
-  ui?.setFileState({ title: state.title, dirty: state.dirty });
+  ui?.setFileState(state);
 }
 function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
   let receiving = false;
@@ -333,7 +397,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
         .then(async () => {
           await call("undo");
         })
-        .catch(showError);
+        .catch((error: unknown) => showFailure("元に戻せませんでした", error));
       return null;
     }
     override redo(): null {
@@ -342,7 +406,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
         .then(async () => {
           await call("redo");
         })
-        .catch(showError);
+        .catch((error: unknown) => showFailure("やり直せませんでした", error));
       return null;
     }
     override get canUndo(): boolean {
@@ -362,7 +426,7 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
     receiving = true;
     try {
       const result = editor.transact({ operations: [...operations], origin: "external" });
-      if (!result.ok) throw new Error(result.errors.map((d) => d.message).join(" / "));
+      if (!result.ok) throw transactionError(result.errors);
     } finally {
       receiving = false;
     }
@@ -379,11 +443,10 @@ function createEditor(deck: StoredDeck, options: EditorOptions): Editor {
           receivedImages[op.asset.id] = data;
         }
       }
-    sync.lost = false;
     // Changes with the same mergeKey, such as typing in one text, make one step of undo in the host. The host merges the
     // calls that it gets, and changes that wait for the same call go in it.
     if (sync.document.edited(event.operations, { mergeKey: event.mergeKey, images }))
-      sync.chain = sync.chain.then(sendEdit).catch(showError);
+      sync.chain = sync.chain.then(sendEdit).catch((error: unknown) => showFailure("編集を反映できませんでした", error));
   });
   return editor;
 }
@@ -426,13 +489,21 @@ async function sendEdit(): Promise<void> {
 }
 function installPatch(patch: DocumentPatch): void {
   if (!ui || !sync.document) {
-    void call("state").then(install).catch(showError);
+    readState();
     return;
   }
   receiveImages(patch.images);
   sync.document.receive(patch);
   if (patch.restores) sync.restored = patch.version;
   catchUp();
+}
+
+/** What the person has finished reaches the host, including edits queued while an earlier one settled. */
+async function settle(): Promise<void> {
+  for (let current = sync.chain; ; current = sync.chain) {
+    await current;
+    if (sync.chain === current) return;
+  }
 }
 
 /** The handler of each request of the extension host, by its method. */
@@ -462,19 +533,16 @@ const viewHandlers: { [M in ViewMethod]: (args: ViewArgs<M>) => Promise<ViewResu
     }
   },
   list_fonts: async ({ families }) => ({ fonts: await getFontChoices(document, families) }),
+  settle: async () => {
+    await settle();
+    return true;
+  },
   flush: async () => {
-    // What the person has finished goes to the host first, including edits queued while an earlier one settled.
-    const settle = async () => {
-      for (let current = sync.chain; ; current = sync.chain) {
-        await current;
-        if (sync.chain === current) return;
-      }
-    };
     if (!(await whenPersonIdle({ busy: personBusy, settle })))
       throw viewError("editor-busy", "The user is composing text or dragging in the editor. Wait a moment and retry.");
     return true;
   },
-  auto_save_ready: async () => {
+  idle: async () => {
     const chain = sync.chain;
     await chain;
     return ui !== undefined && !personBusy() && sync.chain === chain;
@@ -508,12 +576,29 @@ function handle(request: ViewCall): Promise<unknown> {
   const handler = viewHandlers[request.method] as (args: unknown) => Promise<unknown>;
   return handler(request.args);
 }
+/** Tells of what the host could not do, with another try where the view can ask for one. */
+function hostFailed({ operation, message, code = "" }: Extract<HostEvent, { kind: "failure" }>): void {
+  const { what, next, advice, again } = HOST_FAILURES[operation];
+  showFailure(what, new OperationError(code, message), {
+    actions: again ? [{ label: "もう一度", run: () => void tryAgain(operation, again) }] : [],
+    ...((next || advice) && { advice: next ? { [code]: next } : advice! }),
+  });
+}
+async function tryAgain(operation: FailedOperation, method: "save" | "exportPptx" | "exportOther"): Promise<void> {
+  try {
+    const made = await afterEdits<boolean | ExportedFile | null>(() => call(method));
+    if (made && typeof made === "object") ui?.showExport(made);
+  } catch (error) {
+    const { error: message = "", code } = replyError(error);
+    hostFailed({ kind: "failure", operation, message, ...(code !== undefined && { code }) });
+  }
+}
 window.addEventListener("message", (event) => {
   let message: ReturnType<typeof viewReceives>;
   try {
     message = viewReceives(event.data);
   } catch (error) {
-    showError(error);
+    showFailure("文書の更新を受け取れませんでした", error, { advice: { "": "文書を開き直してください。" } });
     return;
   }
   if (!message) return;
@@ -521,13 +606,23 @@ window.addEventListener("message", (event) => {
     for (const listener of [...changes.listeners]) listener(message);
   } else if (message.kind === "file_state") {
     ui?.setFileState(message);
+  } else if (message.kind === "save_refused") {
+    ui?.saveRefused();
+  } else if (message.kind === "reopened") {
+    void load();
+  } else if (message.kind === "file_read") {
+    ui?.notify({ text: "ファイルの変更を読み込みました" });
+  } else if (message.kind === "failure") {
+    hostFailed(message);
   } else if (message.kind === "exported") {
     ui?.showExport(message.made);
   } else if (message.kind === "toggle_key_list") {
     ui?.toggleKeyList();
   } else if (message.kind === "focus_canvas") {
-    // When the tab is chosen and no control has the focus, the canvas takes the keyboard.
-    if (!root.inert && document.activeElement === document.body && ui?.canvas.state.mode.kind !== "text") ui?.canvas.focus();
+    // When the tab is chosen and no control has the focus, the canvas takes the keyboard, or the text that is being edited.
+    if (!ui || root.inert || document.activeElement !== document.body) return;
+    if (ui.canvas.state.mode.kind === "text") ui.canvas.text.focus();
+    else ui.canvas.focus();
   } else if (message.kind === "release_image") delete receivedImages[message.id];
   else if (message.kind === "reply") {
     const p = calls.pending.get(message.id);
@@ -546,9 +641,14 @@ window.addEventListener("message", (event) => {
       );
   }
 });
-void call("state")
-  .then(async (state) => {
-    install(state);
+async function load(): Promise<void> {
+  try {
+    install(await call("state"));
+    if (chosen === "git") ui?.notify({ text: "Git の前の版を開きました。保存すると、ファイルがこの内容に置き換わります。" });
+    chosen = undefined;
     await call("ready");
-  })
-  .catch(showError);
+  } catch (error) {
+    showUnopened(error);
+  }
+}
+void load();

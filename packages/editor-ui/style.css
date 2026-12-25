@@ -12,10 +12,9 @@ body {
   --pg-left: 196px;
   --pg-right: 280px;
   display: grid;
-  grid-template: "header header header" auto "slides workspace inspector" minmax(0, 1fr) "slides footer inspector" 28px / var(--pg-left) minmax(
-      0,
-      1fr
-    ) var(--pg-right);
+  grid-template:
+    "header header header" auto "problem problem problem" auto "slides workspace inspector" minmax(0, 1fr)
+    "slides footer inspector" 28px / var(--pg-left) minmax(0, 1fr) var(--pg-right);
   height: 100dvh;
   width: 100%;
   overflow: hidden;
@@ -94,7 +93,16 @@ body {
 }
 /* These have the frame of a pg-outline button without its class. */
 .ptica-editor
-  :is(.pg-apply, .pg-properties > button, .pg-issue-action, .pg-color-none, .pg-select-button, .pg-line-trigger, .pg-notice-action) {
+  :is(
+    .pg-apply,
+    .pg-properties > button,
+    .pg-issue-action,
+    .pg-color-none,
+    .pg-select-button,
+    .pg-line-trigger,
+    .pg-notice-action:first-child,
+    .pg-page-actions > button:not(.pg-primary)
+  ) {
   border-color: var(--pg-border-control);
   background-color: var(--pg-field);
 }
@@ -250,6 +258,7 @@ body {
 /* What floats over the editor has one look. A dialog and the notices take it as well. */
 :is(
   .pg-title-error,
+  .pg-bubble .pg-field-problem,
   .pg-menu-panel,
   .pg-toolbar,
   .pg-line-options,
@@ -1491,12 +1500,26 @@ input[data-color-alpha]::-moz-color-swatch {
   color: var(--pg-accent-text);
   background: var(--pg-selected);
 }
-.pg-extension-error {
-  grid-column: 1 / -1;
-  margin: 0;
+/* Why the value of a field cannot be taken, below the field. */
+.pg-field-problem {
   color: var(--pg-danger);
   font: var(--pg-font-label);
   overflow-wrap: anywhere;
+}
+.ptica-editor :is(input, textarea)[aria-invalid="true"],
+.pg-number-control:has(input[aria-invalid="true"]) {
+  border-color: var(--pg-danger);
+}
+.pg-bubble-group:has(.pg-field-problem) {
+  position: relative;
+}
+.pg-bubble .pg-field-problem {
+  position: absolute;
+  top: calc(100% + var(--pg-space-8));
+  left: 0;
+  padding: var(--pg-space-4) var(--pg-space-8);
+  color: var(--pg-danger);
+  white-space: nowrap;
 }
 
 /* アイコンの行・セグメント・トグル（サイドパネルとバブルで共通） */
@@ -1618,6 +1641,14 @@ input[data-color-alpha]::-moz-color-swatch {
 .pg-field-prefix svg {
   width: 14px;
   height: 14px;
+}
+/* The fields of one row stay in line when one of them has a problem below it. */
+.ptica-editor label.pg-field-inline:is(:has(.pg-field-problem), :has(+ label .pg-field-problem), :has(.pg-field-problem) + label) {
+  justify-content: flex-start;
+}
+.pg-field-inline:is(:has(.pg-field-problem), :has(+ label .pg-field-problem), :has(.pg-field-problem) + label) .pg-field-prefix {
+  top: 0;
+  bottom: auto;
 }
 .pg-shape-grid button svg {
   width: 100%;
@@ -2025,7 +2056,6 @@ input[data-color-alpha]::-moz-color-swatch {
 /* What failed or needs a look has a mark, so that its color is not all that says so. */
 .pg-issue::before,
 .pg-notice-error::before,
-.pg-extension-error::before,
 #error:not(:empty)::before {
   content: "";
   flex: none;
@@ -2035,10 +2065,6 @@ input[data-color-alpha]::-moz-color-swatch {
   background: var(--pg-danger);
   mask: var(--pg-icon-warning) center / contain;
   forced-color-adjust: none;
-}
-.pg-extension-error::before {
-  margin-right: var(--pg-space-4);
-  vertical-align: text-bottom;
 }
 .pg-issue::before {
   background: var(--pg-warning);
@@ -2785,7 +2811,6 @@ input[data-color-alpha]::-moz-color-swatch {
   }
   .pg-issue::before,
   .pg-notice-error::before,
-  .pg-extension-error::before,
   #error:not(:empty)::before {
     background: CanvasText;
   }
@@ -2801,6 +2826,41 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 
 /* A notice: one at a time, centered below the editing area, 16px above the toolbar. */
+/* Stands where content is missing, with what to do about it. */
+.pg-page-message {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pg-space-16);
+  min-width: 0;
+  padding: var(--pg-space-24);
+  /* Over the canvas, which has the edge of an empty slide. */
+  position: relative;
+  background: var(--pg-canvas);
+  text-align: center;
+}
+/* In place of the whole editor. */
+.ptica-editor:has(> .pg-page-message) {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.pg-page-message > p {
+  margin: 0;
+  max-width: 560px;
+  color: var(--pg-muted);
+}
+.pg-page-message > .pg-page-title {
+  color: var(--pg-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+.pg-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--pg-space-8);
+}
 .pg-notices {
   grid-area: 1 / 1;
   align-self: end;
@@ -2812,17 +2872,68 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .pg-notice {
   display: flex;
-  align-items: center;
-  gap: var(--pg-space-8);
+  align-items: flex-start;
+  gap: 0 var(--pg-space-8);
   padding: var(--pg-space-8) var(--pg-space-8) var(--pg-space-8) var(--pg-space-12);
   pointer-events: auto;
 }
+.pg-notice-error::before {
+  margin-top: 6px;
+}
+.pg-notice-change::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 10px;
+  border-radius: 50%;
+  background: var(--pg-accent-text);
+}
 .pg-notice-text {
   flex: 1;
-  min-width: 0;
+  margin: var(--pg-space-4) 0;
 }
-.ptica-editor .pg-notice button {
+.pg-notice-buttons {
+  display: flex;
+  gap: var(--pg-space-8);
+  margin-left: auto;
+}
+
+/* In front of a dialog or the presentation, which cover the editor. */
+:is(dialog, .pg-presentation) > .pg-notices {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  width: max-content;
+  margin-bottom: 16px;
+  transform: translateX(-50%);
+}
+
+/* The file has other content than the unsaved edits know of. */
+.pg-problem {
+  grid-area: problem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pg-space-4) var(--pg-space-8);
+  min-height: 40px;
+  padding: var(--pg-space-4) var(--pg-space-16);
+  border-block: 1px solid transparent;
+  background: var(--pg-warning-soft);
+}
+.pg-problem-mark {
   flex: none;
+  color: var(--pg-warning);
+}
+.pg-problem > [role="alert"] {
+  flex: 1 1 240px;
+}
+:where(body.vscode-high-contrast) .pg-problem {
+  border-color: var(--pg-warning);
+}
+.pg-compare-none {
+  margin: 0;
+  color: var(--pg-muted);
 }
 
 /* What a PPTX could not reproduce, over the corner of the canvas below the export button. */
@@ -2934,6 +3045,14 @@ input[data-color-alpha]::-moz-color-swatch {
 }
 .ptica-editor[data-small] .pg-overflow-label {
   display: none;
+}
+/* The buttons take a line of their own where the text does not fit in one beside them. */
+.ptica-editor[data-small] .pg-notice {
+  flex-wrap: wrap;
+}
+.ptica-editor[data-small] .pg-notice-text {
+  flex: 1 1 auto;
+  max-width: calc(100% - var(--pg-size-icon) - var(--pg-space-8));
 }
 .ptica-editor[data-small] .pg-footer-end {
   gap: 0;

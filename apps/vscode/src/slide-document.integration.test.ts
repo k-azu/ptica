@@ -252,6 +252,188 @@ it("does not silently overwrite a change made elsewhere, and can save as another
   expect(doc.isDirty).toBe(false);
 });
 
+it("tells what the file holds that a save of the unsaved edits would lose, until that ends", async () => {
+  const { doc, changed, files, writeOutside, path, bytes, edits } = await setup();
+  writeOutside("not edited here");
+  await doc.reload();
+  // Without unsaved edits the document reads the file, and nothing is at stake.
+  expect(doc.conflict).toBeUndefined();
+  doc.edit(changed("mine"), {});
+  expect(doc.conflict).toBeUndefined();
+  writeOutside("theirs");
+  await doc.reload();
+  const first = doc.conflict!;
+  expect(first.file!.deck.slides[0]!.notes).toBe("theirs");
+  expect(first.changes).toEqual({ slides: [1], removed: 0, rest: false });
+  // Further edits leave the same content at stake, and so does a watcher that reports the file again.
+  doc.edit(changed("mine too"), {});
+  await doc.reload();
+  expect(doc.conflict).toBe(first);
+
+  const two = { ...changed("theirs"), slides: [createSlide("t"), ...changed("theirs").slides] };
+  files.set(path.toString(), officeSdk.saveDocument(two, {}));
+  await doc.reload();
+  expect(doc.conflict!.id).not.toBe(first.id);
+  expect(doc.conflict!.changes).toEqual({ slides: [1, 2], removed: 0, rest: false });
+  files.set(path.toString(), officeSdk.saveDocument({ ...two, slides: [two.slides[0]!] }, {}));
+  await doc.reload();
+  expect(doc.conflict!.changes).toEqual({ slides: [1], removed: 1, rest: false });
+  files.set(path.toString(), new Uint8Array([0]));
+  await doc.reload();
+  expect(doc.conflict).toMatchObject({ file: undefined, changes: undefined });
+
+  // A deleted file has nothing to lose, and one with the old content again has nothing new.
+  files.delete(path.toString());
+  await doc.reload();
+  expect(doc.conflict).toBeUndefined();
+  writeOutside("theirs");
+  await doc.reload();
+  expect(doc.conflict!.changes).toEqual({ slides: [1], removed: 0, rest: false });
+  files.set(path.toString(), officeSdk.saveDocument(changed("not edited here"), {}));
+  await doc.reload();
+  expect(doc.conflict).toBeUndefined();
+  await doc.save();
+  expect(doc.isDirty).toBe(false);
+
+  // The end of the unsaved edits ends the conflict too, and their return brings it back.
+  doc.edit(changed("again"), {});
+  files.set(path.toString(), bytes);
+  await doc.reload();
+  expect(doc.conflict).toBeDefined();
+  edits.at(-1)!.undo();
+  expect(doc.conflict).toBeUndefined();
+  await doc.reload();
+  expect(notes(doc)).toBe("");
+  edits.at(-1)!.redo();
+  expect(doc.conflict!.changes).toEqual({ slides: [1], removed: 0, rest: false });
+});
+
+it("writes over a change on disk only with the consent to lose that content", async () => {
+  const { doc, changed, writeOutside, edits, onDisk } = await setup();
+  doc.edit(changed("mine"), {});
+  writeOutside("theirs");
+  await expect(doc.save()).rejects.toThrow(expect.objectContaining({ code: "file-changed" }));
+  // Content that came after the question is not what the person agreed to lose.
+  doc.allowOverwrite(doc.conflict!.id);
+  writeOutside("theirs, later");
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  expect(onDisk()).toBe("theirs, later");
+  doc.allowOverwrite(doc.conflict!.id);
+  await doc.save();
+  expect(onDisk()).toBe("mine");
+  expect([doc.isDirty, doc.conflict]).toEqual([false, undefined]);
+  // Undo and later edits belong to a file that the document knows.
+  edits[0]!.undo();
+  expect(doc.conflict).toBeUndefined();
+  await doc.save();
+  expect(onDisk()).toBe("");
+});
+
+it("asks nothing more of versions from either side of a change that the person wrote over", async () => {
+  const { doc, changed, writeOutside, edits, onDisk } = await setup();
+  doc.edit(changed("mine"), {});
+  edits[0]!.undo();
+  writeOutside("theirs");
+  await doc.reload();
+  edits[0]!.redo();
+  expect(doc.conflict).toBeDefined();
+  doc.allowOverwrite(doc.conflict!.id);
+  await doc.save();
+  expect(onDisk()).toBe("mine");
+  // Undo brings back what the save wrote over.
+  edits[0]!.undo();
+  expect(notes(doc)).toBe("theirs");
+  expect(doc.conflict).toBeUndefined();
+  await doc.save();
+  expect(onDisk()).toBe("theirs");
+  writeOutside("a new change");
+  doc.edit(changed("more"), {});
+  await doc.reload();
+  expect(doc.conflict!.changes).toEqual({ slides: [1], removed: 0, rest: false });
+  await expect(doc.save()).rejects.toThrow("changed externally");
+});
+
+it("takes the content of the file as an edit whose undo brings the unsaved edits back", async () => {
+  const { doc, changed, writeOutside, edits, storage, files, path, onDisk } = await setup();
+  doc.edit(changed("mine"), {}, "typing:t");
+  writeOutside("theirs");
+  await doc.reload();
+  const { id } = doc.conflict!;
+  writeOutside("theirs, later");
+  // The person chose the content that the bar told of, and the file has other content by now.
+  expect(await doc.takeFile(id)).toBe(false);
+  expect(notes(doc)).toBe("mine");
+  const external = files.get(path.toString());
+  expect(await doc.takeFile(doc.conflict!.id)).toBe(true);
+  expect(notes(doc)).toBe("theirs, later");
+  expect([doc.isDirty, doc.conflict]).toEqual([false, undefined]);
+  // VS Code saves the edit to move its save point. The file has the content already.
+  await doc.save();
+  expect(storage.write).not.toHaveBeenCalled();
+  expect(edits).toHaveLength(2);
+  edits[1]!.undo();
+  expect(notes(doc)).toBe("mine");
+  expect(doc.isDirty).toBe(true);
+  expect(doc.conflict!.changes).toEqual({ slides: [1], removed: 0, rest: false });
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  expect(files.get(path.toString())).toBe(external);
+  edits[1]!.redo();
+  expect(notes(doc)).toBe("theirs, later");
+  expect([doc.isDirty, doc.conflict]).toEqual([false, undefined]);
+  // Again from the undone state, where the file is the one that the document read.
+  edits[1]!.undo();
+  expect(await doc.takeFile(doc.conflict!.id)).toBe(true);
+  expect(notes(doc)).toBe("theirs, later");
+  doc.edit(changed("on the new content"), {}, "typing:t");
+  await doc.save();
+  expect(onDisk()).toBe("on the new content");
+});
+
+it("keeps the edits when the content of the file cannot be taken", async () => {
+  const { doc, changed, files, writeOutside, path } = await setup();
+  doc.edit(changed("mine"), {});
+  files.set(path.toString(), new Uint8Array([0]));
+  await doc.reload();
+  await expect(doc.takeFile(doc.conflict!.id)).rejects.toThrow(expect.objectContaining({ code: "invalid-archive" }));
+  expect([notes(doc), doc.isDirty]).toEqual(["mine", true]);
+  writeOutside("theirs");
+  await doc.reload();
+  doc.onRestore = () => {
+    throw new Error("rejected");
+  };
+  await expect(doc.takeFile(doc.conflict!.id)).rejects.toThrow("rejected");
+  expect([notes(doc), doc.isDirty]).toEqual(["mine", true]);
+  expect(doc.conflict).toBeDefined();
+});
+
+it("leaves the file alone when it has the saved version, and writes that version again when the file is gone", async () => {
+  const { doc, storage, files, path, bytes, writeOutside } = await setup();
+  await doc.save();
+  expect(storage.write).not.toHaveBeenCalled();
+  const changedOnDisk = vi.fn();
+  doc.onChangedOnDisk = changedOnDisk;
+  writeOutside("theirs");
+  await doc.save();
+  // A document without unsaved edits reads the change instead of writing over it.
+  expect(storage.write).not.toHaveBeenCalled();
+  expect(changedOnDisk).toHaveBeenCalledTimes(1);
+  files.delete(path.toString());
+  await doc.save();
+  expect(files.get(path.toString())).toEqual(bytes);
+});
+
+it("finds a change that arrives while the save prepares its bytes", async () => {
+  const { doc, changed, storage, writeOutside, onDisk } = await setup();
+  doc.edit(changed("mine"), {});
+  storage.exists.mockImplementationOnce(async () => {
+    writeOutside("theirs");
+    return true;
+  });
+  await expect(doc.save()).rejects.toThrow("changed externally");
+  expect(onDisk()).toBe("theirs");
+  expect(doc.isDirty).toBe(true);
+});
+
 it("writes a file that was deleted again, and keeps the document when a revert finds no file", async () => {
   const { doc, changed, files, path, onDisk } = await setup();
   doc.edit(changed("kept"), {});
@@ -259,7 +441,7 @@ it("writes a file that was deleted again, and keeps the document when a revert f
   await doc.revert();
   expect(notes(doc)).toBe("kept");
   expect(doc.isDirty).toBe(true);
-  expect(await doc.reload()).toBe(true);
+  expect(await doc.reload()).toBe("kept");
   expect(notes(doc)).toBe("kept");
   await doc.save();
   expect(onDisk()).toBe("kept");
@@ -272,11 +454,11 @@ it("reads a file that changed on disk while the document has no unsaved edits", 
   doc.onRestore = restore;
   const settle = vi.fn(async () => true);
   // An unchanged file is not read into the document, and the view is not asked.
-  expect(await doc.reload(settle)).toBe(true);
+  expect(await doc.reload(settle)).toBe("kept");
   expect(settle).not.toHaveBeenCalled();
   expect(restore).not.toHaveBeenCalled();
   writeOutside("from Git");
-  expect(await doc.reload(settle)).toBe(true);
+  expect(await doc.reload(settle)).toBe("read");
   expect(settle).toHaveBeenCalledTimes(1);
   expect(restore).toHaveBeenCalledWith(doc.data);
   expect(notes(doc)).toBe("from Git");
@@ -302,14 +484,14 @@ it("puts off the read of a changed file until the view is ready, and counts the 
   const { doc, writeOutside, changed, onDisk } = await setup();
   writeOutside("from Git");
   // During IME composition the view is not ready, and the caller reads the file later.
-  expect(await doc.reload(async () => false)).toBe(false);
+  expect(await doc.reload(async () => false)).toBe("later");
   expect(notes(doc)).toBe("");
   expect(
     await doc.reload(async () => {
       doc.edit(changed("typed"), {});
       return true;
     }),
-  ).toBe(true);
+  ).toBe("kept");
   expect(notes(doc)).toBe("typed");
   expect(doc.isDirty).toBe(true);
   await expect(doc.save()).rejects.toThrow("changed externally");
@@ -323,14 +505,14 @@ it("keeps unsaved edits when the file changes, and reads the file once undo retu
   doc.edit(changed("first"), {});
   doc.edit(changed("second"), {});
   writeOutside("from Git");
-  expect(await doc.reload()).toBe(true);
+  expect(await doc.reload()).toBe("kept");
   expect(notes(doc)).toBe("second");
   await expect(doc.save()).rejects.toThrow("changed externally");
   edits[1]!.undo();
   expect(changedOnDisk).not.toHaveBeenCalled();
   edits[0]!.undo();
   expect(changedOnDisk).toHaveBeenCalledTimes(1);
-  expect(await doc.reload()).toBe(true);
+  expect(await doc.reload()).toBe("read");
   expect(notes(doc)).toBe("from Git");
   expect(doc.isDirty).toBe(false);
 
@@ -482,7 +664,7 @@ it("opens the file and reports when the backup cannot be read", async () => {
   // VS Code passes the backup again at each open, so a failure to open would keep the document closed.
   const opened = await SlideDocument.open(path, storage, { unsaved, report });
   expect(opened.isDirty).toBe(false);
-  expect(report).toHaveBeenCalledWith(expect.stringContaining("backup is gone"));
+  expect(report).toHaveBeenCalledWith(new Error("backup is gone"));
   // Without the file either, the open fails with the reason of the file.
   files.delete(path.toString());
   await expect(SlideDocument.open(path, storage, { unsaved, report })).rejects.toThrow("File not found");

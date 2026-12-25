@@ -9,9 +9,14 @@ import { shapeGallery } from "./shape-gallery.ts";
 
 import {
   type CanvasChange,
+  type CanvasFit,
   type CanvasKeyName,
   createDocumentEditor,
   type DocumentEditorOptions,
+  editFailed,
+  type FailureAdvice,
+  failureAdvice,
+  failureText,
   imageMatchesAsset,
   type MenuItem,
   readImageFile,
@@ -45,17 +50,20 @@ import { decorateButton, EditorShell, icon } from "./editor-shell.ts";
 import { ExportMenu } from "./export-menu.ts";
 import type { ExportedFile } from "./export-report.ts";
 import type { EditorUiContext } from "./extensions.ts";
+import { EDITOR_ADVICE, type EditorLog, type FailureOptions, type ShowFailure } from "./failure.ts";
+import { type FileConflict, FileConflictBar } from "./file-conflict.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
 import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENTATION_KEYS } from "./key-list.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
+import { pageMessage } from "./page-message.ts";
 import { present } from "./presentation.ts";
 import { renderSelectionBubble } from "./selection-bubble.ts";
 import { SlideCheck } from "./slide-check.ts";
 import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
-import { ViewChoices, type ViewStorage } from "./view-storage.ts";
-import { ZoomControl, zoomForKey, zoomKeys } from "./zoom-control.ts";
+import { pageStorage, ViewChoices, type ViewStorage } from "./view-storage.ts";
+import { clampZoom, ZoomControl, zoomForKey, zoomKeys } from "./zoom-control.ts";
 
 export interface StandardEditorOptions
   extends Omit<
@@ -97,6 +105,11 @@ export interface StandardEditorOptions
    * localStorage of the page.
    */
   viewStorage?: ViewStorage;
+  /**
+   * Keeps where the person was in this document: the slide, the zoom, the tab and the panels that were open. They come
+   * back when the document opens again. Without it, a document opens at its first slide.
+   */
+  documentViewStorage?: ViewStorage;
   /** 選択した要素の上に、塗り・線・文字の主要な書式を変えるバブルを出す。既定は true。 */
   selectionBubble?: boolean;
   /**
@@ -110,8 +123,23 @@ export interface StandardEditorOptions
    * 端末のフォントを候補にするときは、ホストが取得して extendFontCatalog で足し、setFonts で渡す。
    */
   fonts?: FontCheckOptions;
+  /**
+   * Where the reasons of failures go, which the person does not read. A notice says in their language what could not be
+   * done and what to do next. Default: the console of the page.
+   */
+  log?: EditorLog;
+  /** What to do next, by the codes of the errors that the functions of the host throw. */
+  failureAdvice?: FailureAdvice;
 }
 const VIEW_GUIDES = "view-guides";
+/** Where the person is in the document. The index stands for a slide that is gone when the document opens again. */
+interface Place {
+  slide: string | null;
+  index: number;
+  zoom: CanvasFit | number;
+  tab: string;
+}
+const PLACE = "place";
 
 export class StandardEditor {
   private _disposed = false;
@@ -170,6 +198,9 @@ export class StandardEditor {
   private readonly _doc: Document;
   private readonly _file: DocumentFile;
   private readonly _choices: ViewChoices;
+  private readonly _placeChoices: ViewChoices;
+  /** What was kept last. Undefined until the place from before is back, so that opening the document does not change it. */
+  private _keptPlace: string | undefined;
   private _closePresentation: (() => void) | undefined;
   private _colorPicker!: ColorPicker;
   private _shell!: EditorShell;
@@ -183,9 +214,14 @@ export class StandardEditor {
   private _openLayoutChange?: () => void;
   private _openMasters?: () => void;
   private _notices!: Notices;
+  /** Stands in place of the slide while the document has none. */
+  private _noSlides: HTMLElement | undefined;
+  /** The editor whose dialog holds this one, which shows the notices of both. */
+  private _parent: StandardEditor | undefined;
   /** The changes of agents, once the host connected them, and the comparison that shows one of them. */
   private _changes: AiChanges | undefined;
   private _compare: CompareView | undefined;
+  private _conflict: FileConflictBar | undefined;
   private _export!: ExportMenu;
   private _zoom!: ZoomControl;
   private _keyList!: KeyList;
@@ -230,6 +266,7 @@ export class StandardEditor {
         () => this._notices?.dispose(),
         () => this._changes?.dispose(),
         () => this._compare?.dispose(),
+        () => this._conflict?.dispose(),
         () => this._export?.dispose(),
       ]) {
         try {
@@ -501,9 +538,17 @@ export class StandardEditor {
 
   readonly aside: HTMLElement;
   private _formatBrushButton!: HTMLButtonElement;
-  /** What the application reports of its file: the name, whether it lacks changes, and whether it is being saved. */
-  setFileState(state: { title?: string; dirty?: boolean; saving?: boolean }): void {
+  /**
+   * What the application reports of its file: the name, whether it lacks changes, whether it is being saved, and what it
+   * holds that the unsaved edits do not know of, or null when there is nothing such.
+   */
+  setFileState(state: { title?: string; dirty?: boolean; saving?: boolean; conflict?: FileConflict | null }): void {
     this._file.report(state);
+    if (state.conflict !== undefined) this._conflict?.report(state.conflict ?? undefined);
+  }
+  /** Says that a save wrote nothing because of the conflict that setFileState told of, and asks what to do. */
+  saveRefused(): void {
+    this._conflict?.refuse();
   }
   get documentTitle(): string {
     return this._file.title;
@@ -527,7 +572,10 @@ export class StandardEditor {
       ...this._sdk.canvasOptions(),
       ...options,
       editor: this._createDocumentEditor(options.deck),
-      onMessage: (message) => this.notify(message),
+      onMessage: ({ kind, text, failure, action }) => {
+        if (failure) this.showFailure(failure.what, failure.error, { ...(action && { actions: [action] }) });
+        else this.notify({ kind, text });
+      },
       images: createImageStore(options.images),
       contextMenu:
         options.contextMenu === false
@@ -552,11 +600,14 @@ export class StandardEditor {
     this._root.addEventListener("drop", this._onFileDrop);
     // The editor lays out the canvas parts itself, and its root has the theme.
     this._canvasArea.classList.remove("pg-canvas-host", "pg-theme");
-    this._choices = new ViewChoices(this._doc, options.viewStorage);
+    const viewStorage = options.viewStorage ?? pageStorage(this._doc);
+    this._choices = new ViewChoices(viewStorage);
+    this._placeChoices = new ViewChoices(options.documentViewStorage);
     const shell = new EditorShell(root, {
       designOnly: options.designMode === true,
-      choices: this._choices,
+      choices: new ViewChoices(options.documentViewStorage, viewStorage),
       onDockResize: () => this._applyViewportInsets(),
+      onTab: () => this._keepPlace(),
     });
     this._shell = shell;
     this._applyViewportInsets();
@@ -568,7 +619,11 @@ export class StandardEditor {
       deck: () => this.canvas.editor.deck,
       save: () => this.save(),
       open: (bytes, title) => this.open(bytes, title),
-      notify: (notice) => this.notify(notice),
+      failed: this._failed,
+      renameFailed: (error) => {
+        this._log("文書の名前を変えられませんでした", error);
+        return failureText("この名前にできませんでした", error, ...this._advice);
+      },
     });
     const toolbar = shell.toolbar;
     for (const extension of this._sdk.ui) {
@@ -606,15 +661,29 @@ export class StandardEditor {
       transfers: options.files,
       fonts: () => this._fonts,
       notify: (notice) => this.notify(notice),
+      failed: this._failed,
       showDocument: () => this._compare?.close(),
     });
     if (!options.designMode) {
-      this._button(shell.slideActions, "スライドを追加", "", () =>
+      const add = () =>
         this.canvas.editStructure(
           () => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, this.canvas.state.slideIndex + 1),
           { label: "スライドの追加" },
-        ),
-      );
+        );
+      this._button(shell.slideActions, "スライドを追加", "", add);
+      this._noSlides = pageMessage(this._doc, {
+        title: "まだスライドがありません",
+        actions: [
+          {
+            label: "スライドを追加",
+            icon: "plus",
+            run: () => {
+              add();
+              this.canvas.focus();
+            },
+          },
+        ],
+      });
       this._button(shell.slideActions, "レイアウトから追加", "", () => this._openSlideLayout?.(this.canvas.state.slideIndex + 1));
     }
     this._button(toolbar, "テキストを挿入", "", () => this.canvas.insertBasic("text"));
@@ -698,6 +767,7 @@ export class StandardEditor {
       renderBubble: () => this._renderBubble(),
       openLayoutChange: () => this._openLayoutChange?.(),
       openMasters: () => this._openMasters?.(),
+      failed: this._failed,
       ui: this._ui,
       uiExtensions: this._sdk.ui,
     });
@@ -709,8 +779,7 @@ export class StandardEditor {
       this._button(shell.actions, "発表", "", () => {
         if (this.canvas.state.busy) return;
         this.canvas.exitMode("text");
-        this._closePresentation?.();
-        this._closePresentation = present(this.canvas.editor.drawingDeck(), this.canvas.state.slideIndex, this.canvas.view.renderOptions());
+        this._present();
       });
       this._button(
         shell.menu(shell.actions, "発表の始め方", "chevronDown", { iconOnly: true }),
@@ -719,15 +788,7 @@ export class StandardEditor {
         () => {
           if (this.canvas.state.busy) return;
           this.canvas.exitMode("text");
-          this._closePresentation?.();
-          this._closePresentation = present(
-            this.canvas.editor.drawingDeck(),
-            this.canvas.state.slideIndex,
-            this.canvas.view.renderOptions(),
-            {
-              presenter: true,
-            },
-          );
+          this._present(true);
         },
       );
     }
@@ -787,8 +848,13 @@ export class StandardEditor {
     shell.design.append(this._format.element);
     shell.slidePanel.append(this._list.element);
     shell.workspace.prepend(this._canvasArea);
-    this._notices = new Notices(this._doc);
-    shell.workspace.append(this._bubble, this._notices.element);
+    this._notices = new Notices(this._doc, () => {
+      const cover = this._cover();
+      if (cover) (cover.querySelector<HTMLElement>("button:not(:disabled)") ?? cover).focus();
+      else if (this._compare?.showing) this._compare.focus();
+      else this.canvas.focus();
+    });
+    shell.workspace.append(...(this._noSlides ? [this._noSlides] : []), this._bubble, this._notices.element);
     const overflowLabel = this._el("span", "pg-overflow-label");
     overflowLabel.textContent = "はみ出し";
     this._overflow = iconButton(this._doc, "はみ出し", [icon(this._doc, "warning"), overflowLabel, this._el("span", "")], () =>
@@ -800,7 +866,29 @@ export class StandardEditor {
     const footer = this._el("footer", "pg-footer");
     footer.append(shell.position, this._overflow, this.canvas.view.layout.status, footerEnd);
     this.canvas.view.layout.status.setAttribute("role", "status");
-    root.replaceChildren(shell.header, shell.slidePanel, shell.slideMarkers, shell.workspace, shell.inspector, footer);
+    const actions = options.files?.owner === "application" ? options.files.conflict : undefined;
+    if (actions)
+      this._conflict = new FileConflictBar(this._doc, {
+        actions,
+        compare: () => this._comparison(),
+        deck: () => this.canvas.editor.deck,
+        taken: () =>
+          this.notify({
+            text: "ファイルの内容にしました。元に戻すと、編集していた内容に戻ります。",
+            actions: [{ label: "元に戻す", run: () => this.canvas.undo() }],
+          }),
+        failed: this._failed,
+        leave: () => (this._compare?.showing ? this._compare.focus() : this.canvas.focus()),
+      });
+    root.replaceChildren(
+      shell.header,
+      ...(this._conflict ? [this._conflict.element] : []),
+      shell.slidePanel,
+      shell.slideMarkers,
+      shell.workspace,
+      shell.inspector,
+      footer,
+    );
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
     for (const type of ["compositionstart", "compositionend"]) root.addEventListener(type, this._onComposition);
     root.addEventListener("focusout", this._onCompositionFocusOut);
@@ -826,7 +914,8 @@ export class StandardEditor {
       sdk: this._sdk,
       slideSize: () => this.canvas.editor.deck.slideSize,
       load: loadDocumentSource,
-      insert: (source, ids) => this.canvas.insertSlides(source, ids),
+      insert: (source, ids) => this._takesEdits("スライドを追加できませんでした") && this.canvas.insertSlides(source, ids),
+      failed: this._failed,
     });
     if (!options.designMode) {
       const designOptions = {
@@ -839,21 +928,24 @@ export class StandardEditor {
           slideIds: [...this.canvas.state.slides.ids],
           version: this.canvas.editor.version,
         }),
+        failed: this._failed,
         apply: (operations: Operation[], images: Record<string, Uint8Array> = {}) => {
+          if (!this._takesEdits(editFailed("マスター・レイアウトの変更"))) return false;
           Object.assign(this.canvas.images.store, images);
           if (this.canvas.execute(operations, "マスター・レイアウトの変更")) return true;
           for (const id of Object.keys(images)) delete this.canvas.images.store[id];
           return false;
         },
         insert: (layoutId: string, index: number) => {
+          if (!this._takesEdits("スライドを追加できませんでした")) return false;
           const before = this.canvas.editor.deck;
           this.canvas.editStructure(() => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, index, layoutId), {
             label: "レイアウトから追加",
           });
           return before !== this.canvas.editor.deck;
         },
-        edit: (host: HTMLElement, data: DocumentData, title: string) =>
-          new StandardEditor(host, {
+        edit: (host: HTMLElement, data: DocumentData, title: string) => {
+          const editor = new StandardEditor(host, {
             ...data,
             sdk: this._sdk,
             ...(options.toolbarInsertions ? { toolbarInsertions: options.toolbarInsertions } : {}),
@@ -861,7 +953,10 @@ export class StandardEditor {
             designMode: true,
             title,
             fitToViewport: true,
-          }),
+          });
+          editor._parent = this;
+          return editor;
+        },
       };
       this._openSlideLayout = (index) => {
         if (this.canvas.state.busy || this._compare?.showing) return;
@@ -882,6 +977,7 @@ export class StandardEditor {
 
     this.canvas.view.refresh();
     this._showZoom();
+    this._restorePlace();
   }
   private _bubble!: HTMLElement;
   private _renderBubble(): void {
@@ -924,7 +1020,7 @@ export class StandardEditor {
           try {
             this.canvas.text.format(style, paragraph, anchor);
           } catch (error) {
-            this._fail(error);
+            this.showFailure(editFailed("文字の書式"), error);
           }
         },
       });
@@ -986,6 +1082,36 @@ export class StandardEditor {
     bubble.style.top = `${Math.round(top) - space.top}px`;
   }
 
+  /** Keeps where the person is in the document, for when it opens again. */
+  private _keepPlace(): void {
+    if (this._keptPlace === undefined) return;
+    const place = this._place();
+    const next = JSON.stringify(place);
+    if (next === this._keptPlace) return;
+    this._keptPlace = next;
+    this._placeChoices.write(PLACE, place);
+  }
+
+  private _place(): Place {
+    const { slideId, slideIndex, view } = this.canvas.state;
+    return { slide: slideId, index: slideIndex, zoom: view.fit ?? view.zoom, tab: this._shell.chosenTab };
+  }
+
+  private _restorePlace(): void {
+    const kept = this._placeChoices.read<Place>(PLACE);
+    if (kept) {
+      const { slides } = this.canvas.editor.deck;
+      const found = slides.findIndex(({ id }) => id === kept.slide);
+      const index = found >= 0 ? found : Math.min(Number.isInteger(kept.index) ? (kept.index as number) : 0, slides.length - 1);
+      if (index > 0) this.canvas.selectSlide(index);
+      const { zoom } = kept;
+      if (zoom === "fit" || zoom === "fit-width") this.canvas.view.setZoom(zoom);
+      else if (typeof zoom === "number") this.canvas.view.setZoom(clampZoom(zoom));
+      this._shell.restoreTab(kept.tab);
+    }
+    this._keptPlace = JSON.stringify(this._place());
+  }
+
   private _saveViewGuides(): void {
     this._choices.write(VIEW_GUIDES, this.canvas.state.view.guides);
   }
@@ -1020,9 +1146,30 @@ export class StandardEditor {
     if (this._disposed) return;
     this._changes?.dispose();
     this._changes?.element.remove();
-    this._compare?.dispose();
+    const compare = this._comparison();
+    if (compare.id !== undefined) compare.close();
     this._list.update(this.canvas.shownDeck(), false);
-    const compare = new CompareView({
+    this._changes = new AiChanges(this._doc, {
+      source,
+      undoTitle: (title) => {
+        if (this._history) this._history.undo.title = tooltip(this._doc, title ? `元に戻す：AI「${title}」` : "元に戻す", "undo");
+      },
+      notices: this._notices,
+      failed: this._failed,
+      log: (what, error) => this._log(what, error),
+      compare,
+      slides: () => this.canvas.editor.deck.slides,
+      shownSlides: () => (compare.showing ? compare.visibleSlides : [this.canvas.state.slideId ?? ""]),
+      marked: () => {
+        this._list.update(this.canvas.shownDeck(), false);
+        this._shell.showUnseen(!!this._changes?.unseen.size);
+      },
+    });
+    this.aside.append(this._changes.element);
+  }
+
+  private _comparison(): CompareView {
+    this._compare ??= new CompareView({
       root: this._root,
       workspace: this._shell.workspace,
       aside: this.aside,
@@ -1033,48 +1180,90 @@ export class StandardEditor {
       moved: () => this._slideShown(),
       keyListButton: () => this._keyListButton(),
     });
-    this._compare = compare;
-    this._changes = new AiChanges(this._doc, {
-      source,
-      undoTitle: (title) => {
-        if (this._history) this._history.undo.title = tooltip(this._doc, title ? `元に戻す：AI「${title}」` : "元に戻す", "undo");
-      },
-      notices: this._notices,
-      compare,
-      slides: () => this.canvas.editor.deck.slides,
-      shownSlides: () => (compare.showing ? compare.visibleSlides : [this.canvas.state.slideId ?? ""]),
-      marked: () => {
-        this._list.update(this.canvas.shownDeck(), false);
-        this._shell.showUnseen(!!this._changes?.unseen.size);
-      },
-      leave: () => {
-        if (this._doc.activeElement !== this._doc.body) return;
-        if (compare.showing) compare.focus();
-        else this.canvas.focus();
-      },
-    });
-    this.aside.append(this._changes.element);
+    return this._compare;
   }
 
   /**
-   * Tell the person what happened, at the foot of the editing area. One notice shows at a time, and a new one takes
-   * the place of the one before it. A host uses this instead of a notification of its own application.
+   * Tell the person what happened, at the foot of the editing area. One notice shows at a time: a failure until the
+   * person closes it, and then what came meanwhile. A host uses this instead of a notification of its own application.
    */
   notify(notice: EditorNotice): void {
+    if (this._parent) {
+      this._parent.notify(notice);
+      return;
+    }
+    this._placeNotices();
     this._notices.show(notice);
   }
 
-  private _fail(error: unknown): void {
-    if (!this._disposed) this.notify({ kind: "error", text: error instanceof Error ? error.message : String(error) });
+  /**
+   * Tells the person that `what` could not be done, such as 「文書を開けませんでした」, and what to do next, which the code of the
+   * error decides. The error goes to the log.
+   */
+  showFailure(what: string, error: unknown, { actions = [], advice }: FailureOptions = {}): void {
+    if (this._disposed) return;
+    if (this._parent) {
+      this._parent.showFailure(what, error, { actions, ...(advice && { advice }) });
+      return;
+    }
+    this._log(what, error);
+    const tables = [...(advice ? [advice] : []), ...this._advice];
+    const open = this._options.log?.open?.bind(this._options.log);
+    const log = open && !failureAdvice(error, ...tables) ? [{ label: "詳しい記録", run: open }] : [];
+    this.notify({ kind: "error", text: failureText(what, error, ...tables), actions: [...actions, ...log] });
+  }
+  private readonly _failed: ShowFailure = (...failure) => this.showFailure(...failure);
+
+  private get _advice(): FailureAdvice[] {
+    const { failureAdvice } = this._options;
+    return [...(failureAdvice ? [failureAdvice] : []), EDITOR_ADVICE];
   }
 
-  /** Take the notice on screen away, such as when the next action succeeds. */
-  dismissNotice(): void {
-    this._notices.clear();
+  private _log(what: string, error: unknown): void {
+    const { log } = this._options;
+    if (log) log.write(what, error);
+    else console.error(what, error);
+  }
+
+  /** Whether the document takes edits now. Tells the person when it does not, as while an agent's change is compared. */
+  private _takesEdits(what: string): boolean {
+    if (this.canvas.canExecute("edit")) return true;
+    this.showFailure(what, new OperationError("not-editable", "The canvas cannot edit now: the host locked it or text is being composed."));
+    return false;
+  }
+
+  /** What lies over the whole editor, so that the person reaches nothing outside of it. */
+  private _cover(): HTMLElement | undefined {
+    return this._doc.querySelector<HTMLElement>(".pg-presentation") ?? [...this._root.querySelectorAll<HTMLElement>("dialog[open]")].at(-1);
+  }
+
+  /** Puts the notices into what covers the editor, and back once it is gone. */
+  private readonly _placeNotices = (): void => {
+    if (this._disposed) return;
+    const { element } = this._notices;
+    const cover = this._cover();
+    const place = cover ?? this._shell.workspace;
+    if (element.parentElement === place) return;
+    place.append(element);
+    // The close handlers of the dialog itself, which take it out of the page, ran before this one.
+    cover?.addEventListener("close", this._placeNotices, { once: true });
+  };
+
+  private _present(presenter = false): void {
+    this._closePresentation?.();
+    this._closePresentation = present(this.canvas.editor.drawingDeck(), this.canvas.state.slideIndex, this.canvas.view.renderOptions(), {
+      presenter,
+      windowBlocked: () =>
+        this.showFailure(
+          "聴衆用のウィンドウを開けませんでした",
+          new OperationError("popup-blocked", "The page may not open another window."),
+        ),
+      closed: this._placeNotices,
+    });
   }
 
   /** The notice on screen, or undefined when there is none. */
-  get notice(): { kind: "info" | "error"; text: string } | undefined {
+  get notice(): { kind: "info" | "error" | "change"; text: string } | undefined {
     return this._notices.shown;
   }
 
@@ -1085,10 +1274,12 @@ export class StandardEditor {
     // Nothing the person does may change the document that the comparison hides, whichever menu or list they reach for.
     // The canvas refuses the edits itself, so every way to edit through it stops at once.
     this.canvas.lockEditing(comparing);
-    this._shell.lockTab(comparing ? "ai" : null, "AI の変更を確認している間は使えません", { open: this._compare?.narrow !== true });
+    const reason = this._compare?.id === undefined ? "ファイルとの違いを見ている間は使えません" : "AI の変更を確認している間は使えません";
+    this._shell.lockTab(comparing ? "ai" : null, reason, { open: this._compare?.narrow !== true });
     // The AI tab shows only the details of the comparison while it holds them. A narrow comparison carries them itself,
     // and the tab keeps showing what the host put there.
     this.aside.toggleAttribute("data-comparing", comparing && this._compare?.narrow !== true);
+    this._conflict?.comparisonChanged();
     this._positionBubble();
     this._slideShown();
     this._updateCommands();
@@ -1151,11 +1342,13 @@ export class StandardEditor {
         const deck = this.canvas.shownDeck();
         this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
         this._changes?.seen();
+        this._conflict?.documentChanged();
         this._list?.update(deck, !change.orderOnly);
         if (!change.orderOnly && !change.dragging) this._format?.renderPanels();
         this._check?.update();
         this._showOverflow();
         this._positionBubble();
+        this._keepPlace();
         return;
       }
       case "text-selection":
@@ -1164,6 +1357,7 @@ export class StandardEditor {
       case "layout":
         this._showZoom();
         this._positionBubble();
+        this._keepPlace();
         return;
       case "replace":
         // Transient UI (dialogs, color picker, comparison, panel typing) belongs to the previous document when switching.
@@ -1204,6 +1398,7 @@ export class StandardEditor {
     if (!this._shell) return;
     const comparing = this._compare?.showing === true;
     this._shell.slideActions.inert = comparing;
+    if (this._noSlides) this._noSlides.hidden = comparing || this.canvas.editor.deck.slides.length > 0;
     if (this._findButton) setDisabled(this._findButton, comparing);
     if (!this._history) return;
     setDisabled(this._history.undo, comparing || !this.canvas.canExecute("undo"));

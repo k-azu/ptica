@@ -78,7 +78,7 @@ it("異なる寸法を拒否し、読み込み中に閉じたダイアログへ�
   openImport(root);
   const dialog = root.querySelector<HTMLDialogElement>("dialog[open]")!;
   button(dialog, "文書を選ぶ").click();
-  await vi.waitFor(() => expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("寸法"));
+  await vi.waitFor(() => expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("スライドの寸法が違います"));
   expect(ui.canvas.editor.deck).toBe(before);
   expect(dialog.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
   let finish!: (data: DocumentData) => void;
