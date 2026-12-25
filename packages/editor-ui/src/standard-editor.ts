@@ -56,6 +56,7 @@ import type { EditorUiContext } from "./extensions.ts";
 import { EDITOR_ADVICE, type EditorLog, type FailureOptions, type ShowFailure } from "./failure.ts";
 import { type FileConflict, FileConflictBar } from "./file-conflict.ts";
 import { FormatPanel } from "./format-panel.ts";
+import { HeaderOverflow } from "./header-overflow.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
 import { InsertBar } from "./insert-bar.ts";
 import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENT_KEYS, PRESENTATION_KEYS } from "./key-list.ts";
@@ -273,6 +274,7 @@ export class StandardEditor {
   private readonly _wayBack: WayBack;
   private _conflict: FileConflictBar | undefined;
   private _export!: ExportMenu;
+  private _headerOverflow!: HeaderOverflow;
   private _zoom!: ZoomControl;
   private _keyList!: KeyList;
   private _check: SlideCheck | undefined;
@@ -321,6 +323,7 @@ export class StandardEditor {
         () => this._compare?.dispose(),
         () => this._conflict?.dispose(),
         () => this._export?.dispose(),
+        () => this._headerOverflow?.dispose(),
       ]) {
         try {
           teardown();
@@ -794,7 +797,14 @@ export class StandardEditor {
       notify: (notice) => this.notify(notice),
       failed: this._failed,
       showDocument: () => this._compare?.close(),
+      shown: () => this._headerOverflow.fit(),
     });
+    const [fileMenu, save] = this._file.controls;
+    this._headerOverflow = new HeaderOverflow(
+      shell.header,
+      shell.menu(shell.actions, "そのほか", "more", { iconOnly: true }),
+      [fileMenu, this._findButton, this._export.control, save, shell.history].filter((control) => control !== undefined),
+    );
     if (!options.designMode) {
       const add = () => this._slideCommands.add();
       this._button(shell.slideActions, "スライドを追加", "", add);

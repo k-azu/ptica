@@ -130,12 +130,12 @@ body {
 .pg-presentation-shade[hidden] {
   display: none;
 }
-.pg-menu-panel > button {
+:is(.pg-menu-panel, .pg-menu-group) > button {
   width: 100%;
   justify-content: flex-start;
   text-align: left;
 }
-.pg-menu-panel > button > .pg-menu-hint {
+.pg-menu-panel button > .pg-menu-hint {
   margin-left: auto;
 }
 /* These have the frame of a pg-outline button without its class. */
@@ -179,7 +179,7 @@ body {
   flex-shrink: 0;
 }
 /* The buttons of the header are taller, but not those of its menus. */
-.pg-header :is(.pg-icon-button, .pg-primary, .pg-header-file > button),
+.pg-header :is(.pg-icon-button, .pg-primary, .pg-save > button),
 .pg-header .pg-menu > :first-child {
   min-width: var(--pg-size-control-header);
   min-height: var(--pg-size-control-header);
@@ -187,12 +187,11 @@ body {
 .pg-icon-button .pg-button-label {
   display: none;
 }
-/* 44px high. Where the file's part does not fit beside the rest, the rest takes a second line. */
+/* 44px high. header-overflow.ts takes away what does not fit into the row. */
 .pg-header {
   grid-area: header;
   position: relative;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--pg-space-4);
   padding: 6px var(--pg-space-8) 5px;
@@ -200,12 +199,17 @@ body {
   background: var(--pg-bg);
   z-index: 30;
 }
+.pg-header [data-away] {
+  display: none;
+}
+/* Its controls stand in the row of the header, where the name of the document gives way to the others. */
 .pg-header-file {
+  display: contents;
+}
+.pg-save {
   display: flex;
-  flex: 1 1 260px;
   align-items: center;
   gap: var(--pg-space-4);
-  min-width: 0;
 }
 .pg-document-title {
   --pg-title-max: 240px;
@@ -1844,12 +1848,16 @@ body {
   gap: var(--pg-space-4);
   margin-left: auto;
 }
-.pg-zoom {
+.pg-zoom,
+.pg-zoom-choice {
   display: flex;
   align-items: center;
 }
+.pg-zoom-short {
+  display: none;
+}
 .ptica-editor .pg-footer-end > .pg-menu > summary,
-.ptica-editor .pg-footer-end > .pg-zoom > * {
+.ptica-editor .pg-footer-end .pg-zoom :is(button, select) {
   min-height: 24px;
   padding: 0 var(--pg-space-8);
   font: var(--pg-font-label);
@@ -3633,6 +3641,25 @@ body {
   grid-template-columns: repeat(3, 16px);
 }
 
+/* What did not fit into the header, and how far an export among it is. */
+.pg-menu-group ~ .pg-menu-group {
+  margin-top: var(--pg-space-4);
+  padding-top: var(--pg-space-4);
+  border-top: 1px solid var(--pg-border);
+}
+.pg-menu-heading {
+  padding: var(--pg-space-4) var(--pg-space-8);
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+}
+.ptica-editor .pg-header-more > summary[data-running] {
+  width: auto;
+  padding-inline: var(--pg-space-4);
+}
+.ptica-editor .pg-header-more > summary[data-running] > svg {
+  display: none;
+}
+
 /* A narrow and a small editor. breakpoints.ts holds the widths. */
 .ptica-editor[data-narrow] .pg-dock {
   padding-inline: var(--pg-space-8);
@@ -3652,16 +3679,16 @@ body {
  */
 .ptica-editor[data-small] > .pg-header [data-running] > svg,
 .ptica-editor[data-small] > .pg-header :not([data-running]) > .pg-button-label,
-.ptica-editor:not([data-small]) > .pg-header .pg-header-file > button > svg,
+.ptica-editor:not([data-small]) > .pg-header .pg-save > button > svg,
 .ptica-editor:not([data-small]) > .pg-header .pg-header-file > .pg-menu > summary > svg:first-child {
   display: none;
 }
-.ptica-editor[data-small] > .pg-header :is(.pg-primary, .pg-header-file > button, summary) {
+.ptica-editor[data-small] > .pg-header :is(.pg-primary, .pg-save > button, summary) {
   padding-inline: var(--pg-space-4);
 }
 /* The name takes the room of the pencil, and gives way to the controls after it was edited in a wide editor too. */
 .ptica-editor[data-small] .pg-document-title {
-  min-width: 44px;
+  min-width: 72px;
 }
 .ptica-editor[data-small] .pg-document-title > :is(.pg-title-size, button) {
   padding-right: var(--pg-space-8);
@@ -3712,8 +3739,40 @@ body {
 .ptica-editor[data-small] .pg-footer-end {
   gap: 0;
 }
+.ptica-editor[data-small] .pg-zoom-choice {
+  position: relative;
+  min-height: 24px;
+  padding-inline: var(--pg-space-4);
+  border-radius: var(--pg-radius-control);
+  font: var(--pg-font-label);
+}
+.ptica-editor[data-small] .pg-zoom-short {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* A chevron */
+.ptica-editor[data-small] .pg-zoom-short::after {
+  content: "";
+  width: 4px;
+  height: 4px;
+  margin: -2px 2px 0 4px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
 .ptica-editor[data-small] .pg-footer-end .pg-zoom select {
-  max-width: 76px;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  opacity: 0;
+}
+.ptica-editor[data-small] .pg-zoom-choice:has(select:hover) {
+  background: var(--pg-hover);
+}
+.ptica-editor[data-small] .pg-zoom-choice:has(select:focus-visible) {
+  outline: 2px solid var(--pg-focus);
 }
 .ptica-editor[data-narrow] .pg-master-body {
   grid-template-columns: 172px minmax(0, 1fr);

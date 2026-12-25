@@ -25,6 +25,7 @@ const paths = {
   search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM15.5 15.5 21 21",
   arrange: "M5 3v18M8 5h12v4H8zM8 14h8v4H8z",
   edit: "m4 16 11-11 4 4L8 20H4zM13 7l4 4",
+  more: "M5 11.5v1M12 11.5v1M19 11.5v1",
   brush: "M4 4h13v5H4zM17 6h3v6h-9v3M9 15h4v6H9z",
   warning: "M12 4 3 20h18zM12 10v5M12 17.5v.01",
   help: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM9.7 9.5a2.4 2.4 0 1 1 3.4 2.2c-.7.4-1.1.8-1.1 1.8M12 16.6v.01",
@@ -147,7 +148,7 @@ export class EditorShell {
   #kept: PanelChoices;
   #narrow = false;
   #small = false;
-  /** The width that the panels opened or closed for. */
+  /** The width that the panels opened or closed for. What the person does right after a change of the width stands. */
   #fitted = { narrow: false, small: false };
   #fitTimer: number | undefined;
   /** The press that closes what lies over the slide when it ends where it began. */
@@ -196,12 +197,14 @@ export class EditorShell {
     this.actions = el("div", "pg-header-actions");
     this.#slidesToggle = this.#toggle("sidebarLeft", () => {
       const open = root.dataset.slidesCollapsed === "true";
+      this.#fitted.narrow = this.#narrow;
       this.#setSlidesCollapsed(!open);
       if (!this.#narrow) this.#keep({ slides: open });
     });
     this.#panelToggle = this.#toggle("panel", () => {
       const open = root.dataset.inspectorCollapsed === "true";
       this.#borrowed = false;
+      this.#fitted.small = this.#small;
       this.#setInspectorCollapsed(!open);
       if (!this.#small) this.#keep({ panel: open });
     });

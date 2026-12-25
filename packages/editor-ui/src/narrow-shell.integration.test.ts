@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EditorShell } from "./editor-shell.ts";
 import { ViewChoices } from "./view-storage.ts";
 
-let resize: (width: number) => void;
+/** Gives the editor another width, and waits until the panels had time to follow. */
+let resize: (width: number, wait?: number) => void;
 class Observer {
   #report: ResizeObserverCallback;
   constructor(report: ResizeObserverCallback) {
@@ -12,9 +13,9 @@ class Observer {
   }
   observe(target: Element): void {
     if (target.classList.contains("ptica-editor"))
-      resize = (width) => {
+      resize = (width, wait = 1000) => {
         this.#report([{ target, contentRect: { width } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
-        vi.advanceTimersByTime(1000);
+        vi.advanceTimersByTime(wait);
       };
   }
   unobserve(): void {}
@@ -88,6 +89,15 @@ it("leaves the panels closed that the person closed, and forgets what was open o
   expect(open()).toEqual({ slides: false, panel: true });
   resize(1280);
   expect(open()).toEqual({ slides: false, panel: false });
+});
+
+it("does not take back what the person did right after the width changed", () => {
+  mount(1280);
+  toggle("panel").click();
+  resize(500, 100);
+  toggle("panel").click();
+  vi.advanceTimersByTime(1000);
+  expect(open()).toEqual({ slides: false, panel: true });
 });
 
 it("opens the panel that a lock held for the width that the editor has when the lock ends", () => {

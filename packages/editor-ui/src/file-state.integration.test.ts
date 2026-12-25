@@ -103,7 +103,7 @@ it("leaves the name, the save state, the history and the file commands to an app
   const files: ApplicationFiles = { owner: "application" };
   const { ui, root } = mount(files);
   const labels = [...root.querySelectorAll(".pg-header :is(button, summary)")]
-    .filter((control) => !control.closest(".pg-menu-panel"))
+    .filter((control) => !control.closest(".pg-menu-panel, [hidden]"))
     .map((control) => control.getAttribute("aria-label"));
   expect(labels).toEqual(["スライド一覧を閉じる", "検索と置換", "書き出す", "発表", "発表の始め方", "右のパネルを閉じる"]);
   expect(root.querySelector(".pg-save-state, .pg-document-title")).toBeNull();

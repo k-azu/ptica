@@ -336,22 +336,41 @@ test("ui-check", async ({ context }) => {
       const box = await page.locator(selector).boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${width}: ${selector} ${JSON.stringify(box)}`);
     }
-    // Every control of the header stays inside it and keeps its size. The words go below 640px.
+    // Every control of the header stays inside its one row and keeps its size. The words go below 640px, and what does
+    // not fit is in the menu of the header.
     const header = (await page.locator(".pg-header").boundingBox())!;
+    assert.equal(header.height, 44);
     const controls = await page.locator(".pg-header :is(button, summary):not(.pg-menu-panel *)").evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const { x, y, right, bottom, height } = node.getBoundingClientRect();
-        const words = node.querySelector(".pg-button-label")?.checkVisibility() ?? false;
-        return { label: node.getAttribute("aria-label") ?? node.textContent, x, y, right, bottom, height, words };
-      }),
+      nodes
+        .filter((node) => node.checkVisibility())
+        .map((node) => {
+          const { x, y, right, bottom, height } = node.getBoundingClientRect();
+          const words = node.querySelector(".pg-button-label")?.checkVisibility() ?? false;
+          return { label: node.getAttribute("aria-label") ?? node.textContent, x, y, right, bottom, height, words };
+        }),
     );
-    assert.equal(controls.length, 11, JSON.stringify(controls.map(({ label }) => label)));
+    const more = menu("そのほか");
+    const names = controls.map(({ label }) => label);
+    if (await more.isVisible()) {
+      await more.click();
+      const items = page.locator(".pg-header-more .pg-menu-group");
+      names.push(
+        ...(await items.evaluateAll((groups) => groups.map((group) => group.ariaLabel ?? group.querySelector("button")!.textContent))),
+      );
+      await page.keyboard.press("Escape");
+    }
+    for (const name of ["ファイル", "文書名を変更", "元に戻す", "検索と置換", "書き出す", "発表", "発表の始め方"])
+      assert.ok(names.includes(name), `${width}: ${name} of ${JSON.stringify(names)}`);
+    assert.ok(
+      names.some((name) => name.startsWith("保存")),
+      `${width}: ${JSON.stringify(names)}`,
+    );
     for (const { label, x, y, right, bottom, height, words } of controls) {
-      const inside = x >= 0 && right <= width && y >= header.y && bottom <= header.y + header.height;
+      const inside: boolean = x >= 0 && right <= width && y >= header.y && bottom <= header.y + header.height;
       assert.ok(inside && height === 32, `${width}: ${label} ${JSON.stringify({ x, y, right, bottom, height })}`);
       if (width < 640) assert.equal(words, false, `${width}: ${label}`);
     }
-    await menu("書き出す").click();
+    await ((await more.isVisible()) ? more : menu("書き出す")).click();
     assert.ok(await page.getByRole("button", { name: "PowerPoint（.pptx）", exact: true }).isVisible());
     await page.keyboard.press("Escape");
     await panelToggle(page).click();

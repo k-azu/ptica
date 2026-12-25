@@ -25,6 +25,8 @@ interface ExportMenuOptions {
   failed: ShowFailure;
   /** Shows the document again, in place of a comparison that lies over it. */
   showDocument(): void;
+  /** The words of the button changed. */
+  shown?(): void;
 }
 
 type Progress = (current: number, total: number) => void;
@@ -59,6 +61,11 @@ export class ExportMenu {
     separator.setAttribute("role", "separator");
     this.#panel.append(separator);
     this.#item("ほかの形式…", () => this.#run(OTHER, () => transfers.exportOther!()));
+  }
+
+  /** The menu in the header. */
+  get control(): HTMLElement {
+    return this.#panel.parentElement!;
   }
 
   pptx(): Promise<void> {
@@ -114,6 +121,7 @@ export class ExportMenu {
     this.#button.querySelector(".pg-button-label")!.textContent = label;
     this.#button.toggleAttribute("data-running", this.#running);
     for (const item of this.#panel.querySelectorAll("button")) item.disabled = this.#running;
+    this.#options.shown?.();
   }
 
   async #pptx(): Promise<PptxExport | undefined> {

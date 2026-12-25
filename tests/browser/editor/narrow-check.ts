@@ -145,3 +145,47 @@ test("narrow-check: the panels come back when the window gets wide", async ({ pa
   await page.waitForTimeout(400);
   await expect(panel(page)).toBeHidden();
 });
+
+test("narrow-check: the controls without room in the header work from its menu", async ({ page }) => {
+  await open(page, 320);
+  const more = page.locator('.pg-header summary[aria-label="そのほか"]');
+  const item = (name: string | RegExp) => page.locator(".pg-header-more").getByRole("button", { name });
+  const text = () => page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck.slides[0]).includes("直した"));
+  await more.click();
+  await expect(item("元に戻す")).toBeDisabled();
+  await expect(item(/^保存/)).toContainText("未保存");
+  await page.keyboard.press("Escape");
+  await page.evaluate(async () => {
+    const { canvas, callTool } = window.playground;
+    const edits = [{ type: "setPlainText", elementId: "t1", text: "直した" }];
+    await callTool("edit_deck", { baseVersion: canvas.editor.version, title: "直す", edits });
+  });
+  await more.click();
+  await item("元に戻す").click();
+  await expect(item("元に戻す")).toBeHidden();
+  assert.equal(await text(), false);
+  // The keys of a menu lead to each item, and the search has the focus after it opens.
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await expect(item("検索と置換")).toBeVisible();
+  await page.keyboard.press("End");
+  await expect(item("PNG　このスライド")).toBeFocused();
+  await item("検索と置換").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "検索する文字" })).toBeFocused();
+  // How far an export is shows on the button of the menu.
+  await more.evaluate((summary) => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => seen.push(summary.textContent!)).observe(summary, { childList: true, subtree: true });
+  });
+  await more.click();
+  await item("PNG　全スライド").click();
+  await expect(page.locator(".pg-notice")).toContainText("書き出しました");
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  assert.deepEqual(seen.slice(-3), ["書き出し中 2 / 3", "書き出し中 3 / 3", ""]);
+  // Wide enough, the header has every control again.
+  await resizeEditor(page, 1280, 800);
+  await expect(more).toBeHidden();
+  await expect(page.locator('.pg-header [aria-label="検索と置換"]')).toBeVisible();
+});
