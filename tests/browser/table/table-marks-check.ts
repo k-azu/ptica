@@ -55,6 +55,29 @@ const lines = (page: Page, row: number, column: number) =>
     [row, column] as const,
   );
 
+/** The size of a cell on the screen and of the letters in it. */
+const seen = (page: Page, row: number, column: number) =>
+  page.evaluate(
+    ([row, column]) => {
+      const { cells, columns } = window.playground.canvas.editor.deck.slides[0]!.elements[0] as TableElement;
+      const id = cells.find((cell) => cell.row === row && cell.column === column)!.id;
+      const cell = document.querySelector(`.pg-canvas [data-cell-id="${id}"]`)!;
+      const texts = document.createTreeWalker(cell.querySelector(".cx-lines")!, NodeFilter.SHOW_TEXT);
+      const letters: string[] = [];
+      for (let node = texts.nextNode(); node; node = texts.nextNode())
+        for (let i = 0; i < node.textContent!.length; i++) {
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const { x, y, width } = range.getBoundingClientRect();
+          letters.push(`${node.textContent![i]} ${[x, y, width].map((v) => v.toFixed(2)).join()}`);
+        }
+      const { x, width } = cell.getBoundingClientRect();
+      return JSON.stringify({ zoom: window.playground.canvas.view.zoom, column: columns[column]!.width, x, width, letters });
+    },
+    [row, column] as const,
+  );
+
 /** Presses a border twice, away from where it crosses the others. */
 const pressTwice = (page: Page, border: string) =>
   page
@@ -83,7 +106,7 @@ test("table-marks-check", async ({ page }) => {
     },
     first! - CM / 10,
   );
-  assert.equal(await lines(page, 2, 0), 2);
+  assert.equal(await lines(page, 2, 0), 2, await seen(page, 2, 0));
   const tall = await heights(page);
   await pressTwice(page, "column:0");
   assert.equal((await widths(page))[0], first);
