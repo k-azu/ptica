@@ -1,6 +1,7 @@
 {
   "@ptica/canvas": [
     "COMMAND_NAMES",
+    "CONNECTOR_NAMES",
     "CanvasCellRange",
     "CanvasChange",
     "CanvasClipboardApi",
@@ -570,6 +571,7 @@
     "TextEditingLabels",
     "clipboardHtmlRoot",
     "clipboardText",
+    "hasWords",
     "parseClipboardHtml",
     "serializeClipboardHtml"
   ],

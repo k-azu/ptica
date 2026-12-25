@@ -1,4 +1,5 @@
 // The line of shapes and images, and the ends of lines.
+import { CONNECTOR_NAMES } from "@ptica/canvas";
 import {
   applyLineEdit,
   type ConnectorKind,
@@ -67,7 +68,6 @@ export const LINE_ENDS = [
   ["diamond", "ひし形"],
   ["oval", "丸"],
 ] as const;
-const CONNECTOR_KINDS = { straight: "直線", elbow: "折れ線", curved: "曲線" } as const satisfies Record<ConnectorKind, string>;
 export const dashPicture = (dash: string, doc: Document): Node => dashPreview(doc, dash as SolidLine["dash"]);
 
 /** The widths that lists offer, in points. */
@@ -188,13 +188,13 @@ export const lineEndSummary = (line: SolidLine): string => [line.headEnd, line.t
 /** Whether an element is a line that can take another way between its ends. */
 export const isConnector = (element: SlideElement | undefined): element is ShapeElement =>
   element?.type === "shape" && isLineGeometry(element.geometry) && !element.text;
-export const routeName = (line: ShapeElement): string => CONNECTOR_KINDS[connectorKind(line)];
+export const routeName = (line: ShapeElement): string => CONNECTOR_NAMES[connectorKind(line)];
 /** The ways that a line can take, with their pictures, and the way back from the bends that a person moved. */
 export function routeChoices(host: HTMLElement, deck: Deck, line: ShapeElement, apply: ApplyEdit): void {
   const kind = connectorKind(line);
   listBox(host, {
     label: "経路",
-    items: Object.entries(CONNECTOR_KINDS).map(([value, label]) => ({
+    items: Object.entries(CONNECTOR_NAMES).map(([value, label]) => ({
       value,
       label,
       picture: (doc) => connectorPreview(doc, value as ConnectorKind),

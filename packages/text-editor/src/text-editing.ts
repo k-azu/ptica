@@ -40,7 +40,7 @@ import {
 } from "@ptica/core/engine";
 import { refreshTextLayout } from "@ptica/renderer/adapter";
 import { domFromTextPosition, isAvoidedPosition, markComposing, prepareTextForEditing, textPositionFromDom } from "@ptica/renderer/engine";
-import { clipboardText, parseClipboardHtml, serializeClipboardHtml } from "./clipboard-html.ts";
+import { clipboardText, hasWords, parseClipboardHtml, serializeClipboardHtml } from "./clipboard-html.ts";
 
 /** 選択範囲（テキストの位置）。anchor は選択を始めた側、focus はカーソルの側。 */
 interface TextSelection {
@@ -61,7 +61,7 @@ export interface TextEditingLabels {
 }
 
 /** A command of the text being edited that has a key. */
-export type TextEditingKey = "bold" | "italic" | "underline" | "undo" | "redo" | "indent" | "outdent" | "pastePlain" | "finish";
+export type TextEditingKey = "bold" | "italic" | "underline" | "undo" | "redo" | "indent" | "outdent" | "link" | "pastePlain" | "finish";
 
 interface TextEditingOptions {
   editor: Editor;
@@ -386,61 +386,65 @@ export class TextEditing {
     if (event.defaultPrevented || this.busy) return;
     const data = event.clipboardData;
     if (!data) return;
-    // VSCodeのホストからのexecCommandはbeforeinputを通らないため、DOMの変更前に文書へ反映する。
-    // 画像の貼り付けはSlideCanvasに任せる。
-    if (event.type === "paste" && (data.files.length || (!data.types.includes("text/plain") && !data.types.includes("text/html")))) return;
-    const { anchor, focus } = this.#readSelection() ?? this.selection;
-    const from = Math.min(anchor, focus),
-      to = Math.max(anchor, focus);
+    // execCommand from the host of VS Code brings no beforeinput, so the document changes here, before the DOM does.
+    if (event.type === "paste") {
+      const content = { html: data.getData("text/html"), text: data.getData("text/plain") };
+      // An image that comes with words in HTML shows the same, as from a spreadsheet. SlideCanvas takes one that comes alone.
+      if (!hasWords(this.#paragraphs(content.html)) && (data.files.length || !content.text)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.paste(content);
+      return;
+    }
+    const { from, to } = this.range;
     event.preventDefault();
     event.stopPropagation();
-    if (event.type === "cut" || event.type === "copy") {
-      if (from === to) return;
-      const paragraphs = extractText(getTextBody(this.#editor.deck, this.elementId, this.cellId, this.textSlot), from, to);
-      data.setData("text/plain", clipboardText(paragraphs));
-      data.setData(
-        "text/html",
-        serializeClipboardHtml(
-          paragraphs,
-          slideTheme(this.#editor.deck, this.#editor.deck.slides[locateElement(this.#editor.deck, this.elementId)!.slideIndex]!),
-        ),
-      );
-      if (event.type === "cut") this.#replace(from, to, "");
-    } else {
-      const paragraphs = parseClipboardHtml(this.#root!.ownerDocument, data.getData("text/html"), this.currentStyle);
-      if (!paragraphs.length) {
-        const text = data.getData("text/plain");
-        if (text) this.#replace(from, to, text);
-      } else {
-        const operations: Operation[] = [
-          {
-            type: "replaceText",
-            elementId: this.elementId,
-            ...(this.cellId ? { cellId: this.cellId } : {}),
-            ...(this.textSlot ? { textSlot: this.textSlot } : {}),
-            from,
-            to,
-            paragraphs,
-          },
-        ];
-        const body = getTextBody(this.#editor.deck, this.elementId, this.cellId, this.textSlot);
-        const position = resolvePosition(body, from);
-        if (position.offset === 0) {
-          const { inlines: _, endStyle: __, ...props } = paragraphs[0]!;
-          operations.push({
-            type: "setParagraphProps",
-            elementId: this.elementId,
-            ...(this.cellId ? { cellId: this.cellId } : {}),
-            ...(this.textSlot ? { textSlot: this.textSlot } : {}),
-            index: position.index,
-            props,
-          });
-        }
-        this.#typingStyle = {};
-        this.#apply(operations, from + clipboardText(paragraphs).length);
-      }
-    }
+    if (from === to) return;
+    const paragraphs = extractText(getTextBody(this.#editor.deck, this.elementId, this.cellId, this.textSlot), from, to);
+    data.setData("text/plain", clipboardText(paragraphs));
+    data.setData(
+      "text/html",
+      serializeClipboardHtml(
+        paragraphs,
+        slideTheme(this.#editor.deck, this.#editor.deck.slides[locateElement(this.#editor.deck, this.elementId)!.slideIndex]!),
+      ),
+    );
+    if (event.type === "cut") this.#replace(from, to, "");
   };
+
+  #paragraphs(html: string): Paragraph[] {
+    return parseClipboardHtml(this.#root!.ownerDocument, html, this.currentStyle);
+  }
+
+  /** The selected range as the page has it now, which it tells `selection` a little later. */
+  get range(): { from: number; to: number } {
+    const { anchor, focus } = this.#readSelection() ?? this.selection;
+    return { from: Math.min(anchor, focus), to: Math.max(anchor, focus) };
+  }
+
+  /** Puts text from elsewhere in place of the selected text, with the format that its HTML has. */
+  paste({ html = "", text }: { html?: string; text: string }): void {
+    if (!this.#root || this.busy) return;
+    const { from, to } = this.range;
+    const paragraphs = this.#paragraphs(html);
+    if (!hasWords(paragraphs)) {
+      if (text) this.#replace(from, to, text);
+      return;
+    }
+    const target = {
+      elementId: this.elementId,
+      ...(this.cellId ? { cellId: this.cellId } : {}),
+      ...(this.textSlot ? { textSlot: this.textSlot } : {}),
+    };
+    const operations: Operation[] = [{ type: "replaceText", ...target, from, to, paragraphs }];
+    const position = resolvePosition(getTextBody(this.#editor.deck, this.elementId, this.cellId, this.textSlot), from);
+    if (position.offset === 0) {
+      const { inlines: _, endStyle: __, ...props } = paragraphs[0]!;
+      operations.push({ type: "setParagraphProps", ...target, index: position.index, props });
+    }
+    this.#typingStyle = {};
+    this.#apply(operations, from + clipboardText(paragraphs).length);
+  }
 
   #onBeforeInput = (e: InputEvent): void => {
     if (e.isComposing || COMPOSITION_INPUT.has(e.inputType)) return;

@@ -47,6 +47,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       row(canvasKeys.presses("delete"), "削除"),
       row(canvasKeys.presses("nudge"), "1px 動かす。Shift で 10px"),
       row(canvasKeys.presses("copyFormat", "pasteFormat"), "書式をコピー、貼り付け"),
+      row(canvasKeys.presses("group", "ungroup"), "グループ化、グループ解除"),
       row(canvasKeys.presses("next", "previous"), "次、前のものを選ぶ"),
       row(canvasKeys.presses("edit"), "文字を編集する", "テキスト、表のセル"),
       row(canvasKeys.presses("edit"), "中のものを選ぶ", "グループ"),
@@ -64,6 +65,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
     rows: [
       row(textKeys.presses("bold", "italic", "underline"), "太字、斜体、下線", "文字のあるもの、編集中"),
       row(textKeys.presses("indent", "outdent"), "箇条書きの段を下げる、上げる", "編集中"),
+      row(textKeys.presses("link"), "リンク", "編集中"),
       row(textKeys.presses("pastePlain"), "書式なしで貼り付け", "編集中"),
       row(textKeys.presses("finish"), "編集を終える", "編集中"),
     ],

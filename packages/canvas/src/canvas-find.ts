@@ -78,10 +78,8 @@ export class CanvasFind {
   open(replace = false): void {
     if (!this._h.editable()) return;
     const editing = this._h.editing;
-    const selection = editing?.selection;
     const body = editing && getTextBody(this._h.editor.deck, editing.elementId, editing.cellId, editing.textSlot);
-    const from = selection ? Math.min(selection.anchor, selection.focus) : 0,
-      to = selection ? Math.max(selection.anchor, selection.focus) : 0;
+    const { from, to } = editing?.range ?? { from: 0, to: 0 };
     const text =
       body && from !== to ? extractText(body, from, to).map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "")).join("")) : [];
     this._h.exitMode("text");

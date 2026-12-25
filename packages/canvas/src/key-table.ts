@@ -77,6 +77,8 @@ const CANVAS_KEYS = {
   duplicate: [mod("d")],
   delete: [plain("Delete"), { ...plain("Backspace"), alias: true }],
   selectAll: [mod("a")],
+  group: [mod("g")],
+  ungroup: [modShift("g")],
   bold: [mod("b")],
   italic: [mod("i")],
   underline: [mod("u")],
@@ -112,6 +114,7 @@ const TEXT_KEYS = {
   redo: CANVAS_KEYS.redo,
   indent: [{ key: "Tab" }],
   outdent: [{ key: "Tab", shift: true }],
+  link: [mod("k")],
   // The browser runs this one, unless a format was copied.
   pastePlain: [modShift("v")],
   finish: [plain("Escape")],

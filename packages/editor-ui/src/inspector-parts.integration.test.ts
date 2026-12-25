@@ -319,7 +319,7 @@ it("adds the items that open its panels to the canvas menu, before the host chan
   // The keyboard opens the menu for the current selection.
   const open = () => {
     root.querySelector(".pg-stage")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ContextMenu", bubbles: true, cancelable: true }));
-    const labels = [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent ?? "");
+    const labels = [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.firstChild!.textContent!);
     document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     return labels;
   };
@@ -327,7 +327,7 @@ it("adds the items that open its panels to the canvas menu, before the host chan
   const empty = open();
   const at = empty.indexOf("テキストを挿入");
   expect(empty.slice(at, at + 2)).toEqual(["テキストを挿入", "図形を挿入"]);
-  expect(empty.at(-1)).toBe("スライドの設定（レイアウト・背景・配色・ページ番号）");
+  expect(empty.at(-1)).toBe("スライドの設定");
   expect(seen.at(-1)).toContain("insert-shape");
   ui!.canvas.execute([
     { type: "setDeckProps", props: { pageNumbering: { enabled: true, start: 1 } } },
@@ -379,14 +379,14 @@ it("adds rows and columns from the bubble, and from the panel where the host sho
   const root = editor();
   selectCells(0, 0);
   root.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="行と列"]')!.click();
-  expect(root.querySelector(".pg-bubble-popover")!.textContent).toContain("行を前に追加");
-  expect(root.querySelector('.pg-properties [aria-label="行を前に追加"]')).toBeNull();
+  expect(root.querySelector(".pg-bubble-popover")!.textContent).toContain("行を上に追加");
+  expect(root.querySelector('.pg-properties [aria-label="行を上に追加"]')).toBeNull();
   // The panel holds no long instructions.
   expect(root.querySelector(".pg-properties")!.textContent).not.toContain("セルをドラッグして");
   ui!.dispose();
   const plain = editor({ selectionBubble: false });
   selectCells(0, 0);
-  expect(plain.querySelector('.pg-properties [aria-label="行を前に追加"]')).not.toBeNull();
+  expect(plain.querySelector('.pg-properties [aria-label="行を上に追加"]')).not.toBeNull();
   expect(plain.querySelectorAll('.pg-properties [aria-label="行の高さを均等に"]')).toHaveLength(1);
 });
 

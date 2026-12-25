@@ -1,6 +1,6 @@
 // Keyboard shortcuts of the slide editing area: starting to type, formats, selection, undo and redo, delete and moves.
 // The keys handle the state first, such as a drag or an adjustment handle.
-import { duplicateElements, getTextBody, isElementVisible, locateElement, styleAt } from "@ptica/core/engine";
+import { getTextBody, isElementVisible, locateElement, styleAt } from "@ptica/core/engine";
 import { neighborCell } from "@ptica/interaction";
 import type { CanvasHost } from "./canvas-host.ts";
 import { canvasKeys } from "./key-table.ts";
@@ -17,7 +17,7 @@ export type ShortcutHost = Pick<
   | "selectCells"
   | "selectedTable"
   | "stepOut"
-  | "editStructure"
+  | "command"
   | "undo"
   | "redo"
   | "deleteSelection"
@@ -79,8 +79,8 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
           : { underline: style.underline === "none" ? "single" : "none" },
     );
   } else if (shortcut === "selectAll") canvas.select(canvas.editor.deck.slides[slideIndex]?.elements.map((el) => el.id) ?? []);
-  else if (shortcut === "duplicate")
-    canvas.editStructure(() => duplicateElements(canvas.editor.deck, [...canvas.model.elements.ids]), { label: "要素の複製" });
+  // A command that cannot be used now tells the person why.
+  else if (shortcut === "duplicate" || shortcut === "group" || shortcut === "ungroup") canvas.command(shortcut)?.run?.();
   else if (shortcut === "undo") canvas.undo();
   else if (shortcut === "redo") canvas.redo();
   else if (shortcut === "delete") canvas.deleteSelection();

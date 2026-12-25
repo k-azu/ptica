@@ -13,7 +13,14 @@ import {
 import { clipboardHtmlRoot, parseClipboardHtml } from "@ptica/text-editor";
 import { Refusal } from "./failure.ts";
 
-/** HTML表の格子を明示してから作る。結合の重なりや上限超過は部分的に取り込まない。 */
+/** The most rows and columns of a table. */
+export const MAX_AXIS = 100;
+const tooLarge = () => new Refusal("table-too-large", "A table has at most 100 rows and 100 columns.");
+
+/**
+ * The table that HTML holds, or undefined when it is none that a table of Ptica can show: words around it would be lost,
+ * and tables inside its cells or cells over each other would not come out whole.
+ */
 export function parseClipboardTable(
   doc: Document,
   html: string,
@@ -24,7 +31,9 @@ export function parseClipboardTable(
     table = root?.querySelector("table");
   if (!table || table.querySelector("table")) return;
   const rows = [...table.querySelectorAll("tr")];
-  if (!rows.length || rows.length > 100) return;
+  const words = (node: Node) => (node.textContent ?? "").replace(/\s/g, "").length;
+  if (!rows.length || words(root!) > words(table)) return;
+  if (rows.length > MAX_AXIS) throw tooLarge();
   const occupied = new Set<string>();
   const cells: { row: number; column: number; rowSpan: number; columnSpan: number; node: HTMLTableCellElement }[] = [];
   let columns = 0;
@@ -34,7 +43,8 @@ export function parseClipboardTable(
       while (occupied.has(`${row}:${column}`)) column++;
       const rowSpan = cell.rowSpan === 0 ? rows.length - row : cell.rowSpan,
         columnSpan = cell.colSpan;
-      if (column + columnSpan > 100 || row + rowSpan > rows.length) return;
+      if (column + columnSpan > MAX_AXIS) throw tooLarge();
+      if (row + rowSpan > rows.length) return;
       for (let r = row; r < row + rowSpan; r++)
         for (let c = column; c < column + columnSpan; c++) {
           const key = `${r}:${c}`;
@@ -72,7 +82,7 @@ export function pasteClipboardTable(deck: Deck, id: string, row: number, column:
   if (target?.type !== "table") throw new Refusal("no-target-table", `The paste target is not a table: ${id}`);
   const bottom = row + source.rows.length,
     right = column + source.columns.length;
-  if (bottom > 100 || right > 100) throw new Refusal("table-too-large", "A table has at most 100 rows and 100 columns.");
+  if (bottom > MAX_AXIS || right > MAX_AXIS) throw tooLarge();
   const add = (ops: Operation[]) => {
     for (const op of ops) {
       deck = applyOperation(deck, op).deck;

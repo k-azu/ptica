@@ -4,7 +4,8 @@ import { clipboardText, serializeClipboardHtml } from "@ptica/text-editor";
 
 /** ホストは同じ項目の複数形式をまとめてシステムクリップボードへ渡す。 */
 export type ClipboardContent = Readonly<Record<string, Blob | Promise<Blob>>>;
-interface ClipboardRepresentation {
+/** What another program gets of a copy. The HTML can carry the format of Ptica too. */
+export interface ClipboardRepresentation {
   text: string;
   html: string;
 }
@@ -54,7 +55,7 @@ export function setClipboardData(data: DataTransfer, mime: string, internal: str
   data.setData("text/plain", content.text);
   data.setData("text/html", content.html);
 }
-export function readInternalClipboard(data: DataTransfer | null, mime: string, prefix: string): string {
+export function readInternalClipboard(data: Pick<DataTransfer, "getData"> | null, mime: string, prefix: string): string {
   if (!data) return "";
   const direct = data.getData(mime),
     plain = data.getData("text/plain");

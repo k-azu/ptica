@@ -23,6 +23,7 @@ import {
   readImageFile,
   SlideCanvas,
   type SlideCanvasOptions,
+  textKeys,
   type ViewGuides,
 } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
@@ -38,6 +39,7 @@ import {
 } from "@ptica/core/app-api";
 import { createImageStore, saveDocument } from "@ptica/document";
 import { type BubbleContext, bubbleContents } from "./bubble-controls.ts";
+import { withEditorItems } from "./canvas-menu-items.ts";
 import { AiChanges } from "./changes/ai-changes.ts";
 import type { EditorChangeSource } from "./changes/change-source.ts";
 import { CompareView } from "./changes/compare-view.ts";
@@ -380,6 +382,13 @@ export class StandardEditor {
       return;
     }
     if (this._keyList.contains(event.target as Node)) return;
+    if (this.canvas.state.mode.kind === "text" && this._canvasArea.contains(event.target as Node) && textKeys.find(event) === "link") {
+      event.preventDefault();
+      // Ctrl+K also begins the chords of VS Code.
+      event.stopPropagation();
+      if (!event.isComposing) this._openLink();
+      return;
+    }
     if (editorKeys.find(event) === "bubble" && !event.isComposing && this._canvasArea.contains(event.target as Node)) {
       if (this._bubble?.focus()) {
         event.preventDefault();
@@ -511,29 +520,25 @@ export class StandardEditor {
     if (this._slideClipboardEvent(event) && this.canvas.clipboard.pasteSlidesFrom(event)) this._list?.focus();
   };
 
-  /** Add the items that open the panels of the standard editor to the canvas menu, next to the related default items. */
+  /** Adds the items that open the panels of the editor to the menu of the canvas. */
   private _withMenuItems(items: (MenuItem | null)[]): (MenuItem | null)[] {
-    const result = [...items];
-    const insert = (id: string, after: boolean, item: MenuItem) => {
-      const index = result.findIndex((entry) => entry?.id === id);
-      if (index >= 0) result.splice(index + (after ? 1 : 0), 0, item);
-    };
-    if (!this.canvas.state.selection.length) {
-      insert("insert-text", true, { id: "insert-shape", label: "図形を挿入", run: () => this._openShapeGallery() });
-      result.push({
-        id: "slide-settings",
-        label: "スライドの設定（レイアウト・背景・配色・ページ番号）",
-        run: () => this.showSlideSettings(),
-      });
-    } else {
-      insert("page-number-to-text", false, {
-        id: "page-number-settings",
-        label: "ページ番号の設定",
-        run: () => this.showSlideSettings("page-numbering"),
-      });
-      result.push({ id: "format", label: "書式を設定", run: () => this._shell?.showTab("design") });
-    }
-    return result;
+    return withEditorItems(items, {
+      canvas: this.canvas,
+      edit: this._ui.edit,
+      linkKey: textKeys.label("link", this._doc.defaultView!.navigator.platform),
+      openLink: () => this._openLink(),
+      openShapes: () => this._openShapeGallery(),
+      openLayouts: this._openLayoutChange,
+      openFormat: () => this._shell.showTab("design"),
+      openDescription: () => this.showSection("description"),
+      openSlideSettings: (section) => this.showSlideSettings(section),
+    });
+  }
+
+  /** Goes to the link of the selected text. The text stays in editing, and Escape goes back to it. */
+  private _openLink(): void {
+    this._shell.showTab("design");
+    this._format.showSection("text", "link");
   }
 
   private _openShapeGallery(): void {
@@ -1052,8 +1057,8 @@ export class StandardEditor {
     });
   }
 
-  /** 要素の選択を外し、スライドの設定を出す。ページ番号は文書の範囲の設定へ移る。 */
-  showSlideSettings(section?: "page-numbering"): void {
+  /** Selects nothing and shows the settings of the slide. Those of page numbers belong to the document. */
+  showSlideSettings(section?: "background" | "page-numbering"): void {
     if (this.canvas.state.busy || this._compare?.showing) return;
     this._shell.showTab("design");
     this._format.showScope(section === "page-numbering" ? "document" : "slide");

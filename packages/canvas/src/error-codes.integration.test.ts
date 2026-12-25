@@ -170,7 +170,7 @@ it("tells the host of a paste or a structure change that fails, without throwing
       expect.objectContaining({ kind: "error", text: expect.stringContaining(what), failure: { what, error: coded(code, message) } }),
     );
   canvas.clipboard.pasteElements("text");
-  told("「要素の貼り付け」ができませんでした", "unsupported-format", "The clipboard does not contain Ptica elements.");
+  told("「貼り付け」ができませんでした", "unsupported-format", "The clipboard does not contain Ptica elements.");
   canvas.clipboard.pasteSlides("text");
   told("「スライドの貼り付け」ができませんでした", "unsupported-format", "The clipboard does not contain Ptica slides.");
   canvas.editStructure(() => [{ type: "deleteSlide", slideId: "s" }], { label: "スライドの削除" });

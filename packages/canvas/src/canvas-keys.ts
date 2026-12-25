@@ -43,6 +43,7 @@ type KeyHost = ShortcutHost &
     | "keyDownPlugins"
     | "selectedTable"
     | "holdToPan"
+    | "editStructure"
   >;
 
 /** The result of a step: true when it took the key, undefined to pass it on. */
@@ -78,6 +79,7 @@ export class CanvasKeys {
       (e) => this.#cellTab(e),
       (e) => this.#elementTab(e),
       (e) => this.#findAndFormat(e),
+      (e) => this.#objectMenu(e),
       (e) => this.#field(e),
       (e) => this.#pan(e),
     ];
@@ -152,13 +154,6 @@ export class CanvasKeys {
       if (!first) return false;
       first.focus({ preventScroll: true });
       return taken(e);
-    }
-    if (shortcut === "objectMenu" && h.surface.contains(e.target as Node)) {
-      if (h.editing?.busy || !h.editable()) return true;
-      taken(e);
-      const bounds = h.slideElement.getBoundingClientRect();
-      h.openObjectMenu(bounds.left + 32, bounds.top + 32);
-      return true;
     }
     if (!handleCanvasShortcut(h, e)) return false;
     taken(e);
@@ -302,6 +297,16 @@ export class CanvasKeys {
     if (canvasKeys.find(e) !== "pan" || e.isComposing || e.keyCode === 229) return undefined;
     if (!h.surface.contains(e.target as Node) || target(e)?.closest?.("button, summary, a")) return undefined;
     h.holdToPan();
+    return taken(e);
+  }
+
+  /** The menu of the selection, also of the text that is edited. */
+  #objectMenu(e: KeyboardEvent): true | undefined {
+    const h = this.#h;
+    if (canvasKeys.find(e) !== "objectMenu" || !h.surface.contains(e.target as Node)) return undefined;
+    if (target(e)?.closest?.("input, textarea, select")) return undefined;
+    if (h.editing?.busy || !h.editable()) return true;
+    h.openObjectMenu();
     return taken(e);
   }
 

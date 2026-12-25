@@ -12,7 +12,7 @@ import {
   locateElement,
   type Operation,
 } from "@ptica/core/engine";
-import type { CanvasHost } from "./canvas-host.ts";
+import type { CanvasHost, ImagePlace } from "./canvas-host.ts";
 import { Refusal, transactionError } from "./failure.ts";
 import { readInsertableImage } from "./image-file.ts";
 
@@ -21,7 +21,7 @@ const INSERT_FAILED = "画像を入れられませんでした";
 type InsertableImage = Awaited<ReturnType<typeof readInsertableImage>>;
 
 type ImageInsertTarget =
-  | { kind: "new"; slideId: string | undefined }
+  | { kind: "new"; slideId: string | undefined; at?: ImagePlace["at"] }
   | { kind: "placeholder"; slideId: string; elementId: string }
   | { kind: "replace"; elementId: string };
 
@@ -83,29 +83,29 @@ export class CanvasImages {
 
   /** Inserts one image file: see insertFiles. */
   insert(file: File, replaceId?: string): Promise<boolean> {
-    return this.insertFiles([file], replaceId);
+    return this.insertFiles([file], { into: replaceId });
   }
 
   /**
    * Inserts image files one after another, each with one step of undo. The slide and the image to replace are those
-   * of the call, since the person may select something else while the files are read: replaceId, or else a selected
-   * picture placeholder, takes the first file, and the other files go on the same slide as new images.
+   * of the call, since the person may select something else while the files are read. The other files go on the same
+   * slide as new images.
    *
    * Resolves false when the canvas cannot edit at the call, and when a change while the files are read stops the
    * insertion; a message then says why. A file that is not a readable image rejects.
    */
-  async insertFiles(files: readonly File[], replaceId?: string): Promise<boolean> {
-    if (replaceId) {
-      const element = locateElement(this._h.editor.deck, replaceId)?.element;
+  async insertFiles(files: readonly File[], { into, at }: ImagePlace = {}): Promise<boolean> {
+    if (into) {
+      const element = locateElement(this._h.editor.deck, into)?.element;
       if (element?.type !== "image" && element?.placeholder?.kind !== "picture")
-        throw new OperationError("invalid-target", `The element to replace is neither an image nor a picture placeholder: ${replaceId}`);
+        throw new OperationError("invalid-target", `The element to replace is neither an image nor a picture placeholder: ${into}`);
     }
     if (!files.length || !this._h.editable()) return false;
     const generation = this._h.generation;
     const { slideId } = this._h.model;
     const selection = this._h.model.elements.ids;
-    let target: ImageInsertTarget = replaceId ? { kind: "replace", elementId: replaceId } : { kind: "new", slideId: slideId ?? undefined };
-    if (!replaceId && slideId && !this._h.options.designMode && selection.length === 1) {
+    let target: ImageInsertTarget = into ? { kind: "replace", elementId: into } : { kind: "new", slideId: slideId ?? undefined, at };
+    if (into === undefined && slideId && !this._h.options.designMode && selection.length === 1) {
       const selected = locateElement(this._h.editor.deck, selection[0]!)?.element;
       if (selected?.placeholder?.kind === "picture") target = { kind: "placeholder", slideId, elementId: selected.id };
     }
@@ -174,7 +174,7 @@ export class CanvasImages {
         });
       }
     } else {
-      const { slideId } = target;
+      const { slideId, at = { x: deck.slideSize.cx / 2, y: deck.slideSize.cy / 2 } } = target;
       let slide = deck.slides.find((slide) => slide.id === slideId);
       if (slideId && !slide) throw new Refusal("slide-deleted", "The slide to insert on was deleted while the image was read.");
       if (!slide) {
@@ -184,6 +184,7 @@ export class CanvasImages {
       const scale = Math.min((deck.slideSize.cx * 0.7) / image.pixelWidth, (deck.slideSize.cy * 0.7) / image.pixelHeight);
       const width = Math.max(1, Math.round(image.pixelWidth * scale));
       const height = Math.max(1, Math.round(image.pixelHeight * scale));
+      const inside = (middle: number, size: number, slide: number) => Math.round(Math.max(0, Math.min(middle - size / 2, slide - size)));
       id = `picture-${crypto.randomUUID()}`;
       operations.push({
         type: "insertElement",
@@ -193,7 +194,7 @@ export class CanvasImages {
         element: createImage(
           id,
           asset.id,
-          createFrame(Math.round((deck.slideSize.cx - width) / 2), Math.round((deck.slideSize.cy - height) / 2), width, height),
+          createFrame(inside(at.x, width, deck.slideSize.cx), inside(at.y, height, deck.slideSize.cy), width, height),
           { name: Array.from(fileName).slice(0, 256).join(""), ...vector },
         ),
       });

@@ -55,7 +55,7 @@ test("authoring-check", async ({ context }) => {
     "複数選択もスライドの端に揃えられる",
   );
   await click("元に戻す");
-  await chooseFromMenu(page, "図形を矢印で接続");
+  await chooseFromMenu(page, "線でつなぐ", "直線");
   assert.ok((await deck()).slides[slideIndex]!.elements.some((e) => e.type === "shape" && e.connections));
   await click("元に戻す");
   await select([]);
@@ -131,7 +131,7 @@ test("authoring-check", async ({ context }) => {
   assert.equal((await deck()).slides[layoutIndex]!.elements.length, 3);
   const connectionTargets = (await deck()).slides[layoutIndex]!.elements.slice(1).map((e) => e.id);
   await select(connectionTargets);
-  await chooseFromMenu(page, "図形を矢印で接続");
+  await chooseFromMenu(page, "線でつなぐ", "直線");
   const connector = (await deck()).slides[layoutIndex]!.elements.at(-1)!;
   assert.equal(connector.type, "shape");
   await select([connectionTargets[1]!]);

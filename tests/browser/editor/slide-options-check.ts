@@ -396,10 +396,10 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   await page.getByLabel("検索を閉じる", { exact: true }).click();
   assert.equal(await page.locator(".pg-find-hit").count(), 0);
 
-  // 書式のコピー: ボタンの後の1回だけ貼り付ける。
+  // The brush pastes the format once after a press of its button.
   await page.evaluate(() => window.playground.canvas.selectSlide(0));
   await select("a");
-  await clickEditorButton(page, "書式のコピー");
+  await clickEditorButton(page, "書式をコピー");
   const b = await center("b");
   await page.mouse.click(b.x, b.y);
   assert.deepEqual((await element("b")).fill, (await element("a")).fill, "クリックした図形へ書式を写す");

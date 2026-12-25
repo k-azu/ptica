@@ -25,7 +25,7 @@ export type { CanvasMenuApi } from "./canvas-menu.ts";
 export type { PrintOptions } from "./canvas-output.ts";
 export { CanvasZoom } from "./canvas-zoom.ts";
 export type { ClipboardContent } from "./clipboard.ts";
-export { COMMAND_NAMES } from "./command-names.ts";
+export { COMMAND_NAMES, CONNECTOR_NAMES } from "./command-names.ts";
 export { ContextMenu, type MenuItem, type MenuPlace } from "./context-menu.ts";
 export type { CanvasDocumentCodec, CanvasDocumentData } from "./document-codec.ts";
 export { createDocumentEditor, type DocumentEditorOptions } from "./document-editor.ts";

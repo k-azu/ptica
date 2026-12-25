@@ -173,7 +173,7 @@ test("table-check", async ({ context }) => {
   await clickEditorButton(page, "元に戻す");
   assert.equal((await state()).cells.length, 6);
   await cellLocator(first).click();
-  await clickTableAction(page, "行を後に追加");
+  await clickTableAction(page, "行を下に追加");
   assert.equal((await state()).rows.map((r) => r.height).length, 4);
   await clickTableAction(page, "列を削除");
   assert.equal((await state()).columns.map((c) => c.width).length, 2);

@@ -1,12 +1,11 @@
 // What the bubble shows for each kind of selection: the table of its groups, and a builder for each control that reads the
 // selection and leaves the control out where it would do nothing.
-import { editFailed, type MenuItem, type SlideCanvas } from "@ptica/canvas";
+import { COMMAND_NAMES, editFailed, type SlideCanvas } from "@ptica/canvas";
 import {
   applyColorEdit,
   applyFillEdit,
   applyLineEdit,
   type Color,
-  changeListLevel,
   type Deck,
   type Fill,
   getTextBody,
@@ -28,7 +27,7 @@ import {
 } from "@ptica/core/engine";
 import { cssColor } from "@ptica/renderer/adapter";
 import { actionGrid, actionList, segments } from "./bubble-popovers.ts";
-import { BULLET_KINDS, LEVEL_NAMES, newBullet, type ParagraphProps } from "./bullet-properties.ts";
+import { BULLET_KINDS, changeBulletLevel, LEVEL_NAMES, newBullet, type ParagraphProps } from "./bullet-properties.ts";
 import type { PaintSource } from "./color-field.ts";
 import type { IconName } from "./editor-shell.ts";
 import { descriptionField } from "./element-info.ts";
@@ -178,8 +177,6 @@ interface Selection extends BubbleContext {
   readonly deck: Deck;
   readonly theme: Theme;
   readonly text: TextFormat | null;
-  /** An item of the menu of the selection. */
-  item(id: string): MenuItem | undefined;
 }
 
 const isLine = (element: SlideElement): element is ShapeElement => element.type === "shape" && isLineGeometry(element.geometry);
@@ -225,7 +222,6 @@ export function bubbleContents(context: BubbleContext): BubbleContents | undefin
   if (!elements.length) return undefined;
   const declared = elements.length === 1 ? context.extension(elements[0]!) : undefined;
   const kind = kindOf(canvas, elements, !!declared);
-  let items: Map<string, MenuItem> | undefined;
   const selection: Selection = {
     ...context,
     kind,
@@ -234,15 +230,6 @@ export function bubbleContents(context: BubbleContext): BubbleContents | undefin
     deck,
     theme: deck.theme,
     text: mode.kind === "text" || allHaveText(canvas, elements) ? canvas.text.currentFormat() : null,
-    item(id) {
-      items ??= new Map(
-        canvas.menu
-          .items()
-          .flatMap((item) => [item, ...(item?.children ?? [])])
-          .flatMap((item) => (item?.id ? [[item.id, item] as const] : [])),
-      );
-      return items.get(id);
-    },
   };
   const groups = CONTENTS[kind]
     .map((names) =>
@@ -282,9 +269,9 @@ function optionList(
   listBox(host, { label, items, value, choose, columns });
 }
 
-/** A press of an item of the menu, as it is at that moment. */
-function menuControl({ item }: Selection, id: string, face: BubbleFace): BubbleControl | undefined {
-  const found = item(id);
+/** A command of the canvas. */
+function menuControl({ canvas }: Selection, id: string, face: BubbleFace): BubbleControl | undefined {
+  const found = canvas.menu.command(id);
   if (!found) return undefined;
   const { label, disabled, reason, run } = found;
   return { id, label, face, run, ...(disabled && { reason: reason ?? `${label}は使えません` }) };
@@ -517,7 +504,7 @@ const CONTROLS = {
       id,
       label,
       icon,
-      run: () => edit((deck) => canvas.text.targets().flatMap((target) => changeListLevel(deck, target, direction)), "箇条書きの階層変更"),
+      run: () => changeBulletLevel(canvas, edit, direction),
     });
     return {
       id: "bullets",
@@ -544,7 +531,7 @@ const CONTROLS = {
     const { brush } = canvas.state;
     return {
       id: "brush",
-      label: "書式のコピー",
+      label: COMMAND_NAMES["copy-format"],
       keys: "copyFormat",
       face: { icon: "brush" },
       pressed: brush !== null,
@@ -607,7 +594,8 @@ const CONTROLS = {
     };
   },
   merge(selection) {
-    const merged = selection.item("merge-cells")?.disabled === true && selection.item("split-cell")?.disabled === false;
+    const { menu } = selection.canvas;
+    const merged = menu.command("merge-cells")?.disabled === true && menu.command("split-cell")?.disabled === false;
     return merged
       ? menuControl(selection, "split-cell", { icon: "splitCell" })
       : menuControl(selection, "merge-cells", { icon: "mergeCells" });
@@ -692,7 +680,7 @@ const CONTROLS = {
     if (!isConnector(line)) return undefined;
     return { id: "route", label: "経路", face: { text: routeName(line) }, popover: (host) => routeChoices(host, deck, line, edit) };
   },
-  arrange({ item }) {
+  arrange({ canvas }) {
     const icons = {
       "align-left": "alignLeft",
       "align-center": "alignCenter",
@@ -712,7 +700,7 @@ const CONTROLS = {
           host,
           "整列",
           Object.entries(icons).flatMap(([id, icon]) => {
-            const found = item(id);
+            const found = canvas.menu.command(id);
             return found ? [{ ...found, icon }] : [];
           }),
         ),

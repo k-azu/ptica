@@ -555,9 +555,9 @@ body.vscode-reduce-motion .pg-theme {
 .pg-context-menu {
   position: fixed;
   z-index: 1000;
-  min-width: 200px;
+  min-width: 240px;
   max-width: calc(100vw - 16px);
-  max-height: calc(100dvh - 16px);
+  max-height: min(480px, calc(100dvh - 16px));
   overflow-y: auto;
   padding: var(--pg-space-4);
 }
@@ -568,6 +568,10 @@ body.vscode-reduce-motion .pg-theme {
   width: 100%;
   text-align: left;
   white-space: nowrap;
+}
+.pg-theme .pg-context-menu > button[aria-checked="true"] {
+  background: var(--pg-selected);
+  color: var(--pg-accent-text);
 }
 .pg-context-menu [role="separator"] {
   border-top: 1px solid var(--pg-border);

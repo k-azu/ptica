@@ -326,6 +326,13 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   await waitCount(initialCount + 2);
   await vscode.commands.executeCommand("undo");
   await waitCount(initialCount + 1);
+  // The menu also takes what another application copied since.
+  await vscode.env.clipboard.writeText("ほかのアプリの文字");
+  await chooseInMenu(frame, element, "貼り付け");
+  await waitCount(initialCount + 2);
+  await until(() => doc.getText().includes("ほかのアプリの文字"), "The menu pastes the text of another application");
+  await vscode.commands.executeCommand("undo");
+  await waitCount(initialCount + 1);
   await element.dblclick();
   await frame.page().keyboard.press("ControlOrMeta+a");
   await vscode.env.clipboard.writeText("文字のコピー前");

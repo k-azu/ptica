@@ -16,10 +16,11 @@ import type {
 import type { ImageStore } from "@ptica/document";
 import type { RenderOptions, SlideView } from "@ptica/renderer/adapter";
 import type { CanvasChangeKind, CanvasMessage, SlideCanvasOptions, ViewGuides } from "./canvas-api.ts";
-import type { CanvasClipboardApi } from "./canvas-clipboard.ts";
+import type { CanvasClipboard } from "./canvas-clipboard.ts";
 import type { CanvasPointer } from "./canvas-pointer.ts";
 import type { CanvasPreview } from "./canvas-preview.ts";
 import type { CanvasModel, CellRange, FormatBrush, ModeState } from "./canvas-state.ts";
+import type { MenuItem } from "./context-menu.ts";
 
 /**
  * What the modules read of the text being edited. It is narrower than TextEditing so that the declarations of the
@@ -30,7 +31,18 @@ interface EditingText {
   readonly elementId: string;
   readonly cellId: string | undefined;
   readonly textSlot: string | undefined;
-  readonly selection: { readonly anchor: number; readonly focus: number };
+  readonly range: { readonly from: number; readonly to: number };
+  placeCaretAt(clientX: number, clientY: number): void;
+  /** Puts text from elsewhere in place of the selected text, with the format that its HTML has. */
+  paste(content: { html?: string; text: string }): void;
+}
+
+/** Where images go. */
+export interface ImagePlace {
+  /** The image or the picture placeholder that takes the first file. By default the selected placeholder does, and null is for none. */
+  readonly into?: string | null | undefined;
+  /** The middle of the first new image, in EMU on the slide. */
+  readonly at?: { readonly x: number; readonly y: number } | undefined;
 }
 
 export interface CanvasHost {
@@ -72,7 +84,7 @@ export interface CanvasHost {
   /** Grows each time the canvas opens another document, so that work started before can tell. */
   readonly generation: number;
   readonly pointer: CanvasPointer;
-  readonly clipboard: CanvasClipboardApi;
+  readonly clipboard: CanvasClipboard;
   /** The document as drawn. */
   shownDeck(): Deck;
   /** The document can be edited from the canvas: it is not disposed, no text is being composed, and no host locked editing. */
@@ -125,13 +137,18 @@ export interface CanvasHost {
   /** Scrolls no further than it takes to show the elements. */
   reveal(ids: readonly string[]): void;
   exitMode(kind?: ModeState["kind"]): void;
+  /** Gives the focus to the text being edited, or else to the slide. */
+  focus(): void;
   startEditing(id: string, options?: { point?: { x: number; y: number }; cellId?: string; textSlot?: string }): void;
   startCropping(id: string): void;
   startCustomInteraction(id: string): boolean;
   setFormatBrush(brush: FormatBrush | null): void;
   copyFormat(): boolean;
   openFind(replace: boolean): void;
-  openObjectMenu(x: number, y: number): void;
+  /** A command of the menu for what is selected, or undefined when it does not apply. */
+  command(id: string): MenuItem | undefined;
+  /** Opens the menu of what is selected, beside it. */
+  openObjectMenu(): void;
   /** Gives a key to the plugins. Returns true when one took it. */
   keyDownPlugins(event: KeyboardEvent): boolean;
 
@@ -153,6 +170,11 @@ export interface CanvasHost {
   formatText(style: TextStylePatch): void;
   /** Lets the person choose an image file and inserts it, or replaces the image replaceId with it. */
   chooseImage(replaceId?: string): void;
-  /** Inserts dropped or pasted image files on the slide and into the picture placeholder selected at the call. */
-  insertImages(files: readonly File[]): Promise<boolean>;
+  /**
+   * Inserts dropped or pasted image files. `into` takes the first one, by default the selected picture placeholder, and
+   * null is for none. Without one, the first image goes to `at`, a point in EMU on the slide.
+   */
+  insertImages(files: readonly File[], place: ImagePlace): Promise<boolean>;
+  /** Pastes what is on the clipboard, near a point on the screen, and without the format of its text for `plain`. */
+  paste(options: { at?: { x: number; y: number } | undefined; plain?: boolean }): Promise<void>;
 }
