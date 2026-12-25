@@ -8,8 +8,8 @@ import type { ApplyEdit } from "./property-edit.ts";
 interface MenuActions {
   readonly canvas: SlideCanvas;
   readonly edit: ApplyEdit;
-  /** The key that opens the link of the text, as the keyboard of the person names it. */
-  readonly linkKey: string;
+  /** The key of a command of edited text, as the keyboard of the person names it. */
+  keyOf(command: "link" | "levelUp" | "levelDown"): string;
   openLink(): void;
   openShapes(): void;
   openTables(): void;
@@ -52,11 +52,11 @@ function insertBefore(items: Items, id: string, added: Items): Items {
   return index < 0 ? items : items.toSpliced(index, 0, ...added);
 }
 
-function textItems({ canvas, edit, linkKey, openLink }: MenuActions): Items {
+function textItems({ canvas, edit, keyOf, openLink }: MenuActions): Items {
   const format = canvas.text.currentFormat();
   const kind = format && !format.mixed.has("bullet") ? format.paragraph.bullet.kind : undefined;
   return [
-    { id: "link", label: `${COMMAND_NAMES.link}…`, shortcut: linkKey, run: openLink },
+    { id: "link", label: `${COMMAND_NAMES.link}…`, shortcut: keyOf("link"), run: openLink },
     {
       id: "bullets",
       label: "箇条書き",
@@ -68,8 +68,8 @@ function textItems({ canvas, edit, linkKey, openLink }: MenuActions): Items {
           run: () => canvas.text.format({}, { bullet: newBullet(value as keyof typeof BULLET_KINDS) }),
         })),
         null,
-        { id: "outdent", label: LEVEL_NAMES.up, run: () => changeBulletLevel(canvas, edit, -1) },
-        { id: "indent", label: LEVEL_NAMES.down, run: () => changeBulletLevel(canvas, edit, 1) },
+        { id: "outdent", label: LEVEL_NAMES.up, shortcut: keyOf("levelUp"), run: () => changeBulletLevel(canvas, edit, -1) },
+        { id: "indent", label: LEVEL_NAMES.down, shortcut: keyOf("levelDown"), run: () => changeBulletLevel(canvas, edit, 1) },
       ],
     },
   ];

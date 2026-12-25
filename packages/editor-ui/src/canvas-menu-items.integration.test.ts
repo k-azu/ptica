@@ -104,7 +104,9 @@ it("gives the edited text its bullets, and marks the kind of now", () => {
   expect(ui.canvas.state.mode.kind).toBe("text");
   choose("箇条書き");
   expect(buttons().flatMap((node, i) => (node.getAttribute("aria-checked") === "true" ? [labels()[i]] : []))).toEqual(["記号"]);
-  buttons()[labels().indexOf("段を下げる")]!.click();
+  const down = buttons()[labels().indexOf("段を下げる")]!;
+  expect(down.textContent).toBe("段を下げるCtrl+]");
+  down.click();
   expect(paragraph().level).toBe(1);
 });
 

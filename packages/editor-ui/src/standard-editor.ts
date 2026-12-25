@@ -511,7 +511,7 @@ export class StandardEditor {
     return withEditorItems(items, {
       canvas: this.canvas,
       edit: this._ui.edit,
-      linkKey: textKeys.label("link", this._doc.defaultView!.navigator.platform),
+      keyOf: (command) => textKeys.label(command, this._doc.defaultView!.navigator.platform),
       openLink: () => this._link.toggle(),
       openShapes: () => this._insertBar.openShapes(),
       openTables: () => this._insertBar.openTables(),
