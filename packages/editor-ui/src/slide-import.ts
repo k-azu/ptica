@@ -1,6 +1,6 @@
 import { imageMatchesAsset, readImageFile } from "@ptica/canvas";
 import { OperationError } from "@ptica/core/app-api";
-import { type DocumentData, loadDocument } from "@ptica/document";
+import type { DocumentData } from "@ptica/document";
 import type { SlideView } from "@ptica/renderer";
 import type { RenderSdk } from "@ptica/sdk/render";
 import { FILE_ADVICE, type ShowFailure } from "./failure.ts";
@@ -203,7 +203,7 @@ export class SlideImport {
       if (selected)
         void load(async () => {
           if (selected.size > 100 * 1024 * 1024) throw new OperationError("limit-exceeded", "The document file is larger than 100 MiB.");
-          return loadDocument(new Uint8Array(await selected.arrayBuffer()));
+          return this.#options.sdk.loadDocument(new Uint8Array(await selected.arrayBuffer()));
         });
       file.value = "";
     };

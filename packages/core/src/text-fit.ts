@@ -21,7 +21,12 @@ export function isVerticalText(body: Pick<TextBody, "vertical">): boolean {
 }
 const inlineSize = (body: TextBody, rect: { cx: number; cy: number }) => (isVerticalText(body) ? rect.cy : rect.cx);
 
-/** 固定幅に本文を収める最小高さ。縦書きは高さを伸ばすほど必要な列数が減る。 */
+/**
+ * Room at the end of vertical lines, 2 px at 100 %. In a height that they fill exactly, the browser breaks them earlier at
+ * another zoom, where it rounds their length otherwise, and the added lines leave the width.
+ */
+const LINE_SLACK = 19050;
+/** The lowest height at which the text fits in the width. Vertical text needs fewer lines in a greater height. */
 export function minimumTextHeight(body: TextBody, width: number, measure: TextMeasurer): number {
   const extent = (text: TextBody, inline: number) => {
     const result = measure(text, inline);
@@ -39,7 +44,7 @@ export function minimumTextHeight(body: TextBody, width: number, measure: TextMe
       if (extent(body, mid).width <= width) high = mid;
       else low = mid + 1;
     }
-  return high;
+  return body.wrap ? high + LINE_SLACK : high;
 }
 /** 計測はホストへ委ね、解決済みの高さ・文字サイズを既存Operationで保存する。 */
 export function fitTextBox(deck: Deck, id: string, mode: "height" | "shrink", measure: TextMeasurer, minSize = 1200): Operation[] {

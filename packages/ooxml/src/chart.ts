@@ -4,9 +4,9 @@ import {
   CHART_LABEL_SEPARATOR,
   CHART_STYLE,
   type ChartData,
-  chartAutoColor,
   chartLabelInside,
   chartLabelPosition,
+  chartPointColor,
   chartSeriesKind,
 } from "@ptica/drawingml/chart";
 import { writeZip, type ZipEntries } from "@ptica/zip";
@@ -142,7 +142,7 @@ function seriesXml(chart: ChartData, s: Series, i: number, kind: SeriesKind, lan
     }
     default: {
       const points = chart.categories
-        .map((_, j) => `<c:dPt><c:idx val="${j}"/><c:spPr>${fill(chartAutoColor(j))}</c:spPr></c:dPt>`)
+        .map((_, j) => `<c:dPt><c:idx val="${j}"/><c:spPr>${fill(chartPointColor(s, j))}</c:spPr></c:dPt>`)
         .join("");
       return `<c:ser>${head}<c:spPr>${fill(s.color)}</c:spPr>${points}${labels}${cat}${val}</c:ser>`;
     }

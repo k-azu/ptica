@@ -1416,6 +1416,7 @@
     "chartLabelPosition",
     "chartLabelPositions",
     "chartLabelText",
+    "chartPointColor",
     "chartSeriesKind",
     "chartSeriesLabels",
     "chartToTsv",

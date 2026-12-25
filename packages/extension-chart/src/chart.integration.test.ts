@@ -24,7 +24,7 @@ it("系列別X値と他の編集を混ぜても全操作をUndo/Redoできる", 
             {
               type: "setCustomData" as const,
               elementId: "c",
-              dataVersion: 1,
+              dataVersion: 2,
               data: chartFromTsv(`項目(XY)\t甲 X\t甲 Y\t乙 X\t乙 Y\n1\t1\t10\t${seed % 100}\t20`, "scatter"),
             },
           ];
@@ -55,7 +55,7 @@ it("系列データの編集・複数の変更のUndo/Redoと不正な円グラ�
   while (e.canRedo) e.redo();
   expect(e.deck).toEqual(after);
   const wrong = chartFromTsv("項目\t系列\nA\t-1\nB\t2", "pie");
-  expect(e.transact({ operations: [{ type: "setCustomData", elementId: "c2", dataVersion: 1, data: wrong }] }).ok).toBe(false);
+  expect(e.transact({ operations: [{ type: "setCustomData", elementId: "c2", dataVersion: 2, data: wrong }] }).ok).toBe(false);
   expect(() => chartFromTsv("項目\t系列\nA\t", "bar")).toThrow(expect.objectContaining({ code: "invalid-chart-data" }));
   expect(() => chartFromTsv("項目\t系列\nA\tNaN", "bar")).toThrow(expect.objectContaining({ code: "invalid-chart-data" }));
 });
