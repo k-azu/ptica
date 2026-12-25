@@ -2317,6 +2317,7 @@ body {
 }
 .pg-pasted-bar > .pg-segments > button {
   flex: 1 0 auto;
+  padding: 0 var(--pg-space-12);
   white-space: nowrap;
 }
 .pg-pasted-bar > :last-child {
