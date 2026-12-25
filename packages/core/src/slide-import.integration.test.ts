@@ -11,7 +11,15 @@ import {
   setPlainText,
   slideTheme,
 } from "@ptica/core/app-api";
-import { importSlides, type SlideFit, type SlideLook } from "@ptica/core/engine";
+import {
+  createParagraph,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  importSlides,
+  type SlideFit,
+  type SlideLook,
+} from "@ptica/core/engine";
 import { expect, it } from "vitest";
 
 const PNG = { kind: "image", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 } as const;
@@ -286,6 +294,42 @@ it("keeps the links between slides that come together, and those to slides of th
   expect(links(target().deck, false, ["s1", "s2"])).toEqual(["n-s1", "n-s0"]);
   expect(links(target().deck, false, ["s1"])).toEqual([undefined, "n-s0"]);
   expect(links(editor.deck, true, ["s1"])).toEqual(["s2", "n-s0"]);
+});
+
+it("redirects links on imported masters and layouts and removes links outside the copied slides", () => {
+  const source = structuredClone(foreign());
+  const box = (id: string, slideId: string) =>
+    createTextBox(id, createFrame(0, 0, 3000000, 1000000), createTextBody([createParagraph([createTextRun("Go", { link: { slideId } })])]));
+  source.masters![0]!.elements.push(box("master-link", "s1"));
+  source.masterLayouts!.find((layout) => layout.id === "standard.layout1")!.elements.push(box("layout-link", "here"));
+  const editor = target();
+  const { slideIds } = run(editor, source, ["s1"]);
+  const links = [editor.deck.masters!.at(-1)!, editor.deck.masterLayouts!.at(-1)!].map((surface) => {
+    const element = surface.elements.at(-1)!;
+    if (element.type !== "shape") throw new Error("Missing link box");
+    const run = element.text!.paragraphs[0]!.inlines[0]!;
+    expect(run).toMatchObject({ text: "Go" });
+    return run.style.link;
+  });
+  expect(links).toEqual([{ slideId: slideIds[0] }, undefined]);
+});
+
+it("shares the master of the same document when it links to the copied slide and the layout is gone", () => {
+  const source = structuredClone(foreign());
+  const text = createTextBody([createParagraph([createTextRun("Go", { link: { slideId: "s1" } })])]);
+  source.masters![0]!.elements.push(createTextBox("master-link", createFrame(0, 0, 3000000, 1000000), text));
+  const deck = structuredClone(source);
+  deck.slides = deck.slides.filter(({ id }) => id !== "s1");
+  deck.masterLayouts = deck.masterLayouts!.filter(({ id }) => id !== "standard.layout1");
+  deck.defaultMasterLayoutId = "standard.layout2";
+  const editor = new Editor(deck);
+  const { operations } = importSlides(editor.deck, source, ["s1"], {
+    ...{ index: 0, prefix: "n-", look: "source", fit: "contain", sameDocument: true },
+    sameImage: (from, to) => from === to,
+  });
+  expect(editor.transact({ operations }).ok).toBe(true);
+  expect(editor.deck.masters).toEqual(source.masters);
+  expect(editor.deck.masterLayouts!.length).toBe(source.masterLayouts!.length);
 });
 
 it("refuses slides that the source does not have", () => {

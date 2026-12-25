@@ -194,6 +194,18 @@ it("pastes points of a scatter and a bubble chart", () => {
   ]);
 });
 
+it.each(["scatter", "bubble"] as const)("keeps separate X columns when pasting a whole %s grid", (kind) => {
+  const data = chart(kind);
+  data.series[0]!.xValues = [5, 6];
+  data.series[1]!.xValues = [7, 8];
+  const all = { top: 0, left: 0, bottom: 2, right: dataColumns(data).length - 1 };
+  const result = paste(chart(kind), writeRange(data, all));
+  // A column that was read as a series would show the same text in the grid.
+  expect(result.chart.series.map(({ name, xValues }) => [name, xValues])).toEqual(data.series.map(({ name, xValues }) => [name, xValues]));
+  expect(table(result.chart)).toEqual(table(data));
+  expect(chartDataErrors(result.chart)).toEqual([]);
+});
+
 it("reads cells in quotes, and copies a range that it reads again", () => {
   expect(readRange('"a\nb"\t"c ""d"""\n1\t\n\n')).toEqual([
     ["a\nb", 'c "d"'],
@@ -206,6 +218,21 @@ it("reads cells in quotes, and copies a range that it reads again", () => {
   expect(paste(chart("bar", { categories: ["x"], series: [{ ...data.series[0]!, values: [0] }] }), writeRange(data, all)).chart).toEqual(
     data,
   );
+});
+
+it("reports excess rows even when a spreadsheet has more rows than a function can take as arguments", () => {
+  const count = 500000;
+  const result = paste(chart(), "1\n".repeat(count));
+  expect(result.cut.rows).toBe(count - CHART_LIMITS.categories);
+});
+
+it("clears missing cells in a ragged range up to its widest row", () => {
+  const result = paste(chart(), "1\n2\t3\t4");
+  expect(result.chart.series.map(({ values }) => values)).toEqual([
+    [1, 2],
+    [null, 3],
+    [null, 4],
+  ]);
 });
 
 it("cuts a range that the chart has no room for, and says how much", () => {

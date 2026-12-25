@@ -7,7 +7,7 @@ import { copier } from "./element-copy.ts";
 import { mapElementReferences, mapElements } from "./element-traits.ts";
 import { fitDocument } from "./fit-document.ts";
 import { mapFlowLayout } from "./flow-layout.ts";
-import { linkCopies } from "./links.ts";
+import { linkCopies, mapSlideLinks } from "./links.ts";
 import { layoutContent, moveToLayout } from "./masters.ts";
 import { copyJson, sameJson } from "./snapshot.ts";
 import { resolveThemeReferences } from "./theme.ts";
@@ -56,7 +56,14 @@ export function importSlides(deck: Deck, original: Deck, ids: readonly string[],
     throw new OperationError("invalid-target", `The slides to insert must be slides of the source, each once: ${ids.join(", ")}`);
   const used = (original.masterLayouts ?? []).filter(({ id }) => slides.some(({ masterLayoutId }) => masterLayoutId === id));
   const owners = (original.masters ?? []).filter(({ id }) => used.some(({ masterId }) => masterId === id));
-  const source = fitDocument({ ...original, slides, masters: owners, masterLayouts: used }, deck.slideSize, fit);
+  const slideIds = slides.map((_, i) => `${prefix}s${i}`);
+  const copies = new Map(slides.map((slide, i) => [slide.id, slideIds[i]!]));
+  const target = (id: string) => copies.get(id) ?? (options.sameDocument ? id : undefined);
+  // Compare designs with their destination links before deciding whether an existing design can be shared. A design of this
+  // document has its links already, and other slides use it too.
+  const linked = <T extends SlideMaster | MasterLayout>(surface: T): T =>
+    options.sameDocument ? surface : { ...surface, elements: mapSlideLinks(surface.elements, target) };
+  const source = fitDocument({ ...original, slides, masters: owners.map(linked), masterLayouts: used.map(linked) }, deck.slideSize, fit);
   const copy = copier(deck);
   const operations: Operation[] = [];
   const assetIds: Record<string, string> = {};
@@ -173,7 +180,6 @@ export function importSlides(deck: Deck, original: Deck, ids: readonly string[],
   };
 
   const sameTheme = sameJson(source.theme, deck.theme);
-  const slideIds = source.slides.map((_, i) => `${prefix}s${i}`);
   let ownDesign = false;
   const inserts = source.slides.map((slide, i): Operation => {
     const layout = source.masterLayouts?.find((layout) => layout.id === slide.masterLayoutId);
@@ -207,8 +213,7 @@ export function importSlides(deck: Deck, original: Deck, ids: readonly string[],
   });
   if (layouts.length > (deck.masterLayouts?.length ?? 0))
     operations.push({ type: "setDeckProps", props: { masters, masterLayouts: layouts } });
-  const copies = new Map(source.slides.map((slide, i) => [slide.id, slideIds[i]!]));
-  operations.push(...linkCopies(inserts, (id) => copies.get(id) ?? (options.sameDocument ? id : undefined)));
+  operations.push(...linkCopies(inserts, target));
   return { operations, slideIds, assetIds, ownDesign };
 }
 

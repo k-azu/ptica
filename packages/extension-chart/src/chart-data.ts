@@ -270,8 +270,10 @@ export function readRange(text: string): string[][] {
   }
   const filled = (row: readonly string[] | undefined) => row?.some((text) => text.trim()) === true;
   while (rows.length > 1 && !filled(rows.at(-1))) rows.pop();
-  const width = Math.max(...rows.map((row) => row.length));
-  return rows.map((row) => Array.from({ length: width }, (_, i) => row[i] ?? ""));
+  // Only the first row needs to give the width. Read missing cells as empty within the chart limits.
+  const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
+  while (rows[0]!.length < width) rows[0]!.push("");
+  return rows;
 }
 /** The range as a spreadsheet takes it. */
 export function writeRange(chart: ChartData, { top, left, bottom, right }: DataRange): string {
@@ -304,7 +306,7 @@ export function pasteRange(chart: ChartData, range: readonly (readonly string[])
   const words = (row: readonly string[]) => row.some(isText) && row.every((text) => !text.trim() || isText(text));
   const headed = first.slice(1).some((text) => text.trim()) && (corner || words(first));
   const named = first.length > 1 && (corner || xy || body.some(([name = ""]) => isText(name)));
-  if (body.length && headed && named) return put(blank(chart, body.length, first.length), range, 0, 0);
+  if (body.length && headed && named) return put(blank(chart, body.length, first), range, 0, 0);
   // Names of series alone, or above numbers.
   if (!body.length && headed) return put(chart, range, 0, corner ? 0 : Math.max(1, at.column));
   if (words(first) && !body.some(words)) return put(chart, range, 0, at.column);
@@ -312,13 +314,24 @@ export function pasteRange(chart: ChartData, range: readonly (readonly string[])
   return put(chart, range, Math.max(1, at.row), names ? 0 : at.column);
 }
 /** The chart with empty cells for a table of this size, which it can hold. The settings of each place stay. */
-function blank(chart: ChartData, rows: number, columns: number): ChartData {
+function blank(chart: ChartData, rows: number, header: readonly string[]): ChartData {
   const perSeries = chart.kind === "bubble" ? 2 : 1;
-  const count = Math.max(1, Math.min(CHART_LIMITS.series, Math.ceil((columns - 1) / perSeries)));
+  // A copied XY grid can have an X column before each series instead of one shared column.
+  const stride = perSeries + 1;
+  const separate =
+    isXyChart(chart.kind) &&
+    header.length > stride &&
+    header.length % stride === 0 &&
+    header.every((name, index) => index % stride !== 0 || name === "X");
+  const requested = separate ? header.length / stride : Math.ceil((header.length - 1) / perSeries);
+  const count = Math.max(1, Math.min(CHART_LIMITS.series, requested));
   const sized = withSeries(withCategories(chart, Math.min(CHART_LIMITS.categories, rows)), count);
   if (!isXyChart(chart.kind)) return sized;
   const { xValues: _, ...rest } = sized;
-  return { ...rest, series: sized.series.map(({ xValues: _x, ...own }) => own) };
+  return {
+    ...rest,
+    series: sized.series.map(({ xValues: _x, ...own }) => (separate ? { ...own, xValues: numbered(sized.categories.length) } : own)),
+  };
 }
 function put(chart: ChartData, range: readonly (readonly string[])[], top: number, left: number): PasteResult {
   const unread: { row: number; column: number; text: string }[] = [];
@@ -334,7 +347,7 @@ function put(chart: ChartData, range: readonly (readonly string[])[], top: numbe
   const changed = new Set<number>();
   for (let y = 0; y < rows; y++)
     for (let x = 0; x < width && left + x < columns.length; x++) {
-      const [row, column, text] = [top + y, left + x, range[y]![x]!];
+      const [row, column, text] = [top + y, left + x, range[y]![x] ?? ""];
       const cell = lists[column]![row]!;
       if (cell.fixed) continue;
       changed.add(column);
