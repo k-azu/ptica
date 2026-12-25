@@ -258,10 +258,16 @@ it("adds and removes rows and columns from the menu", async () => {
   goTo(1, 0);
   goTo(2, 0, { shiftKey: true });
   action("行と列").click();
-  const remove = [...document.querySelectorAll<HTMLElement>('.pg-popover [role="menuitem"]')].find(
-    (item) => item.textContent === "行を削除",
-  )!;
-  expect([remove.getAttribute("aria-disabled"), remove.title]).toEqual(["true", "行を削除（最後の1項目は消せません）"]);
+  // As many as are selected, and never all of them.
+  const items = [...document.querySelectorAll<HTMLElement>('.pg-popover [role="menuitem"]')];
+  const remove = items.find((item) => item.textContent === "2行を削除")!;
+  expect([remove.getAttribute("aria-disabled"), remove.title]).toEqual(["true", "2行を削除（最後の1項目は消せません）"]);
+  items.find((item) => item.textContent === "2行を下に追加")!.click();
+  expect(chart().categories).toEqual(["1月", "2月", "", ""]);
+  goTo(1, 1);
+  goTo(1, 2, { shiftKey: true });
+  choose("2列を右に追加");
+  expect(chart().series.map(({ name }) => name)).toEqual(["売上", "利益", "", ""]);
 });
 
 it("follows a change that others make, and keeps what the person is typing", async () => {

@@ -204,9 +204,9 @@ export function clearCells(chart: ChartData, { top, left, bottom, right }: DataR
   return next;
 }
 
-/** The chart with an empty category before the one of this row. */
-export const insertRow = (chart: ChartData, row: number): ChartData =>
-  eachList(chart, (list, fill) => list.toSpliced(row - 1, 0, fill(row - 1)));
+/** The chart with empty categories before the one of this row. */
+export const insertRows = (chart: ChartData, row: number, count = 1): ChartData =>
+  eachList(chart, (list, fill) => list.toSpliced(row - 1, 0, ...Array.from({ length: count }, (_, i) => fill(row - 1 + i))));
 /** The chart without the categories of these rows, or undefined when none would be left. */
 export function removeRows(chart: ChartData, { top, bottom }: DataRange): ChartData | undefined {
   const first = Math.max(top, 1) - 1;
@@ -218,11 +218,12 @@ export const seriesAt = (chart: ChartData, column: number): number => {
   const own = dataColumns(chart)[column];
   return own ? (own.series ?? 0) : chart.series.length;
 };
-/** The chart with an empty series at this place. */
-export const insertSeries = (chart: ChartData, index: number): ChartData => ({
-  ...chart,
-  series: chart.series.toSpliced(index, 0, newSeries(chart, "")),
-});
+/** The chart with empty series at this place. */
+export function insertSeries(chart: ChartData, index: number, count = 1): ChartData {
+  let { series } = chart;
+  for (let i = 0; i < count; i++) series = series.toSpliced(index + i, 0, newSeries({ ...chart, series }, ""));
+  return { ...chart, series };
+}
 /** The chart without the series of these columns, or undefined when none would be left. */
 export function removeSeries(chart: ChartData, { left, right }: DataRange): ChartData | undefined {
   const gone = new Set(

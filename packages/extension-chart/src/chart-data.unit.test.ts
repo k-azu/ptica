@@ -6,7 +6,7 @@ import {
   dataCell,
   dataColumns,
   emptyReason,
-  insertRow,
+  insertRows,
   insertSeries,
   pasteRange,
   readNumber,
@@ -223,13 +223,17 @@ it("clears cells, and adds and removes rows and series", () => {
     ["", "", "3"],
     ["2月", "2", ""],
   ]);
-  expect(table(insertRow(chart(), 2))).toEqual([
+  expect(table(insertRows(chart(), 2))).toEqual([
     ["", "売上", "利益"],
     ["1月", "1", "3"],
     ["", "", ""],
     ["2月", "2", ""],
   ]);
+  expect(insertRows(chart(), 3, 2).categories).toEqual(["1月", "2月", "", ""]);
   expect(insertSeries(chart(), 1).series.map(({ name }) => name)).toEqual(["売上", "", "利益"]);
+  const two = insertSeries(chart(), 0, 2).series;
+  expect(two.map(({ name }) => name)).toEqual(["", "", "売上", "利益"]);
+  expect(new Set(two.map(({ color }) => JSON.stringify(color))).size).toBe(4);
   expect(removeRows(chart(), { top: 1, left: 0, bottom: 1, right: 0 })!.categories).toEqual(["2月"]);
   expect(removeRows(chart(), { top: 0, left: 0, bottom: 2, right: 0 })).toBeUndefined();
   expect(removeRows(chart(), { top: 3, left: 0, bottom: 3, right: 0 })).toBeUndefined();
@@ -289,8 +293,8 @@ it("keeps the chart valid through any order of edits", () => {
       () => paste(data, text, row, column).chart,
       () => removeRows(data, range),
       () => removeSeries(data, range),
-      () => insertRow(data, Math.max(1, row)),
-      () => insertSeries(data, random(data.series.length + 1)),
+      () => insertRows(data, Math.max(1, row), 1 + random(3)),
+      () => insertSeries(data, random(data.series.length + 1), 1 + random(2)),
       () => (swapRefusal(data) ? undefined : swapRowsAndColumns(data)),
       () => changeChartKind(data, kinds[random(kinds.length)]!),
     ];

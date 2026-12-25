@@ -11,7 +11,7 @@ import {
   type DataRange,
   dataCell,
   dataColumns,
-  insertRow,
+  insertRows,
   insertSeries,
   pasteRange,
   readRange,
@@ -536,47 +536,45 @@ export class DataGrid implements Pick<EditorUiDataView, "focus" | "dispose"> {
     };
   }
 
-  /** The commands of a table, by the same names. */
+  /** The commands of a table, by the same names. They change as many rows and columns as are selected. */
   rowsAndColumns(): readonly (EditorUiDataMenuItem | null)[] {
     const range = this.#range;
     const { top, left, bottom, right } = range;
+    const { categories, series } = this.#chart;
+    const rows = Math.max(1, Math.min(bottom, categories.length) - Math.max(top, 1) + 1);
+    const columns = Math.max(1, new Set(this.#columns.slice(left, right + 1).flatMap((column) => column.series ?? [])).size);
+    const name = (label: string, count: number) => `${count > 1 ? count : ""}${label}`;
     const names = top === 0 ? "1行目は系列の名前です" : undefined;
-    const full = canAddRow(this.#chart) ? undefined : `${CHART_LIMITS.categories}項目まで作れます`;
-    const wide = canAddColumn(this.#chart) ? undefined : `${CHART_LIMITS.series}系列まで作れます`;
+    const full = categories.length + rows > CHART_LIMITS.categories ? `${CHART_LIMITS.categories}項目まで作れます` : undefined;
+    const wide = series.length + columns > CHART_LIMITS.series ? `${CHART_LIMITS.series}系列まで作れます` : undefined;
     const [before, after] = [left > 0 ? seriesAt(this.#chart, left) : undefined, right > 0 ? seriesAt(this.#chart, right) + 1 : 0];
     const add = (index: number) => {
-      const next = insertSeries(this.#chart, index);
+      const next = insertSeries(this.#chart, index, columns);
       const column = dataColumns(next).findIndex(({ kind, series }) => kind === "value" && series === index);
-      this.#change((chart) => insertSeries(chart, Math.min(index, chart.series.length)), { row: 0, column });
+      this.#change((chart) => insertSeries(chart, Math.min(index, chart.series.length), columns), { row: 0, column });
     };
     const addRow = (row: number) =>
-      this.#change((chart) => insertRow(chart, Math.min(row, chart.categories.length + 1)), { row, column: left });
+      this.#change((chart) => insertRows(chart, Math.min(row, chart.categories.length + 1), rows), { row, column: left });
     const [fewerRows, fewerColumns] = [removeRows(this.#chart, range), removeSeries(this.#chart, range)];
     return [
-      { label: "行を上に追加", icon: "rowAbove", reason: names ?? full, run: () => addRow(top) },
-      { label: "行を下に追加", icon: "rowBelow", reason: full, run: () => addRow(Math.min(bottom, this.#chart.categories.length) + 1) },
+      { label: name("行を上に追加", rows), icon: "rowAbove", reason: names ?? full, run: () => addRow(top) },
+      { label: name("行を下に追加", rows), icon: "rowBelow", reason: full, run: () => addRow(Math.min(bottom, categories.length) + 1) },
       {
-        label: "行を削除",
+        label: name("行を削除", rows),
         icon: "deleteRow",
-        reason: fewerRows
-          ? undefined
-          : top > this.#chart.categories.length
-            ? "まだ項目がありません"
-            : bottom === 0
-              ? names
-              : "最後の1項目は消せません",
+        reason: fewerRows ? undefined : top > categories.length ? "まだ項目がありません" : bottom === 0 ? names : "最後の1項目は消せません",
         run: () => this.#change((chart) => removeRows(chart, range) ?? chart, { row: Math.max(1, top), column: left }),
       },
       null,
       {
-        label: "列を左に追加",
+        label: name("列を左に追加", columns),
         icon: "columnLeft",
         reason: before === undefined ? "左端は項目の名前です" : wide,
         run: () => add(before!),
       },
-      { label: "列を右に追加", icon: "columnRight", reason: wide, run: () => add(Math.min(after, this.#chart.series.length)) },
+      { label: name("列を右に追加", columns), icon: "columnRight", reason: wide, run: () => add(Math.min(after, series.length)) },
       {
-        label: "列を削除",
+        label: name("列を削除", columns),
         icon: "deleteColumn",
         reason: fewerColumns
           ? undefined
