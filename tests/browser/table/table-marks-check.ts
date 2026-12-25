@@ -73,7 +73,7 @@ const seen = (page: Page, row: number, column: number) =>
           letters.push(`${node.textContent![i]} ${[x, y, width].map((v) => v.toFixed(2)).join()}`);
         }
       const { x, width } = cell.getBoundingClientRect();
-      return JSON.stringify({ zoom: window.playground.canvas.view.zoom, column: columns[column]!.width, x, width, letters });
+      return JSON.stringify({ column: columns[column]!.width, x, width, letters });
     },
     [row, column] as const,
   );
