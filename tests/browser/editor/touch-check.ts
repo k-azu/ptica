@@ -13,44 +13,11 @@ import {
 import type { Page } from "playwright";
 import { expect } from "playwright/test";
 import { expandPropertyDetails, panelToggle, settled, takeTool } from "../../playwright/editor-controls.ts";
+import { add, fingers, middle, missed, type Point } from "../../playwright/fingers.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 800, height: 700 } });
 
-interface Point {
-  readonly x: number;
-  readonly y: number;
-}
-const add = ({ x, y }: Point, dx: number, dy: number): Point => ({ x: x + dx, y: y + dy });
-
-/** The fingers on the screen, as the browser gets them from a touch screen. */
-async function fingers(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", ...points: Point[]) =>
-    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, id) => ({ ...point, id })) });
-  /** The fingers stop before they lift: from moving ones Chromium starts a fling, which takes the next press for itself. */
-  const up = async () => {
-    await page.waitForTimeout(100);
-    await send("touchEnd");
-    await settled(page);
-  };
-  return {
-    up,
-    down: (...points: Point[]) => send("touchStart", ...points),
-    move: (...points: Point[]) => send("touchMove", ...points),
-    /** Drags with small steps, as a finger does. */
-    async drag(from: Point, dx: number, dy: number): Promise<void> {
-      await send("touchStart", from);
-      for (let i = 1; i <= 10; i++) await send("touchMove", add(from, (dx * i) / 10, (dy * i) / 10));
-      await up();
-    },
-    async tap(point: Point): Promise<void> {
-      await send("touchStart", point);
-      await send("touchEnd");
-      await settled(page);
-    },
-  };
-}
 const state = (page: Page) =>
   page.evaluate(() => {
     const { canvas } = window.playground;
@@ -61,10 +28,6 @@ const state = (page: Page) =>
 const version = (page: Page) => page.evaluate(() => window.playground.canvas.editor.version);
 const frameOf = (page: Page, id: string) =>
   page.evaluate((id) => window.playground.canvas.editor.deck.slides[0]!.elements.find((element) => element.id === id)!.frame, id);
-const middle = async (page: Page, selector: string): Promise<Point> => {
-  const box = (await page.locator(selector).first().boundingBox())!;
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-};
 const element = (id: string) => `.pg-canvas .cx-element[data-element-id="${id}"]`;
 const menu = (page: Page) => page.getByRole("menu", { name: "スライド編集の操作", exact: true });
 
@@ -286,18 +249,6 @@ test("touch-check: a tap closes the panel that comes from below and selects what
   await expect(panel).toBeHidden();
   assert.deepEqual((await state(page)).selection, ["shape"]);
 });
-
-/** The controls on screen that a finger can miss, or that are outside the window. The handles on the canvas have their own test. */
-const missed = (page: Page) =>
-  page.evaluate(() => {
-    const controls = document.querySelectorAll<HTMLElement>("button, summary, select, input, [role=option], [role=tab], [role=menuitem]");
-    return [...controls].flatMap((node) => {
-      if (!node.checkVisibility() || node.closest(".cx-slide, .cx-handles, .pg-table-bands, .pg-slide-markers")) return [];
-      const { x, right, width, height } = (node.closest("label, .pg-control, .pg-zoom-choice") ?? node).getBoundingClientRect();
-      if (width >= 43.9 && height >= 43.9 && x >= 0 && right <= innerWidth) return [];
-      return [`${node.ariaLabel ?? node.textContent} ${width}x${height} at ${x}`];
-    });
-  });
 
 test("touch-check: every control takes a press on 44 px and stays inside a window of 320 px", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });

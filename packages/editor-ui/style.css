@@ -450,6 +450,7 @@ body {
 .pg-list-title {
   min-width: 0;
   font-weight: 600;
+  word-break: auto-phrase;
 }
 .pg-slide-count {
   color: var(--pg-muted);

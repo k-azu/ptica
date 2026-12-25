@@ -8,6 +8,7 @@ import { slideTitle } from "./changes/compare-rows.ts";
 import { CurrentInView } from "./current-in-view.ts";
 import { type EditorShell, slideName } from "./editor-shell.ts";
 import type { LayoutChoice } from "./layout-popover.ts";
+import { menuOnHold } from "./menu-on-hold.ts";
 import { type PlacePopover, placeAside } from "./popover.ts";
 import { SectionHeader } from "./section-header.ts";
 import type { SlideCommands } from "./slide-commands.ts";
@@ -85,6 +86,7 @@ export class SlideListPanel {
       },
     );
     this.element.addEventListener("contextmenu", this._onSlideListContextMenu);
+    menuOnHold(this.element);
     this._inView = new CurrentInView(
       this.element,
       () => {

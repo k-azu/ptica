@@ -6,6 +6,7 @@ import { CurrentInView } from "./current-in-view.ts";
 import { type Design, type DesignCommands, isLayout } from "./design-commands.ts";
 import { designItems } from "./design-menu.ts";
 import type { EditorShell } from "./editor-shell.ts";
+import { menuOnHold } from "./menu-on-hold.ts";
 import { NameField } from "./name-field.ts";
 import { slideListKeys } from "./slide-menu.ts";
 import { Thumbnails } from "./thumbnails.ts";
@@ -55,6 +56,7 @@ export class DesignList {
       event.stopPropagation();
       this.#openMenu(row, { x: event.clientX, y: event.clientY });
     });
+    menuOnHold(this.element);
     this.#pictures = new Thumbnails({ canvas: host.canvas, surfaces: designSurfaces, current: () => this.#current });
     this.#inView = new CurrentInView(this.element, () => this.#rows.get(this.#current ?? "")?.element);
   }
