@@ -23,6 +23,7 @@ import { Refusal, requireFreeChildren, transactionError } from "./failure.ts";
 import { DRAG_LABELS } from "./labels.ts";
 import type { Point } from "./new-thing.ts";
 import type { PlacingDrag } from "./placing-drag.ts";
+import { fitTableAxis } from "./table-fit.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
@@ -109,12 +110,15 @@ type PointerHost = Pick<
   | "insertion"
 >;
 
+/** The handles that a double click does something to. They are not drawn again for a click, so that it can become one. */
+const DOUBLE_CLICKED = "[data-connector-route], [data-table-border]";
 /** A drag of a handle, which belongs to one element or to all selected ones. */
 type HandleDrag = {
   readonly kind: "resize";
   pointerId: number;
   session: DragSession;
-  routePress?: { x: number; y: number };
+  /** Where the press began, until it moves far enough to be a drag. Only for a handle that a double click does something to. */
+  press?: { x: number; y: number };
   place?: Place;
   end?: "start" | "end";
 };
@@ -296,7 +300,7 @@ export class CanvasPointer {
         const drag: HandleDrag = {
           kind: "resize",
           pointerId: e.pointerId,
-          ...(handle.hasAttribute("data-connector-route") ? { routePress: { x: e.clientX, y: e.clientY } } : {}),
+          ...(handle.closest(DOUBLE_CLICKED) ? { press: { x: e.clientX, y: e.clientY } } : {}),
           ...(handleId.kind === "line" ? { end: handleId.end } : {}),
           session: new DragSession({
             adjustments: this._h.options.adjustments,
@@ -312,7 +316,7 @@ export class CanvasPointer {
         };
         this.#setGesture(drag);
         if (handleId.kind === "table") this._h.select(ids);
-        (drag.routePress ? handle : this._h.slideElement).setPointerCapture?.(e.pointerId);
+        (drag.press ? handle : this._h.slideElement).setPointerCapture?.(e.pointerId);
       }
       return;
     }
@@ -447,9 +451,9 @@ export class CanvasPointer {
     }
     if (gesture.kind === "resize") {
       const handle = gesture;
-      if (handle.routePress) {
-        if (Math.hypot(e.clientX - handle.routePress.x, e.clientY - handle.routePress.y) < DRAG_THRESHOLD) return;
-        delete handle.routePress;
+      if (handle.press) {
+        if (Math.hypot(e.clientX - handle.press.x, e.clientY - handle.press.y) < DRAG_THRESHOLD) return;
+        delete handle.press;
         this._h.slideElement.setPointerCapture?.(e.pointerId);
       }
       this._previewHandle(handle, this._place(e), e);
@@ -662,7 +666,7 @@ export class CanvasPointer {
     if (gesture.kind === "resize") {
       const drag = gesture;
       this.#setGesture(null);
-      if (drag.routePress) {
+      if (drag.press) {
         // クリック時はボタンを描き直さず、ブラウザのダブルクリック判定へ渡す。
         drag.session.cancel();
         return;
@@ -705,10 +709,20 @@ export class CanvasPointer {
     this._commitDrag(drag, e);
   };
 
-  readonly onRouteDoubleClick = (e: MouseEvent): void => {
-    const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-connector-route]");
+  /** Fits the row or the column before a border of a table to its content, or gives a connector back its automatic route. */
+  readonly onHandleDoubleClick = (e: MouseEvent): void => {
+    const handle = (e.target as Element | null)?.closest<HTMLElement>(DOUBLE_CLICKED);
     if (!handle || !this._h.editable() || e.button !== 0) return;
     e.preventDefault();
+    const border = parseHandle(handle.dataset.handle!);
+    const slideId = this._h.model.slideId;
+    if (slideId && (border?.kind === "row" || border?.kind === "column")) {
+      const { kind, index } = border;
+      this._h.editStructure(() => fitTableAxis(this._h.doc, this._h.editor.deck, slideId, handle.dataset.elementId!, kind, index), {
+        label: kind === "row" ? "行の高さを中身に合わせる" : "列の幅を中身に合わせる",
+      });
+      return;
+    }
     this._h.editStructure(
       () => {
         const deck = this._h.editor.drawingDeck();

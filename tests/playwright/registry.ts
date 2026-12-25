@@ -203,6 +203,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["table"],
   },
+  "table-marks-check": { file: "tests/browser/table/table-marks-check.ts", place: "A", servers: ["playground"] },
   "table-edit-check": {
     file: "tests/browser/table/table-edit-check.ts",
     place: "A",

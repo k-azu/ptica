@@ -649,7 +649,7 @@ export class SlideCanvas {
     this._listen(this._surface, "pointerleave", this._pointer.onPointerLeave);
     this._listen(this._surface, "pointerup", this._pointer.onPointerUp);
     this._listen(this._surface, "pointercancel", this._pointer.onPointerCancel);
-    this._listen(this._surface, "dblclick", this._pointer.onRouteDoubleClick);
+    this._listen(this._surface, "dblclick", this._pointer.onHandleDoubleClick);
     this._listen(this._canvas, "mousedown", this._pointer.onMouseDown);
     // リンクの説明は指したときに付ける。描画のたびに全文を走査すると、要素の多いスライドで入力が遅くなる。
     this._canvas.addEventListener("mouseover", (e) => {
