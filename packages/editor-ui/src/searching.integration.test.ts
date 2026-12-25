@@ -79,3 +79,23 @@ it("takes Ctrl+F, Ctrl+H and Escape from the other parts of the editor too", () 
     ui.canvas.find.close();
   }
 });
+
+it("closes a menu or a popover before the search, which stayed open meanwhile", () => {
+  ui.canvas.find.open();
+  search("one");
+  ui.canvas.select(["one-text"]);
+  const openers: [() => void, string][] = [
+    [() => press("F10", { shiftKey: true }), ".pg-context-menu"],
+    [() => root.querySelector<HTMLButtonElement>('.pg-bubble [aria-haspopup="dialog"]')!.click(), ".pg-popover"],
+  ];
+  for (const [start, part] of openers) {
+    ui.canvas.focus();
+    start();
+    expect(root.querySelector(part), part).not.toBeNull();
+    press("Escape");
+    expect([root.querySelector(part), open()], part).toEqual([null, true]);
+  }
+  ui.canvas.focus();
+  press("Escape");
+  expect([open(), ui.canvas.state.selection]).toEqual([false, ["one-text"]]);
+});
