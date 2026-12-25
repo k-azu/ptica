@@ -62,11 +62,13 @@ export function storeDrawingOperations(store: (deck: Deck) => Deck, document: De
         return { ...op, element: locateElement(document, op.element.id)!.element };
       case "insertSlide":
         return { ...op, slide: document.slides.find((slide) => slide.id === op.slide.id)! };
-      case "setElementProps":
-        return {
-          ...op,
-          props: changedProperties(locateElement(previous, op.elementId)!.element, locateElement(document, op.elementId)!.element),
-        };
+      case "setElementProps": {
+        const element = locateElement(document, op.elementId)!.element;
+        const props = changedProperties(locateElement(previous, op.elementId)!.element, element);
+        // A new geometry or routing takes away the path of a connector, unless the operation names the path too.
+        if (op.props.connectorPath && element.type === "shape") props.connectorPath = element.connectorPath;
+        return { ...op, props };
+      }
       case "setSlideProps":
         return { ...op, props: { ...op.props, background: document.slides.find((slide) => slide.id === op.slideId)!.background } };
       case "setDeckProps":
