@@ -132,6 +132,8 @@ export interface CanvasHost {
   select(ids: readonly string[]): void;
   selectCells(range: CellRange | null): void;
   selectSlide(index: number): void;
+  /** Replaces the selection of the slide list. The shown slide stays. */
+  selectSlides(ids: readonly string[], anchor?: string): void;
   /** Takes the one step back that Escape takes. */
   stepOut(): void;
   /** Scrolls no further than it takes to show the elements. */
@@ -189,5 +191,5 @@ export interface CanvasHost {
    * Pastes what is on the clipboard, near a point on the screen: without the format of its text for `plain`, and only a
    * table, as a new one, for `table`.
    */
-  paste(options: { at?: { x: number; y: number } | undefined; plain?: boolean; table?: boolean }): Promise<void>;
+  paste(options: { at?: { x: number; y: number } | undefined; plain?: boolean; table?: boolean; slides?: boolean }): Promise<void>;
 }

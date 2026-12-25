@@ -87,6 +87,9 @@ export class MirroredDocument {
     if (this.#open && mergeKey && last?.mergeKey === mergeKey && last !== this.#sending?.edit) {
       last.operations.push(...operations);
       Object.assign(last.images, images);
+      // The host takes no image that the document lacks, such as one of slides that were pasted again in another way.
+      for (const operation of operations)
+        if (operation.type === "deleteAsset" && !images[operation.assetId]) delete last.images[operation.assetId];
       return false;
     }
     this.#open = true;

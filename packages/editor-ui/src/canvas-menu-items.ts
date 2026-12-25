@@ -1,12 +1,14 @@
 // What the editor adds to the menu of the canvas: what its panels, its dialogs and its bubble offer for the same thing.
 import { COMMAND_NAMES, type MenuItem, type SlideCanvas } from "@ptica/canvas";
-import { applyMasterLayout } from "@ptica/core/engine";
 import { BULLET_KINDS, changeBulletLevel, LEVEL_NAMES, newBullet } from "./bullet-properties.ts";
 import type { ApplyEdit } from "./property-edit.ts";
+import type { SlideCommands } from "./slide-commands.ts";
+import { layoutItem } from "./slide-menu.ts";
 
 /** What the items use of the editor. */
 interface MenuActions {
   readonly canvas: SlideCanvas;
+  readonly commands: SlideCommands;
   readonly edit: ApplyEdit;
   /** The key of a command of edited text, as the keyboard of the person names it. */
   keyOf(command: "link" | "levelUp" | "levelDown"): string;
@@ -75,32 +77,12 @@ function textItems({ canvas, edit, keyOf, openLink }: MenuActions): Items {
   ];
 }
 
-function slideItems({ canvas, edit, openLayouts, openSlideSettings }: MenuActions): Items {
+function slideItems({ canvas, commands, openLayouts, openSlideSettings }: MenuActions): Items {
   const { deck } = canvas.editor;
   const slide = deck.slides[canvas.state.slideIndex];
-  const layouts = deck.masterLayouts ?? [];
-  const current = layouts.find(({ id }) => id === slide?.masterLayoutId);
-  // The layouts of another master change the look of the slide as well, so they are chosen by their pictures.
-  const near = layouts.filter(({ masterId }) => masterId === (current ?? layouts[0])?.masterId);
-  const label = "レイアウトを変更";
   return [
-    ...(slide && openLayouts && layouts.length
-      ? [
-          {
-            id: "layout",
-            label,
-            children: [
-              ...near.map(({ id, name }) => ({
-                id: `layout-${id}`,
-                label: name,
-                checked: id === current?.id,
-                run: () => edit((deck) => applyMasterLayout(deck, slide.id, id), label),
-              })),
-              null,
-              { id: "layouts", label: "絵で選ぶ…", run: openLayouts },
-            ],
-          },
-        ]
+    ...(slide && openLayouts && deck.masterLayouts?.length
+      ? [layoutItem({ deck, commands, label: "レイアウトを変更", openPictures: openLayouts })]
       : []),
     ...(slide ? [{ id: "background", label: "背景を変える", run: () => openSlideSettings("background") }] : []),
     { id: "slide-settings", label: "スライドの設定", run: () => openSlideSettings() },

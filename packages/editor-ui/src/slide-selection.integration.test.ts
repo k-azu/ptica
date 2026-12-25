@@ -24,7 +24,7 @@ const selected = () => [...document.querySelectorAll<HTMLElement>('.pg-thumb[ari
 const key = (id: string, value: string, init: KeyboardEventInit = {}) =>
   thumb(id).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: value, ...init }));
 const menu = (label: string) =>
-  [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === label)!;
+  [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.firstChild!.textContent === label)!;
 
 it("サムネイルのEnterで直後に1枚追加し、新しいサムネイルから続けて追加できる", () => {
   const before = setup();
@@ -58,7 +58,7 @@ it("サムネイルのEnterで直後に1枚追加し、新しいサムネイル�
   }
 });
 
-it("複数選択のEnterは選択の末尾に1枚だけ追加し、既定より選択元のレイアウトを優先する", () => {
+it("adds one slide after the shown one of several, with its layout and none of its text", () => {
   setup();
   const editor = new Editor(createDeck());
   const layout = editor.deck.masterLayouts!.find((l) => l.id !== editor.deck.defaultMasterLayoutId)!;
@@ -67,9 +67,9 @@ it("複数選択のEnterは選択の末尾に1枚だけ追加し、既定より�
   const source = editor.deck.slides[1]!;
   editor.transact({ operations: setPlainText(editor.deck, { elementId: source.elements[0]!.id }, "複製しない本文") });
   ui.replaceDocument(editor.deck, {});
-  click("last");
-  click("first", { ctrlKey: true });
-  key("first", "Enter");
+  click("first");
+  click("last", { ctrlKey: true });
+  key("last", "Enter");
   const added = ui.canvas.editor.deck.slides[2]!;
   expect(ui.canvas.editor.deck.slides).toHaveLength(3);
   expect(added.masterLayoutId).toBe(layout.id);
@@ -82,27 +82,23 @@ it("複数選択のEnterは選択の末尾に1枚だけ追加し、既定より�
   expect(ui.canvas.editor.deck).toEqual(editor.deck);
 });
 
-it("adds no slide with a modified Enter, during a composition, without a selection or while editing is locked", () => {
+it("adds no slide with a modified Enter, during a composition or while editing is locked", () => {
   const before = setup();
   for (const init of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }, { keyCode: 229 }])
     key("s0", "Enter", init);
   expect(ui.canvas.editor.version).toBe(0);
-  click("s0", { ctrlKey: true });
-  key("s0", "Enter");
-  expect(ui.canvas.editor.version).toBe(0);
-  click("s0");
   ui.canvas.lockEditing(true);
   key("s0", "Enter");
   expect(ui.canvas.editor.deck).toEqual(before);
   expect(ui.canvas.editor.version).toBe(0);
 });
 
-it("追加・複製・削除は表示と選択を確定して一度だけ通知し、Undoで元に戻せる", () => {
+it("adds, copies and deletes a slide with one notification of the shown slide, and an undo takes it back", () => {
   setup();
   click("s1");
   const shown: string[][] = [];
   ui.canvas.subscribe(() => shown.push([ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]?.id ?? "", ...selected()]));
-  for (const label of ["スライドを追加", "スライドを複製", "スライドを削除"]) {
+  for (const label of ["スライドを追加", "複製", "削除"]) {
     const before = ui.canvas.editor.deck;
     const id = before.slides[ui.canvas.state.slideIndex]!.id;
     thumb(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
@@ -111,7 +107,7 @@ it("追加・複製・削除は表示と選択を確定して一度だけ通知�
     expect(shown).toHaveLength(1);
     const active = ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id;
     expect(shown[0]).toEqual([active, active]);
-    if (label !== "スライドを削除") expect(active).not.toBe(id);
+    if (label !== "削除") expect(active).not.toBe(id);
     ui.canvas.undo();
     expect(ui.canvas.editor.deck).toEqual(before);
   }
@@ -162,13 +158,13 @@ it("Shiftの基点を保持して範囲を広げ縮め、Ctrl+Shiftは既存選�
   expect(selected()).toEqual(["s3", "s4", "s5"]);
   expect(ui.canvas.editor.version).toBe(0);
 });
-it("選択済みの右クリックは維持し、複数ページを元の順番で複製して一度のUndoで戻す", () => {
+it("keeps the selection when a selected slide is right-clicked, and copies its slides in their order as one step", () => {
   const before = setup();
   click("s1");
   click("s3", { ctrlKey: true });
   thumb("s1").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   expect(selected()).toEqual(["s1", "s3"]);
-  menu("スライドを複製").click();
+  menu("2枚を複製").click();
   expect(ui.canvas.editor.deck.slides.slice(4, 6).map((s) => s.notes)).toEqual(["本文1", "本文3"]);
   expect(selected()).toEqual(ui.canvas.editor.deck.slides.slice(4, 6).map((s) => s.id));
   ui.canvas.undo();
@@ -231,13 +227,14 @@ it("すべての選択・挿入位置で選択したページだけを移動す�
   }
 });
 
-it("並べ替えとUndo/Redoで表示ページ・複数選択・書式欄を保持する", () => {
+it("keeps the shown slide, the selection and the panel while slides move, also by undo and redo", () => {
   setup();
   click("s1");
   click("s3", { ctrlKey: true });
   thumb("s3").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   const properties = [...document.querySelector(".pg-properties")!.children];
-  menu("スライドを末尾へ").click();
+  menu("2枚を並べ替え").click();
+  menu("末尾へ").click();
   for (const action of [() => {}, () => ui.canvas.undo(), () => ui.canvas.redo()]) {
     action();
     expect(ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id).toBe("s3");

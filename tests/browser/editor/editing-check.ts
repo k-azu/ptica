@@ -2,14 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/extension-office/model";
 import { PNG } from "pngjs";
-import {
-  clickEditorButton,
-  insertImageFile,
-  insertWithTool,
-  openSlideImport,
-  panelField,
-  pressOnSlide,
-} from "../../playwright/editor-controls.ts";
+import { clickEditorButton, insertImageFile, insertWithTool, panelField, pressOnSlide } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 import { preparePage } from "../../visual/browser.ts";
 
@@ -130,25 +123,12 @@ test("editing-check", async ({ context }) => {
   });
   await page.waitForFunction((count) => window.playground.canvas.editor.deck.assets.length > count, assetCount);
   const sourceTemplate = await snapshot();
-  await page
-    .evaluate(() => {
-      const pg = window.playground;
-      // 通常の文書保存・読み込みと同じ画像実体を使う。
-      return Array.from(pg.save());
-    })
-    .then(async (bytes) => {
-      await openSlideImport(page);
-      const dialog = page.getByRole("dialog", { name: "別の文書からスライドを追加", exact: true });
-      await dialog
-        .locator('input[type="file"]')
-        .setInputFiles({ name: "source.ptica", mimeType: "application/zip", buffer: Buffer.from(bytes) });
-      const sourceIndex = sourceTemplate.deck.slides.findIndex((s) => s.id === sourceTemplate.slide.id);
-      await dialog.getByLabel(`${sourceIndex + 1}枚目を選択`, { exact: true }).check();
-      await dialog.getByRole("button", { name: "選択した1枚を追加", exact: true }).click();
-    });
+  await page.locator('.pg-thumb[aria-current="true"]').click();
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.keyboard.press("ControlOrMeta+v");
   const reused = await snapshot();
   assert.equal(reused.deck.slides.length, sourceTemplate.deck.slides.length + 1);
-  assert.equal(reused.deck.assets.length, sourceTemplate.deck.assets.length + 1);
+  assert.equal(reused.deck.assets.length, sourceTemplate.deck.assets.length);
   assert.equal(reused.slide.elements.length, sourceTemplate.slide.elements.length);
   await clickEditorButton(page, "元に戻す");
   assert.deepEqual((await snapshot()).deck, sourceTemplate.deck);

@@ -149,28 +149,11 @@ body {
   ) {
   background-color: var(--pg-field);
 }
-.pg-template-library {
-  width: min(840px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
-  overflow: auto;
-  padding: var(--pg-space-24);
-  border: 1px solid var(--pg-border-control);
-  border-radius: var(--pg-radius-float);
-  background: var(--pg-bg);
-  color: var(--pg-text);
-  box-shadow: var(--pg-shadow-float);
-}
-.pg-template-library::backdrop {
-  background: #0006;
-}
 .pg-template-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--pg-space-8);
   margin: var(--pg-space-12) 0;
-}
-.pg-template-library > select {
-  width: 100%;
 }
 .pg-template-gallery {
   display: grid;
@@ -186,9 +169,6 @@ body {
   border-color: var(--pg-border-control);
   border-radius: var(--pg-radius-card);
   overflow: hidden;
-}
-.pg-template-library [role="alert"] {
-  color: var(--pg-danger);
 }
 .ptica-editor svg {
   flex-shrink: 0;
@@ -299,7 +279,7 @@ body {
   clip-path: inset(50%);
 }
 /* What floats over the editor has one look. A dialog and the notices take it as well. */
-:is(.pg-title-error, .pg-menu-panel, .pg-toolbar, .pg-popover, .pg-bubble, .pg-bubble-tip, .pg-notice, .pg-export-report) {
+:is(.pg-title-error, .pg-menu-panel, .pg-toolbar, .pg-popover, .pg-bubble, .pg-bubble-tip, .pg-notice, .pg-export-report, .pg-pasted-bar) {
   border: 1px solid var(--pg-border-control);
   border-radius: var(--pg-radius-float);
   background: var(--pg-raised);
@@ -476,55 +456,93 @@ body {
 }
 .pg-panel-heading {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--pg-space-4);
-  padding: var(--pg-space-12) var(--pg-space-12) var(--pg-space-8) var(--pg-space-16);
+  gap: var(--pg-space-8);
+  min-height: 32px;
+  padding: var(--pg-space-8) var(--pg-space-8) var(--pg-space-4) var(--pg-space-16);
+}
+.pg-list-title {
+  min-width: 0;
+  font-weight: 600;
 }
 .pg-slide-count {
-  font: var(--pg-font-title);
-  min-width: 0;
-  overflow-wrap: anywhere;
+  color: var(--pg-muted);
 }
 .pg-slide-actions {
   display: flex;
-  gap: 2px;
-  padding: 0 var(--pg-space-12) var(--pg-space-8);
+  flex: none;
+  margin-left: auto;
+}
+.ptica-editor .pg-slide-actions > button {
+  gap: var(--pg-space-4);
+  padding: 0 var(--pg-space-4);
+  border: 0;
+}
+.ptica-editor .pg-slide-actions > .pg-icon-button {
+  width: 20px;
+  min-width: 20px;
+  padding: 0;
+}
+.pg-slide-actions svg {
+  width: 14px;
+  height: 14px;
 }
 .pg-slides {
-  overflow: auto;
-  padding: var(--pg-space-4) 13px var(--pg-space-24);
+  flex: 1;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  padding: var(--pg-space-4) var(--pg-space-8) var(--pg-space-24);
   display: flex;
   flex-direction: column;
-  gap: var(--pg-space-8);
+  gap: var(--pg-space-4);
   min-height: 0;
 }
 .ptica-editor .pg-thumb {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: flex-start;
+  justify-content: flex-start;
   gap: var(--pg-space-4);
+  width: 180px;
+  height: auto;
   padding: var(--pg-space-4);
   border: 0;
   border-radius: var(--pg-radius-card);
   flex-shrink: 0;
 }
 .pg-thumb-number {
+  width: 16px;
+  flex: none;
+  text-align: left;
   color: var(--pg-muted);
   font: var(--pg-font-label);
 }
 .pg-thumb-frame {
+  flex: none;
   overflow: hidden;
   border-radius: var(--pg-radius-sample);
   outline: 1px solid var(--pg-border-control);
   pointer-events: none;
 }
-.pg-thumb[data-hidden] .pg-thumb-frame {
+.pg-thumb-skipped {
+  position: absolute;
+  left: 28px;
+  bottom: 8px;
+  display: none;
+  padding: 0 var(--pg-space-4);
+  border: 1px solid var(--pg-border-control);
+  border-radius: var(--pg-radius-sample);
+  background: var(--pg-raised);
+  color: var(--pg-text);
+  font: var(--pg-font-label);
+  pointer-events: none;
+}
+:where(.pg-thumb[data-hidden]) > .pg-thumb-frame > * {
   opacity: 0.45;
 }
-.pg-thumb[data-hidden] .pg-thumb-number {
-  text-decoration: line-through;
+.pg-thumb[data-hidden] .pg-thumb-skipped {
+  display: block;
 }
 .pg-thumb:is([aria-current="true"], [aria-pressed="true"]) .pg-thumb-number {
   color: var(--pg-accent-text);
@@ -654,7 +672,7 @@ body {
   background: var(--pg-accent-text);
 }
 .pg-slide-marker[data-unseen]::after,
-.pg-section-header[data-unseen]::before,
+.pg-section-header[data-unseen] .pg-section-count::after,
 .pg-thumb[data-unseen]::before {
   content: "";
   position: absolute;
@@ -670,11 +688,13 @@ body {
   height: 5px;
 }
 .pg-thumb[data-unseen]::before {
-  left: -9px;
-  top: 28px;
+  left: 8px;
+  top: 24px;
 }
-.pg-section-header[data-unseen]::before {
-  left: -9px;
+.pg-section-header[data-unseen] .pg-section-count::after {
+  position: static;
+  display: inline-block;
+  margin-left: var(--pg-space-8);
 }
 .ptica-editor .pg-slide-marker:focus-visible {
   outline-offset: -2px;
@@ -1023,38 +1043,44 @@ body {
 .ptica-editor .pg-thumb[hidden] {
   display: none;
 }
-.ptica-editor .pg-section-header {
+.pg-section-header {
   position: relative;
-  display: flex;
-  align-items: center;
-  width: 100%;
-  text-align: left;
-  padding: var(--pg-space-4) 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.ptica-editor .pg-section-toggle {
-  width: var(--pg-size-control);
-  padding: 0;
+  flex: none;
 }
 .ptica-editor .pg-section-title {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
   justify-content: flex-start;
-  overflow-wrap: anywhere;
-  cursor: grab;
+  gap: var(--pg-space-4);
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--pg-space-4);
+  border: 0;
 }
-.pg-section-title[aria-pressed="true"] {
-  font-weight: 600;
+.pg-section-title > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  transform: rotate(-90deg);
+}
+.pg-section-title[aria-expanded="true"] > svg {
+  transform: none;
 }
 .pg-section-name {
-  width: min(420px, calc(100vw - 48px));
-  border: 1px solid var(--pg-border-control);
-  border-radius: var(--pg-radius-float);
-  background: var(--pg-raised);
-  color: var(--pg-text);
-  box-shadow: var(--pg-shadow-float);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.pg-section-title[aria-current="true"] .pg-section-name {
+  color: var(--pg-accent-text);
+}
+.pg-section-count {
+  flex: none;
+  color: var(--pg-muted);
+}
+.ptica-editor .pg-section-input {
+  width: 100%;
+  height: 28px;
 }
 .pg-key-list {
   width: min(880px, calc(100vw - 24px));
@@ -1126,11 +1152,6 @@ body {
 }
 .pg-key-when {
   color: var(--pg-muted);
-}
-.ptica-editor .pg-section-name label {
-  display: grid;
-  gap: var(--pg-space-8);
-  margin-bottom: var(--pg-space-16);
 }
 
 .ptica-editor[data-design-mode] {
@@ -1227,7 +1248,7 @@ body {
 .pg-master-import .pg-template-gallery {
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }
-:is(.pg-master-import, .pg-slide-import) .pg-template-gallery label {
+.pg-master-import .pg-template-gallery label {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: var(--pg-space-8);
@@ -1237,11 +1258,11 @@ body {
   border-radius: var(--pg-radius-card);
   cursor: pointer;
 }
-:is(.pg-master-import, .pg-slide-import) .pg-template-gallery label > div,
-:is(.pg-master-import, .pg-slide-import) .pg-template-gallery label > small {
+.pg-master-import .pg-template-gallery label > div,
+.pg-master-import .pg-template-gallery label > small {
   grid-column: 1 / -1;
 }
-:is(.pg-master-import, .pg-slide-import) .pg-template-gallery label:has(input:checked) {
+.pg-master-import .pg-template-gallery label:has(input:checked) {
   border-color: var(--pg-accent-text);
   background: var(--pg-selected);
 }
@@ -2228,7 +2249,7 @@ body {
 @media (forced-colors: active) {
   .pg-slide-marker::before,
   .pg-slide-marker[data-unseen]::after,
-  .pg-section-header[data-unseen]::before,
+  .pg-section-header[data-unseen] .pg-section-count::after,
   .pg-thumb[data-unseen]::before,
   .pg-compare-track,
   .pg-compare-knob {
@@ -2240,7 +2261,7 @@ body {
   .pg-slide-marker[aria-current="true"]::before,
   .pg-slide-marker[data-unseen]::before,
   .pg-slide-marker[data-unseen]::after,
-  .pg-section-header[data-unseen]::before,
+  .pg-section-header[data-unseen] .pg-section-count::after,
   .pg-thumb[data-unseen]::before {
     background: Highlight;
   }
@@ -2345,6 +2366,38 @@ body {
   display: flex;
   gap: var(--pg-space-8);
   margin-left: auto;
+}
+
+/* How slides of another document look here, beside the last of them in the list. */
+.pg-pasted {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: center;
+  max-width: calc(100% - 16px);
+  margin-bottom: calc(var(--pg-dock-height, 0px) + 16px);
+  z-index: 30;
+}
+.pg-pasted[data-beside] {
+  position: absolute;
+  left: var(--pg-space-8);
+  margin: 0;
+}
+.pg-pasted-bar {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--pg-space-4);
+  padding: var(--pg-space-4);
+}
+.pg-pasted-bar > .pg-segments {
+  grid-column: 1;
+}
+.pg-pasted-bar > .pg-segments > button {
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
+.pg-pasted-bar > :last-child {
+  grid-area: 1 / 2;
 }
 
 /* In front of a dialog or the presentation, which cover the editor. */
@@ -2513,12 +2566,12 @@ body {
   padding: 0;
   white-space: nowrap;
 }
-.ptica-editor .pg-section-head[aria-expanded="true"] {
+.ptica-editor :is(.pg-section-head, .pg-section-title)[aria-expanded="true"] {
   background-color: transparent;
   color: inherit;
 }
 /* The chevron tells that a section is open, so high contrast needs no outline for that. */
-.pg-theme :where(.pg-section-head[aria-expanded="true"]) {
+.pg-theme :where(.pg-section-head, .pg-section-title):where([aria-expanded="true"]) {
   outline: none;
 }
 .pg-section-chevron {
@@ -3386,6 +3439,49 @@ body {
 .ptica-editor .pg-choice-grid > button[aria-checked="true"] {
   outline: 2px solid var(--pg-focus);
   outline-offset: 1px;
+}
+/* The layouts, each with its picture and its name */
+.pg-layout-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pg-space-12);
+  padding: var(--pg-space-16);
+}
+.pg-layout-popover :is(h2, h3, p) {
+  margin: 0;
+}
+.pg-layout-popover h2 {
+  font: var(--pg-font-title);
+}
+.ptica-editor .pg-layout-popover h3 {
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+}
+.pg-layout-popover > .pg-choice-grid {
+  flex: none;
+  gap: var(--pg-space-12);
+}
+.ptica-editor .pg-layout-popover [data-layout-id] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--pg-space-4);
+  padding: var(--pg-space-4);
+  border: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.pg-layout-popover [data-layout-id] > :first-child {
+  flex: none;
+  outline: 1px solid var(--pg-border-control);
+}
+.pg-layout-current {
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+}
+.ptica-editor .pg-layout-popover > .pg-popover-row {
+  align-self: flex-start;
 }
 /* Marks and pictures to choose from, such as those of a bullet */
 .ptica-editor .pg-mark-grid > button {

@@ -50,7 +50,8 @@ interface FormatPanelHost {
   readonly choices: ViewChoices;
   propertyEditing(): boolean;
   toggleLink(control: HTMLElement): void;
-  openLayoutChange(): void;
+  /** Opens the pictures of the layouts beside the control. */
+  openLayouts(opener: HTMLElement): void;
   /** Edits the masters and layouts of the document. */
   openMasters(): void;
   readonly failed: ShowFailure;

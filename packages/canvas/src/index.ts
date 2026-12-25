@@ -22,7 +22,7 @@ export type {
   SlideCanvasOptions,
   ViewGuides,
 } from "./canvas-api.ts";
-export type { CanvasClipboardApi } from "./canvas-clipboard.ts";
+export type { CanvasClipboardApi, PastedSlides } from "./canvas-clipboard.ts";
 export type { CanvasFindApi } from "./canvas-find.ts";
 export type { CanvasMenuApi } from "./canvas-menu.ts";
 export type { PrintOptions } from "./canvas-output.ts";

@@ -48,6 +48,13 @@ export function placeBeside({ width, height }: PopoverSize, field: DOMRect, view
   return { left: beside >= EDGE_GAP ? beside : within(field.right + GAP, right), top: within(field.top, bottom) };
 }
 
+/** To the right of a box, or below it without room there. */
+export function placeAside(size: PopoverSize, box: DOMRect, view: Window): { left: number; top: number } {
+  const left = box.right + 2 * GAP;
+  if (left + size.width > view.innerWidth - EDGE_GAP) return placeBeside(size, box, view);
+  return { left, top: Math.max(EDGE_GAP, Math.min(box.top, view.innerHeight - EDGE_GAP - size.height)) };
+}
+
 /**
  * A popover. Only one is open in an editor, besides those it was opened from. A press outside or Escape closes it, and
  * Escape goes back to its opener, or to the text that is edited after an operation with the pointer.

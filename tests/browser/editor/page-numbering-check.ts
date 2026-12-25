@@ -35,11 +35,7 @@ test("page-numbering-check", async ({ context }) => {
   await page.goto(url);
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
   await pinSlideSidebar(page);
-  const openSettings = async (at: string) => {
-    await page.locator(at).first().click({ button: "right" });
-    await page.getByRole("menuitem", { name: "ページ番号", exact: true }).click();
-  };
-  await openSettings(".pg-thumb");
+  await page.locator(".pg-thumb").first().click();
   // The settings are in the panel beside the slide, where the number on it stays in view.
   const field = (label: string) => page.getByLabel(label, { exact: true });
   const slideNumber = page.locator('.pg-properties [data-scope="slide"]').getByRole("checkbox", { name: "ページ番号", exact: true });
@@ -105,7 +101,8 @@ test("page-numbering-check", async ({ context }) => {
   await page.screenshot({ path: "out/page-numbering.png", fullPage: true });
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());
   await pinSlideSidebar(page);
-  await openSettings(".pg-slides");
+  await scope("document");
+  await field("ページ番号を付ける").waitFor({ state: "attached" });
   assert.equal(await field("表紙の番号を隠す").count(), 0);
   assert.equal(await slideNumber.count(), 0);
   console.log(JSON.stringify({ slides: 40, medianMs: median, sameDom: result.sameDom, protectedText: result.protectedText, saved: true }));

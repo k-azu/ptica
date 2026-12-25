@@ -45,8 +45,10 @@ test("slide-move-check", async ({ context }) => {
       for (let i = 0; i < 10; i++) {
         const thumb = document.querySelector<HTMLElement>('.pg-thumb[data-slide-id="s0"]')!;
         thumb.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-        const label = i % 2 ? "スライドを先頭へ" : "スライドを末尾へ";
-        const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((el) => el.textContent === label)!;
+        const choice = (label: string) =>
+          [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((el) => el.firstChild!.textContent === label)!;
+        choice("並べ替え").click();
+        const item = choice(i % 2 ? "先頭へ" : "末尾へ");
         const field = document.querySelector('[aria-label="テキストの自動調整"]');
         let operations = 0;
         const off = ui.canvas.editor.subscribe((event) => {
@@ -95,12 +97,14 @@ test("slide-move-check", async ({ context }) => {
       const results = [];
       for (let i = 0; i < 6; i++) {
         ui.canvas.selectSlide(0);
-        for (const label of ["スライドを追加", "スライドを削除"]) {
+        for (const label of ["スライドを追加", "削除"]) {
           const id = ui.canvas.editor.deck.slides[ui.canvas.state.slideIndex]!.id;
           document
             .querySelector<HTMLElement>(`.pg-thumb[data-slide-id="${id}"]`)!
             .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-          const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((el) => el.textContent === label)!;
+          const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+            (el) => el.firstChild!.textContent === label,
+          )!;
           let renders = 0,
             operations = 0;
           const off = ui.canvas.subscribe(() => renders++);
@@ -127,7 +131,7 @@ test("slide-move-check", async ({ context }) => {
       }
       return results;
     });
-    for (const label of ["スライドを追加", "スライドを削除"]) {
+    for (const label of ["スライドを追加", "削除"]) {
       const samples = changes.filter((r) => r.label === label);
       const layout = samples.map((r) => r.layout).sort((a, b) => a - b)[samples.length >> 1]!;
       console.log(

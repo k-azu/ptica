@@ -1,8 +1,9 @@
-import { type Deck, OperationError } from "@ptica/core/app-api";
+import { type Deck, type Editor, OperationError, type SlideFit, type SlideLook } from "@ptica/core/app-api";
 import {
   clearTableCells,
   deleteElements,
   type ImageAsset,
+  sameJson,
   slideSpace,
   slideTheme,
   type TableElement,
@@ -28,8 +29,30 @@ import { basicDocumentCodec, type CanvasDocumentCodec } from "./document-codec.t
 import { decodeElements, ELEMENT_CLIPBOARD, encodeElements } from "./element-clipboard.ts";
 import { editFailed, Refusal, requireFreeChildren } from "./failure.ts";
 import { decodeSlides, encodeSlides, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } from "./slide-clipboard.ts";
+import { planSlideImport, type SlideImportPlan } from "./slide-import-plan.ts";
 
-/** コピーと貼り付けの操作。 */
+const SLIDE_PASTE = "スライドの貼り付け";
+
+/** Slides that were pasted. `look` and `fit` are there when another one would make a difference. */
+export interface PastedSlides {
+  readonly slideIds: readonly string[];
+  readonly look?: SlideLook;
+  readonly fit?: SlideFit;
+}
+interface Pasted {
+  readonly plan: (look: SlideLook, fit: SlideFit) => SlideImportPlan;
+  /** The start of the IDs of the slides, and the merge key of the edits. */
+  readonly prefix: string;
+  readonly slideIds: readonly string[];
+  readonly choices: { readonly look: boolean; readonly fit: boolean };
+  readonly look: SlideLook;
+  readonly fit: SlideFit;
+  /** The document with the slides and nothing after them. */
+  readonly editor: Editor;
+  readonly version: number;
+}
+
+/** Copying and pasting. */
 export type CanvasClipboardApi = Pick<
   CanvasClipboard,
   | "slideClipboard"
@@ -37,6 +60,9 @@ export type CanvasClipboardApi = Pick<
   | "copySlides"
   | "pasteSlides"
   | "pasteSlidesFrom"
+  | "pasteCopiedSlides"
+  | "pastedSlides"
+  | "changePastedSlides"
   | "copySelection"
   | "copyImage"
   | "copyAsImage"
@@ -59,8 +85,12 @@ type ClipboardHost = Pick<
   | "renderOptions"
   | "selectedTable"
   | "commit"
+  | "batch"
   | "editStructure"
+  | "paste"
   | "select"
+  | "selectSlide"
+  | "selectSlides"
   | "showMessage"
   | "showFailure"
 >;
@@ -91,15 +121,13 @@ export class CanvasClipboard {
   }
 
   private get documentCodec(): CanvasDocumentCodec {
-    const codec = this._h.options.documentCodec;
-    if (!codec) return basicDocumentCodec;
-    const drawing = this._h.editor.drawing;
-    if (!drawing) return codec;
+    const { documentCodec: codec = basicDocumentCodec } = this._h.options;
+    const { drawing, extensions } = this._h.editor;
     return {
       saveDocument: (deck, images, options) => codec.saveDocument(deck, images, options),
       loadDocument(bytes, maxBytes) {
         const { deck, images } = codec.loadDocument(bytes, maxBytes);
-        return { deck: drawing.store(deck), images };
+        return { deck: extensions.prepare(drawing?.store(deck) ?? deck), images };
       },
     };
   }
@@ -152,45 +180,97 @@ export class CanvasClipboard {
   }
   pasteSlides(text: string): void {
     if (this._h.options.designMode || !this._h.editable()) return;
+    const { editor, model } = this._h;
+    const { deck } = editor;
+    const last = deck.slides.findLastIndex((s) => model.slides.selected.has(s.id));
+    const prefix = `paste-${crypto.randomUUID()}-`;
+    const sameDocument = !this._foreign(text);
+    this._h.batch(() => {
+      try {
+        const source = decodeSlides(text, this.documentCodec);
+        const ids = source.deck.slides.map(({ id }) => id);
+        const index = Math.min((last >= 0 ? last : model.slideIndex) + 1, deck.slides.length);
+        const plan = (look: SlideLook, fit: SlideFit) =>
+          planSlideImport(deck, this._h.images, source, ids, { index, prefix, look, fit, sameDocument });
+        const first = plan("source", "contain");
+        if (!this._insertPasted(first, prefix)) return;
+        this._slideClipboard = text;
+        const choices = {
+          look: !sameDocument && first.ownDesign,
+          fit: !sameJson(source.deck.slideSize, deck.slideSize),
+        };
+        this._pasted = { plan, prefix, choices, slideIds: first.slideIds, look: "source", fit: "contain", editor, version: editor.version };
+      } catch (error) {
+        this._h.showFailure(editFailed(SLIDE_PASTE), error);
+      }
+    });
+  }
+  private _insertPasted({ operations, images }: SlideImportPlan, mergeKey: string): boolean {
     const before = this._h.editor.deck;
-    let copiedImages: Record<string, Uint8Array> = {};
-    this._h.editStructure(
-      () => {
-        const last = before.slides.findLastIndex((s) => this._h.model.slides.selected.has(s.id));
-        const result = decodeSlides(
-          before,
-          this._h.images,
-          text,
-          Math.min((last >= 0 ? last : this._h.model.slideIndex) + 1, before.slides.length),
-          this.documentCodec,
-          this._foreign(text),
-        );
-        copiedImages = result.images;
-        Object.assign(this._h.images, copiedImages);
-        return result.operations;
-      },
-      { label: "スライドの貼り付け", keepSlides: [] },
-    );
+    const added = Object.keys(images).filter((id) => !this._h.images[id]);
+    Object.assign(this._h.images, images);
+    this._h.editStructure(() => operations, { label: SLIDE_PASTE, keepSlides: [], mergeKey });
     if (this._h.editor.deck === before) {
-      for (const id of Object.keys(copiedImages)) delete this._h.images[id];
-      return;
+      for (const id of added) delete this._h.images[id];
+      return false;
     }
-    this._slideClipboard = text;
     this._h.select([]);
+    return true;
+  }
+  private _pasted: Pasted | undefined;
+  /**
+   * The slides that were pasted last, with what a person can choose about them, or null when there is nothing to choose
+   * or something else changed the document since.
+   */
+  get pastedSlides(): PastedSlides | null {
+    const pasted = this._pasted;
+    if (!pasted || pasted.editor !== this._h.editor || pasted.version !== pasted.editor.version) {
+      // The other document and its images can go.
+      this._pasted = undefined;
+      return null;
+    }
+    const { slideIds, look, fit, choices } = pasted;
+    if (!choices.look && !choices.fit) return null;
+    return { slideIds, ...(choices.look && { look }), ...(choices.fit && { fit }) };
+  }
+  /** Pastes the slides of pastedSlides again in another way, in place of what they are now. It stays one step of undo. */
+  changePastedSlides(choice: { readonly look?: SlideLook; readonly fit?: SlideFit }): void {
+    if (!this.pastedSlides || !this._h.editable()) return;
+    const pasted = this._pasted!;
+    const { look, fit } = { ...pasted, ...choice };
+    if (look === pasted.look && fit === pasted.fit) return;
+    const { slideId, slides } = this._h.model;
+    this._h.batch(() => {
+      try {
+        const next = pasted.plan(look, fit);
+        if (!pasted.editor.cancel(pasted.prefix)?.ok) return;
+        const done = this._insertPasted(next, pasted.prefix);
+        if (!done) this._insertPasted(pasted.plan(pasted.look, pasted.fit), pasted.prefix);
+        this._pasted = { ...pasted, ...(done && { look, fit }), version: pasted.editor.version };
+        this._h.selectSlide(this._h.editor.deck.slides.findIndex(({ id }) => id === slideId));
+        this._h.selectSlides([...slides.selected], slides.anchor);
+      } catch (error) {
+        this._h.showFailure(editFailed(SLIDE_PASTE), error);
+      }
+    });
   }
 
   /**
    * Paste the slides that a paste event carries after the selected slides, for a host whose slide list received the
-   * event. Returns false, and leaves the event alone, when it carries no slides or the document cannot change now.
+   * event. Tells the person when it carries something else. Returns false when the document cannot change now.
    */
   pasteSlidesFrom(event: ClipboardEvent): boolean {
     if (this._h.options.designMode || !this._h.editable()) return false;
     const text = readInternalClipboard(event.clipboardData, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX);
-    if (!text.startsWith(SLIDE_CLIPBOARD_PREFIX)) return false;
     event.preventDefault();
     event.stopPropagation();
-    this.pasteSlides(text);
+    if (text.startsWith(SLIDE_CLIPBOARD_PREFIX)) this.pasteSlides(text);
+    else this._h.showFailure(editFailed(COMMAND_NAMES.paste), new Refusal("no-slides-to-paste", "The clipboard holds no slides."));
     return true;
+  }
+  /** Paste the slides on the clipboard after the selected slides, as a menu does, which has no event to read them from. */
+  pasteCopiedSlides(): Promise<void> {
+    return this._h.paste({ slides: true });
   }
   copySelection(cut = false): void {
     if (!this._h.editable()) return;

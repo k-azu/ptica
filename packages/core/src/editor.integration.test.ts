@@ -255,6 +255,15 @@ describe("undo / redo", () => {
     expect(editor.deck).toEqual(before);
   });
 
+  it("takes back the edits of an operation without an undo history too, as in the view of a host that has its own", () => {
+    const editor = new Editor(sampleDeck(), { historyLimit: 0 });
+    const before = editor.deck;
+    for (let i = 0; i < 2; i++) editor.transact({ operations: moveBy(editor.deck, ["a"], 10, 0), mergeKey: "drag" });
+    expect(editor.cancel("drag")?.ok).toBe(true);
+    expect([editor.deck, editor.canUndo]).toEqual([before, false]);
+    expect(editor.cancel("drag")).toBeNull();
+  });
+
   it("keeps the edits of an operation when others changed the document since", () => {
     const editor = new Editor(sampleDeck());
     editor.transact({ operations: moveBy(editor.deck, ["a"], 10, 0), mergeKey: "drag" });

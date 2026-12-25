@@ -580,6 +580,7 @@ export class SlideCanvas {
       select: (ids) => this.select([...ids]),
       selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
       selectSlide: (index) => this.selectSlide(index),
+      selectSlides: (ids, anchor) => this.selectSlides(ids, anchor),
       stepOut: () => (this._cropping ? this.cancelCropping() : this._update(canvasState.stepOut)),
       takesText: (id, cellId) => this._takesText(id, cellId),
       focus: () => this.focus(),
@@ -1689,34 +1690,29 @@ export class SlideCanvas {
 
   /**
    * Copies the selected slides of a validated document, in their original order, after the current slide, and returns
-   * true. Returns false when the canvas cannot edit (see canExecute) or the document refuses the slides; a message
-   * says why the document refused them. Throws in design mode, and when slideIds or the images of source are wrong.
+   * true. They keep their look, with their masters, and slides of another size are scaled to fit. Returns false when the
+   * canvas cannot edit (see canExecute) or the document refuses the slides; a message says why the document refused them.
+   * Throws in design mode, and when slideIds or the images of source are wrong.
    */
   insertSlides(source: CanvasDocumentData, slideIds: string[]): boolean {
     if (this._options.designMode) throw new OperationError("invalid-mode", "Slides cannot be inserted in design mode.");
-    const result = planSlideImport(
-      this.editor.deck,
-      this.editor.drawing?.store(source.deck) ?? source.deck,
-      slideIds,
-      Math.min(this._slideIndex + 1, this.editor.deck.slides.length),
-      `import-${crypto.randomUUID()}-`,
-    );
-    const images = Object.fromEntries(
-      Object.entries(result.assetIds).map(([id, original]) => {
-        const bytes = source.images[original];
-        if (!bytes?.length) throw new OperationError("missing-media", `The source has no image bytes for the asset: ${original}`);
-        return [id, bytes.slice()];
-      }),
-    );
+    const { deck, drawing, extensions } = this.editor;
+    const stored = { deck: extensions.prepare(drawing?.store(source.deck) ?? source.deck), images: source.images };
+    const plan = planSlideImport(deck, this._images, stored, slideIds, {
+      index: Math.min(this._slideIndex + 1, deck.slides.length),
+      prefix: `import-${crypto.randomUUID()}-`,
+      look: "source",
+      fit: "contain",
+    });
     if (!this._editable()) return false;
     return this._batch(() => {
       this._stopEditing();
-      Object.assign(this._images, images);
-      if (!this._commit(result.operations, "別の文書からスライドを追加")) {
-        for (const id of Object.keys(images)) delete this._images[id];
+      Object.assign(this._images, plan.images);
+      if (!this._commit(plan.operations, "別の文書からスライドを追加")) {
+        for (const id of Object.keys(plan.images)) delete this._images[id];
         return false;
       }
-      this.selectSlide(this.editor.deck.slides.findIndex((s) => s.id === result.slideIds[0]));
+      this.selectSlide(this.editor.deck.slides.findIndex((s) => s.id === plan.slideIds[0]));
       return true;
     });
   }

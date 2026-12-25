@@ -10,7 +10,8 @@ import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
 
 interface LayoutActions {
-  openLayoutChange(): void;
+  /** Opens the pictures of the layouts beside the control. */
+  openLayouts(opener: HTMLElement): void;
   openMasters(): void;
 }
 
@@ -23,7 +24,7 @@ export function layoutFields(parent: HTMLElement, deck: Deck, slide: Slide, edit
   const name = layoutName(deck, slide);
   if (deck.masterLayouts?.length) {
     // It looks like a field, and opens the gallery of the layouts.
-    const choose = fields.button(name, () => actions.openLayoutChange());
+    const choose: HTMLButtonElement = fields.button(name, () => actions.openLayouts(choose));
     choose.className = "pg-select-button";
     choose.setAttribute("aria-label", "レイアウトを変更");
     choose.title = "レイアウトを変更";

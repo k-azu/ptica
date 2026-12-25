@@ -13,6 +13,19 @@ export function slideMasterLayout(deck: Deck, slide: Slide): MasterLayout | unde
   return deck.masterLayouts?.find((layout) => layout.id === slide.masterLayoutId);
 }
 
+/** Whether the layout is for a title slide: it has a place for a subtitle, as PowerPoint's type "title" has. Names do not count. */
+export function isTitleLayout({ elements }: MasterLayout): boolean {
+  return elements.some(({ role }) => role === "subtitle");
+}
+
+/** What a layout has to fill in: the kinds of its placeholders, without the footer, the date and the page number. */
+export function layoutContent(layout: MasterLayout): string {
+  const kinds = layout.elements.flatMap(({ placeholder, role }) =>
+    placeholder && !["footer", "date", "slideNumber"].includes(placeholder.kind) ? [role === "subtitle" ? role : placeholder.kind] : [],
+  );
+  return kinds.toSorted().join();
+}
+
 /** 共通図形は文書の通常要素に複製せず、背面へ合成する。入力枠はスライド側の解決済み要素を使う。 */
 export function masterGraphics(deck: Deck, slide: Slide): SlideElement[] {
   if (slide.hideMasterGraphics) return [];
@@ -463,6 +476,40 @@ export function masterLayoutOperations(before: Deck, after: Deck): Operation[] {
     }
   }
   return operations;
+}
+
+/**
+ * A slide of one layout on another one. What the person changed of its placeholders stays, and the rest follows the new
+ * layout. A placeholder that has no counterpart there becomes an element like any other, or goes when it is empty.
+ */
+export function moveToLayout(slide: Slide, from: MasterLayout, to: MasterLayout | undefined): Slide {
+  const taken = new Set<SlideElement>();
+  const counterpart = (old: SlideElement) => {
+    const alike = ({ elements }: MasterLayout) => elements.filter((el) => el.placeholder?.kind === old.placeholder!.kind);
+    const equal = (layout: MasterLayout) => alike(layout).filter((el) => el.role === old.role);
+    const candidates = to ? [equal(to)[equal(from).indexOf(old)], ...equal(to), ...alike(to)] : [];
+    const found = candidates.find((el) => el && !taken.has(el));
+    if (found) taken.add(found);
+    return found;
+  };
+  const elements = slide.elements.flatMap((el): SlideElement[] => {
+    if (!el.placeholder?.sourceId) return [el];
+    const { kind, sourceId } = el.placeholder;
+    const old = from.elements.find((source) => source.id === sourceId);
+    const source = old && counterpart(old);
+    if (source) return [{ ...synchronized(el, old, source), placeholder: { kind, sourceId: source.id } }];
+    if (isHeaderFooterKind(kind)) return [{ ...el, placeholder: { kind } }];
+    if (el.type === "shape" && !el.pageNumber && el.text?.paragraphs.every((paragraph) => !paragraph.inlines.length)) return [];
+    const { placeholder: _, ...rest } = el;
+    return [rest];
+  });
+  const { masterLayoutId: _, ...rest } = slide;
+  return {
+    ...rest,
+    ...(to && { masterLayoutId: to.id }),
+    background: to && sameJson(slide.background, from.background) ? to.background : slide.background,
+    elements,
+  };
 }
 
 /** 原本への参照を解除し、現在の共通図形を編集可能な通常要素として複製する。 */

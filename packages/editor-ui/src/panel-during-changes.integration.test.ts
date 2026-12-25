@@ -400,7 +400,7 @@ describe("a menu of the slide list that was open while the agent changed the sli
   const openMenu = (selector: string) =>
     root.querySelector(selector)!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   const choose = (label: string) =>
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === label)!.click();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.firstChild!.textContent === label)!.click();
 
   it("adds and moves slides beside the slide that the menu is for", () => {
     open([]);
@@ -412,7 +412,8 @@ describe("a menu of the slide list that was open while the agent changed the sli
     expect(ids()).toEqual(["new", "s1", "s2"]);
     openMenu('.pg-thumb[data-slide-id="s2"]');
     agent.edit({ type: "insertSlide", index: 0, slide: createSlide("newer") });
-    choose("スライドを前へ");
+    choose("並べ替え");
+    choose("前へ");
     expect(ids()).toEqual(["newer", "new", "s2", "s1"]);
   });
 

@@ -1,50 +1,33 @@
-import {
-  addSection,
-  allSlidesHidden,
-  canResetSlideLayouts,
-  deleteSection,
-  duplicateSlides,
-  moveSection,
-  moveSlides,
-  removeSection,
-  renameSection,
-  resetSlideLayouts,
-  slideMoveTargets,
-  toggleSlidesHidden,
-} from "@ptica/core/engine";
-import { editSectionName } from "./sections.ts";
-
 // プレイグラウンドの画面。描画は @ptica/renderer に任せ、文書の変更はすべて Editor に Operation を渡して行う。
 // 選択・変形は interaction に任せ、イベントと画面の接続は利用側で行う。
 
-import { ContextMenu, canvasKeys, editFailed, KeyTable, type MenuItem, type SlideCanvas } from "@ptica/canvas";
-import { addSlide, type Deck, type Operation, OperationError } from "@ptica/core/app-api";
+import { ContextMenu, canvasKeys, type SlideCanvas } from "@ptica/canvas";
+import type { Deck, Operation } from "@ptica/core/app-api";
+import { addSection, deleteSection, moveSection, moveSlides, removeSection, renameSection, type Section } from "@ptica/core/engine";
 import { createSlideView, type SlideView } from "@ptica/renderer";
 import { onFontsChange } from "@ptica/renderer/engine";
+import { slideTitle } from "./changes/compare-rows.ts";
 import { type EditorShell, slideName } from "./editor-shell.ts";
-import { nameIcon } from "./icon-controls.ts";
+import type { LayoutChoice } from "./layout-popover.ts";
+import { type PlacePopover, placeAside } from "./popover.ts";
+import { SectionHeader } from "./section-header.ts";
+import type { SlideCommands } from "./slide-commands.ts";
+import { sectionItems, slideItems, slideListKeys } from "./slide-menu.ts";
 import { SlideReorder } from "./slide-reorder.ts";
-
 import type { StandardEditorOptions } from "./standard-editor.ts";
 
-const THUMB_WIDTH = 160;
+const THUMB_WIDTH = 152;
+/** How much of the title of a slide its tooltip shows. */
+const TITLE_LENGTH = 120;
 /** How long one idle callback may spend drawing thumbnails for the first time. Input waits no longer than this. */
 const FIRST_DRAW_SLICE_MS = 8;
 /** Space left between the current slide and the edge of the list when the list scrolls to show it. */
 const REVEAL_MARGIN = 8;
 
-/** The keys that only the slide list has. The others are those of the canvas, for slides. */
-export const slideListKeys = new KeyTable({
-  move: [
-    { key: "ArrowUp", shift: "any" },
-    { key: "ArrowDown", shift: "any" },
-  ],
-  add: [{ key: "Enter" }],
-});
-
 /** スライド一覧が標準UIから受け取るもの。 */
 interface SlideListPanelHost {
   readonly canvas: SlideCanvas;
+  readonly commands: SlideCommands;
   readonly options: StandardEditorOptions;
   readonly root: HTMLElement;
   readonly shell: EditorShell;
@@ -55,11 +38,9 @@ interface SlideListPanelHost {
   comparison?(): { current: string | undefined; show(slideId: string): void } | undefined;
   /** The slides that an agent changed and the person has not looked at since, which get a dot. */
   unseen?(): ReadonlySet<string> | undefined;
-  showSlideSettings(section?: "page-numbering"): void;
-  openSlideLayout(index: number): void;
-  openLayoutChange(): void;
-  /** Copies slides from another document, after the current one. */
-  openSlideImport(): void;
+  openLayouts(purpose: "add" | "change", choice: LayoutChoice): void;
+  /** Tells of a change that the person can take back from there, until something else changes the document. */
+  offerUndo(text: string): void;
 }
 
 /** 標準UIのスライド一覧。判断はCoreの関数に任せ、ここはサムネイルと操作の組み立てだけを行う。公開しない。 */
@@ -67,7 +48,7 @@ export class SlideListPanel {
   readonly element: HTMLElement;
   private readonly _host: SlideListPanelHost;
   private readonly canvas: SlideCanvas;
-  private readonly _options: StandardEditorOptions;
+  private readonly _commands: SlideCommands;
   private readonly _root: HTMLElement;
   private readonly _doc: Document;
   private readonly _menu: ContextMenu;
@@ -75,7 +56,7 @@ export class SlideListPanel {
   constructor(host: SlideListPanelHost) {
     this._host = host;
     this.canvas = host.canvas;
-    this._options = host.options;
+    this._commands = host.commands;
     this._root = host.root;
     this._doc = host.root.ownerDocument;
     this._menu = new ContextMenu(host.root, host.options.translate);
@@ -90,7 +71,7 @@ export class SlideListPanel {
       () => this.canvas.canExecute("edit"),
       (ids, slot) => {
         this.canvas.editStructure(() => moveSlides(this.canvas.editor.deck, ids, slot), { label: "スライドの移動", keepSlides: ids });
-        this._thumbs.get(this.canvas.state.slideId ?? "")?.button.focus({ preventScroll: true });
+        this.focus();
       },
       (id) => {
         this.canvas.selectSlide(
@@ -101,13 +82,7 @@ export class SlideListPanel {
       },
       {
         select: (id) => this._selectSection(id),
-        move: (id, index) => {
-          this.canvas.editStructure(() => moveSection(this.canvas.editor.deck, id, index), {
-            label: "セクションの移動",
-            keepSlides: [...this.canvas.state.slides.ids],
-          });
-          this._sectionHeaders.get(id)?.querySelector<HTMLButtonElement>(".pg-section-title")?.focus({ preventScroll: true });
-        },
+        move: (id, index) => this._editSection(id, "セクションの移動", (deck) => moveSection(deck, id, index)),
       },
     );
     this.element.addEventListener("contextmenu", this._onSlideListContextMenu);
@@ -160,11 +135,11 @@ export class SlideListPanel {
     return el;
   }
 
-  private _sectionHeaders = new Map<string, HTMLElement>();
+  private _sectionHeaders = new Map<string, SectionHeader>();
   private _collapsedSections = new Set<string>();
   private readonly _slideReorder: SlideReorder;
   /** 開閉・スクロールによらず全件を保持する。文書の変更は少し後にまとめて差分更新する。 */
-  private _thumbs = new Map<string, { button: HTMLButtonElement; view: SlideView; state?: string }>();
+  private _thumbs = new Map<string, { button: HTMLButtonElement; view: SlideView; state?: string; slide?: Deck["slides"][number] }>();
   private _thumbQueue = new Set<string>();
   private _thumbTimer: ReturnType<typeof setTimeout> | undefined;
   /**
@@ -195,181 +170,146 @@ export class SlideListPanel {
     this._thumbQueue.clear();
     for (const thumb of this._thumbs.values()) thumb.view.dispose();
     this._thumbs.clear();
+    for (const header of this._sectionHeaders.values()) header.cancelRename();
     this._sectionHeaders.clear();
     this._collapsedSections.clear();
     this.element?.replaceChildren();
     this._host.shell.resetSlides();
   }
 
+  /** Gives the keyboard to the slide that shows, whose section unfolds for it. */
   focus(): void {
-    (this._thumbs.get(this.canvas.editor.deck.slides[this.canvas.state.slideIndex]?.id ?? "")?.button ?? this.element)?.focus();
+    const { slideId } = this.canvas.state;
+    const section = this.canvas.editor.deck.sections?.find(
+      ({ id, slideIds }) => this._collapsedSections.has(id) && slideIds.includes(slideId ?? ""),
+    );
+    if (section) this._fold([section.id], false);
+    (this._thumbs.get(slideId ?? "")?.button ?? this.element).focus({ preventScroll: true });
+  }
+
+  /** Whether a node is in the list, and not in a field there. */
+  contains(node: Element | null): boolean {
+    return !!node && this.element.contains(node) && !node.matches("input");
+  }
+
+  /** The box of a slide on the screen, unless the list or its section is closed. */
+  thumbnail(slideId: string): DOMRect | undefined {
+    const box = this._thumbs.get(slideId)?.button.getBoundingClientRect();
+    return box?.height ? box : undefined;
+  }
+
+  private get _platform(): string {
+    return this._doc.defaultView!.navigator.platform;
   }
 
   private _onSlideListContextMenu = (event: MouseEvent): void => {
     const target = event.target as Element;
-    if (target.closest("[data-slide-editor]") !== this._root) return;
-    if (target.closest('[contenteditable="true"]')) return;
+    if (target.closest("[data-slide-editor]") !== this._root || !this.contains(target)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!this.canvas.canExecute("edit")) return;
-    const thumbnail = target.closest<HTMLElement>(".pg-thumb");
-    this.canvas.exitMode("text");
-    const index = thumbnail
-      ? this.canvas.editor.deck.slides.findIndex((s) => s.id === thumbnail.dataset.slideId)
-      : this.canvas.state.slideIndex;
-    // A document without slides has the menu too, to add the first one.
-    if (this.canvas.editor.deck.slides[index]) this.canvas.selectSlide(index, { preserve: true });
-    this._menu.open(this._slideItems(index), { x: event.clientX, y: event.clientY }, thumbnail ?? this.element, "スライドの操作");
+    this._openMenu(target, { x: event.clientX, y: event.clientY });
   };
 
-  handleKey(e: KeyboardEvent): boolean {
-    const thumbnail = (e.target as Element | null)?.closest?.<HTMLElement>(".pg-thumb");
-    if (!thumbnail) return false;
-    const index = this.canvas.editor.deck.slides.findIndex((s) => s.id === thumbnail.dataset.slideId);
-    const own = slideListKeys.find(e);
-    const shared = canvasKeys.find(e);
-    if (shared === "objectMenu") {
-      if (this.canvas.state.busy) return true;
-      e.preventDefault();
-      e.stopPropagation();
-      const bounds = thumbnail.getBoundingClientRect();
-      this.canvas.selectSlide(index, { preserve: true });
-      this._menu.open(this._slideItems(index), { x: bounds.left + 16, y: bounds.top + 16 }, thumbnail, "スライドの操作");
-      return true;
+  /** The menu of a section, or of the slides that are selected. A slide that is not selected becomes the only one. */
+  private _openMenu(target: Element, at: { x: number; y: number }): void {
+    if (!this.canvas.canExecute("edit")) return;
+    this.canvas.exitMode("text");
+    const sectionId = target.closest<HTMLElement>(".pg-section-header")?.dataset.sectionId;
+    if (sectionId !== undefined) {
+      this._menu.open(this._sectionItems(sectionId), at, this._sectionTitle(sectionId), "セクションの操作");
+      return;
     }
-    if (own === "add") {
-      if (e.isComposing || e.keyCode === 229 || this.canvas.state.busy) return true;
-      const selected = new Set(this.canvas.state.slides.ids);
-      const last = this.canvas.editor.deck.slides.findLastIndex((slide) => selected.has(slide.id));
-      if (last >= 0) {
-        this.canvas.editStructure(
-          () =>
-            addSlide(
-              this.canvas.editor.deck,
-              `slide-${crypto.randomUUID()}`,
-              last + 1,
-              this.canvas.editor.deck.slides[last]!.masterLayoutId,
-            ),
-          { label: "スライドの追加" },
-        );
-        this._thumbs.get(this.canvas.state.slideId ?? "")?.button.focus();
-      }
-    } else if (shared === "selectAll") {
-      this.canvas.selectSlides(this.canvas.editor.deck.slides.map((slide) => slide.id));
-    } else if (own === "move") {
-      this.canvas.selectSlide(index + (e.key === "ArrowUp" ? -1 : 1), { range: e.shiftKey });
-      this._thumbs.get(this.canvas.state.slideId ?? "")?.button.focus({ preventScroll: false });
-    } else if (shared === "delete") {
-      const ids = [...this.canvas.state.slides.ids];
-      this.canvas.editStructure(() => ids.map((slideId) => ({ type: "deleteSlide", slideId })), {
-        label: "スライドの削除",
-        keepSlides: ids,
-      });
-      this._thumbs.get(this.canvas.editor.deck.slides[this.canvas.state.slideIndex]?.id ?? "")?.button.focus();
-    } else if (shared === "duplicate") {
-      const ids = [...this.canvas.state.slides.ids];
-      this.canvas.editStructure(() => duplicateSlides(this.canvas.editor.deck, ids), { label: "スライドの複製", keepSlides: ids });
-      this._thumbs.get(this.canvas.state.slideId ?? "")?.button.focus();
-    } else if (shared === "undo") this.canvas.undo();
-    else if (shared === "redo") this.canvas.redo();
-    else return true;
+    const thumbnail = target.closest<HTMLElement>(".pg-thumb");
+    const { slides } = this.canvas.editor.deck;
+    const index = thumbnail ? slides.findIndex(({ id }) => id === thumbnail.dataset.slideId) : this.canvas.state.slideIndex;
+    // A document without slides has the menu too, to add the first one.
+    if (slides[index]) this.canvas.selectSlide(index, { preserve: true });
+    this._menu.open(this._slideItems(slides[index]?.id), at, thumbnail ?? this.element, "スライドの操作");
+  }
+
+  handleKey(e: KeyboardEvent): boolean {
+    const target = e.target as Element | null;
+    if (!target || !this.element.contains(target)) return false;
+    if (!this.contains(target) || e.isComposing || e.keyCode === 229 || this.canvas.state.busy) return true;
+    const sectionId = target.closest<HTMLElement>(".pg-section-header")?.dataset.sectionId;
+    if (!this._runKey(e, target, sectionId)) return true;
     e.preventDefault();
     e.stopPropagation();
     return true;
   }
 
-  /** The items of the menu of a slide. The slides can change while the menu is open, so each item finds its place when it runs. */
-  private _slideItems(index: number): (MenuItem | null)[] {
-    const ids = [...this.canvas.state.slides.ids],
-      hidden = allSlidesHidden(this.canvas.editor.deck, ids),
-      targetSlideId = this.canvas.editor.deck.slides[index]?.id;
-    const afterTarget = () => {
-      const { slides } = this.canvas.editor.deck;
-      return slides.findIndex((s) => s.id === targetSlideId) + 1 || slides.length;
-    };
-    const action = (label: string, run: () => Operation[], disabled = false): MenuItem => ({
-      label,
-      disabled,
-      run: () => {
-        this.canvas.editStructure(run, { label, keepSlides: ids });
+  /** The keys act on the selected slides wherever the focus is in the list, and a few on the section whose heading has it. */
+  private _runKey(e: KeyboardEvent, target: Element, sectionId: string | undefined): boolean {
+    const commands = this._commands;
+    const own = slideListKeys.find(e);
+    const shared = canvasKeys.find(e);
+    if (shared === "objectMenu") {
+      const bounds = target.getBoundingClientRect();
+      this._openMenu(target, { x: bounds.left + 16, y: bounds.top + 16 });
+    } else if (own === "rename") {
+      if (sectionId === undefined) return false;
+      this._sectionHeaders.get(sectionId)!.rename();
+    } else if (own === "previous" || own === "next") {
+      if (sectionId !== undefined) this._moveSection(sectionId, own === "previous" ? -1 : 1);
+      else {
+        commands.move(own);
         this.focus();
-      },
+      }
+    } else if (own === "select") this._selectBeside(target, e.key === "ArrowUp" ? -1 : 1, e.shiftKey);
+    else if (own === "add") {
+      // Enter presses the heading.
+      if (sectionId !== undefined) return false;
+      commands.add();
+      this.focus();
+    } else if (shared === "selectAll") this.canvas.selectSlides(this.canvas.editor.deck.slides.map((slide) => slide.id));
+    else if (shared === "delete") {
+      commands.delete();
+      this.focus();
+    } else if (shared === "duplicate") {
+      commands.duplicate();
+      this.focus();
+    } else if (shared === "undo") this.canvas.undo();
+    else if (shared === "redo") this.canvas.redo();
+    else return false;
+    return true;
+  }
+
+  /** Selects the slide above or below a slide or a heading, past those of folded sections. */
+  private _selectBeside(target: Element, by: -1 | 1, range: boolean): void {
+    const items = [...this.element.querySelectorAll<HTMLElement>(".pg-thumb, .pg-section-header")].filter((item) => !item.hidden);
+    const from = items.findIndex((item) => item.contains(target));
+    const slides = (by > 0 ? items.slice(from + 1) : items.slice(0, Math.max(from, 0)).reverse()).filter((item) => item.dataset.slideId);
+    const next = slides[0] ?? target.closest<HTMLElement>(".pg-thumb");
+    if (!next) return;
+    this.canvas.selectSlide(
+      this.canvas.editor.deck.slides.findIndex(({ id }) => id === next.dataset.slideId),
+      { range },
+    );
+    this._thumbs.get(next.dataset.slideId!)?.button.focus({ preventScroll: false });
+  }
+
+  /** The pictures of the layouts go beside the slide whose menu was open. */
+  private _openLayouts(slideId: string | undefined): void {
+    const opener = this._thumbs.get(slideId ?? "")?.button ?? this.element;
+    const place: PlacePopover = (size) => placeAside(size, opener.getBoundingClientRect(), this._doc.defaultView!);
+    this._host.openLayouts("change", { opener, place, focus: () => this.focus() });
+  }
+
+  private _slideItems(slideId: string | undefined) {
+    const { clipboard } = this.canvas;
+    return slideItems({
+      deck: this.canvas.editor.deck,
+      commands: this._commands,
+      platform: this._platform,
+      slideId,
+      cut: () => clipboard.copySlides(true),
+      copy: () => clipboard.copySlides(),
+      paste: () => void clipboard.pasteCopiedSlides().then(() => this.focus()),
+      copyImage: () => clipboard.copyImage("slide"),
+      openLayouts: () => this._openLayouts(slideId),
+      startSection: (id) => this._startSection(id),
+      focus: () => this.focus(),
     });
-    return [
-      action("スライドを追加", () => addSlide(this.canvas.editor.deck, `slide-${crypto.randomUUID()}`, afterTarget())),
-      {
-        label: "レイアウトから追加",
-        run: () => this._host.openSlideLayout(afterTarget()),
-      },
-      ...(!this._options.designMode ? [{ label: "別の文書からスライドを追加", run: () => this._host.openSlideImport() }] : []),
-      { label: "レイアウトを変更", disabled: !ids.length, run: () => this._host.openLayoutChange() },
-      action(
-        "レイアウトをリセット",
-        () => resetSlideLayouts(this.canvas.editor.deck, ids),
-        !canResetSlideLayouts(this.canvas.editor.deck, ids),
-      ),
-      action("スライドを複製", () => duplicateSlides(this.canvas.editor.deck, ids), !ids.length),
-      ...(!this._options.designMode
-        ? [
-            action(
-              hidden ? "発表で飛ばさない" : "発表で飛ばす",
-              () => (allSlidesHidden(this.canvas.editor.deck, ids) === hidden ? toggleSlidesHidden(this.canvas.editor.deck, ids) : []),
-              !ids.length,
-            ),
-          ]
-        : []),
-      ...(!this._options.designMode
-        ? [
-            { label: "スライドをコピー", disabled: !ids.length, run: () => this.canvas.clipboard.copySlides() },
-            { label: "画像としてコピー", disabled: ids.length !== 1, run: () => this.canvas.clipboard.copyImage("slide") },
-            {
-              label: "スライドを切り取り",
-              disabled: !ids.length,
-              run: () => {
-                this.canvas.clipboard.copySlides(true);
-                this.focus();
-              },
-            },
-            {
-              label: "スライドを貼り付け",
-              disabled: !this.canvas.clipboard.slideClipboard,
-              run: () => {
-                this.canvas.clipboard.pasteSlides(this.canvas.clipboard.slideClipboard!);
-                this.focus();
-              },
-            },
-          ]
-        : []),
-      action(
-        ids.length > 1 ? `スライド${ids.length}枚を削除` : "スライドを削除",
-        () => ids.map((slideId) => ({ type: "deleteSlide", slideId })),
-        !ids.length,
-      ),
-      null,
-      { label: "スライドの設定", disabled: !ids.length, run: () => this._host.showSlideSettings() },
-      { label: "ページ番号", run: () => this._host.showSlideSettings("page-numbering") },
-      ...(!this._options.designMode
-        ? [
-            {
-              label: "このスライドからセクションを追加",
-              disabled: !targetSlideId || this.canvas.editor.deck.sections?.some((s) => s.slideIds[0] === targetSlideId) === true,
-              run: () => this._nameSection(undefined, targetSlideId),
-            },
-          ]
-        : []),
-      null,
-      ...(
-        [
-          ["スライドを前へ", (deck) => slideMoveTargets(deck, ids).previous],
-          ["スライドを後へ", (deck) => slideMoveTargets(deck, ids).next],
-          ["スライドを先頭へ", () => 0],
-          ["スライドを末尾へ", (deck) => deck.slides.length],
-        ] satisfies [string, (deck: Deck) => number][]
-      ).map(([label, target]) => {
-        const move = () => moveSlides(this.canvas.editor.deck, ids, target(this.canvas.editor.deck));
-        return action(label, move, !ids.length || !move().length);
-      }),
-    ];
   }
 
   update(deck: Deck, updateContent = true): void {
@@ -390,56 +330,34 @@ export class SlideListPanel {
     const sections = deck.sections ?? [];
     const memberships = new Map(sections.flatMap((s) => s.slideIds.map((id) => [id, s.id] as const)));
     const selected = new Set(shown.slides.ids);
-    for (const [id, node] of this._sectionHeaders)
+    // A new slide that shows is not hidden in a section that is folded.
+    if (this._thumbs.size && currentId && !this._thumbs.has(currentId)) this._collapsedSections.delete(memberships.get(currentId) ?? "");
+    for (const [id, header] of this._sectionHeaders)
       if (!sections.some((s) => s.id === id)) {
-        node.remove();
+        header.element.remove();
         this._sectionHeaders.delete(id);
         this._collapsedSections.delete(id);
       }
-    const header = (section: NonNullable<Deck["sections"]>[number]) => {
-      let node = this._sectionHeaders.get(section.id);
-      if (!node) {
-        node = this._el("div", "pg-section-header");
-        node.dataset.sectionId = section.id;
-        const toggle = this._el("button", "pg-section-toggle"),
-          title = this._el("button", "pg-section-title");
-        toggle.type = title.type = "button";
-        toggle.onclick = () => {
-          if (this._collapsedSections.has(section.id)) this._collapsedSections.delete(section.id);
-          else this._collapsedSections.add(section.id);
-          this.update(this.canvas.shownDeck(), false);
-        };
-        title.onclick = () => this._selectSection(section.id);
-        title.setAttribute("aria-haspopup", "menu");
-        node.append(toggle, title);
-        node.oncontextmenu = (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this._sectionMenu(section.id, e.clientX, e.clientY);
-        };
-        node.onkeydown = (e) => {
-          if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const bounds = title.getBoundingClientRect();
-          this._sectionMenu(section.id, bounds.left, bounds.bottom);
-        };
-        this._sectionHeaders.set(section.id, node);
+    const header = ({ id, name, slideIds }: Section) => {
+      let header = this._sectionHeaders.get(id);
+      if (!header) {
+        header = new SectionHeader(this._doc, id, {
+          toggle: (pointer) => this._toggleSection(id, pointer),
+          rename: (name, mergeKey) => this._renameSection(id, name, mergeKey),
+        });
+        this._sectionHeaders.set(id, header);
       }
-      const collapsed = this._collapsedSections.has(section.id);
-      node.draggable = !comparison;
-      const toggle = node.querySelector<HTMLButtonElement>(".pg-section-toggle")!,
-        title = node.querySelector<HTMLButtonElement>(".pg-section-title")!;
-      toggle.textContent = collapsed ? "▸" : "▾";
-      toggle.setAttribute("aria-expanded", String(!collapsed));
-      nameIcon(toggle, `${collapsed ? "展開" : "折りたたむ"}: ${section.name}`);
-      title.textContent = `${section.name}（${section.slideIds.length}）`;
-      // The dots of the slides that a collapsed section hides show on its header.
-      const marked = collapsed && section.slideIds.some((id) => unseen?.has(id));
-      node.toggleAttribute("data-unseen", marked);
-      title.setAttribute("aria-label", `セクション: ${section.name}${marked ? "（AI が変更）" : ""}`);
-      title.setAttribute("aria-pressed", String(section.slideIds.length > 0 && section.slideIds.every((id) => selected.has(id))));
-      return node;
+      const folded = this._collapsedSections.has(id);
+      header.update({
+        name,
+        slides: slideIds.length,
+        folded,
+        current: folded && !!currentId && slideIds.includes(currentId),
+        // The dots of the slides that a folded section hides show on its heading.
+        unseen: folded && slideIds.some((id) => unseen?.has(id)),
+        editable: !comparison,
+      });
+      return header.element;
     };
     const ids = new Set(deck.slides.map((s) => s.id));
     for (const [id, thumb] of this._thumbs) {
@@ -455,7 +373,6 @@ export class SlideListPanel {
       let thumb = this._thumbs.get(s.id);
       if (!thumb) {
         const button = this._el("button", "pg-thumb");
-        button.title = s.id;
         button.dataset.slideId = s.id;
         const frame = this._el("div", "pg-thumb-frame");
         Object.assign(frame.style, { width: `${THUMB_WIDTH}px`, height: `${(THUMB_WIDTH * deck.slideSize.cy) / deck.slideSize.cx}px` });
@@ -467,7 +384,9 @@ export class SlideListPanel {
           transform: `scale(${THUMB_WIDTH / this.canvas.view.width})`,
         });
         frame.append(view.element);
-        button.append(this._el("span", "pg-thumb-number"), frame);
+        const skipped = this._el("span", "pg-thumb-skipped");
+        skipped.textContent = "飛ばす";
+        button.append(this._el("span", "pg-thumb-number"), frame, skipped);
         this._undrawn.add(s.id);
         this._watchVisibility(button);
         button.addEventListener("click", (event) => {
@@ -485,6 +404,11 @@ export class SlideListPanel {
         thumb = { button, view };
         this._thumbs.set(s.id, thumb);
         this._thumbQueue.add(s.id);
+      }
+      if (thumb.slide !== s) {
+        thumb.slide = s;
+        const title = slideTitle(s, TITLE_LENGTH) || "文字のないスライド";
+        if (thumb.button.title !== title) thumb.button.title = title;
       }
       const marked = unseen?.has(s.id) === true,
         draggable = !comparison,
@@ -545,7 +469,7 @@ export class SlideListPanel {
     const list = this.element,
       height = list.clientHeight;
     const thumb = this._thumbs.get(this._current ?? "")?.button;
-    const target = thumb?.hidden ? this._sectionHeaders.get(thumb.dataset.sectionId ?? "") : thumb;
+    const target = thumb?.hidden ? this._sectionHeaders.get(thumb.dataset.sectionId ?? "")?.element : thumb;
     if (!target || !height) return;
     const bounds = target.getBoundingClientRect();
     const top = bounds.top - list.getBoundingClientRect().top - list.clientTop + list.scrollTop,
@@ -629,78 +553,94 @@ export class SlideListPanel {
     this._undrawn.clear();
   }
 
-  private _nameSection(id?: string, slideId?: string): void {
-    if (!this.canvas.canExecute("edit")) return;
-    this.canvas.exitMode("text");
-    const section = this.canvas.editor.deck.sections?.find((s) => s.id === id);
-    editSectionName(this._root, id ? "セクション名を変更" : "セクションを追加", section?.name ?? "新しいセクション", (name) => {
-      const { deck } = this.canvas.editor;
-      try {
-        if (id ? !deck.sections?.some((s) => s.id === id) : !deck.slides.some((s) => s.id === slideId))
-          throw new OperationError("not-found", "The section or its first slide was removed while the dialog was open.");
-        return this.canvas.execute(
-          id ? renameSection(deck, id, name) : addSection(deck, `section-${crypto.randomUUID()}`, name, slideId!),
-          "セクションの変更",
-        );
-      } catch (error) {
-        this.canvas.showFailure(editFailed("セクションの変更"), error);
-        return false;
-      }
+  private _sectionTitle(id: string): HTMLElement {
+    return this._sectionHeaders.get(id)?.element.querySelector<HTMLElement>(".pg-section-title") ?? this.element;
+  }
+
+  private _fold(ids: Iterable<string>, folded: boolean): void {
+    for (const id of ids) {
+      if (folded) this._collapsedSections.add(id);
+      else this._collapsedSections.delete(id);
+    }
+    this.update(this.canvas.shownDeck(), false);
+  }
+
+  /**
+   * Folds or unfolds a section. Near the end of the list, a fold would take the heading away from under the pointer, and
+   * the second press of a double click with it. The list keeps the room for it until the pointer leaves.
+   */
+  private _toggleSection(id: string, pointer: boolean): void {
+    const list = this.element,
+      { scrollTop } = list;
+    this._fold([id], !this._collapsedSections.has(id));
+    if (!pointer || list.scrollTop >= scrollTop) return;
+    const last = [...list.children].findLast((node) => !(node as HTMLElement).hidden)!;
+    const end = last.getBoundingClientRect().bottom - list.getBoundingClientRect().top - list.clientTop + list.scrollTop;
+    list.style.paddingBottom = `${scrollTop + list.clientHeight - end}px`;
+    list.scrollTop = scrollTop;
+    list.addEventListener("pointerleave", () => list.style.removeProperty("padding-bottom"), { once: true });
+  }
+
+  /** Changes a section, and leaves the slides selected and the keyboard on the heading. */
+  private _editSection(id: string, label: string, run: (deck: Deck) => Operation[], mergeKey?: string): void {
+    const keepSlides = this._commands.selected;
+    this.canvas.editStructure(() => run(this.canvas.editor.deck), { label, keepSlides, ...(mergeKey && { mergeKey }) });
+    this._sectionTitle(id).focus({ preventScroll: true });
+  }
+
+  /** The new section has a name at once, which the person can type over in the same step of the history. */
+  private _startSection(slideId: string): void {
+    const id = `section-${crypto.randomUUID()}`;
+    this._editSection(id, "セクションの追加", (deck) => addSection(deck, id, "新しいセクション", slideId), id);
+    this._sectionHeaders.get(id)?.rename(id);
+  }
+
+  private _renameSection(id: string, name: string, mergeKey: string | undefined): boolean {
+    const { deck } = this.canvas.editor;
+    // The section is gone, and its heading with it.
+    if (!deck.sections?.some((section) => section.id === id)) return true;
+    return this.canvas.execute(renameSection(deck, id, name), "セクション名の変更", mergeKey);
+  }
+
+  private _moveSection(id: string, by: -1 | 1): void {
+    this._editSection(id, "セクションの移動", (deck) => {
+      const index = deck.sections!.findIndex((section) => section.id === id) + by;
+      return index >= 0 && index < deck.sections!.length ? moveSection(deck, id, index) : [];
     });
+  }
+
+  private _deleteSection(id: string): void {
+    const before = this.canvas.editor.deck;
+    const section = before.sections?.find((section) => section.id === id);
+    this._editSection(id, "セクションとスライドの削除", (deck) => deleteSection(deck, id));
+    if (section && this.canvas.editor.deck !== before)
+      this._host.offerUndo(`セクション「${section.name}」とスライド${section.slideIds.length}枚を削除しました`);
+    this.focus();
   }
 
   private _selectSection(id: string): void {
     if (this.canvas.state.busy) return;
     const section = this.canvas.editor.deck.sections?.find((s) => s.id === id);
     if (!section) return;
-    // While a change is compared, a section shows its first slide there, as a slide of the list does.
-    const comparison = this._host.comparison?.();
-    if (comparison) {
-      if (section.slideIds[0]) comparison.show(section.slideIds[0]);
-      return;
-    }
     this.canvas.exitMode("text");
     if (section.slideIds.length && !section.slideIds.includes(this.canvas.editor.deck.slides[this.canvas.state.slideIndex]?.id ?? ""))
       this.canvas.selectSlide(this.canvas.editor.deck.slides.findIndex((s) => s.id === section.slideIds[0]));
     this.canvas.selectSlides(section.slideIds, section.slideIds[0]);
   }
 
-  private _sectionMenu(id: string, x: number, y: number): void {
-    if (!this.canvas.canExecute("edit")) return;
-    this.canvas.exitMode("text");
-    const sections = this.canvas.editor.deck.sections ?? [],
-      index = sections.findIndex((s) => s.id === id);
-    if (index < 0) return;
-    const action = (label: string, run: () => Operation[], disabled = false): MenuItem => ({
-      label,
-      disabled,
-      run: () => this.canvas.editStructure(run, { label, keepSlides: [...this.canvas.state.slides.ids] }),
+  private _sectionItems(id: string) {
+    const { deck } = this.canvas.editor;
+    return sectionItems({
+      deck,
+      platform: this._platform,
+      sectionId: id,
+      rename: () => this._sectionHeaders.get(id)?.rename(),
+      selectSlides: () => this._selectSection(id),
+      move: (by) => this._moveSection(id, by),
+      foldAll: (folded) => this._fold(deck.sections?.map((section) => section.id) ?? [], folded),
+      remove: () => this._editSection(id, "セクションを解除", (deck) => removeSection(deck, id)),
+      removeAll: () => this._editSection(id, "すべてのセクションを解除", () => [{ type: "setDeckProps", props: { sections: null } }]),
+      deleteWithSlides: () => this._deleteSection(id),
     });
-    const move = (by: -1 | 1) => () => {
-      const { deck } = this.canvas.editor;
-      return moveSection(deck, id, (deck.sections ?? []).findIndex((s) => s.id === id) + by);
-    };
-    const collapse = (collapsed: boolean) => {
-      this._collapsedSections = new Set(collapsed ? sections.map((s) => s.id) : []);
-      this.update(this.canvas.shownDeck(), false);
-    };
-    const focus = this._sectionHeaders.get(id)!.querySelector<HTMLButtonElement>(".pg-section-title")!;
-    this._menu.open(
-      [
-        { label: "セクション名を変更", run: () => this._nameSection(id) },
-        action("セクションを解除（スライドは残す）", () => removeSection(this.canvas.editor.deck, id)),
-        action("セクションとスライドを削除", () => deleteSection(this.canvas.editor.deck, id)),
-        action("すべてのセクションを解除", () => [{ type: "setDeckProps", props: { sections: null } }]),
-        null,
-        action("セクションを上へ", move(-1), index === 0),
-        action("セクションを下へ", move(1), index === sections.length - 1),
-        null,
-        { label: "すべて折りたたむ", run: () => collapse(true) },
-        { label: "すべて展開", run: () => collapse(false) },
-      ],
-      { x, y },
-      focus,
-      "セクションの操作",
-    );
   }
 }

@@ -198,7 +198,7 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
   "the list of layouts and the editing of masters": async (page, look) => {
     await clickEditorButton(page, "レイアウトから追加");
     await look();
-    await page.locator("dialog[open]").getByRole("button", { name: "閉じる", exact: true }).click();
+    await page.keyboard.press("Escape");
     await openMasterEditor(page);
     await look();
     await page.locator("dialog[open]").getByRole("button", { name: "変更を破棄して終了", exact: true }).click();
@@ -258,7 +258,7 @@ const shownText = (page: Page) =>
     const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = texts.nextNode(); node; node = texts.nextNode()) {
       const element = node.parentElement!;
-      if (element.closest(".cx-slide, .cx-handles, option, style, script, :disabled, [aria-disabled='true']")) continue;
+      if (element.closest(".cx-slide, .cx-handles, option, style, script, :disabled, [aria-disabled='true'], [inert]")) continue;
       if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
