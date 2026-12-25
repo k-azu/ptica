@@ -45,7 +45,6 @@ import {
   designSurfaces,
   frameCapabilities,
   freezeSnapshot,
-  isLineGeometry,
   mapTextStyle,
   panImageCrop,
   parentVectorToFrame,
@@ -179,8 +178,6 @@ interface Round {
   /** Document changes for the plugins, in the order they happened. */
   documents: ChangeEvent[];
 }
-/** Whether an element is a shape without a text body, as in some files. It takes a text all the same, unlike a line. */
-const isBare = (element: SlideElement): boolean => element.type === "shape" && !element.text && !isLineGeometry(element.geometry);
 const newRound = (): Round => ({ view: false, order: false, state: false, layout: false, draw: false, changes: [], documents: [] });
 
 /**
@@ -1349,7 +1346,7 @@ export class SlideCanvas {
     const element = locateElement(this.editor.deck, id)?.element;
     if (element?.type === "shape" && (element.pageNumber || element.dateField)) return false;
     if (element?.placeholder?.kind === "picture" && !this._model.design) return false;
-    if (element && cellId === undefined && textSlot === undefined && isBare(element)) return true;
+    if (element && cellId === undefined && textSlot === undefined && canvasState.isBare(element)) return true;
     try {
       getTextBody(this.editor.deck, id, cellId, textSlot);
       return true;
@@ -1365,7 +1362,7 @@ export class SlideCanvas {
     const { point, cellId, textSlot } = options;
     if (!this._editable() || !this._takesText(id, cellId, textSlot)) return;
     this._batch(() => {
-      if (isBare(locateElement(this.editor.deck, id)!.element)) {
+      if (canvasState.isBare(locateElement(this.editor.deck, id)!.element)) {
         // It undoes together with what is typed, and goes again while nothing is.
         if (
           !this.execute(

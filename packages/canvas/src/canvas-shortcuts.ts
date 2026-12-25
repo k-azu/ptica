@@ -3,7 +3,7 @@
 import { getTextBody, locateElement, styleAt } from "@ptica/core/engine";
 import { neighborCell } from "@ptica/interaction";
 import type { CanvasHost } from "./canvas-host.ts";
-import { shownSurface } from "./canvas-state.ts";
+import { isBare, shownSurface } from "./canvas-state.ts";
 import type { COMMAND_NAMES } from "./command-names.ts";
 import type { Insertion } from "./insertion.ts";
 import { type CanvasKeyName, canvasKeys } from "./key-table.ts";
@@ -82,6 +82,8 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
   const place = typingPlace(canvas, e);
   if (place) {
     const { elementId, ...cell } = place;
+    // As with a double click, what the host opens comes before a text that is not there yet.
+    if (shortcut === "edit" && isBare(locateElement(canvas.editor.deck, elementId)!.element) && canvas.open(elementId)) return true;
     canvas.startEditing(elementId, cell);
     // The native beforeinput or the IME gets the first character too, which text editing inserts at the end.
     if (shortcut === "edit") e.preventDefault();

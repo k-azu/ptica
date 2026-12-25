@@ -94,6 +94,20 @@ it("opens with Enter what a double click opens", () => {
   canvas.select(["b"]);
   press("Enter");
   expect(openElement).toHaveBeenLastCalledWith("b");
+  expect(canvas.state.mode).toEqual({ kind: "select" });
+  // What the host has nothing for takes a text, also a shape that came without one.
+  const doubleClick = () =>
+    document
+      .querySelector('.pg-canvas [data-element-id="b"]')!
+      .dispatchEvent(new MouseEvent("mousedown", { detail: 2, bubbles: true, cancelable: true }));
+  doubleClick();
+  expect(canvas.state.mode).toEqual({ kind: "select" });
+  openElement.mockReturnValue(false);
+  for (const open of [() => press("Enter"), doubleClick]) {
+    open();
+    expect(canvas.state.mode).toMatchObject({ kind: "text", elementId: "b" });
+    press("Escape");
+  }
   // A line has nothing inside, so the key stays with the application around the canvas.
   canvas.select(["line"]);
   expect(press("Enter")).toBe(true);

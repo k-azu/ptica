@@ -2,7 +2,7 @@
 // consistent with the document. Nothing here touches the DOM, so the rules for the selection, the modes and the shown
 // slide can be tested without a browser.
 import { type Deck, findSurface, getTextBody, type SlideElement, type Surface } from "@ptica/core/app-api";
-import { designSurfaces, isElementVisible, locateElement, nextSlideSelection, surfaceMaster } from "@ptica/core/engine";
+import { designSurfaces, isElementVisible, isLineGeometry, locateElement, nextSlideSelection, surfaceMaster } from "@ptica/core/engine";
 import type { ShapePoint } from "./canvas-api.ts";
 
 /** A range of table cells, from the cell where it started to the cell where it ends. */
@@ -155,6 +155,9 @@ export function slideElements(deck: Deck, slide: Surface | undefined): SlideElem
   slides.set(slide, result);
   return result;
 }
+
+/** Whether an element is a shape without a text body, as in some files. It takes a text all the same, unlike a line. */
+export const isBare = (element: SlideElement): boolean => element.type === "shape" && !element.text && !isLineGeometry(element.geometry);
 
 /** Whether the target of text editing still has text in the document. */
 function hasText(deck: Deck, mode: Extract<ModeState, { kind: "text" }>): boolean {
