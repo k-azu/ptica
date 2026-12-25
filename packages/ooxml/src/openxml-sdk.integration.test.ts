@@ -13,11 +13,13 @@ import {
   createFrame,
   createShape,
   createSlide,
+  createTable,
   createTextBody,
   createTextBox,
   Editor,
   setHeaderFooter,
   setPageNumbering,
+  TEXT_VERTICAL_MODES,
 } from "@ptica/extension-office/model";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -162,6 +164,12 @@ for (const kind of ["bar", "line", "area"] as const)
     ]),
   );
 
+const cellTextDeck = createEmptyDeck();
+const cellTextTable = createTable("t", createFrame(0, 0, 7000000, 1000000), 1, TEXT_VERTICAL_MODES.length);
+for (const [i, vertical] of TEXT_VERTICAL_MODES.entries())
+  Object.assign(cellTextTable.cells[i]!.text, { vertical, insets: { left: 180000, top: 0, right: 36000, bottom: 108000 } });
+cellTextDeck.slides.push(createSlide("s", [cellTextTable]));
+
 const footerOnMaster = new Editor(masterDeck());
 const seriesLabelsDeck = structuredClone(chartDeck());
 for (const slide of seriesLabelsDeck.slides) {
@@ -200,6 +208,7 @@ describe("Open XML SDK validation", () => {
     ["複数マスターとノート", notesMasters],
     ["既定・独自マスターの混在とノート", notesMixed],
     ["結合表", tableDeck()],
+    ["insets and directions of text in cells", cellTextDeck],
     ["groups changed inside and as one", groupEditsDeck()],
     ["グラフと折れ線", chartDeck()],
     ["系列別ラベルと非表示の上書き", seriesLabelsDeck],
