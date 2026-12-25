@@ -150,6 +150,7 @@ export interface StandardEditorOptions
   /** What to do next, by the codes of the errors that the functions of the host throw. */
   failureAdvice?: FailureAdvice;
 }
+const FIND = "検索と置換";
 const VIEW_GUIDES = "view-guides";
 /** Where the person is in the document. The index stands for a slide that is gone when the document opens again. */
 interface Place {
@@ -703,7 +704,7 @@ export class StandardEditor {
       editor: this._createDocumentEditor(options.deck),
       onMessage: ({ kind, text, failure, action }) => {
         if (failure) this.showFailure(failure.what, failure.error, { ...(action && { actions: [action] }) });
-        else this.notify({ kind, text });
+        else this.notify({ kind, text, ...(action && { actions: [action] }) });
       },
       images: createImageStore(options.images),
       contextMenu:
@@ -774,7 +775,7 @@ export class StandardEditor {
     });
     if (options.files?.owner !== "application") this._addHistoryButtons();
     if (options.findPanel !== false) {
-      this._findButton = iconButton(this._doc, "検索と置換", [icon(this._doc, "search")], () => this.canvas.find.open(), "find");
+      this._findButton = iconButton(this._doc, FIND, [icon(this._doc, "search")], () => this.canvas.find.open(), "find");
       this._findButton.classList.add("pg-icon-button");
       shell.actions.append(this._findButton);
     }
@@ -1510,7 +1511,7 @@ export class StandardEditor {
     const comparing = this._compare?.showing === true;
     this._shell.slideActions.inert = comparing;
     if (this._noSlides) this._noSlides.hidden = comparing || this.canvas.editor.deck.slides.length > 0;
-    if (this._findButton) setDisabled(this._findButton, comparing);
+    if (this._findButton) this._syncFindButton(this._findButton, comparing);
     if (!this._history) return;
     for (const name of ["undo", "redo"] as const) {
       const button = this._history[name];
@@ -1519,6 +1520,16 @@ export class StandardEditor {
       // A browser gives the keys to nothing once the button cannot be used.
       if (focused && button.disabled && !comparing) this.canvas.focus();
     }
+  }
+
+  /** While a master or a layout shows, a press says why the search does not open, and offers to go back to the slides. */
+  private _syncFindButton(button: HTMLButtonElement, comparing: boolean): void {
+    setDisabled(button, comparing);
+    const slidesOnly = this._design?.showing === true;
+    if (slidesOnly === button.hasAttribute("aria-disabled")) return;
+    if (slidesOnly) button.setAttribute("aria-disabled", "true");
+    else button.removeAttribute("aria-disabled");
+    button.title = tooltip(this._doc, slidesOnly ? `${FIND}（スライドの文字だけを探します）` : FIND, "find");
   }
 
   private _addHistoryButtons(): void {

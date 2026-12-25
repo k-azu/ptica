@@ -581,7 +581,7 @@ export class SlideCanvas {
       afterCommit: (run) => this._afterCommit(run),
       notify: (change) => this._notify(change),
       render: () => this._render(),
-      showMessage: (text) => this.showMessage(text),
+      showMessage: (text, action) => this.showMessage(text, action),
       showFailure: (what, error, action) => this.showFailure(what, error, action),
       gestureChanged: () => {
         this._round.state = true;
@@ -591,6 +591,7 @@ export class SlideCanvas {
       selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
       selectSlide: (index) => this.selectSlide(index),
       show: (id) => this._show(id),
+      closeDesign: () => this.closeDesign(),
       showBeside: (direction) => this.showBeside(direction),
       selectSlides: (ids, anchor) => this.selectSlides(ids, anchor),
       stepOut: () => {
@@ -1205,11 +1206,14 @@ export class SlideCanvas {
   /**
    * Shows a layout or a master in place of the slide, so that a person edits what is on it with the tools of a slide.
    * {@link CanvasState.design} is set until closeDesign goes back to the slide from before, or until a slide is shown.
-   * When the layout is deleted, its master shows. Throws when the document has no layout or master with this ID.
+   * When the layout is deleted, its master shows. The search closes, since it looks through the text of slides only.
+   * Throws when the document has no layout or master with this ID.
    */
   openDesign(id: string): void {
     if (!this._hasDesign(id)) throw new OperationError("not-found", `Layout or master not found: ${id}`);
-    if (this._movable()) this._update((model, deck) => canvasState.openDesign(model, deck, id));
+    if (!this._movable()) return;
+    this._finder.dismiss();
+    this._update((model, deck) => canvasState.openDesign(model, deck, id));
   }
 
   private _hasDesign(id: string): boolean {
@@ -1496,8 +1500,8 @@ export class SlideCanvas {
   }
 
   /** Tells the person what happened, as the canvas does for its own operations. See SlideCanvasOptions.onMessage. */
-  showMessage(text: string): void {
-    this._tell({ kind: "info", text });
+  showMessage(text: string, action?: CanvasMessage["action"]): void {
+    this._tell({ kind: "info", text, ...(action && { action }) });
   }
 
   /**

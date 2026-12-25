@@ -36,12 +36,15 @@ type FindHost = Pick<
   | "commit"
   | "showMessage"
   | "show"
+  | "closeDesign"
   | "select"
   | "exitMode"
   | "startEditing"
   | "selectText"
   | "focus"
 >;
+
+const SLIDES_ONLY = "検索できるのは、スライドの文字だけです";
 
 type TextMatchIn = Extract<TextMatch, { elementId: string }>;
 
@@ -85,9 +88,20 @@ export class CanvasFind {
     source: null,
   };
 
-  /** Opens the search box. Words selected in the text being edited, which goes on, are what it searches for. */
+  /**
+   * Opens the search box. Words selected in the text being edited, which goes on, are what it searches for. It looks
+   * through the text of slides only, so while a layout or a master shows it offers to go back to the slide first.
+   */
   open(replace = false): void {
     if (!this._h.editable()) return;
+    if (this._h.model.design) {
+      const goBack = () => {
+        this._h.closeDesign();
+        this.open(replace);
+      };
+      this._h.showMessage(SLIDES_ONLY, { label: this._h.translate("編集に戻って検索"), run: goBack });
+      return;
+    }
     const editing = this._h.editing;
     const body = editing && getTextBody(this._h.editor.deck, editing.elementId, editing.cellId, editing.textSlot);
     const { from, to } = editing?.range ?? { from: 0, to: 0 };
@@ -161,10 +175,12 @@ export class CanvasFind {
   search(query: string, options: FindOptions): void {
     const source = this._h.shownDeck();
     const matches = this._matches(source, query, options);
-    // Start at the selection of the text being edited, or else at the first match on the shown slide or after it.
+    // Start at the selection of the text being edited, or else at the first match on the shown slide or after it. While a
+    // layout or a master shows, that is the slide from before.
     const caret = this._h.editing?.range.from ?? 0;
     const order = new Map(source.slides.map((s, i) => [s.id, i]));
-    const start = order.get(this._h.model.slideId ?? "") ?? 0;
+    const { slideId, design } = this._h.model;
+    const start = order.get((design ? design.back.slideId : slideId) ?? "") ?? 0;
     const edited = matches.findIndex((m) => this._isEdited(m) && m.from >= caret);
     const index = edited >= 0 ? edited : matches.findIndex((m) => order.get(m.slideId)! >= start);
     this._find = { query, options, matches, index: matches.length ? Math.max(0, index) : -1, source };

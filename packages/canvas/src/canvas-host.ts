@@ -120,8 +120,8 @@ export interface CanvasHost {
   render(): void;
   /** Space is held on the slide: a drag moves the view. */
   holdToPan(): void;
-  /** Tells the person something once the canvas has drawn the current change. */
-  showMessage(text: string): void;
+  /** Tells the person something once the canvas has drawn the current change, with what they can do about it at once. */
+  showMessage(text: string, action?: CanvasMessage["action"]): void;
   /** Tells the person what could not be done, such as 「画像を読み込めませんでした」, and what to do next about the error. */
   showFailure(what: string, error: unknown, action?: CanvasMessage["action"]): void;
   /** The kind of pointer gesture in progress changed. */
@@ -134,6 +134,8 @@ export interface CanvasHost {
   selectSlide(index: number): void;
   /** Shows the slide, the layout or the master with this ID. */
   show(id: string): void;
+  /** Goes back from a layout or a master to the slide that showed before. */
+  closeDesign(): void;
   /** Shows the next slide or the one before, or the next layout or master. Returns whether there is one to show. */
   showBeside(direction: 1 | -1): boolean;
   /** Replaces the selection of the slide list. The shown slide stays. */

@@ -314,7 +314,7 @@ export interface CanvasMessage {
    * the error, with its code and its English message.
    */
   failure?: { what: string; error: unknown };
-  /** What the person can do about a failure at once, such as choosing another file. */
+  /** What the person can do about it at once, such as choosing another file after a failure. */
   action?: { label: string; run: () => void };
 }
 

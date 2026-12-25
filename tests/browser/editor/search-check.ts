@@ -1,6 +1,7 @@
 import { chartFromTsv } from "@ptica/drawingml/chart";
 import { createChart } from "@ptica/extension-chart";
 import {
+  createDeck,
   createEmptyDeck,
   createFrame,
   createParagraph,
@@ -143,4 +144,21 @@ test("search-check: a small window shows the notes for a match in them, and the 
   });
   expect(free[0]).toBeGreaterThanOrEqual(0);
   expect(free[1]).toBe(0);
+});
+
+test("search-check: leads from a layout back to the slide, where the typed words are searched for", async ({ page }) => {
+  await page.evaluate(({ masters, masterLayouts }) => {
+    const pg = window.playground;
+    pg.replaceDocument({ ...pg.canvas.editor.deck, masters: masters!, masterLayouts: masterLayouts! }, {});
+    pg.canvas.openDesign(masterLayouts![0]!.id);
+  }, createDeck());
+  await page.locator(".pg-canvas").focus();
+  await page.keyboard.press("Control+f");
+  await expect(page.locator(".pg-find")).toBeHidden();
+  await page.getByRole("button", { name: "編集に戻って検索", exact: true }).click();
+  await expect(query(page)).toBeFocused();
+  await expect(page.locator(".pg-way-back")).toBeHidden();
+  await page.keyboard.type("June");
+  await expect(count(page)).toHaveText("1 / 2");
+  expect(await page.evaluate(() => window.playground.canvas.state.slideId)).toBe("slide-2");
 });

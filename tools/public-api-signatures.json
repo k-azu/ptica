@@ -1813,7 +1813,7 @@
     "showBeside(direction: 1 | -1): boolean",
     "showChange(before: Deck): void",
     "showFailure(what: string, error: unknown, action?: CanvasMessage[\"action\"]): void",
-    "showMessage(text: string): void",
+    "showMessage(text: string, action?: CanvasMessage[\"action\"]): void",
     "shownDeck(): Deck",
     "startCropping(id: string): void",
     "startCustomInteraction(id: string): boolean",
