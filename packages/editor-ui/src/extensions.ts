@@ -107,6 +107,8 @@ export interface EditorUiBubbleControl {
     columns?: number;
     choose(value: string): void;
   };
+  /** Fills a popover with fields, as the sections of the panel do, and again after each change while it is open. */
+  render?(host: HTMLElement): void;
   /** Opens the color picker, and shows the color on the button. */
   color?: {
     value: Color;

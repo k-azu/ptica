@@ -249,7 +249,7 @@ export function bubbleContents(context: BubbleContext): BubbleContents | undefin
 }
 
 function declaredControl(
-  { id, label, icon, text, reason, options, color, run }: EditorUiBubbleControl,
+  { id, label, icon, text, reason, options, render, color, run }: EditorUiBubbleControl,
   { theme }: Selection,
 ): BubbleControl {
   return {
@@ -269,6 +269,7 @@ function declaredControl(
         },
       },
     }),
+    ...(render && { popover: (host: HTMLElement) => render(host) }),
     ...(options && {
       popover: (host: HTMLElement) => {
         const { items, value, picture, columns } = options;
