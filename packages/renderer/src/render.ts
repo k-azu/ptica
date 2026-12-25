@@ -1075,6 +1075,7 @@ function renderImage(el: ImageElement, units: Units, ctx: Context): HTMLElement 
         // Prevent host CSS (e.g. VS Code webview) from shrinking the uncropped image to fit its frame.
         maxWidth: "none",
         maxHeight: "none",
+        ...(el.alpha !== undefined && { opacity: String(el.alpha / 100000) }),
       } satisfies Partial<CSSStyleDeclaration>);
       box.append(img);
     }

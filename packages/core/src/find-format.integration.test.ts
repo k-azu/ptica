@@ -205,6 +205,23 @@ describe("書式のコピー", () => {
     expect(cells?.type === "table" && cells.cells[0]!.fill).not.toEqual(format.fill);
   });
 
+  it("copies the opacity of a picture to pictures only, and an opaque picture makes them opaque", () => {
+    const deck = createEmptyDeck();
+    deck.assets.push({ id: "p", kind: "image", uri: "asset:p", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+    const pictures = [createImage("faint", "p", frame, { alpha: 40000 }), createImage("opaque", "p", frame)];
+    deck.slides.push(createSlide("s", [...pictures, styled()]));
+    const e = new Editor(deck);
+    const paste = (from: string, to: string) => commit(e, applyFormat(e.deck, { elementId: to }, copyFormat(e.deck, { elementId: from })));
+    const alphas = () => e.deck.slides[0]!.elements.map((element) => "alpha" in element && element.alpha);
+    paste("faint", "opaque");
+    paste("faint", "from");
+    expect(alphas()).toEqual([40000, 40000, false]);
+    e.undo();
+    e.undo();
+    paste("opaque", "faint");
+    expect(alphas()).toEqual([false, false, false]);
+  });
+
   it("goes on several elements and on several cells of one table in one change", () => {
     const deck = createEmptyDeck();
     const table = createTable("t", frame, 1, 3);

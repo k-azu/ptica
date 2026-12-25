@@ -46,7 +46,7 @@ const ALIASES: Record<string, string> = {
   setPageNumbering: "ページ番号 スライド番号",
   setHeaderFooter: "フッター 日付 ヘッダー",
   fitText: "はみ出し 文字 縮小 収める",
-  setElementProps: "回転 代替テキスト 影 名前 rotation",
+  setElementProps: "回転 代替テキスト 影 名前 不透明度 透明 rotation opacity",
   addSection: "セクション 章",
 };
 
