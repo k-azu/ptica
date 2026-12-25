@@ -50,9 +50,17 @@ export function setText(node: HTMLElement, text: string): void {
   if (node.textContent !== text) node.textContent = text;
 }
 
+/** What the look of a slide says of it in the list and in the markers. */
+interface SlideMarks {
+  readonly hidden?: boolean | undefined;
+  /** An agent changed it, and the person has not looked at it since. */
+  readonly unseen?: boolean;
+  /** The change that is compared left it as it was. */
+  readonly unchanged?: boolean;
+}
 /** The name of a slide in the list and in the markers, with what its look says. */
-export function slideName(index: number, hidden: boolean | undefined, unseen: boolean): string {
-  const said = [...(hidden ? ["発表で飛ばす"] : []), ...(unseen ? ["AI が変更"] : [])];
+export function slideName(index: number, { hidden, unseen, unchanged }: SlideMarks): string {
+  const said = [...(hidden ? ["発表で飛ばす"] : []), ...(unseen ? ["AI が変更"] : []), ...(unchanged ? ["変更なし"] : [])];
   return `スライド ${index + 1}${said.length ? `（${said.join("、")}）` : ""}`;
 }
 
@@ -95,6 +103,8 @@ export class EditorShell {
   readonly #panelToggle: HTMLButtonElement;
   readonly #markers = new Map<string, { button: HTMLButtonElement; state: string }>();
   #selectSlide?: (index: number) => void;
+  /** An arrow key on a marker goes to the slide. Otherwise it only moves among the markers. */
+  #arrowsSelect = true;
   #keyboardPeek = false;
   #peekTimer: number | undefined;
   #peekHovered = false;
@@ -360,9 +370,10 @@ export class EditorShell {
     slides: readonly { id: string; hidden?: boolean }[],
     current: number,
     select: (index: number) => void,
-    unseen?: ReadonlySet<string>,
+    { arrowsSelect = true, marks }: { arrowsSelect?: boolean; marks?: (id: string) => SlideMarks } = {},
   ): void {
     this.#selectSlide = select;
+    this.#arrowsSelect = arrowsSelect;
     const ids = new Set(slides.map((slide) => slide.id));
     let restoreFocus = false;
     let changed = false;
@@ -385,16 +396,17 @@ export class EditorShell {
         this.#markers.set(slide.id, marker);
       }
       const { button } = marker;
-      const marked = unseen?.has(slide.id) === true;
-      const state = `${index}|${index === current}|${!!slide.hidden}|${marked}`;
+      const { unseen = false, unchanged = false } = marks?.(slide.id) ?? {};
+      const state = `${index}|${index === current}|${!!slide.hidden}|${unseen}|${unchanged}`;
       if (state !== marker.state) {
         marker.state = state;
         button.dataset.index = String(index);
         button.tabIndex = index === current ? 0 : -1;
         button.setAttribute("aria-current", String(index === current));
-        nameIcon(button, slideName(index, slide.hidden, marked));
+        nameIcon(button, slideName(index, { hidden: slide.hidden, unseen, unchanged }));
         button.toggleAttribute("data-hidden", !!slide.hidden);
-        button.toggleAttribute("data-unseen", marked);
+        button.toggleAttribute("data-unseen", unseen);
+        button.toggleAttribute("data-unchanged", unchanged);
         changed = true;
       }
       if (this.slideMarkers.children[index] !== button) this.slideMarkers.insertBefore(button, this.slideMarkers.children[index] ?? null);
@@ -445,14 +457,14 @@ export class EditorShell {
             : event.key === "ArrowDown"
               ? Math.min(markers.length - 1, index + 1)
               : index;
+    const pressed = event.key === "Enter" || event.key === " ";
     if (next >= 0) {
-      this.#selectSlide?.(next);
-      markers[next]?.focus({ preventScroll: true });
-      this.#scrollCurrentMarker();
+      if (pressed || this.#arrowsSelect) this.#selectSlide?.(next);
+      markers[next]?.focus({ preventScroll: this.#arrowsSelect });
+      if (this.#arrowsSelect) this.#scrollCurrentMarker();
     }
-    this.#setPeek(true);
-    if (event.key === "Enter" || event.key === " ")
-      this.slidePanel.querySelector<HTMLElement>('.pg-thumb[aria-current="true"]')?.focus({ preventScroll: true });
+    if (pressed || this.#arrowsSelect) this.#setPeek(true);
+    if (pressed) this.slidePanel.querySelector<HTMLElement>('.pg-thumb[aria-current="true"]')?.focus({ preventScroll: true });
   };
   #clearPeekTimer(): void {
     this.#doc.defaultView?.clearTimeout(this.#peekTimer);

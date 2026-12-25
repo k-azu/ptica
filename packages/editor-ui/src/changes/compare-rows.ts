@@ -144,16 +144,17 @@ export function slideCaption(before: Deck, now: Deck, slideId: string): string {
   return findSlide(before, slideId) ? `スライド${number}` : `スライド${number}（追加）`;
 }
 
-/** The first slide that a change of the theme, the masters, the layouts or the size makes look different. */
-export function restyledSlide(before: Deck, after: Deck): string | undefined {
+/** The slides that a change of the theme, the masters, the layouts or the size makes look different. */
+export function restyledSlides(before: Deck, after: Deck): string[] {
   const look = (deck: Deck, slide: Slide) => {
     const layout = deck.masterLayouts?.find(({ id }) => id === slide.masterLayoutId);
     return [deck.slideSize, slideTheme(deck, slide), layout, deck.masters?.find(({ id }) => id === layout?.masterId)];
   };
-  return after.slides.find((slide) => {
+  const restyled = after.slides.filter((slide) => {
     const old = findSlide(before, slide.id);
     return old && !sameJson(look(before, old), look(after, slide));
-  })?.id;
+  });
+  return restyled.map(({ id }) => id);
 }
 
 /** The slides of a part, in the order of the current document; a deleted slide follows in the order it had. */

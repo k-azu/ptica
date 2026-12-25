@@ -538,7 +538,7 @@ body {
   font: var(--pg-font-label);
   pointer-events: none;
 }
-:where(.pg-thumb[data-hidden]) > .pg-thumb-frame > * {
+:where(.pg-thumb:is([data-hidden], [data-unchanged])) > .pg-thumb-frame > * {
   opacity: 0.45;
 }
 .pg-thumb[data-hidden] .pg-thumb-skipped {
@@ -688,7 +688,7 @@ body {
   height: 3px;
   background: var(--pg-accent-text);
 }
-.pg-slide-marker[data-hidden]::before {
+.pg-slide-marker:is([data-hidden], [data-unchanged])::before {
   opacity: 0.45;
 }
 /* An agent changed the slide, and the person has not looked at it since. */

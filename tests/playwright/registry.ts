@@ -112,6 +112,7 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
+  "review-check": { file: "tests/browser/editor/review-check.ts", place: "A", servers: ["playground"] },
   "editing-modes-check": { file: "tests/browser/editor/editing-modes-check.ts", place: "A", servers: ["playground"] },
   "bubble-check": { file: "tests/browser/editor/bubble-check.ts", place: "A", servers: ["playground"] },
   "handles-check": { file: "tests/browser/editor/handles-check.ts", place: "A", servers: ["playground"] },

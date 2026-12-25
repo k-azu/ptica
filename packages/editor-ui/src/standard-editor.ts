@@ -414,7 +414,7 @@ export class StandardEditor {
     // While a comparison takes the place of the canvas, only its own keys act: the editing shortcuts would change what
     // the person cannot see.
     if (this._compare?.showing) {
-      if (this._compare.handleKey(event)) {
+      if (this._compare.handleKey(event) || this._list.browse(event)) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -890,7 +890,8 @@ export class StandardEditor {
       shell,
       comparison: () => {
         const compare = this._compare;
-        return compare?.showing ? { current: compare.shownSlide, show: (id: string) => compare.showSlide(id) } : undefined;
+        if (!compare?.showing) return undefined;
+        return { current: compare.shownSlide, changed: compare.changedSlides, press: (id: string) => this._pressCompared(id) };
       },
       unseen: () => this._changes?.unseen,
       openLayouts: (purpose, choice) => this._openLayouts(purpose, choice),
@@ -1280,6 +1281,13 @@ export class StandardEditor {
     const notice: EditorNotice = { text, actions: [{ label: "元に戻す", run: () => this.canvas.undo() }] };
     this._offered = { notice, deck: this.canvas.editor.deck };
     this.notify(notice);
+  }
+
+  /** A slide of the change opens in the comparison, and any other one for editing. */
+  private _pressCompared(slideId: string): void {
+    if (this._compare!.showSlide(slideId)) return;
+    this._compare!.close();
+    this.canvas.selectSlide(this.canvas.editor.deck.slides.findIndex(({ id }) => id === slideId));
   }
 
   private _comparisonChanged(): void {

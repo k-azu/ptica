@@ -436,9 +436,9 @@ it("selects the slide that it shows in the slide list, without moving the canvas
   await app.write([notes("s1", "書き直した")], { changeId: id });
   expect(bar().querySelector("h3")?.textContent).toBe("スライド2");
   expect(pressed()).toBe("s2");
-  // A press in the list goes to the card of the slide.
+  // A press in the list stays in the large view.
   root.querySelector<HTMLButtonElement>('.pg-thumb[data-slide-id="s1"]')!.click();
-  expect([pane().dataset.mode, pressed(), canvas().state.slideId]).toEqual([undefined, "s1", "s1"]);
+  expect([pane().dataset.mode, pressed(), canvas().state.slideId]).toEqual(["one", "s1", "s1"]);
 });
 
 it("keeps the focus where the person is while the cards are drawn again, and gives it to the canvas when it closes", async () => {
@@ -505,7 +505,7 @@ it("measures the texts again when the one-slide view that covered them closes", 
   expect(more()).toEqual(["続きを読む"]);
 });
 
-it("keeps the card that the person asked for current when the list cannot scroll it to the top", async () => {
+it("keeps the slide that the person asked for current when the list cannot scroll it to the top", async () => {
   setup();
   await look([notes("s1", "一つ目"), notes("s2", "二つ目")]);
   const list = root.querySelector<HTMLElement>(".pg-compare-list")!;
@@ -513,7 +513,9 @@ it("keeps the card that the person asked for current when the list cannot scroll
   // Both cards fit in the list, so showing the second one scrolls it only a little and the first stays on top.
   vi.spyOn(list, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 800 } as DOMRect);
   vi.spyOn(cardOf("slide:s1"), "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 400 } as DOMRect);
-  const second = vi.spyOn(cardOf("slide:s2"), "getBoundingClientRect").mockReturnValue({ top: 400, bottom: 790 } as DOMRect);
+  vi.spyOn(cardOf("slide:s2"), "getBoundingClientRect").mockReturnValue({ top: 400, bottom: 790 } as DOMRect);
+  const second = vi.spyOn(cardOf("slide:s2").querySelector(".pg-compare-columns")!, "getBoundingClientRect");
+  second.mockReturnValue({ top: 440, bottom: 790 } as DOMRect);
   root.querySelector<HTMLButtonElement>('.pg-thumb[data-slide-id="s2"]')!.click();
   list.dispatchEvent(new Event("scroll"));
   expect(pressed()).toBe("s2");
@@ -592,7 +594,7 @@ it("leaves the focus in the slide list when the person presses a slide there whi
   const thumb = root.querySelector<HTMLButtonElement>('.pg-thumb[data-slide-id="s2"]')!;
   thumb.focus();
   thumb.click();
-  expect(pane().dataset.mode).toBeUndefined();
+  expect(bar().querySelector("h3")?.textContent).toBe("スライド2");
   expect(focused).toEqual([thumb]);
 });
 

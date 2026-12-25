@@ -235,9 +235,13 @@ export class CompareSlide {
 
   /** Shows the previous or next slide of the change with the same zoom and scroll position. */
   move(offset: 1 | -1): void {
-    const slide = this.#options.slides[this.#index() + offset];
-    if (!slide) return;
-    this.#entry = slide.id;
+    this.show(this.#options.slides[this.#index() + offset]?.id);
+  }
+
+  /** Shows another slide of the change with the same side, zoom and scroll position. */
+  show(entry: string | undefined): void {
+    if (entry === undefined || entry === this.#entry) return;
+    this.#entry = entry;
     this.#show();
   }
 
