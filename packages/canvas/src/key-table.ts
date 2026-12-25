@@ -97,6 +97,12 @@ const CANVAS_KEYS = {
   previous: [{ key: "Tab", shift: true }],
   previousSlide: [plain("PageUp")],
   nextSlide: [plain("PageDown")],
+  // These start a tool while nothing is selected.
+  insertText: [{ key: "t" }],
+  insertRectangle: [{ key: "r" }],
+  insertEllipse: [{ key: "o" }],
+  insertLine: [{ key: "l" }],
+  insertImage: [{ key: "i" }],
   pan: [{ key: " " }],
 } as const satisfies Record<string, readonly KeyPress[]>;
 
@@ -122,6 +128,12 @@ const TEXT_KEYS = {
 
 /** The keys in text that is being edited. */
 export const textKeys = new KeyTable<keyof typeof TEXT_KEYS>(TEXT_KEYS);
+
+/** The keys while a person puts a new thing on the slide. */
+export const placingKeys = new KeyTable({
+  middle: [{ key: "Enter" }],
+  cancel: [plain("Escape")],
+});
 
 /** The keys in the search box. */
 export const findKeys = new KeyTable({

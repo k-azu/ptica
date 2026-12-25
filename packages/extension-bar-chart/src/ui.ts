@@ -5,13 +5,14 @@ import { barChartRenderExtension } from "./renderer.ts";
 
 const barChartUi: EditorUiExtension = {
   id: BAR_CHART_ID,
-  label: "一系列の棒グラフを挿入",
+  label: "棒グラフ",
   insert: {
-    label: "一系列の棒グラフを挿入",
+    label: "一系列の棒グラフ",
     run: ({ canvas }) =>
-      canvas.insertCustomElement(
-        BAR_CHART_ID,
-        {
+      canvas.place({
+        kind: "custom",
+        extension: BAR_CHART_ID,
+        input: {
           title: "棒グラフ",
           seriesName: "系列 A",
           points: [
@@ -19,8 +20,8 @@ const barChartUi: EditorUiExtension = {
             { label: "項目 B", value: 20 },
           ],
         },
-        "棒グラフの挿入",
-      ),
+        name: "一系列の棒グラフ",
+      }),
   },
   bubble: (element, ui) => [{ id: "data", label: "データを編集", icon: "table", run: () => ui.showSection(element.id, "bar-chart") }],
   customElement: { version: 1 },

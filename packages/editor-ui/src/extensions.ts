@@ -17,20 +17,30 @@ export interface EditorUiContext {
   showSection(elementId: string, sectionId: string): void;
 }
 
-/** An action in a menu or the toolbar. */
+/** An action in a menu of the toolbar. */
 export interface EditorUiMenuItem {
   label: string;
   title?: string;
-  /** Show the item only when this returns true. The editor asks when it opens and after each document replacement. */
+  /** Show the item only when this returns true. The editor asks when it opens the menu. */
   available?(ui: EditorUiContext): boolean;
   run(ui: EditorUiContext): void;
 }
 
+/** A tool of the toolbar with a menu of things to insert, such as the kinds of charts, each with a picture. */
 export interface EditorUiToolbarMenu {
+  /** Names the tool and what it inserts, such as グラフ. */
   label: string;
   icon: IconName;
   available?(ui: EditorUiContext): boolean;
-  render(host: HTMLElement, ui: EditorUiContext): void;
+  /** The value and the name of each thing. */
+  items: readonly (readonly [string, string])[];
+  /** How many of them show until the person asks for the others. Default: all of them. */
+  first?: number;
+  /** The pictures show above the names, in this many columns. */
+  columns: number;
+  picture(value: string, doc: Document): Node;
+  /** Gives the person the thing to put on the slide, with SlideCanvas.place. */
+  insert(value: string, ui: EditorUiContext): void;
 }
 
 /**
@@ -73,7 +83,10 @@ export interface EditorUiExtension {
    * at this version.
    */
   customElement?: { readonly version: number };
-  /** A toolbar button that inserts the extension's content. */
+  /**
+   * What inserts the extension's content, in the menu そのほか at the end of the toolbar. Give the person the thing to put on
+   * the slide with SlideCanvas.place. The label names the thing alone, such as KPIカード.
+   */
   insert?: EditorUiMenuItem;
   /**
    * The sections of the format panel for an element, above the ones that the editor adds: the text, the position and the
@@ -94,12 +107,12 @@ export interface EditorUiExtension {
   bubble?(element: SlideElement, ui: EditorUiContext): readonly EditorUiBubbleControl[] | undefined;
   /** The name of an element in the path at the top of the panel, such as SmartArt, or undefined. A custom element uses label. */
   elementLabel?(element: SlideElement): string | undefined;
-  /** Items of the shape menu, such as a drawing tool or a diagram to insert. */
+  /** Drawing tools below the shapes of the shape menu. */
   shapeMenu?: readonly EditorUiMenuItem[];
   /** The geometries that the shape gallery offers besides the basic ones. */
   geometries?(ui: EditorUiContext): readonly PresetGeometry[];
   /** The keys of the extension's own tools, for the key list. Give the keys that the tool matches, such as those of a KeyTable. */
   keys?(ui: EditorUiContext): readonly KeyListGroup[];
-  /** Menus at the end of the toolbar. */
+  /** Tools with a menu, after those of the editor. */
   toolbarMenus?: readonly EditorUiToolbarMenu[];
 }

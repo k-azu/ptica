@@ -1,5 +1,5 @@
 // The list of the keys that work now. Its keys come from the tables that the handlers match.
-import { canvasKeys, findKeys, type KeyPress, KeyTable, keyLabel, textKeys } from "@ptica/canvas";
+import { canvasKeys, findKeys, type KeyPress, KeyTable, keyLabel, placingKeys, textKeys } from "@ptica/canvas";
 import { compareSlideKeys } from "./changes/compare-slide.ts";
 import { compareKeys } from "./changes/compare-view.ts";
 import { iconButton } from "./icon-controls.ts";
@@ -37,6 +37,16 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       row(findKeys.presses("next", "previous"), "次、前を検索", "検索の窓"),
       row(findKeys.presses("close"), "検索を閉じる", "検索の窓"),
       row(editorKeys.presses("keyList"), "キーの一覧"),
+    ],
+  },
+  {
+    title: "挿入",
+    rows: [
+      row(canvasKeys.presses("insertText"), "テキスト", "何も選んでいないとき"),
+      row(canvasKeys.presses("insertRectangle", "insertEllipse", "insertLine"), "四角形、楕円、直線", "何も選んでいないとき"),
+      row(canvasKeys.presses("insertImage"), "画像", "何も選んでいないとき"),
+      row(placingKeys.presses("middle"), "空いた所に置く", "置く所を選ぶとき"),
+      row(placingKeys.presses("cancel"), "置かずにやめる", "置く所を選ぶとき"),
     ],
   },
   {

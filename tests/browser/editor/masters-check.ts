@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { masterDeck } from "../../../packages/ooxml/examples/master-deck.ts";
 import { images } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
-import { clickEditorButton, openMasterEditor, pinSlideSidebar } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, insertImageFile, insertWithTool, openMasterEditor, pinSlideSidebar } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -60,9 +60,7 @@ test("masters-check", async ({ context }) => {
   await edit.getByLabel("追加する入力枠の種類", { exact: true }).selectOption("body");
   await edit.getByRole("button", { name: "入力枠を追加", exact: true }).click();
   await edit.getByRole("button", { name: "マスター: 共通", exact: true }).click();
-  const chooser = page.waitForEvent("filechooser");
-  await edit.getByRole("button", { name: "画像を挿入", exact: true }).click();
-  await (await chooser).setFiles({ name: "logo.png", mimeType: "image/png", buffer: Buffer.from(images.gradient!) });
+  await insertImageFile(page, { name: "logo.png", mimeType: "image/png", buffer: Buffer.from(images.gradient!) }, edit);
   await edit.locator(".pg-canvas img").waitFor();
   await edit.getByRole("button", { name: "画像を挿入", exact: true }).focus();
   await page.keyboard.press("Control+z");
@@ -237,7 +235,7 @@ test("masters-check", async ({ context }) => {
   assert.equal(removed.defaultMasterLayoutId, explicit.defaultMasterLayoutId);
   await page.evaluate(() => window.playground.canvas.undo());
   assert.deepEqual(await page.evaluate(() => window.playground.canvas.editor.deck), copied.deck);
-  await page.getByRole("button", { name: "テキストを挿入", exact: true }).click();
+  await insertWithTool(page, "テキスト");
   const input = page.locator('.pg-canvas [contenteditable="true"]');
   await input.waitFor();
   const box = page.locator('.pg-canvas .cx-element:has([contenteditable="true"])');

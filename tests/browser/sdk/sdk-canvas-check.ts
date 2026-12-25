@@ -84,7 +84,7 @@ test("sdk-canvas-check", async ({ context }) => {
   assert.deepEqual(await frame(), moved);
   await page.evaluate(() => window.canvasExample.redo());
   assert.deepEqual(await frame(), resized);
-  await page.evaluate(() => window.canvasExample.tables.insert(3, 3));
+  await page.evaluate(() => window.canvasExample.insert({ kind: "table", rows: 3, columns: 3 }));
   const cells = page.locator(".cx-cell");
   assert.equal(await cells.count(), 9);
   await cells.first().dblclick();
@@ -138,6 +138,7 @@ test("sdk-canvas-check: 独立した本文拡張と入力プラグイン", async
   await page.addScriptTag({ content: result.outputFiles[0]!.text });
   await page.locator(".pg-canvas").focus();
   await page.keyboard.press("Alt+Shift+KeyT");
+  await page.keyboard.press("Enter");
   const textValue = (slot: string) =>
     page.evaluate((name) => {
       const element = window.canvasExample.editor.deck.slides[0]!.elements[0]!;

@@ -1,25 +1,15 @@
 // The one connection between SlideCanvas and its internal modules. Each module takes the part it uses as a Pick of
 // CanvasHost, so a reader sees what a module may read and change, and no module depends on SlideCanvas. SlideCanvas
 // builds one host and passes it to every module. The package does not export it.
-import type {
-  Deck,
-  Editor,
-  Frame,
-  Operation,
-  ShapeElement,
-  TableCell,
-  TableElement,
-  TableRange,
-  TextStylePatch,
-  TextTarget,
-} from "@ptica/core/app-api";
+import type { Deck, Editor, Frame, Operation, TableCell, TableElement, TableRange, TextStylePatch, TextTarget } from "@ptica/core/app-api";
 import type { ImageStore } from "@ptica/document";
 import type { RenderOptions, SlideView } from "@ptica/renderer/adapter";
 import type { CanvasChangeKind, CanvasMessage, SlideCanvasOptions, ViewGuides } from "./canvas-api.ts";
 import type { CanvasClipboard } from "./canvas-clipboard.ts";
+import type { CanvasInsertion } from "./canvas-insertion.ts";
 import type { CanvasPointer } from "./canvas-pointer.ts";
 import type { CanvasPreview } from "./canvas-preview.ts";
-import type { CanvasModel, CellRange, FormatBrush, ModeState } from "./canvas-state.ts";
+import type { CanvasModel, CellRange, FormatBrush, ModeState, ModeTarget } from "./canvas-state.ts";
 import type { MenuItem } from "./context-menu.ts";
 
 /**
@@ -85,6 +75,8 @@ export interface CanvasHost {
   readonly generation: number;
   readonly pointer: CanvasPointer;
   readonly clipboard: CanvasClipboard;
+  /** Puts new things on the slide, where the person says or in a free place. */
+  readonly insertion: CanvasInsertion;
   /** The document as drawn. */
   shownDeck(): Deck;
   /** The document can be edited from the canvas: it is not disposed, no text is being composed, and no host locked editing. */
@@ -97,8 +89,11 @@ export interface CanvasHost {
    * a group as a whole. With inside, it is one group deeper.
    */
   hit(target: EventTarget | null, inside?: boolean): string | undefined;
-  /** Outlines an element that a press would select, and nothing without an id. */
-  outline(id: string | undefined): void;
+  /**
+   * Outlines an element that a press would select, and nothing without an id. With `connects`, it also shows the points
+   * that a drag draws a connector from.
+   */
+  outline(id: string | undefined, connects?: boolean): void;
   /**
    * The frames and handles of the selection as a document of a preview shows them. frame is the one around several
    * elements while they turn.
@@ -136,6 +131,7 @@ export interface CanvasHost {
   stepOut(): void;
   /** Scrolls no further than it takes to show the elements. */
   reveal(ids: readonly string[]): void;
+  enterMode(target: ModeTarget): void;
   exitMode(kind?: ModeState["kind"]): void;
   /** Gives the focus to the text being edited, or else to the slide. */
   focus(): void;
@@ -163,12 +159,10 @@ export interface CanvasHost {
   redo(): void;
   /** Moves the selected elements by CSS pixels on the screen, as the arrow keys do. */
   nudge(dx: number, dy: number): void;
-  insertBasic(kind: "text" | "autoConnector" | ShapeElement["geometry"]): void;
-  insertTable(): void;
   /** The text that formatText changes: the selected range while text is edited, or else the selected elements. */
   textTargets(): TextTarget[];
   formatText(style: TextStylePatch): void;
-  /** Lets the person choose an image file and inserts it, or replaces the image replaceId with it. */
+  /** Lets the person choose an image file and put it on the slide, or replaces the image replaceId with it. */
   chooseImage(replaceId?: string): void;
   /**
    * Inserts dropped or pasted image files. `into` takes the first one, by default the selected picture placeholder, and

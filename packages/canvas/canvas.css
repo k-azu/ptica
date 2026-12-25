@@ -330,6 +330,11 @@ body.vscode-reduce-motion .pg-theme {
 .pg-stage[data-fit-width] {
   scrollbar-gutter: stable;
 }
+.pg-stage[data-placing],
+.pg-stage[data-placing] * {
+  /* biome-ignore lint/complexity/noImportantStyles: a slide has cursors of its own, as on its links */
+  cursor: crosshair !important;
+}
 .pg-stage[data-pan],
 .pg-stage[data-pan] * {
   /* biome-ignore lint/complexity/noImportantStyles: the handles have a cursor in their style attribute */
@@ -394,6 +399,27 @@ body.vscode-reduce-motion .pg-theme {
   box-shadow:
     0 0 0 calc(2 * var(--line)) var(--pg-mark-halo),
     inset 0 0 0 calc(2 * var(--line)) var(--pg-mark-halo);
+}
+/* A point on the edge of a shape that a drag draws a connector from. The dot is smaller than what takes the press. */
+.pg-connection-start {
+  position: absolute;
+  translate: -50% -50%;
+  border-radius: 50%;
+  cursor: crosshair;
+  pointer-events: auto;
+}
+.pg-connection-start::before {
+  content: "";
+  --line: var(--cx-handle-unit, 1px);
+  position: absolute;
+  inset: calc(3 * var(--line));
+  border: calc(1.5 * var(--line)) solid var(--pg-accent);
+  border-radius: 50%;
+  background: var(--pg-mark-halo);
+  box-shadow: 0 0 0 var(--line) var(--pg-mark-halo);
+}
+.pg-connection-start:hover::before {
+  background: var(--pg-accent);
 }
 /* What a press would select, each of several elements that transform as one, and the group that the person is in. */
 .pg-selection[data-pointed],

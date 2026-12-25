@@ -3,7 +3,8 @@
 import { getTextBody, isElementVisible, locateElement, styleAt } from "@ptica/core/engine";
 import { neighborCell } from "@ptica/interaction";
 import type { CanvasHost } from "./canvas-host.ts";
-import { canvasKeys } from "./key-table.ts";
+import type { Insertion } from "./insertion.ts";
+import { type CanvasKeyName, canvasKeys } from "./key-table.ts";
 
 /** What the shortcuts use of the canvas. */
 export type ShortcutHost = Pick<
@@ -23,7 +24,17 @@ export type ShortcutHost = Pick<
   | "deleteSelection"
   | "selectSlide"
   | "nudge"
+  | "insertion"
+  | "chooseImage"
 >;
+
+/** The letters that start a tool. */
+const TOOLS: Partial<Record<CanvasKeyName, Insertion>> = {
+  insertText: { kind: "text" },
+  insertRectangle: { kind: "shape", geometry: "rect" },
+  insertEllipse: { kind: "shape", geometry: "ellipse" },
+  insertLine: { kind: "line", connector: "straight" },
+};
 
 /**
  * Runs a shortcut. Returns true when it handled the key, and the caller then stops the default action and the
@@ -67,7 +78,14 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
     ArrowUp: [0, -step],
     ArrowDown: [0, step],
   };
-  const slideIndex = canvas.model.slideIndex;
+  const { slideIndex, mode } = canvas.model;
+  const tool = shortcut && TOOLS[shortcut];
+  if (tool || shortcut === "insertImage") {
+    if (selection.length || (mode.kind !== "select" && mode.kind !== "place")) return false;
+    if (tool) canvas.insertion.place(tool);
+    else canvas.chooseImage();
+    return true;
+  }
   if ((shortcut === "bold" || shortcut === "italic" || shortcut === "underline") && canvas.textTargets().length) {
     const target = canvas.textTargets()[0]!;
     const style = styleAt(getTextBody(canvas.editor.deck, target.elementId, target.cellId, target.textSlot), target.from ?? 0);

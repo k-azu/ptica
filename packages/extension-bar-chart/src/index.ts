@@ -5,6 +5,7 @@ import {
   ExtensionRegistry,
   findCustomElement,
   OperationError,
+  points,
 } from "@ptica/core/app-api";
 import type { SlideExtension } from "@ptica/sdk";
 import Type from "typebox";
@@ -24,6 +25,7 @@ const barChartElement = defineCustomElement({
     description: "Create a single-series bar chart. Supply a title, series name, and category/value pairs.",
     schema: inputSchema,
     aspectRatio: 1.6,
+    defaultWidth: points(400),
     build: (data) => ({ name: data.title || "棒グラフ", data }),
   },
 });

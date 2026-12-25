@@ -5,6 +5,8 @@ import {
   chooseFromMenu,
   chooseOfferedFont,
   clickEditorButton,
+  insertImageFile,
+  insertWithTool,
   panelField,
   pressOnSlide,
   setColorOpacity,
@@ -24,8 +26,7 @@ test("authoring-check", async ({ context }) => {
   const select = async (ids: string[]) => page.evaluate((ids) => window.playground.canvas.select(ids), ids);
   await click("スライドを追加");
   const slideIndex = await page.evaluate(() => window.playground.canvas.state.slideIndex);
-  await page.locator('summary[aria-label="図形"]').click();
-  await click("四角形を挿入");
+  await insertWithTool(page, "図形", "四角形");
   await setEditorProperty(page, "塗りの色", "#112233");
   await setColorOpacity(page, "塗りの色", "40");
   await setEditorProperty(page, "線の色", "#445566");
@@ -61,7 +62,7 @@ test("authoring-check", async ({ context }) => {
   await select([]);
   await setEditorProperty(page, "背景の色", "#EEEEEE");
   assert.deepEqual((await deck()).slides[slideIndex]!.background, { kind: "solid", color: { kind: "rgb", value: "EEEEEE" } });
-  await click("テキストを挿入");
+  await insertWithTool(page, "テキスト");
   const textId = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   await page.locator(`.pg-canvas .cx-element[data-element-id="${textId}"]`).dblclick();
   await page.keyboard.insertText("This is a long sentence that needs several lines in a small box. More words for measuring.");
@@ -82,9 +83,7 @@ test("authoring-check", async ({ context }) => {
   await (await panelField(page, "自動調整")).selectOption("shrinkText");
   await page.waitForFunction(() => !document.querySelector('.pg-issue[data-severity="error"]'));
   const imageCount = (await deck()).assets.length;
-  const chooser = page.waitForEvent("filechooser");
-  await click("画像を挿入");
-  await (await chooser).setFiles({
+  await insertImageFile(page, {
     name: "sample.png",
     mimeType: "image/png",
     buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64"),

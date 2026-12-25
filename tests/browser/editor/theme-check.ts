@@ -20,6 +20,7 @@ import {
   panelField,
   panelToggle,
   setColorCode,
+  takeTool,
 } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
@@ -126,11 +127,21 @@ const PARTS: Record<string, (page: Page, look: () => Promise<void>) => Promise<v
     await look();
   },
   menus: async (page, look) => {
-    for (const menu of ["ファイル", "書き出す", "表示", "図形", "発表の始め方"]) {
+    for (const menu of ["ファイル", "書き出す", "表示", "発表の始め方"]) {
       await openMenu(page, menu);
       await look();
       await closeWithEscape(page);
     }
+  },
+  "the insert tools": async (page, look) => {
+    for (const tool of ["図形", "表", "グラフ", "そのほか"]) {
+      await takeTool(page, tool);
+      await look();
+      await closeWithEscape(page);
+    }
+    await takeTool(page, "テキスト");
+    await look();
+    await closeWithEscape(page);
   },
   "the color picker": async (page, look) => {
     await select(page, "shape");

@@ -238,17 +238,17 @@ test("a drop goes where the person drops it, and an empty picture placeholder ta
   const slide = page.locator(".pg-canvas");
   const { x, y, width } = (await slide.boundingBox())!;
   const scale = createDeck().slideSize.cx / width;
-  const drag = (types: readonly string[], at: { x: number; y: number }, image?: number[]) =>
+  const drag = (types: readonly string[], at: { x: number; y: number }, images: number[][] = []) =>
     page.evaluate(
-      ({ types, at, image }) => {
+      ({ types, at, images }) => {
         const dataTransfer = new DataTransfer();
-        if (image) dataTransfer.items.add(new File([new Uint8Array(image)], "photo.png", { type: "image/png" }));
-        else dataTransfer.setData("text/plain", "落とした文字");
+        for (const image of images) dataTransfer.items.add(new File([new Uint8Array(image)], "photo.png", { type: "image/png" }));
+        if (!images.length) dataTransfer.setData("text/plain", "落とした文字");
         const target = document.elementFromPoint(at.x, at.y)!;
         for (const type of types)
           target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y, dataTransfer }));
       },
-      { types, at, image },
+      { types, at, images },
     );
   await drag(["dragover", "drop"], { x: x + 50, y: y + 40 });
   const dropped = await last(page);
@@ -257,10 +257,17 @@ test("a drop goes where the person drops it, and an empty picture placeholder ta
 
   const over = (await element(page, "picture").boundingBox())!;
   const middle = { x: over.x + over.width / 2, y: over.y + over.height / 2 };
-  await drag(["dragover"], middle, png(40, 20));
+  await drag(["dragover"], middle, [png(40, 20)]);
   const outline = page.locator('[data-pointed="picture"]');
   await expect(outline).toBeVisible();
-  await drag(["drop"], middle, png(40, 20));
+  await drag(["drop"], middle, [png(40, 20)]);
   await expect.poll(async () => (await elements(page)).find(({ id }) => id === "picture")!.type).toBe("image");
   await expect(outline).toBeHidden();
+
+  // The first of several images goes to the point, and the next one where it does not cover the first.
+  await drag(["drop"], { x: x + 60, y: y + 200 }, [png(40, 20), png(40, 20)]);
+  await expect.poll(async () => (await elements(page)).length).toBe(4);
+  const [first, second] = (await elements(page)).slice(-2);
+  expect(Math.abs(first!.frame.x - 60 * scale)).toBeLessThan(2 * scale);
+  expect(second!.frame.x).toBeGreaterThanOrEqual(first!.frame.x + first!.frame.cx);
 });

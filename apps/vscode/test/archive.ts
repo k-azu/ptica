@@ -3,6 +3,7 @@ import { createEmptyDeck, createSlide, type Slide } from "@ptica/extension-offic
 import type { Browser } from "playwright";
 import * as vscode from "vscode";
 import { exportPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
+import { insertImageFile } from "../../../tests/playwright/editor-controls.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { openDocument, testApi } from "./scenario-document.ts";
 import { editorFrame, until, untilEqual } from "./wait.ts";
@@ -49,9 +50,7 @@ export async function checkArchive(root: vscode.Uri, browser: Browser): Promise<
   };
   const beforeFiles = await assetFiles();
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
-  const choosing = frame.page().waitForEvent("filechooser");
-  await frame.getByRole("button", { name: "画像を挿入", exact: true }).click();
-  await (await choosing).setFiles({ name: "archive.png", mimeType: "image/png", buffer: png });
+  await insertImageFile(frame.page(), { name: "archive.png", mimeType: "image/png", buffer: png }, frame);
   await until(async () => (await read()).slide.elements.some((el) => el.type === "image"), "The inserted image reaches the document");
   const withImage = (await read()).slide;
   await vscode.commands.executeCommand("undo");

@@ -4,7 +4,7 @@ import { shapeOutline } from "@ptica/core/engine";
 import { createEmptyDeck, createSlide, type ShapeElement, validateDeck } from "@ptica/extension-office/model";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
-import { clickEditorButton } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, takeTool } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1500, height: 1100 } });
@@ -18,12 +18,14 @@ test("freeform-insert-check", async ({ page }) => {
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
   const state = () => page.evaluate(() => window.playground.canvas.editor.drawingDeck());
   const before = await state();
-  await clickEditorButton(page, "自由曲線を描く");
+  await takeTool(page, "図形");
+  await page.getByRole("button", { name: "自由曲線を描く", exact: true }).click();
   const box = (await page.locator(".pg-canvas").boundingBox())!;
   await page.mouse.click(box.x + 100, box.y + 180);
   await page.keyboard.press("Escape");
   assert.deepEqual(await state(), before);
-  await clickEditorButton(page, "自由曲線を描く");
+  await takeTool(page, "図形");
+  await page.getByRole("button", { name: "自由曲線を描く", exact: true }).click();
   await page.mouse.move(box.x + 100, box.y + 220);
   await page.mouse.down();
   await page.mouse.move(box.x + 150, box.y + 160);
@@ -62,7 +64,8 @@ test("freeform-insert-check", async ({ page }) => {
   // 空の文書でもキーボードだけで閉じたパスを作り、スライドごと1回のUndoで戻せる。
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), createEmptyDeck());
   const empty = await state();
-  await clickEditorButton(page, "自由曲線を描く");
+  await takeTool(page, "図形");
+  await page.getByRole("button", { name: "自由曲線を描く", exact: true }).click();
   await page.keyboard.press("Space");
   await page.keyboard.press("Shift+ArrowRight");
   await page.keyboard.press("Space");
@@ -74,12 +77,14 @@ test("freeform-insert-check", async ({ page }) => {
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), empty);
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
-  await clickEditorButton(page, "自由曲線を描く");
+  await takeTool(page, "図形");
+  await page.getByRole("button", { name: "自由曲線を描く", exact: true }).click();
   const area = (await page.locator(".pg-canvas").boundingBox())!;
   await page.mouse.click(area.x + 80, area.y + 160);
   await page.mouse.dblclick(area.x + 240, area.y + 260);
   assert.equal((await state()).slides[0]!.elements.length, 1, "ダブルクリックで作成を完了する");
-  await clickEditorButton(page, "自由曲線を描く");
+  await takeTool(page, "図形");
+  await page.getByRole("button", { name: "自由曲線を描く", exact: true }).click();
   await page.mouse.click(area.x + 80, area.y + 160);
   await page.mouse.click(area.x + 240, area.y + 160);
   await page.mouse.click(area.x + 240, area.y + 280);
@@ -88,7 +93,8 @@ test("freeform-insert-check", async ({ page }) => {
   assert.equal(mouseClosed.customGeometry!.paths[0]!.commands.at(-1)![0], "close");
   for (const zoom of [0.5, 2]) {
     await page.evaluate((zoom) => window.playground.canvas.view.setZoom(zoom), zoom);
-    await clickEditorButton(page, "自由曲線を描く");
+    await takeTool(page, "図形");
+    await page.getByRole("button", { name: "自由曲線を描く", exact: true }).click();
     const button = (await page.getByRole("button", { name: "自由曲線を取り消す", exact: true }).boundingBox())!;
     assert.ok(button.height >= 24 && button.height < 50, "作成ボタンは倍率によらず画面上で操作できる大きさを保つ");
     await page.keyboard.press("Space");

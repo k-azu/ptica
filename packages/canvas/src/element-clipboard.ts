@@ -24,7 +24,7 @@ export function encodeElements(deck: Deck, ids: string[], images: Record<string,
   return PREFIX + btoa(raw);
 }
 /** How far a copy goes from what it would cover, in EMU to the right and down. */
-const SHIFT = 180000;
+export const SHIFT = 180000;
 /** Elements from the clipboard for a slide, at their own place, or moved until none of them covers one just like it. */
 export function decodeElements(
   deck: Deck,

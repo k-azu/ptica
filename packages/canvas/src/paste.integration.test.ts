@@ -204,6 +204,9 @@ describe("a drop from another program", () => {
     drag("drop", mounted.slide, { "text/plain": "x" }, [], { x: 100000, y: 30 });
     const { x, cx } = mounted.last().frame;
     expect(x + cx).toBe(mounted.canvas.editor.deck.slideSize.cx);
+    // The same text at the same point again does not hide the one before.
+    drag("drop", mounted.slide, { "text/plain": "x" }, [], { x: 60, y: 30 });
+    expect(mounted.last().frame).toMatchObject({ x: 10 * scale + 180000, y: 10 * scale + 180000 });
   });
 
   it("puts text into the edited text", () => {

@@ -4,7 +4,7 @@ import type { ImageElement } from "@ptica/extension-office/model";
 import { unzipSync } from "fflate";
 import { expect } from "playwright/test";
 import { PNG } from "pngjs";
-import { clickEditorButton, panelField, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, insertImageFile, panelField, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1700, height: 1100 } });
@@ -20,9 +20,7 @@ test("media-check", async ({ context }) => {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(url);
-  const chooser = page.waitForEvent("filechooser");
-  await clickEditorButton(page, "画像を挿入");
-  await (await chooser).setFiles({ name: "image.png", mimeType: "image/png", buffer: bytes });
+  await insertImageFile(page, { name: "image.png", mimeType: "image/png", buffer: bytes });
   await page.waitForFunction(() => {
     const pg = window.playground;
     return pg.canvas.editor.deck.assets.some((a) => a.uri.startsWith("asset:"));
@@ -206,9 +204,7 @@ for (const [edge, label, dy] of [
     await page.addStyleTag({ content: "img, video { max-width: 100%; max-height: 100%; }" });
     const png = new PNG({ width: 400, height: 400 });
     png.data.fill(255);
-    const chooser = page.waitForEvent("filechooser");
-    await clickEditorButton(page, "画像を挿入");
-    await (await chooser).setFiles({ name: "crop.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
+    await insertImageFile(page, { name: "crop.png", mimeType: "image/png", buffer: PNG.sync.write(png) });
     await page.waitForFunction(() => {
       const canvas = window.playground.canvas;
       return canvas.editor.deck.slides[canvas.state.slideIndex]!.elements.some(

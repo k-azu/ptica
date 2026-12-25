@@ -193,7 +193,7 @@ function openMenu(root: HTMLElement): string[] {
   root
     .querySelector(".pg-stage")!
     .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 1, clientY: 1 }));
-  return [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.textContent ?? "");
+  return [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.firstChild!.textContent!);
 }
 
 function mount(options: Partial<SlideCanvasOptions>) {

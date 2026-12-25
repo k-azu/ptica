@@ -15,12 +15,14 @@ import { type DragKeys, type DragPreview, DragSession, parseHandle } from "@ptic
 import { drawnCellAt, drawnElement, drawnTextSlotAt } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
-import { groupFrames } from "./canvas-overlay.ts";
+import { connectionStart, groupFrames } from "./canvas-overlay.ts";
 import type { ConnectionSiteMark } from "./canvas-preview.ts";
 import { openGroups, withElement } from "./canvas-state.ts";
 import { valueText } from "./drag-value.ts";
 import { Refusal, requireFreeChildren, transactionError } from "./failure.ts";
 import { DRAG_LABELS } from "./labels.ts";
+import type { Point } from "./new-thing.ts";
+import type { PlacingDrag } from "./placing-drag.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
@@ -104,6 +106,7 @@ type PointerHost = Pick<
   | "startCustomInteraction"
   | "startEditing"
   | "chooseImage"
+  | "insertion"
 >;
 
 /** A drag of a handle, which belongs to one element or to all selected ones. */
@@ -125,8 +128,10 @@ type Marquee = {
   initial: readonly string[];
   original: readonly string[];
 };
+/** A press that puts a new thing on the slide, or a drag that gives it its size. */
+type Placing = { readonly kind: "place"; pointerId: number; x: number; y: number; drag: PlacingDrag; moved: boolean; place?: Place };
 /** The pointer gesture in progress. There is one at a time: a gesture that starts replaces the one before. */
-type Gesture = Drag | HandleDrag | CellDrag | Marquee;
+type Gesture = Drag | HandleDrag | CellDrag | Marquee | Placing;
 
 export class CanvasPointer {
   #gesture: Gesture | null = null;
@@ -161,6 +166,12 @@ export class CanvasPointer {
   private _point(e: PointerEvent): { x: number; y: number } {
     const bounds = this._h.slideElement.getBoundingClientRect();
     return { x: e.clientX - bounds.x, y: e.clientY - bounds.y };
+  }
+
+  /** A point of the drawn slide in EMU. */
+  private _slidePoint({ x, y }: Point): Point {
+    const scale = this._h.emuPerPx() / this._h.zoom;
+    return { x: x * scale, y: y * scale };
   }
 
   private _place(e: PointerEvent): Place {
@@ -223,11 +234,20 @@ export class CanvasPointer {
     this.showPointed();
   };
 
-  /** Outlines what a press here would select, unless it is selected. The canvas calls this after it drew the state. */
+  /**
+   * Outlines what a press here would select, unless it is selected, with the points that a drag draws a connector from.
+   * The canvas calls this after it drew the state.
+   */
   showPointed(): void {
-    const { mode, elements } = this._h.model;
-    const id = this.#pointed && !this.#gesture && mode.kind !== "draw" && mode.kind !== "text" ? this._h.hit(this.#pointed) : undefined;
-    this._h.outline(id !== undefined && !elements.ids.includes(id) ? id : undefined);
+    const { mode, brush, elements } = this._h.model;
+    const selects = mode.kind !== "draw" && mode.kind !== "text" && mode.kind !== "place";
+    if (!this.#pointed || this.#gesture || !(selects || this._h.insertion.line)) {
+      this._h.outline(undefined);
+      return;
+    }
+    const id = connectionStart(this.#pointed)?.elementId ?? this._h.hit(this.#pointed);
+    const connects = (mode.kind === "select" && !brush && this._h.editable()) || this._h.insertion.line;
+    this._h.outline(id !== undefined && !elements.ids.includes(id) ? id : undefined, connects);
   }
 
   readonly onPointerDown = (e: PointerEvent): void => {
@@ -235,6 +255,16 @@ export class CanvasPointer {
     const { mode } = this._h.model;
     // A drawing tool has the presses, also one that listens in the bubble phase without stopping them.
     if (e.button !== 0 || mode.kind === "draw") return;
+    const start = mode.kind === "select" ? connectionStart(e.target) : undefined;
+    if (mode.kind === "place" || start) {
+      const drag = this._h.insertion.begin(this._slidePoint(this._point(e)), start);
+      if (!drag) return;
+      e.preventDefault();
+      this._h.slideElement.focus({ preventScroll: true });
+      this.#setGesture({ kind: "place", pointerId: e.pointerId, x: e.clientX, y: e.clientY, drag, moved: false });
+      this._h.surface.setPointerCapture?.(e.pointerId);
+      return;
+    }
     if (mode.kind === "custom") {
       if (this._h.hit(e.target) === mode.elementId && !(e.target as Element).closest("[data-handle]")) return;
       this._h.exitMode("custom");
@@ -421,6 +451,12 @@ export class CanvasPointer {
       e.preventDefault();
       return;
     }
+    if (gesture.kind === "place") {
+      gesture.moved ||= Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) >= DRAG_THRESHOLD;
+      if (gesture.moved) this._previewPlacing(gesture, this._place(e), e);
+      e.preventDefault();
+      return;
+    }
     const drag = gesture;
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < DRAG_THRESHOLD) return;
     if (!drag.moved) {
@@ -483,6 +519,22 @@ export class CanvasPointer {
       marks.push({ elementId: site.elementId, side: site.side, x: site.x, y: site.y, active });
     }
     this._h.preview.sites(marks, scale);
+  }
+
+  private _previewPlacing(placing: Placing, place: Place, held: Held): void {
+    placing.place = place;
+    try {
+      const { deck, box, guides, sites = [], size } = placing.drag.preview(this._slidePoint(place.slide), dragKeys(held));
+      const scale = this._h.emuPerPx();
+      if (deck) this._draw(deck);
+      this._h.preview.newBox(box, scale);
+      this._h.preview.guides(guides, [], scale);
+      this._h.preview.sites(sites, scale);
+      this._h.preview.value(valueText(size), place.layer, place.room);
+    } catch (error) {
+      this.onPointerCancel();
+      this._h.showFailure(DRAG_FAILED, error);
+    }
   }
 
   /** A move inside a group changes how far the group reaches. */
@@ -568,11 +620,13 @@ export class CanvasPointer {
     const gesture = this.#gesture;
     if (gesture?.kind === "resize" && gesture.place) this._previewHandle(gesture, gesture.place, e);
     else if (gesture?.kind === "move" && gesture.place) this._previewMove(gesture, gesture.place, e);
+    else if (gesture?.kind === "place" && gesture.place) this._previewPlacing(gesture, gesture.place, e);
   }
 
   readonly onKeyUp = (e: KeyboardEvent): void => {
     const kind = this.gesture;
-    if ((kind !== "move" && kind !== "resize") || (e.target as Element | null)?.closest?.("[data-slide-editor]") !== this._h.root) return;
+    if (kind === null || kind === "marquee" || kind === "cells") return;
+    if ((e.target as Element | null)?.closest?.("[data-slide-editor]") !== this._h.root) return;
     this.onDragModifier(e);
     e.preventDefault();
   };
@@ -608,6 +662,17 @@ export class CanvasPointer {
       this.#setGesture(null);
       if (this._h.slideElement.hasPointerCapture?.(e.pointerId)) this._h.slideElement.releasePointerCapture(e.pointerId);
       this._h.render();
+      return;
+    }
+    if (gesture.kind === "place") {
+      this.onPointerMove(e);
+      const { drag, moved } = gesture;
+      this.#setGesture(null);
+      if (this._h.surface.hasPointerCapture?.(e.pointerId)) this._h.surface.releasePointerCapture(e.pointerId);
+      if (this._h.preview.clear()) this._h.render();
+      // The points of a shape lie on it, so a press without a drag is meant for the shape.
+      if (drag.from && !moved) this._h.select([drag.from.elementId]);
+      else this._h.insertion.finish(drag, this._slidePoint(this._point(e)), dragKeys(e), moved);
       return;
     }
     const drag = gesture;
@@ -647,7 +712,8 @@ export class CanvasPointer {
    * double click, which edits the child.
    */
   readonly onMouseDown = (e: MouseEvent): void => {
-    if (e.detail < 2 || e.detail % 2 || e.button !== 0 || this._h.editing || this._h.model.mode.kind === "draw") return;
+    if (e.detail < 2 || e.detail % 2 || e.button !== 0 || this._h.editing) return;
+    if (this._h.model.mode.kind === "draw" || this._h.model.mode.kind === "place") return;
     const id = this._h.hit(e.target);
     if (!id) return;
     if (locateElement(this._h.editor.deck, id)?.element.type === "group") {

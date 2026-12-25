@@ -2,19 +2,15 @@
 // program. An event of the browser and the menu, which reads the clipboard itself, bring the same.
 import { OperationError } from "@ptica/core/app-api";
 import {
-  addSlide,
-  applyOperation,
   createFrame,
   createParagraph,
   createTextBody,
   createTextBox,
   createTextRun,
-  type Frame,
   locateElement,
   type Paragraph,
   pasteTableTsv,
   points,
-  type SlideElement,
 } from "@ptica/core/engine";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import { clipboardText, hasWords, parseClipboardHtml } from "@ptica/text-editor";
@@ -25,6 +21,7 @@ import { COMMAND_NAMES } from "./command-names.ts";
 import { ELEMENT_CLIPBOARD } from "./element-clipboard.ts";
 import { editFailed, Refusal } from "./failure.ts";
 import { parseClipboardTable, pasteClipboardTable } from "./html-table-clipboard.ts";
+import type { NewBox, Point } from "./new-thing.ts";
 import { SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } from "./slide-clipboard.ts";
 
 const IMAGES_FAILED = "画像を入れられませんでした";
@@ -119,7 +116,7 @@ type PasteHost = Pick<
   | "outline"
   | "exitMode"
   | "commit"
-  | "editStructure"
+  | "insertion"
   | "insertImages"
   | "showFailure"
 >;
@@ -241,16 +238,21 @@ export class CanvasPaste {
     }
     try {
       const cells = dropped ? undefined : h.selectedTable();
-      const { cx, cy } = h.editor.deck.slideSize;
-      const size = { cx: Math.round(cx * 0.6), cy: Math.round(cy * 0.3) };
+      const { slideSize } = h.editor.deck;
+      const size = { cx: Math.round(slideSize.cx * 0.6), cy: Math.round(slideSize.cy * 0.3) };
       const table = parseClipboardTable(h.doc, content.html, `table-${crypto.randomUUID()}`, createFrame(0, 0, size.cx, size.cy));
       if (table) {
         if (cells) h.commit(pasteClipboardTable(h.editor.deck, cells.table.id, cells.range.row, cells.range.column, table), label);
-        else this.#add({ ...table, frame: this.#frame(size, at) }, label);
+        else
+          h.insertion.addThing(
+            { tool: "table", name: "表", size: () => size, shrinks: false, build: (id, frame) => ({ ...table, id, frame }) },
+            at && this.#onSlide(at),
+          );
       } else if (files.length) this.#insertImages(files, at, into);
       else if (cells && content.text)
         h.commit(pasteTableTsv(h.editor.deck, cells.table.id, cells.range.row, cells.range.column, content.text), label);
-      else if (words || content.text) this.#add(this.#textBox(words ? paragraphs : plainParagraphs(content.text), at), label);
+      else if (words || content.text)
+        h.insertion.addThing(this.#textBox(words ? paragraphs : plainParagraphs(content.text)), at && this.#onSlide(at));
       else throw new Refusal("nothing-to-paste", "The clipboard holds no text, table or image.");
     } catch (error) {
       h.showFailure(editFailed(label), error);
@@ -258,48 +260,27 @@ export class CanvasPaste {
   }
 
   /** Where a point on the screen is on the slide, in EMU. */
-  #onSlide({ x, y }: ScreenPoint): ScreenPoint {
+  #onSlide({ x, y }: ScreenPoint): Point {
     const { left, top } = this.#h.slideElement.getBoundingClientRect();
     const scale = this.#h.emuPerPx() / this.#h.zoom;
     return { x: (x - left) * scale, y: (y - top) * scale };
   }
 
-  /** The frame of a new thing that begins at a point, moved back onto the slide when it does not fit there. */
-  #frame({ cx, cy }: { cx: number; cy: number }, at: ScreenPoint | undefined): Frame {
-    const { slideSize } = this.#h.editor.deck;
-    const point = at && this.#onSlide(at);
-    const inside = (from: number, size: number, slide: number) => Math.round(Math.max(0, Math.min(from, slide - size)));
-    return createFrame(
-      inside(point?.x ?? (slideSize.cx - cx) / 2, cx, slideSize.cx),
-      inside(point?.y ?? (slideSize.cy - cy) / 2, cy, slideSize.cy),
-      cx,
-      cy,
-    );
-  }
-
   /** A box of the height of its lines, which grows with those that wrap. */
-  #textBox(paragraphs: Paragraph[], at: ScreenPoint | undefined): SlideElement {
+  #textBox(paragraphs: Paragraph[]): NewBox {
     const text = createTextBody(paragraphs, { autofit: { kind: "resizeShape" } });
     const { cx } = this.#h.editor.deck.slideSize;
-    const room = at ? cx - this.#onSlide(at).x : cx;
     const height = text.paragraphs.reduce((sum, { endStyle }) => sum + points((endStyle.size / 100) * 1.2), 0);
-    const size = {
-      cx: Math.round(Math.max(cx * TEXT_WIDTH.least, Math.min(cx * TEXT_WIDTH.most, room))),
-      cy: Math.round(height + text.insets.top + text.insets.bottom),
+    return {
+      tool: "text",
+      name: "テキスト",
+      size: (room) => ({
+        cx: Math.round(Math.max(cx * TEXT_WIDTH.least, Math.min(cx * TEXT_WIDTH.most, room.cx))),
+        cy: Math.round(height + text.insets.top + text.insets.bottom),
+      }),
+      shrinks: false,
+      build: (id, frame) => createTextBox(id, frame, text),
     };
-    return createTextBox(`paste-${crypto.randomUUID()}`, this.#frame(size, at), text);
-  }
-
-  /** Puts an element on the shown slide, or on the first one of a document without slides, and selects it. */
-  #add(element: SlideElement, label: string): void {
-    const { deck } = this.#h.editor;
-    const added = deck.slides.length ? [] : addSlide(deck, `slide-${crypto.randomUUID()}`);
-    const { slides } = added.reduce((next, operation) => applyOperation(next, operation).deck, deck);
-    const slide = slides[this.#h.model.slideIndex] ?? slides[0]!;
-    this.#h.editStructure(
-      () => [...added, { type: "insertElement", slideId: slide.id, parentId: null, index: slide.elements.length, element }],
-      { label },
-    );
   }
 
   /** Puts images on the slide, the first one at the point or into the placeholder. A file of another kind stays outside. */

@@ -19,6 +19,8 @@ const kpiRenderer: CustomRenderer<KpiData> = {
         background: `#${data.color}`,
         padding: `${127000 * ctx.scale}px ${152400 * ctx.scale}px`,
         fontFamily: "Arial, sans-serif",
+        // The line spacing of the page around the slide is in px and does not follow the size of the card.
+        lineHeight: "1.2",
         color: "black",
       });
       title.textContent = data.title;

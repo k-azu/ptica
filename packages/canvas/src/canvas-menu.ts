@@ -103,6 +103,8 @@ const KEYS: Partial<Record<Command, CanvasKeyName>> = {
   "select-all": "selectAll",
   group: "group",
   ungroup: "ungroup",
+  "insert-text": "insertText",
+  "insert-image": "insertImage",
 };
 
 /** What the context menu uses of the canvas. */
@@ -122,8 +124,7 @@ type MenuHost = Pick<
   | "editStructure"
   | "focus"
   | "select"
-  | "insertBasic"
-  | "insertTable"
+  | "insertion"
   | "chooseImage"
   | "startEditing"
   | "startCropping"
@@ -229,9 +230,9 @@ export class CanvasMenu {
         run: () => (h.editing ? this.#inText("selectAll") : h.select(slide!.elements.map(({ id }) => id))),
         reason: !h.editing && !slide?.elements.length && "スライドに何もありません",
       }),
-      "insert-text": () => ({ run: () => h.insertBasic("text") }),
+      "insert-text": () => ({ run: () => h.insertion.place({ kind: "text" }) }),
       "insert-image": () => ({ run: () => h.chooseImage() }),
-      "insert-table": () => ({ run: () => h.insertTable() }),
+      "insert-table": () => ({ run: () => h.insertion.place({ kind: "table", rows: 3, columns: 3 }) }),
     };
     if (h.editing) {
       const { from, to } = h.editing.range;

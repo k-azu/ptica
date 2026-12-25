@@ -63,7 +63,7 @@ it("builds the element with create at the definition's aspect ratio on the shown
   const { editor, canvas, changes } = mount();
   canvas.selectSlide(1);
   changes.length = 0;
-  canvas.insertCustomElement("test:label", { text: "Hello" }, "Insert a label");
+  canvas.insert({ kind: "custom", extension: "test:label", input: { text: "Hello" }, name: "Insert a label" });
   const [element] = editor.deck.slides[1]!.elements as CustomElement[];
   expect(element).toMatchObject({ extension: "test:label", name: "Hello", data: { text: "Hello" } });
   expect(element!.frame).toEqual(insertionFrame(editor.deck.slideSize, { aspectRatio: 4 }));
@@ -76,19 +76,19 @@ it("builds the element with create at the definition's aspect ratio on the shown
 
 it("fills the inset area of the slide when the definition has no aspect ratio", () => {
   const { editor, canvas } = mount();
-  canvas.insertCustomElement("test:free", { text: "Free" });
+  canvas.insert({ kind: "custom", extension: "test:free", input: { text: "Free" }, name: "Label" });
   expect(editor.deck.slides[0]!.elements[0]!.frame).toEqual(insertionFrame(editor.deck.slideSize));
 });
 
 it("inserts the element at the definition's default width, centered on the slide", () => {
   const { editor, canvas } = mount();
-  canvas.insertCustomElement("test:card", { text: "Card" });
+  canvas.insert({ kind: "custom", extension: "test:card", input: { text: "Card" }, name: "Label" });
   expect(editor.deck.slides[0]!.elements[0]!.frame).toEqual(createFrame(points(330), points(195), points(300), points(150)));
 });
 
 it("adds the first slide of an empty document in the same undo step", () => {
   const { editor, canvas } = mount([]);
-  canvas.insertCustomElement("test:label", { text: "First" });
+  canvas.insert({ kind: "custom", extension: "test:label", input: { text: "First" }, name: "Label" });
   expect(editor.deck.slides.map((slide) => slide.elements.length)).toEqual([1]);
   canvas.undo();
   expect(editor.deck.slides).toEqual([]);
@@ -96,9 +96,9 @@ it("adds the first slide of an empty document in the same undo step", () => {
 
 it("shows invalid input and an unknown extension on the status line and inserts nothing", () => {
   const { editor, canvas } = mount();
-  canvas.insertCustomElement("test:label", { text: "" });
+  canvas.insert({ kind: "custom", extension: "test:label", input: { text: "" }, name: "Label" });
   expect(canvas.view.layout.status.hasAttribute("data-error")).toBe(true);
-  canvas.insertCustomElement("test:missing", {});
+  canvas.insert({ kind: "custom", extension: "test:missing", input: {}, name: "Label" });
   expect(canvas.view.layout.status.textContent).toContain("この文書を作ったアプリで編集してください");
   expect(editor.deck.slides.flatMap((slide) => slide.elements)).toEqual([]);
   expect(editor.canUndo).toBe(false);

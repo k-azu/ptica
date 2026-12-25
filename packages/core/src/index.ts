@@ -11,6 +11,7 @@ export {
   addConnector,
   type ConnectorKind,
   connectionPoint,
+  connectionSites,
   connectorKind,
   type LinePoint,
   lineConnectionSites,
@@ -43,6 +44,7 @@ export {
   normalizeAngle,
   parentPointToFrame,
   parentVectorToFrame,
+  type Rect,
   visualBounds,
 } from "./geometry.ts";
 export * from "./header-footer.ts";

@@ -12,7 +12,7 @@ const progressUi: EditorUiExtension = {
     label: "Progress bar",
     run({ canvas }) {
       const input: ProgressData = { label: "Progress", percent: 50, color: "2563EB" };
-      canvas.insertCustomElement(PROGRESS_ID, input);
+      canvas.place({ kind: "custom", extension: PROGRESS_ID, input, name: "Progress bar" });
     },
   },
   bubble: ({ id }, { showSection }) => [{ id: "values", label: "Edit values", icon: "edit", run: () => showSection(id, "progress") }],

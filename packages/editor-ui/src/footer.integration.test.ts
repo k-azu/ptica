@@ -75,7 +75,7 @@ it("zooms with the keys on the canvas, in the slide list and on a button, but ne
   expect([press("0", canvas), view()]).toEqual([true, "fit"]);
   expect([press("1", canvas, { ctrlKey: true }), press("1", select()), view()]).toEqual([false, false, "fit"]);
   // A character pressed on a text box starts its text, so it does not zoom.
-  ui!.canvas.insertBasic("text");
+  ui!.canvas.insert({ kind: "text" });
   ui!.canvas.exitMode("text");
   expect(ui!.canvas.state.selection).toHaveLength(1);
   press("1", canvas);

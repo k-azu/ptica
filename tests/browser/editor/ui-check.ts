@@ -15,7 +15,15 @@ import {
 import type { Page } from "playwright";
 import { expect } from "playwright/test";
 import { PNG } from "pngjs";
-import { closeSlideSidebar, hoverSlideSidebar, panelToggle, pinSlideSidebar, resizeEditor } from "../../playwright/editor-controls.ts";
+import {
+  closeSlideSidebar,
+  hoverSlideSidebar,
+  insertWithTool,
+  panelToggle,
+  pinSlideSidebar,
+  resizeEditor,
+  takeTool,
+} from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -132,7 +140,7 @@ test("the bubble takes a font size between whole points", async ({ page }) => {
   await expect(page.locator(".pg-notice")).toHaveCount(0);
 });
 
-test("表示・グラフメニューの文字と入力欄が揃い、重ならない", async ({ page }) => {
+test("lines the view menu up, and opens what the insert tools have inside the window", async ({ page }) => {
   await page.goto(serverURL("playground"));
   await page.evaluate(() => document.fonts.ready);
   mkdirSync("out", { recursive: true });
@@ -161,29 +169,21 @@ test("表示・グラフメニューの文字と入力欄が揃い、重なら�
     await page.screenshot({ path: `out/ui-view-menu-${width}.png` });
     await page.keyboard.press("Escape");
 
-    const chart = page.locator('[data-command-menu="グラフ"]');
-    await chart.locator("summary").click();
-    const kind = chart.getByRole("combobox", { name: "グラフの種類" });
-    const button = chart.getByRole("button", { name: "グラフを挿入" });
-    const kindBox = (await chart.locator(".pg-field").boundingBox())!;
-    const buttonBox = (await button.boundingBox())!;
-    const panelBox = (await chart.locator(".pg-menu-panel").boundingBox())!;
-    const fields = await chart.locator(".pg-fields").evaluate((node) => ({
-      border: getComputedStyle(node).borderBottomWidth,
-      overflow: node.scrollWidth > node.clientWidth,
-    }));
-    assert.equal(fields.border, "0px", "メニュー下端にプロパティ用の区切り線を出さない");
-    assert.equal(fields.overflow, false);
-    assert.ok(Math.abs(kindBox.x - buttonBox.x) <= 1 && Math.abs(kindBox.width - buttonBox.width) <= 1, "選択欄と挿入ボタンの左右を揃える");
-    const gap = buttonBox.y - kindBox.y - kindBox.height;
-    assert.ok(gap >= 8 && gap <= 12, "選択欄と挿入ボタンの間隔を揃える");
-    const inset = kindBox.x - panelBox.x;
-    assert.ok(Math.abs(panelBox.y + panelBox.height - buttonBox.y - buttonBox.height - inset) <= 1, "下端と左右の余白を揃える");
-    assert.ok(panelBox.x >= 0 && panelBox.x + panelBox.width <= width, "狭い画面でもメニュー全体が収まる");
-    await page.screenshot({ path: `out/ui-chart-menu-${width}.png` });
-    await kind.selectOption("line");
-    await button.click();
-    assert.equal(await chart.getAttribute("open"), null);
+    // What a tool opens lies above the toolbar, inside the window, and scrolls when it is higher than the room.
+    const dock = (await page.locator(".pg-toolbar").boundingBox())!;
+    assert.equal(dock.height, 38);
+    assert.equal(await page.locator(".pg-toolbar .pg-button-label").first().isVisible(), width >= 480);
+    for (const tool of ["図形", "表", "グラフ"]) {
+      await takeTool(page, tool);
+      const box = (await page.locator(".pg-insert-popover").boundingBox())!;
+      assert.ok(
+        box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= dock.y,
+        `${width}: ${tool} ${JSON.stringify(box)}`,
+      );
+      await page.screenshot({ path: `out/ui-insert-${width}.png` });
+      await page.keyboard.press("Escape");
+    }
+    await insertWithTool(page, "グラフ", "折れ線");
     assert.equal(
       await page.evaluate(() => {
         const p = window.playground;
@@ -191,8 +191,9 @@ test("表示・グラフメニューの文字と入力欄が揃い、重なら�
         return element.type === "custom" && element.extension === "ptica.chart" && (element.data as { kind: string }).kind;
       }),
       "line",
-      "選択した種類のグラフを挿入する",
+      "inserts the kind that the person chose",
     );
+    if (width < 640 && (await page.locator(".pg-inspector").isVisible())) await panelToggle(page).click();
     await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   }
 });
@@ -219,10 +220,11 @@ test("ui-check", async ({ context }) => {
     });
   const before = await state();
   const menu = (label: string) => page.locator(`.pg-menu > summary[aria-label="${label}"]`);
-  await menu("図形").click();
+  const shapes = page.getByRole("button", { name: "図形を挿入", exact: true });
+  await shapes.click();
   await page.keyboard.press("Escape");
-  assert.equal(await menu("図形").evaluate((node) => node === document.activeElement), true);
-  assert.equal(await page.locator(".pg-menu[open]").count(), 0);
+  assert.equal(await shapes.evaluate((node) => node === document.activeElement), true);
+  assert.equal(await page.locator(".pg-insert-popover").count(), 0);
   await menu("ファイル").click();
   await page.keyboard.press("Home");
   assert.equal(
@@ -234,13 +236,12 @@ test("ui-check", async ({ context }) => {
   await page.getByRole("button", { name: "文書名を変更" }).click();
   await page.keyboard.press("Escape");
   assert.equal(await page.locator(".pg-menu[open]").count(), 0, "メニュー外をクリックすると閉じる");
-  await menu("図形").click();
-  await page.getByRole("button", { name: "四角形を挿入", exact: true }).click();
-  assert.equal(await page.locator(".pg-menu[open]").count(), 0);
+  await insertWithTool(page, "図形", "四角形");
+  assert.equal(await page.locator(".pg-insert-popover").count(), 0);
   assert.notDeepEqual((await state()).deck, before.deck);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual((await state()).deck, before.deck);
-  await page.getByRole("button", { name: "表を挿入", exact: true }).click();
+  await insertWithTool(page, "表", "3行 × 3列");
   const borderHeight = await page
     .locator('[data-table-border="row:0"]')
     .first()

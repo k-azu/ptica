@@ -98,7 +98,7 @@ describe("what the menus offer", () => {
 
   it("offers what goes on the slide where nothing is", () => {
     const { canvas } = mount();
-    expect(line(canvas.menu.items())).toBe("貼り付け Ctrl+V, (すべて選択 Ctrl+A), |, テキストを挿入, 画像を挿入, 表を挿入");
+    expect(line(canvas.menu.items())).toBe("貼り付け Ctrl+V, (すべて選択 Ctrl+A), |, テキストを挿入 T, 画像を挿入 I, 表を挿入");
   });
 
   it("adds what only one kind of thing has", () => {

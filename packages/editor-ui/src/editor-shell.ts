@@ -1,4 +1,4 @@
-import { isNarrow, isSmall } from "./breakpoints.ts";
+import { isNarrow, isSmall, isTight } from "./breakpoints.ts";
 import { type ControlKeys, nameIcon, strokeIcon } from "./icon-controls.ts";
 import { focusText } from "./property-edit.ts";
 import type { ViewChoices } from "./view-storage.ts";
@@ -250,6 +250,8 @@ export class EditorShell {
               this.#dockHeight = height;
               onDockResize?.();
             }
+            const width = entry.borderBoxSize?.[0]?.inlineSize;
+            if (width) this.dock.toggleAttribute("data-tight", isTight(width));
           } else if (entry.target === this.slideMarkers) {
             // The markers were hidden while the list was pinned, and the current slide may have changed meanwhile.
             this.#scrollCurrentMarker();
@@ -262,10 +264,8 @@ export class EditorShell {
         }
       });
       this.#observer.observe(root);
-      if (!designOnly) {
-        this.#observer.observe(this.dock, { box: "border-box" });
-        this.#observer.observe(this.slideMarkers);
-      }
+      this.#observer.observe(this.dock, { box: "border-box" });
+      if (!designOnly) this.#observer.observe(this.slideMarkers);
     }
   }
   /** Shows the slide list as a newly opened document shows it: as the person keeps it, unless the editor is narrow. */
@@ -653,7 +653,6 @@ export class EditorShell {
       if (!focusText(summary)) summary.focus();
       return;
     }
-    if ((event.target as Element).closest(".pg-shape-gallery")) return;
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) || (event.target as Element)?.matches("input,textarea,select")) return;
     const controls = [...menu.querySelectorAll<HTMLElement>("button:not(:disabled):not([hidden]),input,select")];
     if (!controls.length) return;
