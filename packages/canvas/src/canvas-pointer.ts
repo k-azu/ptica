@@ -1,6 +1,7 @@
 // Pointer gestures on the slide: moving elements, dragging handles, the marquee and ranges of table cells, with their
 // preview and snap guides. This class holds the gesture in progress; the canvas only reads its kind.
 import {
+  changeTableAxis,
   type Deck,
   isElementVisible,
   lineConnectionSites,
@@ -9,6 +10,8 @@ import {
   type SlideElement,
   sameJson,
   slideSpace,
+  type TableElement,
+  type TextLink,
   visualBounds,
 } from "@ptica/core/engine";
 import { type DragKeys, type DragPreview, DragSession, parseHandle } from "@ptica/interaction";
@@ -23,13 +26,16 @@ import { Refusal, requireFreeChildren, transactionError } from "./failure.ts";
 import { DRAG_LABELS } from "./labels.ts";
 import type { Point } from "./new-thing.ts";
 import type { PlacingDrag } from "./placing-drag.ts";
+import { bandCells, bandIndexAt, coversBand, type TableAxis, tableAddAt, tableBandAt } from "./table-bands.ts";
+import { fitTableAxis } from "./table-fit.ts";
+import { drawnLink, openUrl } from "./text-link.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
 /** How far the pointer can go from the number of a drag that a snap holds, in CSS px. */
 const VALUE_REACH = 12;
 const DRAG_FAILED = "ドラッグした変更を反映できませんでした";
-const SAFE_LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
+const LINK_FAILED = "リンクを開けませんでした";
 
 /** The keys that change a drag while they are held. A pointer event and a keyboard event both tell them. */
 type Held = Pick<PointerEvent, "altKey" | "shiftKey" | "ctrlKey" | "metaKey">;
@@ -93,12 +99,14 @@ type PointerHost = Pick<
   | "overlay"
   | "outline"
   | "shownDeck"
+  | "selectSlide"
   | "editable"
   | "render"
   | "showFailure"
   | "gestureChanged"
   | "select"
   | "selectCells"
+  | "selectedTable"
   | "exitMode"
   | "pasteFormat"
   | "setFormatBrush"
@@ -113,12 +121,15 @@ type PointerHost = Pick<
   | "insertion"
 >;
 
+/** The handles that a double click does something to. They are not drawn again for a click, so that it can become one. */
+const DOUBLE_CLICKED = "[data-connector-route], [data-table-border]";
 /** A drag of a handle, which belongs to one element or to all selected ones. */
 type HandleDrag = {
   readonly kind: "resize";
   pointerId: number;
   session: DragSession;
-  routePress?: { x: number; y: number };
+  /** Where the press began, until it moves far enough to be a drag. Only for a handle that a double click does something to. */
+  press?: { x: number; y: number };
   place?: Place;
   end?: "start" | "end";
   /** The press is on a part of the picture that the cropping cuts off. */
@@ -126,8 +137,15 @@ type HandleDrag = {
   /** The line or curve of a freeform that the press is on, and where, in EMU on the slide. */
   segment?: { readonly index: number; readonly at: Point };
 };
-/** A drag over a range of table cells. */
-type CellDrag = { readonly kind: "cells"; pointerId: number; tableId: string; x: number; y: number };
+/** A drag over a range of table cells, or over the bands of its rows or columns, where it began at the band `from`. */
+type CellDrag = {
+  readonly kind: "cells";
+  pointerId: number;
+  tableId: string;
+  x: number;
+  y: number;
+  band?: { axis: TableAxis; from: number };
+};
 /** A marquee that selects the elements it encloses. */
 type Marquee = {
   readonly kind: "marquee";
@@ -152,7 +170,7 @@ export class CanvasPointer {
     return this.#gesture?.kind === "resize" && this.#gesture.end !== undefined;
   }
   /** The link under a press with Ctrl. It opens when the pointer comes up at the same place, and the selection stays. */
-  #link: { url: string; pointerId: number; x: number; y: number } | undefined;
+  #link: { to: TextLink; pointerId: number; x: number; y: number } | undefined;
   /** Starts, replaces or ends the gesture, and tells the host when the kind of gesture in progress changed. */
   #setGesture(gesture: Gesture | null): void {
     const before = this.gesture;
@@ -196,17 +214,16 @@ export class CanvasPointer {
     return snapToGrid ? { gridSpacing } : {};
   }
 
-  private _openLink(url: string): void {
-    // The document comes from an LLM or an outside file, so do not open schemes such as javascript:.
-    const scheme = URL.canParse(url) ? new URL(url).protocol : "";
-    if (!SAFE_LINK_SCHEMES.has(scheme)) {
+  private _openLink(link: TextLink): void {
+    if ("slideId" in link) {
+      const index = this._h.editor.deck.slides.findIndex(({ id }) => id === link.slideId);
+      if (index >= 0) this._h.selectSlide(index);
+      else this._h.showFailure(LINK_FAILED, new Refusal("linked-slide-deleted", `The document has no slide ${link.slideId}`));
+    } else if (!openUrl(link.url, this._h.doc.defaultView!))
       this._h.showFailure(
-        "リンクを開けませんでした",
-        new Refusal("unsupported-link", `The link has another scheme than http, https and mailto: ${url}`),
+        LINK_FAILED,
+        new Refusal("unsupported-link", `The link has another scheme than http, https and mailto: ${link.url}`),
       );
-      return;
-    }
-    this._h.doc.defaultView?.open(url, "_blank", "noopener,noreferrer");
   }
 
   /** Returns whether the drag went far enough to change something. */
@@ -261,11 +278,25 @@ export class CanvasPointer {
     this._h.outline(id !== undefined && !elements.ids.includes(id) ? id : undefined, connects);
   }
 
+  /** A press on a scroll bar moves the view. It is not one outside the text being edited or the selection. */
+  private _onScrollBar(e: PointerEvent): boolean {
+    const { surface } = this._h;
+    if (e.target !== surface) return false;
+    const { left, top } = surface.getBoundingClientRect();
+    const x = e.clientX - left - surface.clientLeft,
+      y = e.clientY - top - surface.clientTop;
+    return (
+      (surface.offsetWidth > surface.clientWidth && x >= surface.clientWidth) ||
+      (surface.offsetHeight > surface.clientHeight && y >= surface.clientHeight)
+    );
+  }
+
   readonly onPointerDown = (e: PointerEvent): void => {
     this.#link = undefined;
     const { mode } = this._h.model;
     // A drawing tool has the presses, also one that listens in the bubble phase without stopping them.
     if (e.button !== 0 || mode.kind === "draw") return;
+    if (this._onScrollBar(e)) return;
     const start = mode.kind === "select" ? connectionStart(e.target) : undefined;
     if (mode.kind === "place" || start) {
       const drag = this._h.insertion.begin(this._slidePoint(this._point(e)), start);
@@ -295,7 +326,7 @@ export class CanvasPointer {
         const drag: HandleDrag = {
           kind: "resize",
           pointerId: e.pointerId,
-          ...(handle.hasAttribute("data-connector-route") ? { routePress: { x: e.clientX, y: e.clientY } } : {}),
+          ...(handle.closest(DOUBLE_CLICKED) ? { press: { x: e.clientX, y: e.clientY } } : {}),
           ...(handleId.kind === "line" ? { end: handleId.end } : {}),
           cutOff: handle.dataset.cutOff !== undefined,
           ...(point?.kind === "segment" && { segment: { index: point.index, at: this._slidePoint(this._point(e)) } }),
@@ -314,7 +345,7 @@ export class CanvasPointer {
         };
         this.#setGesture(drag);
         if (handleId.kind === "table") this._h.select(ids);
-        (drag.routePress ? handle : this._h.slideElement).setPointerCapture?.(e.pointerId);
+        (drag.press ? handle : this._h.slideElement).setPointerCapture?.(e.pointerId);
       }
       return;
     }
@@ -323,6 +354,23 @@ export class CanvasPointer {
       e.preventDefault();
       this._h.choosePoint(null);
       this._h.slideElement.focus({ preventScroll: true });
+      return;
+    }
+    const band = tableBandAt(e.target);
+    if ((band || tableAddAt(e.target)) && !this._h.editing?.busy) {
+      e.preventDefault();
+      this._h.exitMode("text");
+      this._h.slideElement.focus({ preventScroll: true });
+      if (!band) return;
+      const { tableId, axis } = band;
+      const table = this._tableOnSlide(tableId);
+      if (!table) return;
+      const { cells } = this._h.model;
+      const kept = e.shiftKey && cells?.tableId === tableId ? table.cells.find(({ id }) => id === cells.anchor)?.[axis] : undefined;
+      const from = kept ?? band.index;
+      this.#setGesture({ kind: "cells", pointerId: e.pointerId, tableId, x: e.clientX, y: e.clientY, band: { axis, from } });
+      this._h.selectCells(bandCells(table, axis, from, band.index));
+      this._h.slideElement.setPointerCapture?.(e.pointerId);
       return;
     }
     const id = this._h.hit(e.target);
@@ -358,8 +406,8 @@ export class CanvasPointer {
     }
     this._h.slideElement.focus({ preventScroll: true });
     // A link opens with a Ctrl+click, as on the slides of PowerPoint. A drag with Ctrl copies what it is on.
-    const link = (e.ctrlKey || e.metaKey) && (e.target as Element | null)?.closest?.<HTMLElement>("[data-href]");
-    if (link) this.#link = { url: link.dataset.href!, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+    const link = (e.ctrlKey || e.metaKey) && drawnLink(e.target);
+    if (link) this.#link = { to: link, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
     if (!id) {
       if (!this._h.editor.deck.slides.length) return;
       e.preventDefault();
@@ -466,9 +514,9 @@ export class CanvasPointer {
     }
     if (gesture.kind === "resize") {
       const handle = gesture;
-      if (handle.routePress) {
-        if (Math.hypot(e.clientX - handle.routePress.x, e.clientY - handle.routePress.y) < DRAG_THRESHOLD) return;
-        delete handle.routePress;
+      if (handle.press) {
+        if (Math.hypot(e.clientX - handle.press.x, e.clientY - handle.press.y) < DRAG_THRESHOLD) return;
+        delete handle.press;
         this._h.slideElement.setPointerCapture?.(e.pointerId);
       }
       this._previewHandle(handle, this._place(e), e);
@@ -478,6 +526,14 @@ export class CanvasPointer {
     if (gesture.kind === "cells") {
       const cells = gesture;
       if (Math.hypot(e.clientX - cells.x, e.clientY - cells.y) < DRAG_THRESHOLD) return;
+      if (cells.band) {
+        const { axis, from } = cells.band;
+        const table = this._tableOnSlide(cells.tableId);
+        const range = table && bandCells(table, axis, from, bandIndexAt(table, axis, this._slidePoint(this._point(e))));
+        if (range && range.focus !== this._h.model.cells?.focus) this._h.selectCells(range);
+        e.preventDefault();
+        return;
+      }
       const cell = drawnCellAt(this._h.doc.elementFromPoint(e.clientX, e.clientY));
       if (cell?.tableId === cells.tableId && this._h.model.cells && this._h.model.cells.focus !== cell.cellId)
         this._h.selectCells({ ...this._h.model.cells, focus: cell.cellId });
@@ -668,7 +724,7 @@ export class CanvasPointer {
     const link = this.#link;
     this.#link = undefined;
     const opens = link?.pointerId === e.pointerId && Math.hypot(e.clientX - link.x, e.clientY - link.y) < DRAG_THRESHOLD;
-    if (opens) this._openLink(link.url);
+    if (opens) this._openLink(link.to);
     const gesture = this.#gesture;
     if (!gesture || gesture.pointerId !== e.pointerId) return;
     if (gesture.kind === "marquee") {
@@ -681,7 +737,7 @@ export class CanvasPointer {
     if (gesture.kind === "resize") {
       const drag = gesture;
       this.#setGesture(null);
-      if (drag.routePress) {
+      if (drag.press) {
         // クリック時はボタンを描き直さず、ブラウザのダブルクリック判定へ渡す。
         drag.session.cancel();
         return;
@@ -727,10 +783,41 @@ export class CanvasPointer {
     this._commitDrag(drag, e);
   };
 
-  readonly onRouteDoubleClick = (e: MouseEvent): void => {
-    const handle = (e.target as Element | null)?.closest<HTMLElement>("[data-connector-route]");
+  /** Selects the row or the column of a band, unless it is selected with others. */
+  selectBand({ tableId, axis, index }: { tableId: string; axis: TableAxis; index: number }): void {
+    const table = this._tableOnSlide(tableId);
+    if (table && !coversBand(table, this._h.selectedTable()?.range, axis, index)) this._h.selectCells(bandCells(table, axis, index, index));
+  }
+
+  private _tableOnSlide(id: string): TableElement | undefined {
+    const element = locateElement(slideSpace(this._h.shownDeck(), [id]).deck, id)?.element;
+    return element?.type === "table" ? element : undefined;
+  }
+
+  /** The signs between the rows and the columns of a table add one there. */
+  readonly onClick = (e: MouseEvent): void => {
+    const place = tableAddAt(e.target);
+    if (!place || e.button !== 0) return;
+    const { tableId, axis, index } = place;
+    this._h.editStructure(() => changeTableAxis(this._h.editor.deck, tableId, axis, index, "insert"), {
+      label: axis === "row" ? "行を追加" : "列を追加",
+    });
+  };
+
+  /** Fits the row or the column before a border of a table to its content, or gives a connector back its automatic route. */
+  readonly onHandleDoubleClick = (e: MouseEvent): void => {
+    const handle = (e.target as Element | null)?.closest<HTMLElement>(DOUBLE_CLICKED);
     if (!handle || !this._h.editable() || e.button !== 0) return;
     e.preventDefault();
+    const border = parseHandle(handle.dataset.handle!);
+    const slideId = this._h.model.slideId;
+    if (slideId && (border?.kind === "row" || border?.kind === "column")) {
+      const { kind, index } = border;
+      this._h.editStructure(() => fitTableAxis(this._h.doc, this._h.editor.deck, slideId, handle.dataset.elementId!, kind, index), {
+        label: kind === "row" ? "行の高さを中身に合わせる" : "列の幅を中身に合わせる",
+      });
+      return;
+    }
     this._h.editStructure(
       () => {
         const deck = this._h.editor.drawingDeck();

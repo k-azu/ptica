@@ -542,8 +542,18 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   // セクションの参照を保ったまま非表示スライドをPDFから除く。
   await page.evaluate(() => {
     const pg = window.playground;
+    const [turned] = pg.canvas.editor.deck.slides[0]!.elements.slice(-1) as ShapeElement[];
+    const [paragraph] = turned!.text!.paragraphs;
+    const linked = ["three", "two"].map((slideId) => ({
+      type: "text" as const,
+      text: `→${slideId}`,
+      style: { ...paragraph!.endStyle, link: { slideId } },
+    }));
     const result = pg.canvas.editor.transact({
-      operations: [{ type: "setDeckProps", props: { sections: [{ id: "section", name: "本文", slideIds: ["one", "two", "three"] }] } }],
+      operations: [
+        { type: "setDeckProps", props: { sections: [{ id: "section", name: "本文", slideIds: ["one", "two", "three"] }] } },
+        { type: "replaceText", elementId: turned!.id, from: 0, to: 0, paragraphs: [{ ...paragraph!, inlines: linked }] },
+      ],
     });
     if (!result.ok) throw new Error(JSON.stringify(result.errors));
   });
@@ -565,11 +575,16 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   assert.ok(Math.abs(height - body.transform[5]! - expected) < 30, "画像の文字の位置に重ねる");
   const vertical = items.find((item) => item.str.includes("回転"))!;
   assert.ok(Math.abs(vertical.transform[0]!) < 0.01 && Math.abs(vertical.transform[1]!) > 1, "回転した文字の向きを保つ");
-  const annotations = await first.getAnnotations();
-  assert.deepEqual(
-    annotations.map((a: { url?: string }) => a.url),
-    ["https://example.com/report"],
-  );
+  /** Where the links of a page lead: a URL, or a page counted from 1. A hidden slide has none. */
+  const targets = async (from: typeof pdf) =>
+    Promise.all(
+      (await (await from.getPage(1)).getAnnotations()).map(async (link: { url?: string; dest?: string | unknown[] }) => {
+        if (link.url) return link.url;
+        const dest = typeof link.dest === "string" ? (await from.getDestination(link.dest))! : link.dest!;
+        return (await from.getPageIndex(dest[0] as Parameters<typeof from.getPageIndex>[0])) + 1;
+      }),
+    );
+  assert.deepEqual(await targets(pdf), ["https://example.com/report", 2]);
 
   // 編集中は入力案内を見せるが、印刷には含めない。
   await page.evaluate(() => {
@@ -602,11 +617,7 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
     const printedText = (await printedFirst.getTextContent()).items.flatMap((item) => ("str" in item ? [item.str] : [])).join("");
     assert.ok(printedText.includes("売上の予測"), `印刷した本文を検索できる: ${printedText}`);
     assert.ok(printedText.includes("回転"), "回転した文字も印刷する");
-    assert.deepEqual(
-      (await printedFirst.getAnnotations()).map((a: { url?: string }) => a.url),
-      ["https://example.com/report"],
-      "印刷したPDFにもリンクを残す",
-    );
+    assert.deepEqual(await targets(printed), ["https://example.com/report", 2], "a printed PDF keeps the links");
   } finally {
     await printPage.close();
   }

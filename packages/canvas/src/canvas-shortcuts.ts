@@ -11,6 +11,7 @@ export type ShortcutHost = Pick<
   CanvasHost,
   | "editor"
   | "model"
+  | "takesText"
   | "startEditing"
   | "textTargets"
   | "formatText"
@@ -37,38 +38,53 @@ const TOOLS: Partial<Record<CanvasKeyName, Insertion>> = {
 };
 
 /**
+ * Where a key starts to type: in the selected cell, or in the text of the one thing that is selected. A key of one
+ * character has another meaning, such as a tool or a zoom, only while nothing is selected.
+ */
+export function typingPlace(
+  canvas: Pick<CanvasHost, "model" | "takesText">,
+  e: KeyboardEvent,
+): { elementId: string; cellId?: string } | undefined {
+  const { mode, elements, cells } = canvas.model;
+  const [elementId] = elements.ids;
+  if (mode.kind !== "select" || !elementId || elements.ids.length > 1) return undefined;
+  if ((e.target as Element | null)?.closest?.("button, summary, a")) return undefined;
+  const character =
+    (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key.length === 1 || e.key === "Dead" || e.key === "Process" || e.keyCode === 229)) ||
+    (e.getModifierState("AltGraph") && e.key.length === 1);
+  if (!character && canvasKeys.find(e) !== "edit") return undefined;
+  if (!canvas.takesText(elementId, cells?.focus)) return undefined;
+  return { elementId, ...(cells && { cellId: cells.focus }) };
+}
+
+/**
  * Runs a shortcut. Returns true when it handled the key, and the caller then stops the default action and the
  * propagation. When the key starts typing, it stops only the propagation and returns false, so that the first character
  * goes to the native input.
  */
 export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): boolean {
-  const plainKey = !e.ctrlKey && !e.metaKey && !e.altKey;
   const shortcut = canvasKeys.find(e);
-  const control = (e.target as Element | null)?.closest?.("button, summary, a");
   const selection = canvas.model.elements.ids;
+  const place = typingPlace(canvas, e);
+  if (place) {
+    const { elementId, ...cell } = place;
+    canvas.startEditing(elementId, cell);
+    // The native beforeinput or the IME gets the first character too, which text editing inserts at the end.
+    if (shortcut === "edit") e.preventDefault();
+    e.stopPropagation();
+    return false;
+  }
   if (
-    canvas.model.mode.kind !== "text" &&
-    !control &&
+    shortcut === "edit" &&
+    canvas.model.mode.kind === "select" &&
     selection.length === 1 &&
-    (shortcut === "edit" ||
-      (plainKey && (e.key.length === 1 || e.key === "Dead" || e.key === "Process" || e.keyCode === 229)) ||
-      (e.getModifierState("AltGraph") && e.key.length === 1))
+    !(e.target as Element | null)?.closest?.("button, summary, a")
   ) {
     const element = locateElement(canvas.editor.deck, selection[0]!)?.element;
-    const cells = canvas.model.cells;
-    if (cells || (element?.type === "shape" && element.textBox && element.text && !element.pageNumber)) {
-      canvas.startEditing(selection[0]!, cells ? { cellId: cells.focus } : {});
-      // The native beforeinput or the IME gets the first character too, which text editing inserts at the end.
-      if (shortcut === "edit") e.preventDefault();
-      e.stopPropagation();
-      return false;
-    }
-    if (shortcut === "edit" && element?.type === "group") {
-      const first = element.children.find((child) => isElementVisible(canvas.editor.deck, child));
-      if (!first) return false;
-      canvas.select([first.id]);
-      return true;
-    }
+    const first = element?.type === "group" && element.children.find((child) => isElementVisible(canvas.editor.deck, child));
+    if (!first) return false;
+    canvas.select([first.id]);
+    return true;
   }
   if (e.isComposing || e.keyCode === 229) return false;
   const step = e.shiftKey ? 10 : 1;

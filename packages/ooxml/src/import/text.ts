@@ -11,6 +11,7 @@ import {
 } from "@ptica/core/engine";
 import { Bullet as BulletSchema } from "@ptica/core/schema";
 import { isOneOf, isStruck, literals, PARAGRAPH_ALIGN, TAB_ALIGN, TEXT_ANCHOR, UNDERLINE } from "../enums.ts";
+import { REL } from "../package.ts";
 import { a, bool, nodes, number, p, percentage, placeholder, textOf } from "./helpers.ts";
 import { masterPlaceholderType, type Styles } from "./styles.ts";
 import type { TableTextDefaults } from "./table-style.ts";
@@ -95,7 +96,9 @@ export function readText(
     const link = a(node, "hlinkClick");
     if (link) {
       const rel = styles.pkg.relationships(part).get(link.attributes[expandedName(NS.relationships, "id")] ?? "");
+      const slideId = rel && !rel.external && rel.type === REL.slide ? styles.pkg.slideId(rel.target) : undefined;
       if (rel?.external && /^https?:|^mailto:/i.test(rel.target) && rel.target.length <= 2048) result.link = { url: rel.target };
+      else if (slideId !== undefined && link.attributes.action === "ppaction://hlinksldjump") result.link = { slideId };
       else styles.warn("unsupported-link", "Omitted an unsupported link.");
     }
     if (attr.cap !== undefined) {

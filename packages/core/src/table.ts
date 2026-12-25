@@ -1,4 +1,4 @@
-import { locateElement, OperationError } from "./apply.ts";
+import { applyOperation, locateElement, OperationError } from "./apply.ts";
 import type { Operation, SettableElementProps } from "./drawing-operations.ts";
 import type { Deck, Frame, TableCell, TableElement } from "./drawing-view.ts";
 import { documentIds, uniqueId } from "./element-traits.ts";
@@ -451,8 +451,30 @@ export function resizeTableAxisById(deck: Deck, id: string, axis: "row" | "colum
   requireTable(deck, id);
   return [{ type: "setTableAxisSize", elementId: id, axis, axisId, size }];
 }
-/** 位置指定の既存APIも、生成時に安定IDへ変換する。 */
+/**
+ * Inserts rows or columns before a position, or deletes them from it on. A merged cell around the position grows or
+ * shrinks with them. A new one looks like the one before it, and has the size of the one at the position unless given.
+ */
 export function changeTableAxis(
+  deck: Deck,
+  id: string,
+  axis: "row" | "column",
+  index: number,
+  action: "insert" | "delete",
+  size?: number,
+  count = 1,
+): Operation[] {
+  if (!Number.isInteger(count) || count < 1) throw new OperationError("invalid-range", "The number of rows or columns must be at least 1.");
+  const operations: Operation[] = [];
+  let current = deck;
+  for (let i = 0; i < count; i++) {
+    const change = changeOneTableAxis(current, id, axis, index, action, size);
+    operations.push(...change);
+    current = change.reduce((next, operation) => applyOperation(next, operation).deck, current);
+  }
+  return operations;
+}
+function changeOneTableAxis(
   deck: Deck,
   id: string,
   axis: "row" | "column",

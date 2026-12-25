@@ -6,6 +6,7 @@ import type { ResizeDirection } from "@ptica/core/engine";
 import type { CropEdge, DragLabels, HandleLabels, TransformHandle } from "@ptica/interaction";
 import type { RenderLabels } from "@ptica/renderer/adapter";
 import type { TextEditingLabels } from "@ptica/text-editor";
+import type { BandLabels } from "./table-bands.ts";
 
 const POSITIONS: Record<ResizeDirection, string> = {
   nw: "左上",
@@ -39,8 +40,10 @@ function handleName(handle: TransformHandle, several = false): string {
   }
 }
 
-export function handleLabels(translate: (text: string) => string): HandleLabels {
+export function handleLabels(translate: (text: string) => string): HandleLabels & BandLabels {
   return {
+    tableBand: (axis, index) => translate(`${index + 1}${axis === "row" ? "行" : "列"}目を選ぶ`),
+    addToTable: (axis) => translate(axis === "row" ? "ここに行を足す" : "ここに列を足す"),
     handle: (handle, several) => translate(handleName(handle, several)),
     adjustment: (index) => translate(`図形の調整 ${index + 1}`),
     point(kind, number) {
@@ -63,7 +66,10 @@ export function handleLabels(translate: (text: string) => string): HandleLabels 
     tableBorder(axis, index) {
       const column = axis === "column";
       const name = `${index + 1}${column ? "列" : "行"}目の${column ? "右" : "下"}境界`;
-      return { name: translate(name), title: translate(`${name}をドラッグして${column ? "列の幅" : "行の高さ"}を変更`) };
+      return {
+        name: translate(name),
+        title: translate(`${name}をドラッグして${column ? "列の幅" : "行の高さ"}を変更。ダブルクリックで中身に合わせる`),
+      };
     },
     get moveTable() {
       return translate("外枠をドラッグして表を移動");

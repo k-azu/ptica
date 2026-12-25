@@ -2,7 +2,7 @@ import { type Color, OperationError, resolveColor, type Theme } from "@ptica/cor
 import { applyColorEdit } from "@ptica/core/engine";
 import { colorEdit, colorField, enableColorAlpha, markColorMixed } from "./color-field.ts";
 import { fieldProblem } from "./field-problem.ts";
-import { attachFields } from "./fields-popover.ts";
+import { attachFields, attachOpener } from "./fields-popover.ts";
 import { type FontFieldOptions, type FontSources, fontPicker } from "./font-picker.ts";
 import { fieldChevron, iconSegments, type PropertyIconName, propertyIcon, type SegmentItems } from "./icon-controls.ts";
 import { listSelect, textWithList } from "./list.ts";
@@ -262,7 +262,29 @@ export class PropertyFields {
     label: string,
     shown: string,
     draw: (host: HTMLElement) => void,
-    { caption = this.#inRow ? "" : label, mixed, picture }: Pick<FieldOptions, "caption" | "mixed"> & { picture?: Node | undefined } = {},
+    options: Pick<FieldOptions, "caption" | "mixed"> & { picture?: Node | undefined } = {},
+  ): HTMLButtonElement {
+    const button = this.#opener(key, label, shown, options);
+    attachFields(button, { label, draw });
+    return button;
+  }
+  /** The same field for a popover that is not of this field alone. toggle opens it, and closes it again. */
+  opener(
+    key: string,
+    label: string,
+    shown: string,
+    toggle: (button: HTMLElement) => void,
+    options: Pick<FieldOptions, "caption" | "mixed"> = {},
+  ): HTMLButtonElement {
+    const button = this.#opener(key, label, shown, options);
+    attachOpener(button, () => toggle(button));
+    return button;
+  }
+  #opener(
+    key: string,
+    label: string,
+    shown: string,
+    { caption = this.#inRow ? "" : label, mixed, picture }: Pick<FieldOptions, "caption" | "mixed"> & { picture?: Node | undefined },
   ): HTMLButtonElement {
     const field = this.#doc.createElement("div");
     field.className = "pg-field";
@@ -284,7 +306,6 @@ export class PropertyFields {
     button.dataset.fieldKey = key;
     field.append(...(caption ? [this.#name(caption)] : []), button);
     this.#target.append(field);
-    attachFields(button, { label, draw });
     return button;
   }
   /** What the program did with the field above, in words that nobody changes. */

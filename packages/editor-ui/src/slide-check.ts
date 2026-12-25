@@ -1,9 +1,9 @@
-// The check of the shown slide for texts that overflow and the like. The footer counts the texts, and the format panel
-// lists everything.
+// The check of the shown slide for texts that overflow and the like. The footer counts the texts, each of them has a mark
+// on the slide, and the format panel lists everything.
 import { COMMAND_NAMES, type SlideCanvas } from "@ptica/canvas";
 import { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssueOptions, scanSlideIssues } from "@ptica/core";
 import { type Deck, fitTableRows, locateElement } from "@ptica/core/app-api";
-import { themedDeck } from "@ptica/core/engine";
+import { sameJson, type TextBody, themedDeck } from "@ptica/core/engine";
 import { measureTextBody } from "@ptica/renderer/adapter";
 import { onFontsChange } from "@ptica/renderer/engine";
 
@@ -63,6 +63,13 @@ interface Overflow {
   cellId: string | undefined;
 }
 
+/** The text that an issue is about, or undefined when it is gone. */
+function issueTextBody(deck: Deck, { elementId, cellId }: DescribedIssue): TextBody | undefined {
+  const element = locateElement(deck, elementId)?.element;
+  if (element?.type === "table") return element.cells.find(({ id }) => id === cellId)?.text;
+  return element?.type === "shape" ? (element.text ?? undefined) : undefined;
+}
+
 export class SlideCheck {
   readonly #canvas: SlideCanvas;
   readonly #changed: () => void;
@@ -73,6 +80,8 @@ export class SlideCheck {
   #slideId: string | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #state: "waiting" | "checking" | "done" = "done";
+  /** The texts that the person leaves as they are, by the element or the cell. */
+  readonly #left = new Map<string, TextBody>();
 
   constructor(canvas: SlideCanvas, changed: () => void) {
     this.#canvas = canvas;
@@ -134,12 +143,14 @@ export class SlideCheck {
     this.#changed();
   }
 
-  /** What to select for each text that overflows, except the one being edited, whose frame changes with each character. */
+  get #texts(): readonly DescribedIssue[] {
+    return this.#issues.filter(({ issue }) => issue.code === "text-overflow");
+  }
+
+  /** What to select for each text that overflows. Texts in one group select that group. */
   #overflows(): Overflow[] {
-    const { mode } = this.#canvas.state;
     const found = new Map<string, Overflow>();
-    for (const { issue, elementId, cellId } of this.#issues) {
-      if (issue.code !== "text-overflow" || (mode.kind === "text" && mode.elementId === elementId)) continue;
+    for (const { elementId, cellId } of this.#texts) {
       const id = selectableId(this.#canvas, elementId);
       if (id) found.set(JSON.stringify([id, cellId]), { elementId: id, cellId: id === elementId ? cellId : undefined });
     }
@@ -148,7 +159,24 @@ export class SlideCheck {
 
   /** How many texts of the shown slide overflow. */
   get overflowing(): number {
-    return this.#overflows().length;
+    return this.#texts.length;
+  }
+
+  /** The texts that overflow and that the person did not leave as they are. */
+  get marked(): readonly DescribedIssue[] {
+    if (!this.#left.size) return this.#texts;
+    const deck = this.#canvas.editor.drawingDeck();
+    return this.#texts.filter((issue) => {
+      const left = this.#left.get(issue.cellId ?? issue.elementId);
+      return !left || !sameJson(left, issueTextBody(deck, issue));
+    });
+  }
+
+  /** Leaves an overflowing text as it is. It has no mark until it changes. */
+  leave(issue: DescribedIssue): void {
+    const text = issueTextBody(this.#canvas.editor.drawingDeck(), issue);
+    if (text) this.#left.set(issue.cellId ?? issue.elementId, text);
+    this.#changed();
   }
 
   /** Selects the overflowing text after the selected one, or the first. */

@@ -17,7 +17,7 @@ export function clipboardHtmlRoot(doc: Document, html: string): DocumentFragment
   return template.content;
 }
 
-function inlineStyle(el: HTMLElement, base: TextStyle): TextStyle {
+function inlineStyle(el: HTMLElement, base: TextStyle, own: string | undefined): TextStyle {
   const style = { ...base },
     css = el.style;
   if (/^(B|STRONG|TH)$/.test(el.tagName)) style.bold = true;
@@ -66,10 +66,13 @@ function inlineStyle(el: HTMLElement, base: TextStyle): TextStyle {
     const url = el.getAttribute("href")?.trim() ?? "";
     if (safeLink(url)) style.link = { url };
   }
+  const [document, slideId] = el.dataset.pticaSlideLink?.split(" ") ?? [];
+  if (document && document === own && slideId) style.link = { slideId };
   return style;
 }
 
-export function parseClipboardHtml(doc: Document, html: string, base = createTextStyle()): Paragraph[] {
+/** `document` names the document that takes the text. Links to slides stay when serializeClipboardHtml got the same name. */
+export function parseClipboardHtml(doc: Document, html: string, base = createTextStyle(), document?: string): Paragraph[] {
   const root = clipboardHtmlRoot(doc, html);
   if (!root) return [];
   const result: Paragraph[] = [];
@@ -99,7 +102,7 @@ export function parseClipboardHtml(doc: Document, html: string, base = createTex
     }
     if (node.nodeType !== 1) return;
     const el = node as HTMLElement,
-      next = inlineStyle(el, style),
+      next = inlineStyle(el, style, document),
       block = blocks.test(el.tagName),
       emptyBlock = block && (el.childNodes.length === 0 || (el.childNodes.length === 1 && el.firstElementChild?.tagName === "BR"));
     if (block && current.inlines.length) flush();
@@ -147,8 +150,12 @@ export function clipboardText(paragraphs: readonly Paragraph[]): string {
   return paragraphs.map((p) => p.inlines.map((i) => (i.type === "text" ? i.text : "\n")).join("")).join("\n");
 }
 
-/** HTMLを理解するアプリには、テーマを解決した書式つき文字を渡す。 */
-export function serializeClipboardHtml(paragraphs: readonly Paragraph[], theme: Theme): string {
+/**
+ * HTMLを理解するアプリには、テーマを解決した書式つき文字を渡す。
+ * `document` names the document of the text, without spaces. Other documents drop the links to its slides, since theirs
+ * can have the same IDs.
+ */
+export function serializeClipboardHtml(paragraphs: readonly Paragraph[], theme: Theme, document?: string): string {
   const counters = new Map<number, { scheme: string; value: number }>();
   return paragraphs
     .map((p) => {
@@ -160,7 +167,9 @@ export function serializeClipboardHtml(paragraphs: readonly Paragraph[], theme: 
               font = s.fonts.latin.kind === "name" ? s.fonts.latin.value : theme.fonts[s.fonts.latin.value].latin;
             const css = `font-family:"${font.replace(/[;{}"\\]/g, "")}";font-size:${s.size / 100}pt;color:#${resolveColor(s.color, theme)};font-weight:${s.bold ? 700 : 400};font-style:${s.italic ? "italic" : "normal"};text-transform:${s.caps === "all" ? "uppercase" : "none"};font-variant-caps:${s.caps === "small" ? "small-caps" : "normal"};text-decoration:${[s.underline !== "none" ? "underline" : "", s.strike ? "line-through" : ""].filter(Boolean).join(" ") || "none"}`;
             const span = `<span style="${escapeHtml(css)}">${escapeHtml(i.text)}</span>`;
-            return s.link && safeLink(s.link.url) ? `<a href="${escapeHtml(s.link.url)}">${span}</a>` : span;
+            if (!s.link) return span;
+            if ("url" in s.link) return safeLink(s.link.url) ? `<a href="${escapeHtml(s.link.url)}">${span}</a>` : span;
+            return document ? `<span data-ptica-slide-link="${escapeHtml(`${document} ${s.link.slideId}`)}">${span}</span>` : span;
           })
           .join("") || "<br>";
       const inner = `<p style="margin:0;white-space:pre-wrap;text-align:${p.align}">${content}</p>`;

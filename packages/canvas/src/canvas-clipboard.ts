@@ -51,6 +51,7 @@ type ClipboardHost = Pick<
   | "slideElement"
   | "options"
   | "editor"
+  | "documentKey"
   | "model"
   | "editing"
   | "images"
@@ -118,6 +119,12 @@ export class CanvasClipboard {
     return this._copied;
   }
   private _slideClipboard: string | null = null;
+  /** What was copied last from the document that is open. */
+  private _own: { readonly text: string; readonly document: string } | undefined;
+  /** Another document can use the same slide IDs, so that a link in what is from there would lead to the wrong slide. */
+  private _foreign(text: string): boolean {
+    return this._own?.text !== text || this._own.document !== this._h.documentKey;
+  }
   copySlides(cut = false, event?: ClipboardEvent): void {
     if (this._h.options.designMode || !this._h.editable()) return;
     const ids = selectedSlideIds(this._h.model, this._h.editor.deck);
@@ -132,6 +139,7 @@ export class CanvasClipboard {
         event.stopPropagation();
       } else this._writeCopiedText(content);
       this._slideClipboard = text;
+      this._own = { text, document: this._h.documentKey };
       if (cut) {
         this._h.editStructure(() => ids.map((slideId) => ({ type: "deleteSlide", slideId })), {
           label: "スライドの切り取り",
@@ -155,6 +163,7 @@ export class CanvasClipboard {
           text,
           Math.min((last >= 0 ? last : this._h.model.slideIndex) + 1, before.slides.length),
           this.documentCodec,
+          this._foreign(text),
         );
         copiedImages = result.images;
         Object.assign(this._h.images, copiedImages);
@@ -205,6 +214,7 @@ export class CanvasClipboard {
       const internal = encodeElements(deck, [...ids], this._h.images, this.documentCodec);
       write(this._elementClipboardContent(internal), internal);
       this._elementClipboard = internal;
+      this._own = { text: internal, document: this._h.documentKey };
       if (cut) this._h.editStructure(() => deleteElements(this._h.editor.deck, ids), { label });
     } catch (error) {
       this._h.showFailure(editFailed(label), error);
@@ -212,7 +222,7 @@ export class CanvasClipboard {
   }
   private _cells(table: TableElement, range: TableRange): ClipboardRepresentation {
     const { deck } = this._h.editor;
-    return tableClipboard(table, slideTheme(deck, deck.slides[this._h.model.slideIndex]!), range);
+    return tableClipboard(table, slideTheme(deck, deck.slides[this._h.model.slideIndex]!), range, this._h.documentKey);
   }
   private _elementClipboardContent(internal: string) {
     const ids = this._h.model.elements.ids,
@@ -287,7 +297,7 @@ export class CanvasClipboard {
     let copied: { deck: Deck; images: Record<string, Uint8Array> } | undefined;
     this._h.editStructure(
       () => {
-        const pasted = decodeElements(this._h.editor.deck, this._slideId(), text, this.documentCodec);
+        const pasted = decodeElements(this._h.editor.deck, this._slideId(), text, this.documentCodec, this._foreign(text));
         copied = { deck: this._h.editor.deck, images: pasted.images };
         Object.assign(this._h.images, pasted.images);
         return pasted.operations;

@@ -49,14 +49,14 @@ describe("PDFの文字とリンク", () => {
     expect(page!.items).toEqual([]);
   });
 
-  it("リンクを注釈にし、開けない種類は書かない", async () => {
+  it("writes links as annotations, without those that no viewer may open", async () => {
     const data = writePdf(size, [
       {
         image,
         text: [],
         links: [
-          { url: "https://example.com/日本語?q=1", rect: [10, 20, 110, 40] },
-          { url: "javascript:alert(1)", rect: [0, 0, 10, 10] },
+          { target: { url: "https://example.com/日本語?q=1" }, rect: [10, 20, 110, 40] },
+          { target: { url: "javascript:alert(1)" }, rect: [0, 0, 10, 10] },
         ],
       },
     ]);
@@ -65,6 +65,22 @@ describe("PDFの文字とリンク", () => {
     expect(page!.annotations[0]).toMatchObject({ subtype: "Link", url: "https://example.com/%E6%97%A5%E6%9C%AC%E8%AA%9E?q=1" });
     expect(page!.annotations[0]!.rect).toEqual([10, 20, 110, 40]);
     expect(pdfLinkUri("not a url")).toBeUndefined();
+  });
+
+  it("leads from a link to the page of a slide, before or after it, and leaves out a slide without a page", async () => {
+    const rect = [10, 20, 110, 40] as const;
+    const page = (slideId: string, ...targets: string[]) => ({
+      slideId,
+      image,
+      text: [],
+      links: targets.map((target) => ({ target: { slideId: target }, rect })),
+    });
+    const data = writePdf(size, [page("a", "b", "hidden"), page("b", "a")]);
+    const pages = await read(data);
+    expect(pages.map(({ annotations }) => annotations.length)).toEqual([1, 1]);
+    const pdf = await getDocument({ data, verbosity: 0 }).promise;
+    const targets = pages.map(({ annotations }) => pdf.getPageIndex(annotations[0]!.dest[0]));
+    expect(await Promise.all(targets)).toEqual([1, 0]);
   });
 
   it("同じ入力から同じバイト列を出す", () => {

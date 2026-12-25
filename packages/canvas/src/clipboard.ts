@@ -10,14 +10,16 @@ export interface ClipboardRepresentation {
   html: string;
 }
 
-export function tableClipboard(table: TableElement, theme: Theme, range?: TableRange): ClipboardRepresentation {
+export function tableClipboard(table: TableElement, theme: Theme, range?: TableRange, document?: string): ClipboardRepresentation {
   const r = range ?? { row: 0, column: 0, rowSpan: table.rows.length, columnSpan: table.columns.length };
   const rows: string[] = [];
   for (let row = r.row; row < r.row + r.rowSpan; row++) {
     rows.push(
       `<tr>${table.cells
         .filter((c) => c.row === row && c.column >= r.column && c.column < r.column + r.columnSpan)
-        .map((c) => `<td rowspan="${c.rowSpan}" colspan="${c.columnSpan}">${serializeClipboardHtml(c.text.paragraphs, theme)}</td>`)
+        .map(
+          (c) => `<td rowspan="${c.rowSpan}" colspan="${c.columnSpan}">${serializeClipboardHtml(c.text.paragraphs, theme, document)}</td>`,
+        )
         .join("")}</tr>`,
     );
   }

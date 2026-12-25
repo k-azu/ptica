@@ -284,7 +284,7 @@ describe("pointer gestures", () => {
     expect([...root.querySelectorAll<HTMLElement>('[data-element-id="s"]')].filter((node) => node.style.translate)).toEqual([]);
   });
 
-  it("moves to the next slide with the wheel unless a gesture is in progress, an image is cropped or a custom element takes input", () => {
+  it("moves to the next slide with the wheel unless a gesture is in progress, text is edited, an image is cropped or a custom element takes input", () => {
     const reached: Record<string, string | null> = {};
     const cases: [string, (mounted: ReturnType<typeof mount>) => void][] = [
       ["select", () => {}],
@@ -302,7 +302,7 @@ describe("pointer gestures", () => {
     }
     expect(reached).toEqual({
       select: "B",
-      text: "B",
+      text: "A",
       vertices: "B",
       crop: "A",
       custom: "A",
@@ -561,7 +561,7 @@ describe("moving the view with the middle button, or with Space held", () => {
     const { canvas, editor, root, slide } = mount();
     const surface = surfaceOf(canvas);
     surface.scrollTo(100, 100);
-    canvas.select(["t"]);
+    canvas.select(["img"]);
     const { version } = editor;
     drag(elementNode(root, "s"), 1);
     expect(scrolled(canvas)).toEqual([140, 120]);
@@ -571,7 +571,7 @@ describe("moving the view with the middle button, or with Space held", () => {
     expect(scrolled(canvas)).toEqual([180, 140]);
     key("keyup", slide, " ");
     expect(surface.dataset.pan).toBeUndefined();
-    expect(canvas.state).toMatchObject({ selection: ["t"], mode: { kind: "select" }, gesture: null });
+    expect(canvas.state).toMatchObject({ selection: ["img"], mode: { kind: "select" }, gesture: null });
     expect(editor.version).toBe(version);
     drag(elementNode(root, "s"), 0);
     expect(scrolled(canvas)).toEqual([180, 140]);
@@ -800,21 +800,58 @@ describe("keys on what is selected", () => {
     expect(locateElement(editor.deck, "tbl")!.element.frame.x).toBeGreaterThan(2000000);
   });
 
-  it("edits a cell with Enter or by typing, and goes back one step with each Escape", () => {
+  it("starts the text of a text box, a shape and a cell with the same keys, Space among them", () => {
+    const { canvas, slide } = mount();
+    canvas.execute([
+      { type: "deleteElement", elementId: "s" },
+      {
+        type: "insertElement",
+        slideId: "A",
+        parentId: null,
+        index: 2,
+        element: createShape("s", "ellipse", createFrame(0, 2000000, 1000000, 1000000), { text: createTextBody([]) }),
+      },
+    ]);
+    const cell = tableCells(canvas)[1]!.id;
+    const selections: [() => void, object][] = [
+      [() => canvas.select(["t"]), { elementId: "t" }],
+      [() => canvas.select(["s"]), { elementId: "s" }],
+      [() => canvas.selectCells({ tableId: "tbl", anchor: cell, focus: cell }), { elementId: "tbl", cellId: cell }],
+    ];
+    for (const [select, place] of selections)
+      for (const name of ["Enter", "F2", "x", "t", "1", "+", " ", "Process"]) {
+        canvas.exitMode();
+        select();
+        // The key of a character goes on to the text, and Enter and F2 do not.
+        expect([name, down(slide, name)]).toEqual([name, name === "Enter" || name === "F2"]);
+        expect(canvas.state.mode).toMatchObject({ kind: "text", ...place });
+        expect(surfaceOf(canvas).dataset.pan).toBeUndefined();
+      }
+  });
+
+  it("does nothing with a letter while something without a text, or more than one thing, is selected", () => {
+    const { canvas, slide } = mount();
+    for (const selection of [["img"], ["t", "s"]])
+      for (const name of ["t", "r", "o", "l", "i"]) {
+        canvas.select(selection);
+        expect(down(slide, name)).toBe(false);
+        expect(canvas.state).toMatchObject({ mode: { kind: "select" }, selection });
+      }
+    canvas.select([]);
+    expect(down(slide, "t")).toBe(true);
+    expect(canvas.state.mode.kind).toBe("place");
+  });
+
+  it("goes back one step with each Escape from the text of a cell", () => {
     const { canvas, slide } = mount();
     const cell = tableCells(canvas)[1]!.id;
-    for (const name of ["Enter", "x"]) {
-      canvas.selectCells({ tableId: "tbl", anchor: cell, focus: cell });
-      // The key of a character goes on to the text, and Enter does not.
-      expect(down(slide, name)).toBe(name === "Enter");
-      expect(canvas.state.mode).toMatchObject({ kind: "text", elementId: "tbl", cellId: cell });
-      down(slide.querySelector('[contenteditable="true"]')!, "Escape");
-      expect([canvas.state.mode.kind, canvas.state.cells?.focus]).toEqual(["select", cell]);
-      down(slide, "Escape");
-      expect([canvas.state.cells, canvas.state.selection]).toEqual([null, ["tbl"]]);
-      down(slide, "Escape");
-      expect(canvas.state.selection).toEqual([]);
-    }
+    canvas.startEditing("tbl", { cellId: cell });
+    down(slide.querySelector('[contenteditable="true"]')!, "Escape");
+    expect([canvas.state.mode.kind, canvas.state.cells?.focus]).toEqual(["select", cell]);
+    down(slide, "Escape");
+    expect([canvas.state.cells, canvas.state.selection]).toEqual([null, ["tbl"]]);
+    down(slide, "Escape");
+    expect(canvas.state.selection).toEqual([]);
   });
 
   it("goes to the adjustment handles with Shift+F2, and back to the slide", () => {

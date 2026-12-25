@@ -12,11 +12,10 @@ it("steps through the zoom levels and stops at either end", () => {
   expect(stepZoom(0.1, 1)).toBe(0.25);
 });
 
-it("reads the zoom that a key asks for, and leaves modified keys and composition alone", () => {
+it("reads the zoom that a key asks for, alone or with Ctrl, and leaves Alt and composition alone", () => {
   const key = (key: string, more: Partial<KeyboardEvent> = {}) =>
     zoomForKey({ key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...more } as KeyboardEvent, 1);
-  expect(["+", "=", "-", "0", "1", "2"].map((name) => key(name))).toEqual([1.5, 1.5, 0.75, "fit", 1, undefined]);
-  expect([key("+", { ctrlKey: true }), key("0", { metaKey: true }), key("1", { altKey: true }), key("1", { isComposing: true })]).toEqual(
-    Array(4).fill(undefined),
-  );
+  expect(["+", "=", "-", "0", "1", "2"].map((name) => key(name))).toEqual([1.5, 1.5, 0.75, "fit", 1, "selection"]);
+  expect([key("+", { ctrlKey: true }), key("0", { metaKey: true })]).toEqual([1.5, "fit"]);
+  expect([key("3"), key("1", { altKey: true }), key("1", { isComposing: true })]).toEqual(Array(3).fill(undefined));
 });

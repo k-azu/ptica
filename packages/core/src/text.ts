@@ -155,9 +155,18 @@ export function replaceText(body: TextBody, from: number, to: number, fragment: 
   };
 }
 
+export type TextLink = NonNullable<TextStyle["link"]>;
+
+/** Whether two links lead to the same place. Undefined is no link. */
+export function sameLink(a: TextLink | undefined, b: TextLink | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return "url" in a ? "url" in b && a.url === b.url : "slideId" in b && a.slideId === b.slideId;
+}
+
 export type TextStylePatch = Partial<Omit<TextStyle, "link" | "fonts">> & {
   fonts?: Partial<TextStyle["fonts"]>;
-  link?: NonNullable<TextStyle["link"]> | null;
+  link?: TextLink | null;
 };
 
 /** [from, to) の文字の書式を変える。段落の書式（段落末の書式を含む）は変えない。 */
@@ -245,7 +254,7 @@ type _CheckedStyleKeys = [
   AssertExactKeys<ColorTransform, "kind" | "value">,
   AssertExactKeys<TextStyle["fonts"], "latin" | "eastAsian">,
   AssertExactKeys<FontRef, "kind" | "value">,
-  AssertExactKeys<NonNullable<TextStyle["link"]>, "url">,
+  AssertExactKeys<TextLink, "url" | "slideId">,
 ];
 const _styleKeysChecked: _CheckedStyleKeys = [true, true, true, true, true, true];
 void _styleKeysChecked;
@@ -281,7 +290,7 @@ export function sameStyle(a: TextStyle, b: TextStyle): boolean {
       a.fonts.latin.value === b.fonts.latin.value &&
       a.fonts.eastAsian.kind === b.fonts.eastAsian.kind &&
       a.fonts.eastAsian.value === b.fonts.eastAsian.value &&
-      a.link?.url === b.link?.url)
+      sameLink(a.link, b.link))
   );
 }
 

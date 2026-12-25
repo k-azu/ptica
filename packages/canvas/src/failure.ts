@@ -33,6 +33,7 @@ export const REFUSALS = {
   "points-needed": "線には 2 つ、閉じた形には 3 つの点が要ります。",
   "bound-group": "図の項目は、1 つだけ足したり消したりできません。図の全体を選んでください。",
   "unsupported-link": "開けるのは、http、https、mailto のリンクだけです。リンク先を直してください。",
+  "linked-slide-deleted": "リンク先のスライドは削除されました。リンク先を直してください。",
 } as const;
 
 const CANVAS_ADVICE: FailureAdvice = {

@@ -102,7 +102,7 @@ function slideNumber(deck: Deck, slideId: string): number {
 }
 
 /** The text of the slide's title, or of its first element with text. */
-function slideTitle(slide: Slide | undefined): string {
+export function slideTitle(slide: Slide | undefined): string {
   if (!slide) return "";
   const elements = elementsOf(slide);
   const title = elements.find((element) => element.role === "title");

@@ -258,7 +258,8 @@ function writeLocated(
 
   // What the parts report as they are written.
   const written: Diagnostic[] = [];
-  const writers: PartWriters = { frames, mediaTarget, diagnostics: written };
+  const slideParts = new Map(deck.slides.map(({ id }, i) => [id, `../slides/slide${i + 1}.xml`]));
+  const writers: PartWriters = { frames, mediaTarget, slideTarget: (slideId) => slideParts.get(slideId), diagnostics: written };
   const fallbackMaster = !deck.masters?.length || deck.slides.some((s) => !s.masterLayoutId);
   const masterOffset = fallbackMaster ? 1 : 0;
   // マスターとレイアウトの数値IDは共通の空間を使い、自動生成するマスターも含めて範囲を分ける。

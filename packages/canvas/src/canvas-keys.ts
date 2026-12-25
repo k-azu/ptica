@@ -6,13 +6,14 @@
 // pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so two
 // steps listen earlier, in the capture phase: plugin keys, and Tab between table cells. Text editing ends with Escape
 // at its element, which is why the mode step here does not see a text mode.
-import { locateElement, parentVectorToFrame } from "@ptica/core/engine";
+import { changeTableAxis, locateElement, parentVectorToFrame } from "@ptica/core/engine";
 import { formatHandle, type PointHandle, parseHandle } from "@ptica/interaction";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
-import { handleCanvasShortcut, type ShortcutHost } from "./canvas-shortcuts.ts";
+import { handleCanvasShortcut, type ShortcutHost, typingPlace } from "./canvas-shortcuts.ts";
 import { elementBeside } from "./canvas-state.ts";
+import { COMMAND_NAMES } from "./command-names.ts";
 import { type CanvasKeyName, canvasKeys, placingKeys, shapingKeys } from "./key-table.ts";
 import { DRAG_LABELS } from "./labels.ts";
 
@@ -121,10 +122,18 @@ export class CanvasKeys {
     const cells = selected.table.cells.toSorted((a, b) => a.row - b.row || a.column - b.column);
     const index = cells.findIndex((c) => c.id === (h.editing?.cellId ?? h.model.cells!.focus));
     const next = cells[index + (shortcut === "previous" ? -1 : 1)];
+    const { table } = selected;
     h.batch(() => {
       h.exitMode("text");
-      if (next) h.startEditing(selected.table.id, { cellId: next.id });
-      else h.select([selected.table.id]);
+      if (next) h.startEditing(table.id, { cellId: next.id });
+      else if (shortcut === "previous") h.select([table.id]);
+      else {
+        h.editStructure(() => changeTableAxis(h.editor.deck, table.id, "row", table.rows.length, "insert"), {
+          label: COMMAND_NAMES["row-after"],
+        });
+        const added = h.selectedTable()?.table.cells.find((cell) => cell.row === table.rows.length && cell.column === 0);
+        if (added) h.startEditing(table.id, { cellId: added.id });
+      }
     });
   };
 
@@ -364,11 +373,14 @@ export class CanvasKeys {
     return handled ? taken(e) : undefined;
   }
 
-  /** Space held on the slide lets a drag move the view. A focused button takes Space as a press. */
+  /**
+   * Space held on the slide lets a drag move the view. A focused button takes Space as a press, and a selected thing with
+   * text as a character, as any other key of one character.
+   */
   #pan(e: KeyboardEvent): true | undefined {
     const h = this.#h;
     if (canvasKeys.find(e) !== "pan" || e.isComposing || e.keyCode === 229) return undefined;
-    if (!h.surface.contains(e.target as Node) || target(e)?.closest?.("button, summary, a")) return undefined;
+    if (!h.surface.contains(e.target as Node) || target(e)?.closest?.("button, summary, a") || typingPlace(h, e)) return undefined;
     h.holdToPan();
     return taken(e);
   }

@@ -17,15 +17,17 @@ export interface PrintDocumentOptions extends Omit<RenderOptions, "width"> {
 }
 
 const PAGE_CLASS = "ptica-print-page";
+const pageId = (index: number) => `ptica-print-page-${index + 1}`;
 
 /**
  * 描画ではリンクを属性で持つので、印刷したPDFでも開けるよう<a>にした複製を返す。
- * 種類はPDF出力と同じく、閲覧ソフトで開けるもの（http・https・mailto）に限る。
+ * 種類はPDF出力と同じく、閲覧ソフトで開けるもの（http・https・mailto）と、印刷するスライドに限る。
  */
-function withLinks(node: HTMLElement): HTMLElement {
+function withLinks(node: HTMLElement, slideIds: readonly string[]): HTMLElement {
   const copy = node.cloneNode(true) as HTMLElement;
-  for (const el of copy.querySelectorAll<HTMLElement>("[data-href]")) {
-    const href = pdfLinkUri(el.dataset.href!);
+  for (const el of copy.querySelectorAll<HTMLElement>("[data-href], [data-slide-link]")) {
+    const slide = slideIds.indexOf(el.dataset.slideLink ?? "");
+    const href = el.dataset.href === undefined ? slide >= 0 && `#${pageId(slide)}` : pdfLinkUri(el.dataset.href);
     if (!href) continue;
     const link = copy.ownerDocument.createElement("a");
     for (const attribute of el.attributes) link.setAttribute(attribute.name, attribute.value);
@@ -100,7 +102,7 @@ export async function createPrintDocument(deck: Deck, options: PrintDocumentOpti
           node.setAttribute("data-cx-export", String(index));
           styles.push((stylesheet.textContent ?? "").replaceAll("[data-cx-export]", `[data-cx-export="${index}"]`));
         }
-        pages.push(`<div class="${PAGE_CLASS}">${withLinks(node).outerHTML}</div>`);
+        pages.push(`<div class="${PAGE_CLASS}" id="${pageId(index)}">${withLinks(node, slideIds).outerHTML}</div>`);
       } finally {
         view.dispose();
         node.remove();

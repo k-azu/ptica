@@ -1,6 +1,6 @@
 // What the bubble shows for each kind of selection: the table of its groups, and a builder for each control that reads the
 // selection and leaves the control out where it would do nothing.
-import { COMMAND_NAMES, editFailed, type SlideCanvas, shapingKeys } from "@ptica/canvas";
+import { COMMAND_NAMES, editFailed, type SlideCanvas, shapingKeys, textKeys } from "@ptica/canvas";
 import {
   applyColorEdit,
   applyFillEdit,
@@ -54,6 +54,7 @@ import {
   WIDTH_ITEMS,
 } from "./line-properties.ts";
 import { type ListItem, listBox } from "./list.ts";
+import type { PlacePopover } from "./popover.ts";
 import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
 import {
@@ -109,6 +110,8 @@ export interface BubbleControl {
   readonly color?: BubbleColor;
   /** Fills the popover, again each time that a value changes while it is open. */
   readonly popover?: (host: HTMLElement, close: () => void) => void;
+  /** Opens a popover that the editor has once for several places, and closes it again. */
+  readonly toggle?: (button: HTMLElement, place: PlacePopover) => void;
   /** The one button with a frame, which ends what the person is doing. */
   readonly outlined?: boolean;
 }
@@ -129,6 +132,8 @@ export interface BubbleContext {
   penChanged(): void;
   /** The controls that a UI extension declares for an element, or undefined when it is of no extension. */
   extension(element: SlideElement): readonly EditorUiBubbleControl[] | undefined;
+  /** Opens the popover for the link of the selected text. */
+  readonly toggleLink: NonNullable<BubbleControl["toggle"]>;
   /** Whether the element has a format of its own. An item of a SmartArt group takes it from the group. */
   styled(element: SlideElement): boolean;
   /** The stop of a gradient that the person works on, in the panel and here. */
@@ -155,8 +160,8 @@ const TEXT = ["size", "bold", "italic", "underline", "textColor"] as const;
 /** The groups of controls, the most used first. A narrow bubble moves them into そのほか from the last one on. */
 const CONTENTS: Readonly<Record<BubbleKind, readonly (readonly ControlName[])[]>> = {
   shape: [["fill", "line"], ["points"], [...TEXT, "align", "bullets"], ["brush"]],
-  textBox: [[...TEXT, "align", "bullets"], ["fill", "line"], ["brush"]],
-  text: [[...TEXT, "align", "bullets"]],
+  textBox: [[...TEXT, "align", "bullets", "link"], ["fill", "line"], ["brush"]],
+  text: [[...TEXT, "align", "bullets", "link"]],
   image: [["replace", "crop"], ["line"], ["description"], ["brush"]],
   crop: [["cover", "contain"], ["cancelCropping"]],
   vertices: [["removePoint", "straightenPoint"]],
@@ -513,6 +518,19 @@ const CONTROLS = {
       },
     };
   },
+  link({ text, toggleLink }) {
+    if (!text) return undefined;
+    const mixed = text.mixed.has("link");
+    return {
+      id: "link",
+      label: COMMAND_NAMES.link,
+      keys: textKeys.presses("link")[0],
+      state: mixed ? MIXED : undefined,
+      face: { icon: "link" },
+      pressed: mixed ? "mixed" : text.style.link !== undefined,
+      toggle: toggleLink,
+    };
+  },
   bullets(selection) {
     const { text, canvas, edit } = selection;
     if (!text) return undefined;
@@ -616,7 +634,10 @@ const CONTROLS = {
         actionList(
           host,
           "行と列",
-          tableActions(canvas).filter((item) => item?.id !== "merge-cells" && item?.id !== "split-cell"),
+          // Merging has a button of its own. Its separator goes with it.
+          tableActions(canvas)
+            .filter((item) => item?.id !== "merge-cells" && item?.id !== "split-cell")
+            .filter((item, i, items) => item || items[i + 1]),
           close,
         ),
     };

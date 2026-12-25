@@ -153,6 +153,8 @@ export interface CanvasMenuApi {
 
 /** What a command does, and why it cannot be done now. */
 interface Action {
+  /** Names what the command does to the selection, where that says more than its name. */
+  readonly label?: string;
   readonly run: () => void;
   readonly reason?: string | false | undefined;
 }
@@ -212,7 +214,7 @@ export class CanvasMenu {
     const shortcut = id === "paste-plain" ? textKeys.label("pastePlain", platform) : key && canvasKeys.label(key, platform);
     return {
       id,
-      label,
+      label: action.label ?? label,
       disabled: !!action.reason,
       ...(action.reason && { reason: action.reason }),
       ...(shortcut && { shortcut }),
@@ -390,14 +392,26 @@ export class CanvasMenu {
       "delete-table": this.#edit(() => deleteElements(h.editor.deck, [table.id])),
     };
     if (!range || !cell) return whole;
-    const change = (axis: "row" | "column", index: number, action: "insert" | "delete") => {
-      const count = (axis === "row" ? table.rows : table.columns).length,
-        name = axis === "row" ? "行" : "列";
-      return this.#edit(
-        () => changeTableAxis(h.editor.deck, table.id, axis, index, action),
-        action === "insert" ? count >= MAX_AXIS && `${name}は${MAX_AXIS}${name}までです` : count <= 1 && `最後の1${name}は削除できません`,
-      );
-    };
+    // As many rows or columns as the selected cells cover, which the name tells.
+    const change =
+      (axis: "row" | "column", place: "before" | "after" | "delete"): Definition =>
+      (name) => {
+        const [start, count, total, unit] =
+          axis === "row"
+            ? [range.row, range.rowSpan, table.rows.length, "行"]
+            : [range.column, range.columnSpan, table.columns.length, "列"];
+        const label = `${count > 1 ? count : ""}${name}`;
+        const [index, action] =
+          place === "delete" ? ([start, "delete"] as const) : ([place === "after" ? start + count : start, "insert"] as const);
+        return {
+          label,
+          run: () => h.editStructure(() => changeTableAxis(h.editor.deck, table.id, axis, index, action, undefined, count), { label }),
+          reason:
+            action === "delete"
+              ? count === total && `すべての${unit}は削除できません`
+              : total + count > MAX_AXIS && `${unit}は${MAX_AXIS}${unit}までです`,
+        };
+      };
     const merged = cell.rowSpan > 1 || cell.columnSpan > 1;
     return {
       ...whole,
@@ -407,12 +421,12 @@ export class CanvasMenu {
         h.selectedCells(table).length < 2 && "2つ以上のセルを選んでください",
       ),
       "split-cell": this.#edit(() => splitTableCell(h.editor.deck, table.id, cell.id), !merged && "結合したセルを選んでください"),
-      "row-before": change("row", cell.row, "insert"),
-      "row-after": change("row", cell.row + cell.rowSpan, "insert"),
-      "delete-row": change("row", cell.row, "delete"),
-      "column-before": change("column", cell.column, "insert"),
-      "column-after": change("column", cell.column + cell.columnSpan, "insert"),
-      "delete-column": change("column", cell.column, "delete"),
+      "row-before": change("row", "before"),
+      "row-after": change("row", "after"),
+      "delete-row": change("row", "delete"),
+      "column-before": change("column", "before"),
+      "column-after": change("column", "after"),
+      "delete-column": change("column", "delete"),
     };
   }
 }

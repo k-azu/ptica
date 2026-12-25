@@ -7,6 +7,7 @@ import { createImage, createParagraph, createShape, createSlide, createTextBody,
 import { mapFlowLayout } from "./flow-layout.ts";
 import { normalizeAngle } from "./geometry.ts";
 import { imagePlacement } from "./image.ts";
+import { mapSlideLinks } from "./links.ts";
 import { applyMasterLayout } from "./masters.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
 import { type ResizeDirection, resizeFrame } from "./resize-frame.ts";
@@ -85,7 +86,7 @@ export function duplicateSlide(deck: Deck, slideId: string): Operation[] {
   if (!source) throw new OperationError("not-found", "Slide to duplicate not found.");
   const copy = copier(deck);
   const slide = { ...copyJson(source), id: copy.id(source.id), elements: source.elements.map((e) => copy.element(e)) };
-  slide.elements = copy.reconnect(slide.elements);
+  slide.elements = mapSlideLinks(copy.reconnect(slide.elements), (id) => (id === source.id ? slide.id : id));
   if (source.layout) {
     const layout = mapFlowLayout(source.layout, (id) => copy.mapping.get(id));
     if (layout) slide.layout = layout;

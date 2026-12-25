@@ -174,6 +174,27 @@ test("the points of a freeform are edited from the bubble, and Enter, Escape or 
   }
 });
 
+test("the mark of a text that runs out of its frame makes way while a picture is cropped or points are edited", async ({ page }) => {
+  const node = (x: number, y: number) => ({ x: points(x), y: points(y) });
+  const text = createTextBody([createParagraph([createTextRun("入りきらない文字".repeat(12))])]);
+  await open(page, [
+    createShape("full", "rect", at(330, 100, 180, 60), { text }),
+    createImage("image", "picture", at(300, 150, 240, 180), { crop: CROP }),
+    createFreeform("curve", [node(600, 150), node(800, 150), node(800, 350)], true),
+  ]);
+  const mark = page.locator(".pg-overflow-mark");
+  await expect(mark).toHaveCount(1);
+  await drawn(page, "image").dblclick();
+  await expect(mark).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(mark).toHaveCount(1);
+  await drawn(page, "curve").click();
+  await bubble(page, "点を編集").click();
+  await expect(mark).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(mark).toHaveCount(1);
+});
+
 test("the data of a chart opens under the canvas, and Escape, 完了 or a press outside ends with the chart selected", async ({ page }) => {
   await open(page, [createChart("chart", at(300, 100, 360, 240), chartFromTsv("項目\t売上\tA\n1月\t10\t4\n2月\t20\t8", "bar")), OTHER]);
   const values = async () => ((await element(page, "chart")) as ChartElement).data.series[0]!.values;

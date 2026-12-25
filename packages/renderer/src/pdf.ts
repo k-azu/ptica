@@ -33,7 +33,7 @@ export async function exportPdf(deck: Deck, options: SlideOutputOptions = {}): P
     }
     const stream = new Blob([rgb]).stream().pipeThrough(new CompressionStream("deflate"));
     const data = new Uint8Array(await new Response(stream).arrayBuffer());
-    pages.push({ image: { width: canvas.width, height: canvas.height, data }, ...content });
+    pages.push({ slideId, image: { width: canvas.width, height: canvas.height, data }, ...content });
   }
   return writePdf({ width, height }, pages);
 }

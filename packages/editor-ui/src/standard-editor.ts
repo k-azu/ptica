@@ -59,7 +59,9 @@ import { FormatPanel } from "./format-panel.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
 import { InsertBar } from "./insert-bar.ts";
 import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENTATION_KEYS } from "./key-list.ts";
+import { LinkPopover } from "./link-popover.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
+import { OverflowMarks } from "./overflow-marks.ts";
 import { pageMessage } from "./page-message.ts";
 import { PartSelection } from "./part-selection.ts";
 import { present } from "./presentation.ts";
@@ -216,6 +218,7 @@ export class StandardEditor {
   private _keptPlace: string | undefined;
   private _closePresentation: (() => void) | undefined;
   private _colorPicker!: ColorPicker;
+  private _link!: LinkPopover;
   private _textFocus: TextFocus | undefined;
   private _releasePresses: (() => void) | undefined;
   private _shell!: EditorShell;
@@ -245,6 +248,7 @@ export class StandardEditor {
   private _check: SlideCheck | undefined;
   /** The number of texts of the slide that overflow. Pressing it selects them one after another. */
   private _overflow: HTMLButtonElement | undefined;
+  private readonly _marks: OverflowMarks;
   /** Undo and redo, where the editor shows the history of the document. */
   private _history: Record<"undo" | "redo", HTMLButtonElement> | undefined;
   /** Finds and replaces text, which a comparison takes out of use. */
@@ -372,7 +376,7 @@ export class StandardEditor {
       event.preventDefault();
       // Ctrl+K also begins the chords of VS Code.
       event.stopPropagation();
-      if (!event.isComposing) this._openLink();
+      if (!event.isComposing) this._link.toggle();
       return;
     }
     if (editorKeys.find(event) === "bubble" && !event.isComposing && this._canvasArea.contains(event.target as Node)) {
@@ -453,19 +457,24 @@ export class StandardEditor {
   }
 
   /**
-   * The keys of the zoom, as in the one-slide view of a comparison, where nothing else takes them: the canvas has seen
-   * the key before, and a character pressed on a selected shape starts its text.
+   * The keys of the zoom, as in the one-slide view of a comparison, where nothing else takes them. While something is
+   * selected or its text is edited, a key without Ctrl is text.
    */
   private _zoomByKey(event: KeyboardEvent): boolean {
-    const { mode, busy } = this.canvas.state;
-    if (event.defaultPrevented || busy || (mode.kind !== "select" && mode.kind !== "place")) return false;
+    const { mode, busy, selection } = this.canvas.state;
+    if (event.defaultPrevented || busy) return false;
     const target = event.target instanceof this._doc.defaultView!.Element ? event.target : null;
-    if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return false;
+    if (event.ctrlKey || event.metaKey) {
+      if (mode.kind !== "select" && mode.kind !== "place" && mode.kind !== "text") return false;
+    } else if (selection.length || (mode.kind !== "select" && mode.kind !== "place")) return false;
+    const field = target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+    if (field && !(mode.kind === "text" && this._canvasArea.contains(field) && field.matches("[contenteditable]"))) return false;
     const dialog = target?.closest("dialog");
     if (dialog && this._root.contains(dialog)) return false;
     const zoom = zoomForKey(event, this.canvas.state.view.zoom);
     if (zoom === undefined) return false;
-    if (typeof zoom === "string" || zoomKeys.find(event) === "actual" || zoom !== this.canvas.state.view.zoom)
+    if (zoom === "selection") this.canvas.view.zoomToSelection();
+    else if (typeof zoom === "string" || zoomKeys.find(event) === "actual" || zoom !== this.canvas.state.view.zoom)
       this.canvas.view.setZoom(zoom);
     event.preventDefault();
     event.stopPropagation();
@@ -527,8 +536,8 @@ export class StandardEditor {
     return withEditorItems(items, {
       canvas: this.canvas,
       edit: this._ui.edit,
-      linkKey: textKeys.label("link", this._doc.defaultView!.navigator.platform),
-      openLink: () => this._openLink(),
+      keyOf: (command) => textKeys.label(command, this._doc.defaultView!.navigator.platform),
+      openLink: () => this._link.toggle(),
       openShapes: () => this._insertBar.openShapes(),
       openTables: () => this._insertBar.openTables(),
       openLayouts: this._openLayoutChange,
@@ -536,12 +545,6 @@ export class StandardEditor {
       openDescription: () => this.showSection("description"),
       openSlideSettings: (section) => this.showSlideSettings(section),
     });
-  }
-
-  /** Goes to the link of the selected text. The text stays in editing, and Escape goes back to it. */
-  private _openLink(): void {
-    this._shell.showTab("design");
-    this._format.showSection("text", "link");
   }
 
   /** The dock covers the bottom of the canvas surface, and a notice sits just above it. */
@@ -580,6 +583,7 @@ export class StandardEditor {
     if (options.designMode) root.dataset.designMode = "true";
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
+    this._marks = new OverflowMarks({ root, check: () => this._check, edit: (run, label) => this._ui.edit(run, label) });
     const canvasOptions = this._sdk.canvasOptions();
     const overlay = this._el("div", "pg-overlay-parts"),
       outline = this._el("div", ""),
@@ -602,6 +606,7 @@ export class StandardEditor {
       },
       plugins: [
         ...(canvasOptions.plugins ?? []),
+        this._marks.plugin,
         {
           id: "ptica.editor",
           create: ({ layer }) => {
@@ -769,7 +774,9 @@ export class StandardEditor {
     this._check = new SlideCheck(this.canvas, () => {
       this._format.slideChecked();
       this._showOverflow();
+      this._marks.update();
     });
+    this._link = new LinkPopover(this.canvas, { slides: !options.designMode });
     this._format = new FormatPanel({
       canvas: this.canvas,
       check: this._check,
@@ -778,6 +785,7 @@ export class StandardEditor {
       shell,
       choices: this._choices,
       propertyEditing: () => propertyEditing(root),
+      toggleLink: (control) => this._link.toggle(control),
       openLayoutChange: () => this._openLayoutChange?.(),
       openMasters: () => this._openMasters?.(),
       failed: this._failed,
@@ -863,6 +871,7 @@ export class StandardEditor {
         extension: (element) => this._format.bubbleControls(element),
         styled: (element) => this._format.styled(element),
         gradientStop: this._format.gradientStop,
+        toggleLink: (button, place) => this._link.toggle(button, place),
       };
       this._part = new PartSelection(this.canvas, outline, () => this._bubble?.update());
       this._bubble = new SelectionBubble({
@@ -1272,6 +1281,7 @@ export class StandardEditor {
     switch (change.kind) {
       case "view": {
         this._colorPicker?.update();
+        this._link?.update();
         const deck = this.canvas.shownDeck();
         this._data?.update();
         this._part?.update();
@@ -1290,6 +1300,7 @@ export class StandardEditor {
         return;
       }
       case "text-selection":
+        this._link?.update();
         this._format?.renderPanels();
         this._bubble?.update();
         return;
@@ -1308,6 +1319,7 @@ export class StandardEditor {
           for (const dialog of this._root.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
           this._colorPicker?.close();
           this._data?.close();
+          this._link?.close();
           this._compare?.close();
           this._export?.closeReport();
           this._format?.resetTransientState();

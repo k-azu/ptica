@@ -380,9 +380,8 @@ describe("notifications", () => {
       const { canvas } = mount();
       const record = recordChanges(canvas);
       canvas.startEditing("t");
-      // Ending text editing changes the view and zooming moves the slide: both are told once, with the final state.
-      expect(record(() => wheel(canvas, -100, true))).toEqual(["view select 1.22", "layout select 1.22"]);
-      expect(record(() => wheel(canvas, -100, true))).toEqual(["layout select 1.49"]);
+      expect(record(() => wheel(canvas, -100, true))).toEqual(["layout text 1.22"]);
+      expect(record(() => wheel(canvas, -100, true))).toEqual(["layout text 1.49"]);
     });
 
     it("shows each event of a pinch once, with the zoom it ends at", () => {
@@ -390,18 +389,18 @@ describe("notifications", () => {
       const record = recordChanges(canvas);
       touch(canvas, "pointerdown", 1, 0);
       canvas.startEditing("t");
-      expect(record(() => touch(canvas, "pointerdown", 2, 100))).toEqual(["view select 1.00"]);
-      expect(record(() => touch(canvas, "pointermove", 2, 200))).toEqual(["layout select 2.00"]);
+      expect(record(() => touch(canvas, "pointerdown", 2, 100))).toEqual([]);
+      expect(record(() => touch(canvas, "pointermove", 2, 200))).toEqual(["layout text 2.00"]);
       touch(canvas, "pointerup", 1, 0);
       touch(canvas, "pointerup", 2, 200);
     });
 
-    it("tells a new zoom as layout, after the view when the call also ends text editing", () => {
+    it("tells a new zoom as layout, also while text is edited", () => {
       const { canvas } = mount();
       const record = recordChanges(canvas);
       expect(record(() => canvas.view.setZoom(2))).toEqual(["layout select 2.00"]);
       canvas.startEditing("t");
-      expect(record(() => canvas.view.setZoom(1))).toEqual(["view select 1.00", "layout select 1.00"]);
+      expect(record(() => canvas.view.setZoom(1))).toEqual(["layout text 1.00"]);
     });
 
     it("updates plugins once for each change, after the subscribers", () => {
