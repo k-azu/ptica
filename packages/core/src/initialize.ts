@@ -6,7 +6,7 @@ import { resolvePageNumbers } from "./page-numbering.ts";
 
 import { semanticChecks } from "./semantics.ts";
 import { copyJson, freezeSnapshot, isSnapshot } from "./snapshot.ts";
-import { normalizeDeck } from "./text.ts";
+import { normalizeDeck, normalizeSurface } from "./text.ts";
 import { type Diagnostic, schemaErrors } from "./validate.ts";
 
 const checkedByModel = new WeakMap<ModelValidation, WeakSet<object>>();
@@ -77,13 +77,12 @@ export async function prepareEditorDeck(
   requireValid(metadataErrors({ ...input, slides: [] }));
   if (!schemaChecks.deckHeader!(input)) requireValid(schemaErrors(model.schemas.deckHeader!, input, "schema", []));
   const slides = input.slides.slice();
-  const deck = copyJson({ ...input, slides: [] }) as Deck;
+  const deck = normalizeDeck(copyJson({ ...input, slides: [] }) as Deck);
   for (const [i, slide] of slides.entries()) {
     if (i % 4 === 0) await yieldControl();
     requireValid(metadataErrors(slide, ["slides", i]));
     if (!checkSlideSchema(slide, model)) requireValid(schemaErrors(model.slide, slide, "schema", ["slides", i]));
-    const copy = copyJson(slide);
-    deck.slides.push(freezeSnapshot(normalizeDeck({ ...deck, slides: [copy] }).slides[0]!));
+    deck.slides.push(freezeSnapshot(normalizeSurface(copyJson(slide))));
   }
   await yieldControl();
   let chunk = 0;

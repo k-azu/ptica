@@ -1,6 +1,7 @@
 // The elements of layouts and masters take the same operations as those of slides.
 import { expect, it } from "vitest";
 import { applyOperation, locateElement } from "./apply.ts";
+import { setPlainText } from "./commands.ts";
 import { addConnector } from "./connectors.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
@@ -147,4 +148,22 @@ it("keeps what a person puts on a layout while another change of the layout come
   // Without the layout the element has nowhere to go, and is not counted as refused.
   const gone: Deck = { ...start, slides: [], masterLayouts: [] };
   expect(rebaseOver(start, [added], gone)).toMatchObject({ dropped: [0], refused: [] });
+});
+
+it("joins equal runs of text on a layout like on a slide, so that a later change is taken back exactly", () => {
+  const split = structuredClone(sample());
+  const [layout] = split.masterLayouts!;
+  const title = titleOf(split, "l");
+  if (title.type !== "shape" || !title.text) throw new Error("The layout has no title.");
+  const [paragraph] = title.text.paragraphs;
+  paragraph!.inlines = ["Ti", "tle"].map((text) => ({ type: "text", text, style: paragraph!.endStyle }));
+  const joined = { text: { paragraphs: [{ inlines: [{ text: "Title" }] }] } };
+  expect(titleOf(new Editor(split).deck, "l")).toMatchObject(joined);
+  const editor = new Editor(sample());
+  expect(editor.transact({ operations: [{ type: "setDeckProps", props: { masterLayouts: [layout!] } }] }).ok).toBe(true);
+  const before = editor.deck;
+  expect(titleOf(before, "l")).toMatchObject(joined);
+  expect(editor.transact({ operations: setPlainText(before, { elementId: title.id }, "T") }).ok).toBe(true);
+  editor.undo();
+  expect(editor.deck).toEqual(before);
 });

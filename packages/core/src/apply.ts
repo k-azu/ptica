@@ -13,7 +13,7 @@ import * as Schema from "./schema.ts";
 import { isSnapshot } from "./snapshot.ts";
 import { findSurface, isSlide, type Surface, updateSurface } from "./surface.ts";
 import { planTableAxisChange, planTableAxisResize } from "./table.ts";
-import { extractText, formatText, fragmentLength, normalizeTextBody, replaceText } from "./text.ts";
+import { extractText, formatText, fragmentLength, normalizeSurface, normalizeTextBody, replaceText } from "./text.ts";
 
 export { OperationError };
 
@@ -517,8 +517,15 @@ function apply(deck: Deck, op: Operation): ApplyResult {
       )
         ? "deck"
         : "all";
+      const { masters, masterLayouts } = op.props;
+      const props = {
+        ...op.props,
+        // Like the text of setElementProps, so that a later change of the text can be taken back exactly.
+        ...(masters && { masters: masters.map(normalizeSurface) }),
+        ...(masterLayouts && { masterLayouts: masterLayouts.map(normalizeSurface) }),
+      };
       return {
-        deck: mergeProps(deck, op.props, DECK_OPTIONAL),
+        deck: mergeProps(deck, props, DECK_OPTIONAL),
         inverse: [{ type: "setDeckProps", props: previousProps(deck, op.props, DECK_OPTIONAL) }],
         changes,
       };
