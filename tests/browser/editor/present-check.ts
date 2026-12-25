@@ -117,7 +117,7 @@ test("present-check: keeps the window of the audience in step, and scrolls the n
   await audience.keyboard.press("End");
   await audience.keyboard.press("ArrowRight");
   await expect(audience.locator("body")).toHaveText("発表の終わりです");
-  await audience.keyboard.press("ArrowRight");
+  // The window closes as the key goes down, so it takes no key up.
+  await Promise.all([audience.waitForEvent("close"), audience.keyboard.down("ArrowRight")]);
   await expect(show(page)).toHaveCount(0);
-  expect(audience.isClosed()).toBe(true);
 });
