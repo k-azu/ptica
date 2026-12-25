@@ -7,7 +7,7 @@ import type { Connection, Connections, Deck, Frame, ShapeElement, SlideElement }
 import { isConnectionTarget } from "./element-traits.ts";
 import { createShape } from "./factory.ts";
 import { normalizeAngle, parentVectorToFrame, type Rect, visualBounds } from "./geometry.ts";
-import { isLineGeometry, shapeGeometry } from "./preset-geometry.ts";
+import { isLineGeometry, isRoutedConnector, shapeGeometry } from "./preset-geometry.ts";
 import { sameJson } from "./snapshot.ts";
 
 export interface LinePoint {
@@ -17,7 +17,7 @@ export interface LinePoint {
 export { connectionPoint, lineEndpoints } from "./connector-path.ts";
 
 function frameBetween(start: LinePoint, end: LinePoint, inverse = false, rotation = 0): Frame {
-  // 手動で選んだ折れ線の向きを、端点や接続先の移動でも保つ。
+  // The rotation holds the directions in which an elbow or a curve leaves and arrives, also after its ends move.
   if (rotation) {
     const local = parentVectorToFrame({ rot: rotation, flipH: false, flipV: false }, { x: end.x - start.x, y: end.y - start.y });
     const x = Math.round(local.x),
@@ -213,12 +213,7 @@ export function moveLineEnd(deck: Deck, id: string, end: "start" | "end", point:
           : line.connectorPath
             ? connectorEndpointProps(line, ends)
             : {
-                frame: frameBetween(
-                  ends.start,
-                  ends.end,
-                  line.geometry === "lineInv",
-                  shapeGeometry(line).startsWith("bentConnector") ? line.frame.rot : 0,
-                ),
+                frame: frameBetween(ends.start, ends.end, line.geometry === "lineInv", isRoutedConnector(line) ? line.frame.rot : 0),
               }),
         connections: Object.keys(connections).length ? connections : null,
       },
@@ -283,7 +278,7 @@ export function connectionOperations(before: Deck, deck: Deck, slideIds: readonl
       // 回転した枠は端点からの逆算で丸めが生じる。接続位置が既存の検証精度内なら
       // その枠を維持し、Redoや無関係な編集で繰り返し丸め直さない。
       const resolved =
-        shapeGeometry(el).startsWith("bentConnector") &&
+        isRoutedConnector(el) &&
         el.frame.rot !== 0 &&
         (["start", "end"] as const).every(
           (side) => Math.abs(ends[side].x - originalEnds[side].x) <= 1 && Math.abs(ends[side].y - originalEnds[side].y) <= 1,
@@ -303,7 +298,7 @@ export function connectionOperations(before: Deck, deck: Deck, slideIds: readonl
       }
       const frame = resolved
           ? el.frame
-          : frameBetween(ends.start, ends.end, el.geometry === "lineInv", shapeGeometry(el).startsWith("bentConnector") ? el.frame.rot : 0),
+          : frameBetween(ends.start, ends.end, el.geometry === "lineInv", isRoutedConnector(el) ? el.frame.rot : 0),
         next = Object.keys(connections).length ? connections : null;
       if (!sameJson(frame, el.frame) || !sameJson(connections, el.connections))
         result.push({ type: "setElementProps", elementId: el.id, props: { frame, connections: next } });

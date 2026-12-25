@@ -14,6 +14,10 @@ export { isLineGeometry, PRESET_NAMES, presetOutline } from "@ptica/drawingml/ge
 export function shapeGeometry(shape: Pick<ShapeElement, "geometry"> & { routing?: ShapeElement["routing"] }): PresetGeometry {
   return shape.geometry === "line" && (shape.routing === "elbow" || shape.routing === "auto") ? "bentConnector3" : shape.geometry;
 }
+/** Whether a connector leaves and arrives along the axes of its frame, as elbows and curves do, but no straight line. */
+export function isRoutedConnector(shape: Parameters<typeof shapeGeometry>[0]): boolean {
+  return /^(bent|curved)Connector/.test(shapeGeometry(shape));
+}
 export function shapeOutline(shape: ShapeElement, width = shape.frame.cx, height = shape.frame.cy): PresetOutline {
   return shape.customGeometry
     ? geometryOutline(shape.customGeometry, width, height, shape.adjustments, "custom", { width: shape.frame.cx, height: shape.frame.cy })
