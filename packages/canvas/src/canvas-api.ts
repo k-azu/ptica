@@ -34,12 +34,46 @@ export interface ShapeHandle {
   x: number;
   y: number;
   controls: readonly { axis: "x" | "y" | "radius" | "angle" }[];
+  /** For a control point of a freeform, the handles of the points whose curve it bends. */
+  anchors?: readonly number[];
 }
 
 /** Places the adjustment handles of shapes and turns a moved handle into operations. Points are in EMU within the shape. */
 export interface ShapeAdjustments {
   handles(shape: ShapeElement): readonly ShapeHandle[];
   move(shape: ShapeElement, index: number, point: { x: number; y: number }): Operation[];
+  /** Adds, bends and removes the points of a freeform. Without it, a person can only move them. */
+  readonly points?: ShapePoints;
+}
+
+/** A line or a curve between two points of a freeform. d, x and y are in EMU within the shape. */
+export interface ShapeSegment {
+  index: number;
+  /** Its outline as an SVG path. */
+  d: string;
+  /** Its middle. */
+  x: number;
+  y: number;
+  curved: boolean;
+  /** The handles of the points at its ends, and of its control points. */
+  ends: readonly number[];
+  controls: readonly number[];
+}
+
+/** A point of a freeform by its handle, or the line or curve between two points. */
+export interface ShapePoint {
+  readonly kind: "adjust" | "segment";
+  readonly index: number;
+}
+
+/** Edits the points of a freeform. Without a place, an edit of a segment is about its middle. */
+export interface ShapePoints {
+  segments(shape: ShapeElement): readonly ShapeSegment[];
+  add(shape: ShapeElement, segment: number, place?: { x: number; y: number }): { operations: Operation[]; handle: number };
+  bend(shape: ShapeElement, segment: number, by: { x: number; y: number }, place?: { x: number; y: number }): Operation[];
+  straighten(shape: ShapeElement, segment: number): Operation[];
+  /** undefined when the freeform needs the point. */
+  remove(shape: ShapeElement, handle: number): Operation[] | undefined;
 }
 
 /** A range of cells in a table, from the anchor cell to the focus cell. */
@@ -74,7 +108,13 @@ export type CanvasMode =
       /** Text is being composed with an input method. */
       readonly composing: boolean;
     }
-  | { readonly kind: "crop" | "vertices" | "custom"; readonly elementId: string }
+  | { readonly kind: "crop" | "custom"; readonly elementId: string }
+  | {
+      readonly kind: "vertices";
+      readonly elementId: string;
+      /** What the person works on. */
+      readonly point?: ShapePoint;
+    }
   | { readonly kind: "draw" }
   /** tool is the kind of the thing that SlideCanvas.place got, "image", or the id of the extension of a custom element. */
   | { readonly kind: "place"; readonly tool: string };
@@ -304,6 +344,11 @@ export interface SlideCanvasOptions {
   translate?: (text: string) => string;
   /** The default context menu: false shows none, and a function changes its items. */
   contextMenu?: false | ((items: (MenuItem | null)[]) => (MenuItem | null)[]);
+  /**
+   * Opens what the host has for the content of an element, on a double click. Returns whether it did. Otherwise the double
+   * click edits the text of the element, as without this.
+   */
+  openElement?: (id: string) => boolean;
   /** Shows a message to the person. Without it, the status line of the canvas shows the message until the next change. */
   onMessage?: (message: CanvasMessage) => void;
   /** false turns off the default find panel and Ctrl/⌘+F and H. A host can build its own with findText and the like. */

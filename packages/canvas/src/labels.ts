@@ -35,8 +35,6 @@ function handleName(handle: TransformHandle, several = false): string {
       return `画像の${EDGES[handle.edge]}を切り抜き`;
     case "line":
       return handle.end === "start" ? "線の始点" : "線の終点";
-    case "pan":
-      return "切り抜きの中の画像を移動";
     case "rotate":
       return "要素を回転";
   }
@@ -47,7 +45,15 @@ export function handleLabels(translate: (text: string) => string): HandleLabels 
     tableBand: (axis, index) => translate(`${index + 1}${axis === "row" ? "行" : "列"}目を選ぶ`),
     addToTable: (axis) => translate(axis === "row" ? "ここに行を足す" : "ここに列を足す"),
     handle: (handle, several) => translate(handleName(handle, several)),
-    adjustment: (index, vertex) => translate(`${vertex ? "頂点・制御点" : "図形の調整"} ${index + 1}`),
+    adjustment: (index) => translate(`図形の調整 ${index + 1}`),
+    point(kind, number) {
+      const [name, title] = {
+        point: [`点 ${number}`, "ドラッグで動かす。Delete で消す"],
+        control: [`点 ${number} の曲がり具合`, "ドラッグで曲がり具合を変える。Delete でまっすぐにする"],
+        segment: [`点 ${number} の次の線`, "ドラッグで曲げる。押すと、そこに点を足す"],
+      }[kind] as [string, string];
+      return { name: translate(name), title: translate(title) };
+    },
     connectorAdjustment: (curved) =>
       translate(
         curved
@@ -96,6 +102,7 @@ export const DRAG_LABELS: DragLabels = {
   transform: "寸法・切り抜きの変更",
   adjust: "図形の形状変更",
   detour: "コネクタの迂回を追加",
+  bend: "線を曲げる",
   resizeTable: "表のサイズ変更",
 };
 

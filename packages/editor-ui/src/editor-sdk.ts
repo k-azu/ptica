@@ -1,6 +1,6 @@
 import type { CanvasPlugin, SlideCanvasOptions } from "@ptica/canvas";
 import type { Deck } from "@ptica/core";
-import { moveShapeAdjustment, OperationError, shapeAdjustmentHandles } from "@ptica/core/app-api";
+import { moveShapeAdjustment, OperationError, shapeAdjustmentHandles, shapePoints } from "@ptica/core/app-api";
 import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { createRenderSdk, type RenderExtension, type RenderSdk } from "@ptica/sdk/render";
 import type { EditorUiExtension } from "./extensions.ts";
@@ -62,7 +62,7 @@ export function createEditorSdk<View extends DrawingDeck = Deck>(...extensions: 
         loadDocument: (bytes, maxBytes) => documents.loadDocument(bytes, maxBytes === undefined ? {} : { maxBytes }),
       },
       // The adjustment handles work on the core drawing values, so they need no extension.
-      adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment },
+      adjustments: { handles: shapeAdjustmentHandles, move: moveShapeAdjustment, points: shapePoints },
       ...(plugins.length ? { plugins } : {}),
     }),
   };

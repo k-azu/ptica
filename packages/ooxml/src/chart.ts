@@ -8,6 +8,8 @@ import {
   chartLabelPosition,
   chartPointColor,
   chartSeriesKind,
+  drawnChart,
+  isXyChart,
 } from "@ptica/drawingml/chart";
 import { writeZip, type ZipEntries } from "@ptica/zip";
 import { strToU8 } from "fflate";
@@ -64,8 +66,9 @@ const gridLine = `<c:spPr><a:ln w="${CHART_STYLE.gridWidth}" cap="flat"><a:solid
 const fonts = '<a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/>';
 const textProperties = (size: number, lang: string) =>
   `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${size}" b="0">${textColor}${fonts}</a:defRPr></a:pPr><a:endParaRPr${attrs({ lang })}/></a:p></c:txPr>`;
-const cache = (values: (number | string)[], numeric = false) =>
-  `${numeric ? "<c:formatCode>General</c:formatCode>" : ""}<c:ptCount val="${values.length}"/>${values.map((v, i) => `<c:pt idx="${i}"><c:v>${escapeText(String(v))}</c:v></c:pt>`).join("")}`;
+/** The cached cells of a range. An empty one has no point. */
+const cache = (values: readonly (number | string | null)[], numeric = false) =>
+  `${numeric ? "<c:formatCode>General</c:formatCode>" : ""}<c:ptCount val="${values.length}"/>${values.map((v, i) => (v === null ? "" : `<c:pt idx="${i}"><c:v>${escapeText(String(v))}</c:v></c:pt>`)).join("")}`;
 type Series = ChartData["series"][number];
 type SeriesKind = ChartData["kind"];
 
@@ -166,7 +169,8 @@ function seriesGroups(chart: ChartData) {
 }
 
 /** lang is the language of the chart's text: the document's language, from PptxGraphicFrameContext.lang. */
-export function chartXml(chart: ChartData, workbookRelId = "rId1", lang = DEFAULT_GENERATED_LANGUAGE): string {
+export function chartXml(data: ChartData, workbookRelId = "rId1", lang = DEFAULT_GENERATED_LANGUAGE): string {
+  const chart = drawnChart(data);
   const groups = seriesGroups(chart);
   const horizontal = chart.direction === "horizontal";
   const percent = chart.grouping === "percentStacked";
@@ -244,33 +248,50 @@ export function chartXml(chart: ChartData, workbookRelId = "rId1", lang = DEFAUL
     : "";
   const legend = chart.legend ?? (round ? "right" : "bottom");
   const legendXml = legend === "none" ? "" : `<c:legend><c:legendPos val="${LEGEND_POSITION.xml(legend)}"/><c:overlay val="0"/></c:legend>`;
+  // Without this, PowerPoint draws an empty cell as 0.
+  const empty = chart.series.some(({ values }) => values.includes(null));
+  const blanks = empty ? '<c:dispBlanksAs val="gap"/>' : "";
   const style = chart.style;
   const styleXml = !style
     ? ""
     : style.modern === undefined
       ? `<c:style val="${style.legacy}"/>`
       : `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:c14="http://schemas.microsoft.com/office/drawing/2007/8/2/chart"><mc:Choice Requires="c14"><c14:style val="${style.modern}"/></mc:Choice><mc:Fallback><c:style val="${style.legacy}"/></mc:Fallback></mc:AlternateContent>`;
-  return `${XML_DECL}<c:chartSpace xmlns:c="${C}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><c:lang${attrs({ val: lang })}/>${styleXml}<c:chart>${title}<c:autoTitleDeleted val="${chart.title ? 0 : 1}"/><c:plotArea><c:layout/>${groupXml}${axisXml}</c:plotArea>${legendXml}<c:plotVisOnly val="1"/></c:chart>${textProperties(CHART_STYLE.textSize, lang)}<c:externalData r:id="${workbookRelId}"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
+  return `${XML_DECL}<c:chartSpace xmlns:c="${C}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><c:lang${attrs({ val: lang })}/>${styleXml}<c:chart>${title}<c:autoTitleDeleted val="${chart.title ? 0 : 1}"/><c:plotArea><c:layout/>${groupXml}${axisXml}</c:plotArea>${legendXml}<c:plotVisOnly val="1"/>${blanks}</c:chart>${textProperties(CHART_STYLE.textSize, lang)}<c:externalData r:id="${workbookRelId}"><c:autoUpdate val="0"/></c:externalData></c:chartSpace>`;
 }
 
-/** グラフのキャッシュと同じ値を編集用ワークブックへ保存する。 */
+/**
+ * The workbook in which a person edits the chart in PowerPoint. Its first columns are what the chart refers to. The values
+ * that this kind of chart does not draw follow them, so that the person has them for another kind there too.
+ */
 export function chartWorkbook(chart: ChartData): Uint8Array {
-  const ownX = chart.series.some((s) => s.xValues);
-  const rows: (string | number)[][] = [
+  const { series, categories, xValues } = chart;
+  const xy = isXyChart(chart.kind);
+  const ownX = series.some((s) => s.xValues);
+  const sizes = chart.kind === "bubble" || series.some((s) => s.bubbleSizes);
+  // The X values of a scatter chart are in the column of the categories, as numbers, where xVal refers to.
+  const first = (xy && xValues) || categories;
+  const rows: (string | number | null)[][] = [
     [
       "項目",
-      ...chart.series.map((s) => s.name),
-      ...(ownX ? chart.series.map((s) => `${s.name} X`) : []),
-      ...(chart.kind === "bubble" ? chart.series.map((s) => `${s.name} 大きさ`) : []),
+      ...series.map((s) => s.name),
+      ...(ownX ? series.map((s) => `${s.name} X`) : []),
+      ...(sizes ? series.map((s) => `${s.name} 大きさ`) : []),
+      ...(xValues && !xy ? ["X"] : []),
     ],
-    // 散布図のX値は、分類の列に数として書く（xVal がこの列を参照する）。
-    ...chart.categories.map((name, i) => [
-      chart.xValues?.[i] ?? name,
-      ...chart.series.map((s) => s.values[i]!),
-      ...(ownX ? chart.series.map((s) => s.xValues?.[i] ?? chart.xValues?.[i] ?? i + 1) : []),
-      ...(chart.kind === "bubble" ? chart.series.map((s) => s.bubbleSizes![i]!) : []),
+    ...categories.map((_, i) => [
+      first[i]!,
+      ...series.map((s) => s.values[i]!),
+      ...(ownX ? series.map((s) => (s.xValues ?? xValues)?.[i] ?? (s.xValues || xValues ? null : i + 1)) : []),
+      ...(sizes ? series.map((s) => (s.bubbleSizes ? s.bubbleSizes[i]! : 1)) : []),
+      ...(xValues && !xy ? [xValues[i]!] : []),
     ]),
   ];
+  const cell = (value: string | number | null, ref: string) => {
+    if (value === null) return "";
+    if (typeof value === "number") return `<c r="${ref}"><v>${value}</v></c>`;
+    return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeText(value)}</t></is></c>`;
+  };
   const pkg = new PackageBuilder();
   pkg.addRootRel({ id: "rId1", type: REL.officeDocument, target: "xl/workbook.xml" });
   pkg.addPart(
@@ -282,7 +303,7 @@ export function chartWorkbook(chart: ChartData): Uint8Array {
   pkg.addPart(
     "xl/worksheets/sheet1.xml",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml",
-    `${XML_DECL}<worksheet xmlns="${S}"><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((v, c) => `<c r="${columnName(c + 1)}${r + 1}"${typeof v === "string" ? ' t="inlineStr"' : ""}>${typeof v === "string" ? `<is><t xml:space="preserve">${escapeText(v)}</t></is>` : `<v>${v}</v>`}</c>`).join("")}</row>`).join("")}</sheetData></worksheet>`,
+    `${XML_DECL}<worksheet xmlns="${S}"><sheetData>${rows.map((row, r) => `<row r="${r + 1}">${row.map((value, c) => cell(value, `${columnName(c + 1)}${r + 1}`)).join("")}</row>`).join("")}</sheetData></worksheet>`,
   );
   const files: ZipEntries = {};
   for (const [path, data] of pkg.files()) files[path] = typeof data === "string" ? strToU8(data) : data;

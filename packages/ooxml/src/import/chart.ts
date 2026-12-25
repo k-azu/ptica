@@ -1,5 +1,5 @@
 import { type Color, sameJson } from "@ptica/core/app-api";
-import { AXIS_CHART_KINDS, ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
+import { AXIS_CHART_KINDS, CHART_LIMITS, ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
 import { CHART_LABEL_POSITION, isOneOf, LEGEND_POSITION, literals } from "../enums.ts";
 import { CHART_MODERN_NS, styleNumber } from "./chart-style.ts";
 import type { ImportCode } from "./diagnostics.ts";
@@ -34,7 +34,7 @@ const KINDS: Record<string, { kind: ChartData["kind"]; approximated?: string }> 
 };
 const SERIES_KINDS = literals(ChartData.properties.series.items.properties.kind);
 const UNSUPPORTED_GROUPS = new Set(["stockChart", "surfaceChart", "surface3DChart"]);
-const LIMITS = { categories: 100, series: 10, label: 256, value: 1e12 };
+const LIMITS = { ...CHART_LIMITS, label: 256, value: 1e12 };
 
 /** キャッシュの点を位置の順に並べる。抜けた位置は undefined。 */
 function points(source: XmlNode | undefined): { values: (string | undefined)[]; count: number } | undefined {
@@ -263,8 +263,8 @@ export function readChart(
   let elements = used.flatMap((group) => cs(group, "ser").map((ser) => ({ group, ser })));
   if (!elements.length) return undefined;
   if ((kind === "pie" || kind === "doughnut") && elements.length > 1) {
-    warn("unsupported-chart-series", "Omitted the second and later series of a pie or doughnut chart.");
-    elements = elements.slice(0, 1);
+    warn("unsupported-chart-series", "Showing only the first series of a pie or doughnut chart.");
+    elements = elements.slice(0, LIMITS.series);
   }
   if (elements.length > LIMITS.series) return undefined;
 
@@ -274,6 +274,9 @@ export function readChart(
   if (length < 1 || length > LIMITS.categories) return undefined;
   const categorySource = points(c(elements[0]!.ser, scatter ? "xVal" : "cat"));
   result.categories = Array.from({ length }, (_, i) => label(categorySource?.values[i] ?? String(i + 1)));
+  // An empty cell stays empty where the chart draws nothing for it.
+  const blanks = val(c(chart, "dispBlanksAs"));
+  const gaps = blanks === "gap" || blanks === "span";
   let missing = false;
   if (scatter) {
     // 数でないX値（文字の分類）は、Excelと同じく1から順の番号にする。
@@ -288,7 +291,7 @@ export function readChart(
       const value = numberOf(values.values[i]);
       if (value === undefined) {
         missing = true;
-        return 0;
+        return gaps ? null : 0;
       }
       return clampValue(value);
     });
@@ -315,11 +318,7 @@ export function readChart(
       const sizes = points(c(ser, "bubbleSize"));
       series.bubbleSizes = Array.from({ length }, (_, i) => {
         const value = numberOf(sizes?.values[i]);
-        if (value === undefined) {
-          missing = true;
-          return 0;
-        }
-        return clampValue(value);
+        return value === undefined ? null : clampValue(value);
       });
       if (flag(c(ser, "bubble3D") ?? c(base, "bubble3D"))) series.bubble3D = true;
       if (c(ser, "invertIfNegative")) series.bubbleInvertIfNegative = flag(c(ser, "invertIfNegative"));
@@ -336,16 +335,9 @@ export function readChart(
     }
     result.series.push(series);
   }
-  if (missing) warn("unsupported-chart-value", "Showing points without values as 0.");
-  if (kind === "pie" || kind === "doughnut") {
-    // 円グラフは負の値を絶対値で描く（Excel・PowerPointと同じ）。Coreは非負で合計が正の値だけを表せる。
-    const values = result.series[0]!.values;
-    if (values.some((v) => v < 0)) {
-      warn("unsupported-chart-value", "Showing negative values in a pie or doughnut chart as absolute values.");
-      result.series[0]!.values = values.map(Math.abs);
-    }
-    if (!result.series[0]!.values.some((v) => v > 0)) return undefined;
-  }
+  if (missing && !gaps) warn("unsupported-chart-value", "Showing points without values as 0.");
+  if (missing && blanks === "span" && result.series.some((s) => chartSeriesKind(result, s) === "line"))
+    warn("unsupported-chart-value", "Showing a gap where a line crosses a point without a value.");
   if (kind === "doughnut") {
     const hole = numberOf(val(c(base, "holeSize")));
     if (hole !== undefined) result.holeSize = Math.max(10, Math.min(90, Math.round(hole)));

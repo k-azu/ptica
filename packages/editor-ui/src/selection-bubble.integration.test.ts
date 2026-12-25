@@ -94,7 +94,7 @@ describe("the controls of each kind of selection", () => {
     ["a text box", () => ui.canvas.select(["text"]), `${TEXT} 揃え 箇条書き リンク | 塗り 線 | 書式をコピー | そのほか`],
     ["text that is edited", () => ui.canvas.startEditing("named"), `${TEXT} 揃え 箇条書き リンク | そのほか`],
     ["an image", () => ui.canvas.select(["image"]), "画像を差し替え 切り抜き | 線 | 代替テキスト | 書式をコピー | そのほか"],
-    ["an image that is cropped", () => ui.canvas.startCropping("image"), "枠いっぱいに表示 画像全体を表示 | 完了"],
+    ["an image that is cropped", () => ui.canvas.startCropping("image"), "枠いっぱいに表示 画像全体を表示 | やめる | 完了"],
     ["a table", () => ui.canvas.select(["table"]), `セルの塗り 罫線 | ${TEXT} 揃え | 行と列 | 書式をコピー | そのほか`],
     [
       "cells",
@@ -358,13 +358,13 @@ it("shows the controls that an extension declares, and tells it of a choice", { 
   await frame();
   expect(element("chart")).toMatchObject({ data: { kind: "line" } });
   expect(button(root, "グラフの種類").textContent).toBe("折れ線");
-  // Editing the data goes to its section, also when the panel is closed.
+  // The data opens under the canvas, and leaves the panel as it is.
   if (root.dataset.inspectorCollapsed !== "true") root.querySelector<HTMLButtonElement>(".pg-panel-toggle")!.click();
   expect(root.dataset.inspectorCollapsed).toBe("true");
   button(root, "データを編集").click();
   await frame();
-  expect(root.dataset.inspectorCollapsed).not.toBe("true");
-  expect(document.activeElement!.closest<HTMLElement>(".pg-section")!.querySelector(".pg-section-head")!.textContent).toBe("データ1項目");
+  expect(root.dataset.inspectorCollapsed).toBe("true");
+  expect(document.activeElement!.closest(".pg-data-area")!.getAttribute("aria-label")).toBe("グラフのデータ");
 });
 
 it("sets the shape and the size of each end of a line from one list, in the panel and in the bubble", async () => {

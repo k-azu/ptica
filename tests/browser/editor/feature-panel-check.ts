@@ -145,18 +145,6 @@ test("feature-panel-check", async ({ page }) => {
           assert.equal(up.y, down.y);
           assert.equal(up.y, remove.y);
         }
-        if (name === "bubble" || name === "scatter") {
-          const data = page.getByLabel("グラフのデータ(TSV)", { exact: true });
-          assert.equal(await data.getAttribute("wrap"), "off", "a wrapped line would break the columns of the data");
-          const help = panel.locator('[data-section="chart-data"] .pg-field-help');
-          assert.ok(await help.isVisible(), "the panel says what the columns mean and which keys work");
-          assert.ok((await help.textContent())!.includes(name === "bubble" ? "X・Y・大きさ" : "X・Y"));
-          assert.equal(await data.getAttribute("aria-describedby"), await help.getAttribute("id"));
-          await data.focus();
-          await page.keyboard.press("Escape");
-          await page.keyboard.press("Tab");
-          assert.equal(await data.evaluate((node) => node === document.activeElement), false, "the keyboard leaves the data");
-        }
         if (name === "bubble") {
           const seriesName: string = chart.data.series[0]!.name;
           const labels = await openFields(page, `${seriesName}のラベル: グラフと同じ`);

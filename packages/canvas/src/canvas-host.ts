@@ -4,10 +4,11 @@
 import type { Deck, Editor, Frame, Operation, TableCell, TableElement, TableRange, TextStylePatch, TextTarget } from "@ptica/core/app-api";
 import type { ImageStore } from "@ptica/document";
 import type { RenderOptions, SlideView } from "@ptica/renderer/adapter";
-import type { CanvasChangeKind, CanvasMessage, SlideCanvasOptions, ViewGuides } from "./canvas-api.ts";
+import type { CanvasChangeKind, CanvasMessage, ShapePoint, SlideCanvasOptions, ViewGuides } from "./canvas-api.ts";
 import type { CanvasClipboard } from "./canvas-clipboard.ts";
 import type { CanvasInsertion } from "./canvas-insertion.ts";
 import type { CanvasPointer } from "./canvas-pointer.ts";
+import type { CanvasPoints } from "./canvas-points.ts";
 import type { CanvasPreview } from "./canvas-preview.ts";
 import type { CanvasModel, CellRange, FormatBrush, ModeState, ModeTarget } from "./canvas-state.ts";
 import type { MenuItem } from "./context-menu.ts";
@@ -79,6 +80,8 @@ export interface CanvasHost {
   readonly clipboard: CanvasClipboard;
   /** Puts new things on the slide, where the person says or in a free place. */
   readonly insertion: CanvasInsertion;
+  /** The points of the freeform whose points are edited. */
+  readonly points: CanvasPoints;
   /** The document as drawn. */
   shownDeck(): Deck;
   /** The document can be edited from the canvas: it is not disposed, no text is being composed, and no host locked editing. */
@@ -143,7 +146,12 @@ export interface CanvasHost {
   selectText(anchor: number, focus: number): void;
   startEditing(id: string, options?: { point?: { x: number; y: number }; cellId?: string; textSlot?: string }): void;
   startCropping(id: string): void;
+  /** The key that makes all edits of the cropping in progress one step of undo. */
+  readonly croppingKey: string | undefined;
   startCustomInteraction(id: string): boolean;
+  startVertexEditing(id: string): void;
+  /** Works on a point, a line or a curve of the freeform whose points are edited, or on none. */
+  choosePoint(point: ShapePoint | null): void;
   setFormatBrush(brush: FormatBrush | null): void;
   copyFormat(): boolean;
   openFind(replace: boolean): void;

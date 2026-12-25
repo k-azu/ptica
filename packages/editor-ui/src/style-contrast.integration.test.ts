@@ -198,6 +198,7 @@ it("colors text with the colors for text, not with the accent of the marks on a 
     ".pg-table-add::before",
     ".pg-overlay [data-handle]:focus-visible > .cx-mark",
     ".pg-freeform-drawing",
+    ".pg-part-outline > .pg-part-line",
     ".pg-compare-changed",
     "::highlight(pg-link-words)",
   ]);

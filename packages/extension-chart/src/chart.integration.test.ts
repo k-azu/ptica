@@ -1,5 +1,5 @@
-import { chartToTsv } from "@ptica/drawingml/chart";
-import { addChart, chartExtension, chartFromTsv, isChartElement } from "@ptica/extension-chart";
+import { type ChartData, chartToTsv } from "@ptica/drawingml/chart";
+import { addChart, CHART_ID, chartExtension, chartFromTsv, isChartElement } from "@ptica/extension-chart";
 import { createEmptyDeck, createFrame, createSlide, Editor, validateDeck } from "@ptica/extension-office/app-api";
 import { expect, it } from "vitest";
 
@@ -24,7 +24,7 @@ it("系列別X値と他の編集を混ぜても全操作をUndo/Redoできる", 
             {
               type: "setCustomData" as const,
               elementId: "c",
-              dataVersion: 2,
+              dataVersion: 3,
               data: chartFromTsv(`項目(XY)\t甲 X\t甲 Y\t乙 X\t乙 Y\n1\t1\t10\t${seed % 100}\t20`, "scatter"),
             },
           ];
@@ -37,7 +37,7 @@ it("系列別X値と他の編集を混ぜても全操作をUndo/Redoできる", 
   expect(editor.deck).toEqual(after);
 });
 
-it("系列データの編集・複数の変更のUndo/Redoと不正な円グラフの拒否", () => {
+it("undoes and redoes the insertion of many charts, and refuses values that do not fit the categories", () => {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   const e = new Editor(deck, { extensions: chartExtension.model }),
@@ -54,9 +54,10 @@ it("系列データの編集・複数の変更のUndo/Redoと不正な円グラ�
   expect(e.deck).toEqual(before);
   while (e.canRedo) e.redo();
   expect(e.deck).toEqual(after);
-  const wrong = chartFromTsv("項目\t系列\nA\t-1\nB\t2", "pie");
-  expect(e.transact({ operations: [{ type: "setCustomData", elementId: "c2", dataVersion: 2, data: wrong }] }).ok).toBe(false);
-  expect(() => chartFromTsv("項目\t系列\nA\t", "bar")).toThrow(expect.objectContaining({ code: "invalid-chart-data" }));
+  const wrong = chartFromTsv("項目\t系列\nA\t1\nB\t2", "pie");
+  wrong.categories.pop();
+  expect(e.transact({ operations: [{ type: "setCustomData", elementId: "c2", dataVersion: 3, data: wrong }] }).ok).toBe(false);
+  expect(chartFromTsv("項目\t系列\nA\t", "bar").series[0]!.values).toEqual([null]);
   expect(() => chartFromTsv("項目\t系列\nA\tNaN", "bar")).toThrow(expect.objectContaining({ code: "invalid-chart-data" }));
 });
 
@@ -113,8 +114,8 @@ it("色の指定がない系列は、アクセント色を一巡するごとにO
   expect(chartFromTsv(tsv, "bar").series[6]!.color).toEqual(chartAutoColor(6));
 });
 
-it("グラフの値どうしの条件を検証する", async () => {
-  const { chartDataErrors } = await import("@ptica/drawingml/chart");
+it("checks a new chart for what its kind does not draw, and keeps it in a document", async () => {
+  const { chartDataErrors, chartKindErrors } = await import("@ptica/drawingml/chart");
   const { validateDeck: validate } = await import("@ptica/extension-office/model");
   const color = { kind: "theme" as const, value: "accent1" as const };
   const base = { title: "", categories: ["A", "B"], series: [{ name: "x", values: [1, 2], color }] };
@@ -127,18 +128,23 @@ it("グラフの値どうしの条件を検証する", async () => {
     { ...base, kind: "line" as const, direction: "horizontal" as const },
     { ...base, kind: "bar" as const, direction: "horizontal" as const, series: [{ ...base.series[0]!, kind: "line" as const }] },
     { ...base, kind: "radar" as const, series: [{ ...base.series[0]!, secondaryAxis: true }] },
-    { ...base, kind: "scatter" as const, xValues: [1] },
     { ...base, kind: "bar" as const, holeSize: 50 },
     { ...base, kind: "doughnut" as const, series: [...base.series, ...base.series] },
-  ])
-    expect(chartDataErrors(wrong), JSON.stringify(wrong)).toHaveLength(1);
+  ]) {
+    expect(chartKindErrors(wrong), JSON.stringify(wrong)).toHaveLength(1);
+    expect(chartDataErrors(wrong), JSON.stringify(wrong)).toEqual([]);
+  }
+  expect(chartDataErrors({ ...base, kind: "scatter", xValues: [1] })).toHaveLength(1);
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
   const e = new Editor(deck, { extensions: chartExtension.model });
-  expect(
-    e.transact({ operations: addChart(e.deck, "s", "c", createFrame(0, 0, 100, 100), { ...base, kind: "pie", grouping: "stacked" }) }).ok,
-  ).toBe(false);
+  const add = (chart: ChartData) => e.transact({ operations: addChart(e.deck, "s", "c", createFrame(0, 0, 100, 100), chart) }).ok;
+  expect(add({ ...base, kind: "scatter", xValues: [1] })).toBe(false);
+  expect(add({ ...base, kind: "pie", grouping: "stacked" })).toBe(true);
   expect(validate(e.deck)).toEqual([]);
+  const create = (chart: ChartData) => () => e.extensions.createElement(CHART_ID, "new", chart, createFrame(0, 0, 100, 100));
+  expect(create({ ...base, kind: "pie", grouping: "stacked" })).toThrow(expect.objectContaining({ code: "invalid-chart-data" }));
+  expect(create({ ...base, kind: "pie" })()).toMatchObject({ dataVersion: 3 });
 });
 
 it("グラフ拡張の入口は独立したモデルの値と互換で、入力エラーの契約も保持する", async () => {

@@ -1,6 +1,6 @@
 import { type CustomElement, type Frame, type Operation, OperationError } from "@ptica/core";
 import { defineCustomElement, type ExtensionOptions, points } from "@ptica/core/app-api";
-import { ChartData, chartDataErrors } from "@ptica/drawingml/chart";
+import { ChartData, chartDataErrors, chartKindErrors } from "@ptica/drawingml/chart";
 import Value from "typebox/value";
 
 export {
@@ -14,8 +14,11 @@ export {
 } from "@ptica/drawingml/chart";
 
 export const CHART_ID = "ptica.chart";
-/** Version 2 adds pointColors, the colors of the slices of a pie or doughnut chart. */
-export const CHART_DATA_VERSION = 2;
+/**
+ * Version 2 adds pointColors, the colors of the slices of a pie or doughnut chart. Version 3 adds empty cells, and keeps the
+ * values and the settings that the kind of the chart does not draw.
+ */
+export const CHART_DATA_VERSION = 3;
 export type ChartElement = Omit<CustomElement, "data"> & { data: ChartData };
 
 export const chartModel: ExtensionOptions = {
@@ -25,7 +28,7 @@ export const chartModel: ExtensionOptions = {
       version: CHART_DATA_VERSION,
       frameConstraint: "axisAligned",
       schema: ChartData,
-      // Version 1 has the same shape without pointColors, which means the automatic colors that it had.
+      // An older chart has none of what the later versions add, which means the same as before.
       migrate: (data) => data as ChartData,
       validate: chartDataErrors,
       create: {
@@ -33,7 +36,11 @@ export const chartModel: ExtensionOptions = {
         schema: ChartData,
         aspectRatio: 1.6,
         defaultWidth: points(400),
-        build: (chart) => ({ name: chart.title || "グラフ", data: chart }),
+        build(chart) {
+          const errors = chartKindErrors(chart);
+          if (errors.length) throw new OperationError("invalid-chart-data", errors.join(" "));
+          return { name: chart.title || "グラフ", data: chart };
+        },
       },
       summarize: (chart) => ({ kind: chart.kind, title: chart.title, categories: chart.categories.length, series: chart.series.length }),
     }),

@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import type { ChartElement } from "@ptica/extension-chart";
 import { bubbleDeck } from "../../../packages/ooxml/examples/bubble-deck.ts";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
-import { revealEditorControl, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { pasteChartData, revealEditorControl, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1600, height: 1100 } });
@@ -22,10 +22,7 @@ test("bubble-data-check", async ({ page }) => {
   await (await revealEditorControl(page, page.getByLabel("負の大きさのバブルを表示", { exact: true }))).check();
   await (await revealEditorControl(page, page.getByLabel("系列1を立体表示", { exact: true }))).check();
   await setEditorProperty(page, "系列1の負の値の塗り", "true");
-  const input = await revealEditorControl(page, page.getByLabel("グラフのデータ(TSV)", { exact: true }));
-  assert.ok((await input.inputValue()).startsWith("項目(XYZ)"));
-  await input.fill("項目(XYZ)\t系列1 X\t系列1 Y\t系列1 大きさ\n0.7\t0.7\t2.7\t25\n1.8\t1.8\t3.2\t0\n2.6\t2.6\t0.8\t-9");
-  await input.dispatchEvent("change");
+  await pasteChartData(page, "X\t系列1\t大きさ\n0.7\t2.7\t25\n1.8\t3.2\t0\n2.6\t0.8\t-9");
   const changed = await state(),
     chart = (changed.slides[0]!.elements[0] as ChartElement).data;
   assert.equal(chart.kind, "bubble");

@@ -6,6 +6,7 @@ import {
   contentFrame,
   type Deck,
   type Frame,
+  type ImageElement,
   isLineGeometry,
   locateElement,
   type SlideElement,
@@ -25,6 +26,7 @@ import {
   type ShapeAdjustments,
 } from "@ptica/interaction";
 import { drawnCell, drawnElement } from "@ptica/renderer/engine";
+import { croppedPicture } from "./canvas-crop.ts";
 import type { ModeState } from "./canvas-state.ts";
 import type { ConnectionSite } from "./placing-drag.ts";
 import { type BandLabels, tableBands } from "./table-bands.ts";
@@ -47,6 +49,8 @@ interface OverlayInput {
   /** The selected cells of the table that is selected. */
   readonly cells: TableRange | undefined;
   readonly labels: HandleLabels & BandLabels;
+  /** The address of the picture of an image. */
+  readonly pictureUrl: (image: ImageElement) => string;
 }
 
 type HandledElement = Parameters<typeof createHandles>[1];
@@ -74,8 +78,14 @@ function selectionMarks({ doc, deck: document, selection, scale, zoom, mode, lab
     if (mode.kind === "draw" || (mode.kind === "custom" && mode.elementId === single.id) || !hasHandles(single)) return frame;
     // Crop handles while it is cropped, vertex handles while its vertices are edited.
     const handles = (mode.kind === "crop" || mode.kind === "vertices") && mode.elementId === single.id ? mode.kind : "normal";
-    const marks = [...frame, createHandles(doc, single, { scale, zoom, mode: handles, adjustments: input.adjustments, labels })];
-    return single.type === "table" ? [...marks, tableBands(doc, single, { range: input.cells, scale, labels })] : marks;
+    const chosen = mode.kind === "vertices" ? mode.point : null;
+    const picture = handles === "crop" && single.type === "image" ? [croppedPicture(doc, single, scale, input.pictureUrl(single))] : [];
+    return [
+      ...picture,
+      ...frame,
+      createHandles(doc, single, { scale, zoom, mode: handles, chosen, adjustments: input.adjustments, labels }),
+      ...(single.type === "table" ? [tableBands(doc, single, { range: input.cells, scale, labels })] : []),
+    ];
   }
   // Several elements transform as one: a thin line around each, and one frame with the handles around all.
   const parts = elements.map((element) => {

@@ -246,7 +246,7 @@ it("表示を開かず拡張の棒グラフの値を確定し、ネイティブP
       {
         type: "setCustomData",
         elementId: "b",
-        dataVersion: 2,
+        dataVersion: 3,
         data: data(-4.5),
       },
     ],

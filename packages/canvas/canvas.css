@@ -402,6 +402,20 @@ body.vscode-reduce-motion .pg-theme {
     0 0 0 calc(2 * var(--line)) var(--pg-mark-halo),
     inset 0 0 0 calc(2 * var(--line)) var(--pg-mark-halo);
 }
+/* The picture of an image that is cropped, which a drag moves in the frame. */
+.pg-crop-kept,
+.pg-crop-cut-off {
+  pointer-events: auto;
+  cursor: move;
+}
+/* The page of the host may limit the size of images. */
+.pg-crop-cut-off img {
+  position: absolute;
+  max-width: none;
+  max-height: none;
+  opacity: 0.45;
+  pointer-events: none;
+}
 /* A point on the edge of a shape that a drag draws a connector from. The dot is smaller than what takes the press. */
 .pg-connection-start {
   position: absolute;

@@ -1,6 +1,6 @@
 // What the bubble shows for each kind of selection: the table of its groups, and a builder for each control that reads the
 // selection and leaves the control out where it would do nothing.
-import { COMMAND_NAMES, editFailed, type SlideCanvas, textKeys } from "@ptica/canvas";
+import { COMMAND_NAMES, editFailed, type SlideCanvas, shapingKeys, textKeys } from "@ptica/canvas";
 import {
   applyColorEdit,
   applyFillEdit,
@@ -146,6 +146,7 @@ type BubbleKind =
   | "text"
   | "image"
   | "crop"
+  | "vertices"
   | "table"
   | "cells"
   | "line"
@@ -158,11 +159,12 @@ const TEXT = ["size", "bold", "italic", "underline", "textColor"] as const;
 
 /** The groups of controls, the most used first. A narrow bubble moves them into そのほか from the last one on. */
 const CONTENTS: Readonly<Record<BubbleKind, readonly (readonly ControlName[])[]>> = {
-  shape: [["fill", "line"], [...TEXT, "align", "bullets"], ["brush"]],
+  shape: [["fill", "line"], ["points"], [...TEXT, "align", "bullets"], ["brush"]],
   textBox: [[...TEXT, "align", "bullets", "link"], ["fill", "line"], ["brush"]],
   text: [[...TEXT, "align", "bullets", "link"]],
   image: [["replace", "crop"], ["line"], ["description"], ["brush"]],
-  crop: [["cover", "contain"]],
+  crop: [["cover", "contain"], ["cancelCropping"]],
+  vertices: [["removePoint", "straightenPoint"]],
   table: [["cellFill", "borders"], [...TEXT, "align"], ["rowsAndColumns"], ["brush"]],
   cells: [["cellFill", "borders"], [...TEXT, "align"], ["rowsAndColumns", "merge"], ["brush"]],
   line: [["lineColor", "lineWidth", "lineDash"], ["lineStart", "lineEnd"], ["route"], ["brush"]],
@@ -187,7 +189,7 @@ interface Selection extends BubbleContext {
 const isLine = (element: SlideElement): element is ShapeElement => element.type === "shape" && isLineGeometry(element.geometry);
 function kindOf(canvas: SlideCanvas, elements: readonly SlideElement[], extended: boolean): BubbleKind {
   const { mode, cells } = canvas.state;
-  if (mode.kind === "text" || mode.kind === "crop") return mode.kind;
+  if (mode.kind === "text" || mode.kind === "crop" || mode.kind === "vertices") return mode.kind;
   const [element] = elements;
   if (elements.length > 1) return "several";
   if (extended) return "extension";
@@ -238,19 +240,35 @@ export function bubbleContents(context: BubbleContext): BubbleContents | undefin
   };
   const groups = CONTENTS[kind]
     .map((names) =>
-      names.flatMap((name) => (name === "extension" ? (declared ?? []).map(declaredControl) : (CONTROLS[name](selection) ?? []))),
+      names.flatMap((name) =>
+        name === "extension" ? (declared ?? []).map((control) => declaredControl(control, selection)) : (CONTROLS[name](selection) ?? []),
+      ),
     )
     .filter((group) => group.length);
-  return { groups, typed: typedLength(canvas), ...(kind === "crop" && { last: finishCrop(selection) }) };
+  return { groups, typed: typedLength(canvas), ...((kind === "crop" || kind === "vertices") && { last: finishControl(canvas, kind) }) };
 }
 
-function declaredControl({ id, label, icon, text, reason, options, run }: EditorUiBubbleControl): BubbleControl {
+function declaredControl(
+  { id, label, icon, text, reason, options, color, run }: EditorUiBubbleControl,
+  { theme }: Selection,
+): BubbleControl {
   return {
     id: `extension-${id}`,
     label,
-    face: { ...(icon && { icon }), text: text ?? label },
+    face: color ? { swatch: { paint: paintOf(color.value, theme) } } : { ...(icon && { icon }), text: text ?? label },
     reason,
     run: run && (() => run()),
+    ...(color && {
+      color: {
+        label,
+        hex: `#${resolveColor(color.value, theme)}`,
+        color: color.value,
+        mixed: false,
+        change: (edit) => {
+          if (edit.kind !== "none") color.choose((own) => applyColorEdit(own, edit));
+        },
+      },
+    }),
     ...(options && {
       popover: (host: HTMLElement) => {
         const { items, value, picture, columns } = options;
@@ -565,6 +583,16 @@ const CONTROLS = {
   crop: (selection) => menuControl(selection, "crop-image", { icon: "crop", text: "切り抜き" }),
   cover: (selection) => menuControl(selection, "cover-image", { text: "枠いっぱい" }),
   contain: (selection) => menuControl(selection, "contain-image", { text: "全体を表示" }),
+  cancelCropping: ({ canvas }) => ({
+    id: "cancel-crop",
+    label: "やめる",
+    keys: shapingKeys.presses("cancel")[0],
+    face: { text: "やめる" },
+    run: () => canvas.cancelCropping(),
+  }),
+  points: (selection) => menuControl(selection, "edit-points", { text: "点を編集" }),
+  removePoint: (selection) => menuControl(selection, "remove-point", { text: "点を消す" }),
+  straightenPoint: (selection) => menuControl(selection, "straighten-point", { text: "まっすぐにする" }),
   description({ elements, edit }) {
     const [element] = elements;
     return {
@@ -733,11 +761,11 @@ const CONTROLS = {
 
 type ControlName = keyof typeof CONTROLS | "extension";
 
-const finishCrop = ({ canvas }: Selection): BubbleControl => ({
-  id: "finish-crop",
+const finishControl = (canvas: SlideCanvas, mode: "crop" | "vertices"): BubbleControl => ({
+  id: `finish-${mode}`,
   label: "完了",
-  keys: { key: "Escape" },
+  keys: shapingKeys.presses("finish")[0],
   face: { text: "完了" },
   outlined: true,
-  run: () => canvas.exitMode("crop"),
+  run: () => canvas.exitMode(mode),
 });

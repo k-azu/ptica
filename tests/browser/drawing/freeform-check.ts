@@ -52,6 +52,7 @@ test("freeform-check", async ({ page }) => {
   await clickEditorButton(page, "点を編集");
   const state = () => page.evaluate(() => window.playground.canvas.editor.drawingDeck());
   const before = await state();
+  await page.getByRole("button", { name: "点 1", exact: true }).click();
   const control = page.locator('[data-handle="adjust:1"]');
   const bounds = await control.boundingBox();
   const shapeBounds = await page.locator('.pg-canvas .cx-slide [data-element-id="curve"]').boundingBox();
@@ -63,11 +64,13 @@ test("freeform-check", async ({ page }) => {
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 20, y + 10, { steps: 5 });
-    assert.deepEqual(await state(), before, "プレビュー中は原本を変更しない");
+    assert.deepEqual(await state(), before, "the document stays while the preview shows");
     if (cancel) await page.keyboard.press("Escape");
     await page.mouse.up();
   };
   await drag(true);
+  // Escape gave up the drag alone.
+  assert.equal(await page.evaluate(() => window.playground.canvas.state.mode.kind), "vertices");
   assert.deepEqual(await state(), before);
   await drag(false);
   const dragged = await state();
@@ -81,7 +84,7 @@ test("freeform-check", async ({ page }) => {
   await page.keyboard.press("ArrowRight");
   const keyed = await state();
   const keyPoint = customGeometryVertices(keyed.slides[0]!.elements[0] as ShapeElement)[1]!;
-  assert.ok(Math.abs(keyPoint.x - moved.x - shape.frame.cx / shapeBounds.width) <= 1, "矢印キーで画面上の1pxだけ動く");
+  assert.ok(Math.abs(keyPoint.x - moved.x - shape.frame.cx / shapeBounds.width) <= 1, "an arrow key moves it by one pixel of the screen");
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();
   assert.deepEqual(await state(), dragged);
   await page.getByRole("button", { name: "元に戻す", exact: true }).click();

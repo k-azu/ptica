@@ -155,7 +155,8 @@ describe("handles in each mode", () => {
   it("draws crop handles on the image being cropped, also while a crop handle is dragged", () => {
     const { canvas, root } = mount();
     canvas.startCropping("img");
-    const cropping = ["crop:bottom", "crop:left", "crop:right", "crop:top", "pan"];
+    // The picture in the frame and the part around it are one handle each.
+    const cropping = ["crop:bottom", "crop:left", "crop:right", "crop:top", "pan", "pan"];
     expect(overlayHandles(canvas)).toEqual(cropping);
     const handle = root.querySelector('[data-handle="crop:right"]')!;
     pointer("pointerdown", handle, 10);

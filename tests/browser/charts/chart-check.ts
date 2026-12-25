@@ -4,7 +4,7 @@ import { loadDocument } from "@ptica/document";
 import { isChartElement } from "@ptica/extension-chart";
 import { strFromU8, unzipSync } from "fflate";
 import { importPptx } from "../../fixtures/office-sdk.ts";
-import { clickEditorButton, insertWithTool, panelField } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, insertWithTool, pasteChartData } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -31,15 +31,12 @@ test("chart-check", async ({ context }) => {
   for (const kind of ["棒", "折れ線", "円"]) {
     await insertWithTool(page, "グラフ", kind);
     assert.ok(await page.locator('.pg-canvas [data-extension="ptica.chart"] svg').count());
-    // The data has the focus right after the insertion. In it, Tab enters a column separator, and leaving it applies the text.
-    const data = await panelField(page, "グラフのデータ(TSV)");
-    assert.equal(await data.evaluate((node) => node === document.activeElement), true);
-    await data.fill("項目\t実績\n4月\t12\n5月\t18\n6月");
-    await data.press("End");
-    await data.press("Tab");
-    await data.pressSequentially("9");
-    assert.equal(await data.inputValue(), "項目\t実績\n4月\t12\n5月\t18\n6月\t9");
-    await data.blur();
+    // The data opens after the insertion with the focus on its first value, and each key changes the chart.
+    for (const value of ["12", "18", "9"]) {
+      await page.keyboard.type(value);
+      await page.keyboard.press("Enter");
+    }
+    await page.keyboard.press("Escape");
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     const changed = await state(),
       chart = changed.slide.elements.at(-1)!;
@@ -71,9 +68,7 @@ test("標準UIのグラフ挿入から負の値を含む棒グラフを出力す
   await page.goto(serverURL("playground"));
   await clickEditorButton(page, "スライドを追加");
   await insertWithTool(page, "グラフ", "棒");
-  const field = await panelField(page, "グラフのデータ(TSV)");
-  await field.fill("項目\t系列 A\nA\t10\nB\t-4.5");
-  await field.blur();
+  await pasteChartData(page, "項目\t系列 A\nA\t10\nB\t-4.5");
   const svg = page.locator('.pg-canvas [data-type="custom"] svg');
   assert.equal(await svg.count(), 1);
   const download = page.waitForEvent("download");

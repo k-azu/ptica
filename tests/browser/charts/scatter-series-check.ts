@@ -4,7 +4,6 @@ import { type ChartElement, createChart } from "@ptica/extension-chart";
 import { createEmptyDeck, createFrame, createSlide } from "@ptica/extension-office/model";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
 
-import { revealEditorControl } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1600, height: 1100 } });
@@ -33,11 +32,20 @@ test("scatter-series-check", async ({ page }) => {
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
   await page.evaluate(() => window.playground.canvas.select(["c"]));
   const state = () => page.evaluate(() => window.playground.canvas.editor.deck);
-  const input = await revealEditorControl(page, page.getByLabel("グラフのデータ(TSV)", { exact: true }));
-  assert.equal(await input.inputValue(), "項目(XY)\t甲 X\t甲 Y\t乙 X\t乙 Y\n1\t1\t10\t9\t10\n2\t2\t10\t8\t10");
   const before = await state();
-  await input.fill("項目(XY)\t甲 X\t甲 Y\t乙 X\t乙 Y\n1\t1\t10\t-3.5\t10\n2\t2\t10\t8\t10");
-  await input.dispatchEvent("change");
+  await page.locator('.pg-bubble [aria-label="データを編集"]').click();
+  const rows = await page
+    .getByRole("row")
+    .evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => cell.querySelector("input")?.value ?? cell.textContent)));
+  // Each series has X values of its own.
+  assert.deepEqual(rows.slice(0, 3), [
+    ["X", "甲", "X", "乙", ""],
+    ["1", "10", "9", "10", ""],
+    ["2", "10", "8", "10", ""],
+  ]);
+  await page.getByRole("gridcell", { name: "9", exact: true }).click();
+  await page.keyboard.type("-3.5");
+  await page.keyboard.press("Escape");
   const changed = await state(),
     chart = (changed.slides[0]!.elements[0] as ChartElement).data;
   assert.deepEqual(chart.xValues, [1, 2]);

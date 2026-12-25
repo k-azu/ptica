@@ -135,7 +135,7 @@ it("表・グラフ・図形はrect（pt）で追加し、EMUのframeと位置�
   const outline = toolValue(tools.execute("read_deck", { includeElements: true }));
   expect(outline.slides[0].elements[1].custom).toMatchObject({
     extension: CHART_ID,
-    dataVersion: 2,
+    dataVersion: 3,
     summary: { title: "売上", categories: 1, series: 1 },
   });
   expect(toolDefinitions(editor.extensions).map((t) => t.name)).toContain("get_extensions");

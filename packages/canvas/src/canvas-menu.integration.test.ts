@@ -160,7 +160,7 @@ it("tells where the handles are, and whether the selection turns while it shows 
   canvas.select(["i"]);
   expect([rects().turns, !!rects().rotateHandle, rects().handles.length]).toEqual([true, true, 4]);
   canvas.startCropping("i");
-  expect([rects().turns, !!rects().rotateHandle, rects().handles.length]).toEqual([true, false, 5]);
+  expect([rects().turns, !!rects().rotateHandle, rects().handles.length]).toEqual([true, false, 4]);
   canvas.select(["t"]);
   expect([rects().turns, !!rects().rotateHandle]).toEqual([false, false]);
   canvas.select(["i", "t"]);

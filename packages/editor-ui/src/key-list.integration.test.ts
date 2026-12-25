@@ -4,6 +4,7 @@ import { canvasKeys, findKeys, type KeyPress, textKeys } from "@ptica/canvas";
 import {
   createEmptyDeck,
   createFrame,
+  createImage,
   createParagraph,
   createShape,
   createSlide,
@@ -39,6 +40,7 @@ afterEach(() => {
 function sample() {
   const deck = createEmptyDeck();
   const frame = createFrame(1000000, 1000000, 2000000, 1000000);
+  deck.assets.push({ id: "picture", kind: "image", uri: "asset:picture", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
   const listed = createParagraph([createTextRun("項目")], { bullet: { kind: "char", char: "•", size: 100000 }, level: 1 });
   deck.slides = ["s1", "s2", "s3"].map((id) =>
     createSlide(id, [
@@ -46,6 +48,7 @@ function sample() {
       createTextBox(`${id}-text`, frame, createTextBody([listed])),
       createTable(`${id}-table`, frame, 1, 3),
       createShape(`${id}-round`, "roundRect", frame),
+      createImage(`${id}-image`, "picture", frame),
     ]),
   );
   deck.sections = [{ id: "section", name: "はじめに", slideIds: ["s1", "s2", "s3"] }];
@@ -110,6 +113,10 @@ const PLACES: Record<string, () => Element> = {
     const table = ui!.canvas.editor.deck.slides[1]!.elements[2]!;
     if (table.type !== "table") throw new Error("Not a table");
     ui!.canvas.selectCells({ tableId: table.id, anchor: table.cells[1]!.id, focus: table.cells[1]!.id });
+    return surface();
+  },
+  切り抜き: () => {
+    ui!.canvas.startCropping("s2-image");
     return surface();
   },
   "文字のあるもの、編集中": editText,
@@ -205,7 +212,7 @@ it("opens from the footer and with Ctrl+/ also from a field, keeps the keys to i
   expect(lines()[0]!.rows[0]).toEqual({ keys: ["Ctrl+Z", "Ctrl+Shift+Z"], text: "元に戻す、やり直す" });
   ui!.canvas.select(["s2-shape"]);
   press(dialog()!.querySelector("h2")!, { key: "Delete" });
-  expect(ui!.canvas.editor.deck.slides[1]!.elements).toHaveLength(4);
+  expect(ui!.canvas.editor.deck.slides[1]!.elements).toHaveLength(5);
   expect(press(dialog()!, { key: "/", mod: true })).toBe(true);
   expect(dialog()).toBeNull();
   for (const target of [PLACES.検索の窓!(), editText(), root.querySelector(".pg-inspector input, .pg-inspector select")!]) {

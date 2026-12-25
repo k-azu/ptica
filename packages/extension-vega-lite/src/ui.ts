@@ -12,6 +12,8 @@ const vegaLiteUi: EditorUiExtension = {
       canvas.place({ kind: "custom", extension: VEGA_LITE_ID, input: { spec: sampleVegaLiteSpec }, name: "Vega-Liteグラフ" }),
   },
   bubble: (element, ui) => [{ id: "data", label: "データを編集", icon: "table", run: () => ui.showSection(element.id, "vega-lite-spec") }],
+  emptyReason: (_, error) =>
+    error === undefined ? undefined : "仕様の計算式かデータに誤りがあるので、グラフを描けません。「データを編集」で直してください。",
   customElement: { version: 1 },
   sections: vegaLiteSections,
 };

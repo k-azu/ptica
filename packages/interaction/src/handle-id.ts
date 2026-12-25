@@ -5,7 +5,9 @@ export type CropEdge = "left" | "right" | "top" | "bottom";
 
 /** What a handle drags. createHandles writes it to data-handle in the form that formatHandle gives. */
 export type HandleId =
-  | { readonly kind: "rotate" | "pan" }
+  | { readonly kind: "rotate" }
+  /** The picture in the frame of an image that is cropped. */
+  | { readonly kind: "pan" }
   | { readonly kind: "line"; readonly end: "start" | "end" }
   | { readonly kind: "shape" | "table"; readonly direction: ResizeDirection }
   | { readonly kind: "image" | "group"; readonly direction: Corner }

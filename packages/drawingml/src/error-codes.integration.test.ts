@@ -11,8 +11,8 @@ const frame = { x: 0, y: 0, cx: 1000, cy: 1000, rot: 0, flipH: false, flipV: fal
 it.each([
   ["a table without a header row", "x", "bar"],
   ["an X column without its Y column", "項目(XY)\t甲 X\n1\t1", "scatter"],
-  ["an empty cell in an X and Y table", "項目(XY)\t甲 X\t甲 Y\n1\t\t2", "scatter"],
-  ["an empty cell", "項目\t系列\nA\t", "bar"],
+  ["a text in an X and Y table", "項目(XY)\t甲 X\t甲 Y\n1\tx\t2", "scatter"],
+  ["a text", "項目\t系列\nA\tx", "bar"],
 ] as const)("refuses %s with invalid-chart-data", (_, text, kind) => {
   expect(() => chartFromTsv(text, kind)).toThrow(coded("invalid-chart-data"));
 });
