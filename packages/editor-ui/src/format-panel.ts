@@ -476,7 +476,6 @@ export class FormatPanel {
     this.issues.update(later ? [] : issues);
     if (later) this._issuesTimer = setTimeout(() => this.slideChecked(), 0);
     const body = this._doc.createElement("div");
-    body.className = "pg-scope-body";
     body.dataset.scope = scope === "text" ? "element" : scope;
     this.element.append(body);
     const { kind, sections } =

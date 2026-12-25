@@ -637,11 +637,7 @@ export class EditorShell {
       span.className = "pg-button-label";
       span.textContent = label;
       summary.append(span);
-      if (chevron) {
-        const sign = strokeIcon(this.#doc, paths.chevronDown, 12);
-        sign.classList.add("pg-menu-sign");
-        summary.append(sign);
-      }
+      if (chevron) summary.append(strokeIcon(this.#doc, paths.chevronDown, 12));
     } else summary.classList.add("pg-icon-button");
     const panel = this.#doc.createElement("div");
     panel.className = "pg-menu-panel";
