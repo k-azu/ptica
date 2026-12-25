@@ -1,4 +1,4 @@
-import { applyOperation, OperationError } from "./apply.ts";
+import { OperationError } from "./apply.ts";
 import type { Operation, SettableElementProps } from "./drawing-operations.ts";
 import type { Deck, MasterLayout, ShapeElement, Slide, SlideElement, SlideMaster, TextBody, TextStyle } from "./drawing-view.ts";
 import { copier } from "./element-copy.ts";
@@ -417,10 +417,6 @@ export function masterLayoutOperations(before: Deck, after: Deck): Operation[] {
   let working = after;
   const operations: Operation[] = [],
     ids = documentIds(after);
-  const add = (op: Operation) => {
-    operations.push(op);
-    working = applyOperation(working, op).deck;
-  };
   const update = (
     elements: SlideElement[],
     oldSource: SlideElement[],
@@ -457,22 +453,25 @@ export function masterLayoutOperations(before: Deck, after: Deck): Operation[] {
       };
       return sameJson(next, layout) ? layout : next;
     });
-    if (layouts.some((l, i) => l !== after.masterLayouts![i])) add({ type: "setDeckProps", props: { masterLayouts: layouts } });
+    if (layouts.some((l, i) => l !== after.masterLayouts![i])) {
+      operations.push({ type: "setDeckProps", props: { masterLayouts: layouts } });
+      working = { ...after, masterLayouts: layouts };
+    }
   }
   for (const slide of working.slides) {
     const old = before.masterLayouts?.find((l) => l.id === slide.masterLayoutId),
       source = slideMasterLayout(working, slide);
     if (!old || !source || sameJson(old, source)) continue;
     if (sameJson(slide.background, old.background) && !sameJson(old.background, source.background))
-      add({ type: "setSlideProps", slideId: slide.id, props: { background: source.background } });
+      operations.push({ type: "setSlideProps", slideId: slide.id, props: { background: source.background } });
     const result = update(slide.elements, old.elements, source.elements, slide.id);
     for (const [index, el] of result.entries()) {
       const previous = slide.elements.find((s) => s.id === el.id);
-      if (!previous) add({ type: "insertElement", slideId: slide.id, parentId: null, index, element: el });
+      if (!previous) operations.push({ type: "insertElement", slideId: slide.id, parentId: null, index, element: el });
       else if (el !== previous) {
         const props = elementPatch(previous, el);
         if (el.placeholder && !el.placeholder.sourceId) props.placeholder = null;
-        add({ type: "setElementProps", elementId: el.id, props, preserveLayout: true });
+        operations.push({ type: "setElementProps", elementId: el.id, props, preserveLayout: true });
       }
     }
   }

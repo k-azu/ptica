@@ -1,4 +1,4 @@
-import { type Changes, type Deck, fitTableRows, type Operation, type SlideElement, slideTheme } from "@ptica/core/app-api";
+import { type Changes, type Deck, fitTableRows, type Operation, type SlideElement, sameJson, slideTheme } from "@ptica/core/app-api";
 import { deriveTextBoxLayout } from "@ptica/core/engine";
 import type { RenderOptions } from "./render.ts";
 import { measureTableCellHeights } from "./table-measure.ts";
@@ -30,21 +30,34 @@ export async function prepareImportedTables(
   return measure();
 }
 
-/** 入力と提案で同じ計測を使い、変わったスライドの配置と文字枠を確定する。 */
+/** Whether a text that did not change takes the same space in both documents: the themes that slides have are the same. */
+function sameMeasures(before: Deck, after: Deck): boolean {
+  const themes = ({ theme, strictFirstAndLastChars, slideSize, masters, masterLayouts }: Deck) => ({
+    theme,
+    strictFirstAndLastChars,
+    slideSize,
+    masters: masters?.map((master) => [master.id, master.theme]),
+    layouts: masterLayouts?.map((layout) => [layout.id, layout.masterId]),
+  });
+  return sameJson(themes(before), themes(after));
+}
+
+/**
+ * Settles the layout and the text boxes of the slides that changed, with the same measures for edits and proposals. With
+ * the document before the change, a change that every slide can show, such as one of a layout, measures only the text that
+ * changed with it.
+ */
 export function deriveTextLayout(
   deck: Deck,
   changes: Changes,
   options: Pick<RenderOptions, "document" | "fontMetrics"> & { previous?: Deck } = {},
 ): Operation[] {
   if (changes.scope === "order") return [];
+  const sameThemes = !!options.previous && sameMeasures(options.previous, deck);
+  if (sameThemes && changes.scope === "all") changes = { ...changes, scope: "deck" };
   const allSlides = changes.scope === "all";
-  // 不変文書の位置だけの変更では文字の必要寸法は変わらない。幅・高さ・本文・テーマが変われば再計測する。
-  if (
-    !allSlides &&
-    options.previous?.theme === deck.theme &&
-    options.previous?.masters === deck.masters &&
-    options.previous?.masterLayouts === deck.masterLayouts
-  ) {
+  // A change of the position alone leaves the space that the text takes. Its width, its height and the text do not.
+  if (options.previous && sameThemes) {
     const changed = new Set(changes.elements);
     const collect = (source: Deck) => {
       const found = new Map<string, SlideElement>();
