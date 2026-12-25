@@ -13,6 +13,11 @@ export function slideMasterLayout(deck: Deck, slide: Slide): MasterLayout | unde
   return deck.masterLayouts?.find((layout) => layout.id === slide.masterLayoutId);
 }
 
+/** Whether the layout is for a title slide: it has a place for a subtitle, as PowerPoint's type "title" has. Names do not count. */
+export function isTitleLayout({ elements }: MasterLayout): boolean {
+  return elements.some(({ role }) => role === "subtitle");
+}
+
 /** 共通図形は文書の通常要素に複製せず、背面へ合成する。入力枠はスライド側の解決済み要素を使う。 */
 export function masterGraphics(deck: Deck, slide: Slide): SlideElement[] {
   if (slide.hideMasterGraphics) return [];
