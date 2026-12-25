@@ -850,8 +850,16 @@ describe("keys on what is selected", () => {
     expect([canvas.state.mode.kind, canvas.state.cells?.focus]).toEqual(["select", cell]);
     down(slide, "Escape");
     expect([canvas.state.cells, canvas.state.selection]).toEqual([null, ["tbl"]]);
-    down(slide, "Escape");
-    expect(canvas.state.selection).toEqual([]);
+    expect([down(slide, "Escape"), canvas.state.selection]).toEqual([true, []]);
+  });
+
+  it("leaves an Escape that has nothing to end to what is around the canvas", () => {
+    const { canvas, slide } = mount();
+    canvas.select(["s"]);
+    expect([down(slide, "Escape"), down(slide, "Escape")]).toEqual([true, false]);
+    const field = canvas.view.layout.surface.appendChild(document.createElement("input"));
+    canvas.select(["s"]);
+    expect([down(field, "Escape"), canvas.state.selection]).toEqual([false, ["s"]]);
   });
 
   it("goes to the adjustment handles with Shift+F2, and back to the slide", () => {

@@ -72,6 +72,7 @@ import { SlideCommands } from "./slide-commands.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
 import { TextFocus } from "./text-focus.ts";
 import { pageStorage, ViewChoices, type ViewStorage } from "./view-storage.ts";
+import { WayBack } from "./way-back.ts";
 import { clampZoom, ZoomControl, zoomForKey, zoomKeys } from "./zoom-control.ts";
 
 export interface StandardEditorOptions
@@ -247,6 +248,7 @@ export class StandardEditor {
   /** The changes of agents, once the host connected them, and the comparison that shows one of them. */
   private _changes: AiChanges | undefined;
   private _compare: CompareView | undefined;
+  private readonly _wayBack: WayBack;
   private _conflict: FileConflictBar | undefined;
   private _export!: ExportMenu;
   private _zoom!: ZoomControl;
@@ -364,12 +366,20 @@ export class StandardEditor {
     return element?.closest("[data-slide-editor]") === this._root;
   }
 
+  /** Escape goes back to the slides once nothing else, on the canvas or around it, had a use for the key. */
+  private _onKeyDown = (event: KeyboardEvent): void => {
+    this._handleKey(event);
+    if (!this._root.contains(event.target as Node) || this._cover() || !this._wayBack.handleKey(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   /**
    * Keys pressed in the editor outside the canvas area. The canvas handles its own area. Here the canvas's state keys
    * apply everywhere, the slide list gives keys its own meaning, and the editing shortcuts apply to the rest, such as
    * a focused toolbar button.
    */
-  private _onKeyDown = (event: KeyboardEvent): void => {
+  private _handleKey(event: KeyboardEvent): void {
     if (this._opensKeyList(event)) {
       event.preventDefault();
       event.stopPropagation();
@@ -421,7 +431,7 @@ export class StandardEditor {
       return;
     }
     if (!this.canvas.handleShortcut(event)) this._zoomByKey(event);
-  };
+  }
 
   /** Escape closes the data of an element, and then goes back from a part of it to the whole, before the canvas has the key. */
   private _stepBack(event: KeyboardEvent): boolean {
@@ -624,6 +634,7 @@ export class StandardEditor {
     if (options.designMode) root.dataset.designMode = "true";
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
+    this._wayBack = new WayBack(this._doc);
     this._marks = new OverflowMarks({ root, check: () => this._check, edit: (run, label) => this._ui.edit(run, label) });
     const canvasOptions = this._sdk.canvasOptions();
     const overlay = this._el("div", "pg-overlay-parts"),
@@ -984,6 +995,7 @@ export class StandardEditor {
       ...(this._conflict ? [this._conflict.element] : []),
       shell.slidePanel,
       shell.slideMarkers,
+      this._wayBack.element,
       shell.workspace,
       shell.inspector,
       footer,
@@ -1146,6 +1158,7 @@ export class StandardEditor {
       root: this._root,
       workspace: this._shell.workspace,
       aside: this.aside,
+      wayBack: this._wayBack,
       drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
       renderOptions: () => this.canvas.view.renderOptions(),
       changed: () => this._comparisonChanged(),

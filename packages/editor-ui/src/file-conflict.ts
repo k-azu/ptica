@@ -47,7 +47,6 @@ interface FileConflictBarOptions {
 
 const WORDS: ComparisonWords = {
   name: "ファイルとの違いを確認",
-  pill: "ほかの場所での変更",
   before: "編集中",
   now: "ファイル",
   missingBefore: "（編集中の文書にないスライド）",

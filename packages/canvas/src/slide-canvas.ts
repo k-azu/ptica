@@ -581,7 +581,15 @@ export class SlideCanvas {
       selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
       selectSlide: (index) => this.selectSlide(index),
       selectSlides: (ids, anchor) => this.selectSlides(ids, anchor),
-      stepOut: () => (this._cropping ? this.cancelCropping() : this._update(canvasState.stepOut)),
+      stepOut: () => {
+        if (this._cropping) {
+          this.cancelCropping();
+          return true;
+        }
+        const before = this._model;
+        this._update(canvasState.stepOut);
+        return this._model !== before;
+      },
       takesText: (id, cellId) => this._takesText(id, cellId),
       focus: () => this.focus(),
       selectText: (anchor, focus) => this._setEditingSelection(anchor, focus),

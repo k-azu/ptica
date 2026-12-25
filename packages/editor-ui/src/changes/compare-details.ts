@@ -1,17 +1,11 @@
-// The request, explanation and close button for the historical comparison. The panel sits in
-// the AI tab, and at the foot of a comparison that is too narrow to have the tab beside it.
+// What a comparison is for: its title, the request and the explanation. They sit in the AI tab, and above the cards of a
+// comparison that is too narrow to have the tab beside it.
 //
 // The comparison draws the details again on every change of the document, so they keep their controls and only change
 // what they say and where they sit. A control that the person is using keeps the focus.
 
 import type { Comparison } from "./change-source.ts";
 import { reconcile, saidText, setText } from "./parts.ts";
-
-interface CompareDetailsState {
-  change: Pick<Comparison, "title" | "request" | "summary">;
-  /** Only the buttons fit at the foot of a narrow comparison. The rest goes to `head`, which sits above the cards. */
-  compact: boolean;
-}
 
 /** A text that shows three lines until the person asks for the rest. */
 interface Clamped {
@@ -23,29 +17,19 @@ interface Clamped {
 
 export class CompareDetails {
   readonly element: HTMLElement;
-  /** What the change is for, while the details are compact. Empty otherwise. */
-  readonly head: HTMLElement;
   readonly #doc: Document;
-  readonly #heading: HTMLElement;
   readonly #name: HTMLElement;
   readonly #request: Clamped;
   readonly #summary: Clamped;
-  readonly #actions: HTMLElement;
 
-  constructor(doc: Document, actions: { close(): void }) {
+  constructor(doc: Document) {
     this.#doc = doc;
     this.element = this.#el("div", "pg-compare-details");
     // As the pane of the comparison: a press beside the controls keeps the focus in the comparison, and so its keys.
     this.element.tabIndex = -1;
-    this.head = this.#el("div", "pg-compare-head");
-    this.#heading = this.#el("div", "pg-compare-heading");
     this.#name = this.#el("h3", "pg-compare-name");
-
-    this.#heading.append(this.#name);
     this.#request = this.#clamped("依頼");
     this.#summary = this.#clamped("AI の説明");
-    this.#actions = this.#el("div", "pg-compare-actions");
-    this.#actions.append(this.#button("閉じる", actions.close));
   }
 
   /** Starts another change, whose long texts are folded again. */
@@ -63,21 +47,16 @@ export class CompareDetails {
 
   dispose(): void {
     this.element.remove();
-    this.head.remove();
   }
 
-  render({ change, compact }: CompareDetailsState): void {
+  render(change: Pick<Comparison, "title" | "request" | "summary">): void {
     setText(this.#name, change.title);
     const [request, summary] = [saidText(change.request), saidText(change.summary)];
     const requested = this.#setClamped(this.#request, request === undefined ? undefined : `「${request}」`);
     if (this.#setClamped(this.#summary, summary) || requested)
       // The texts are measured once they are on screen, which is after the comparison placed the details.
       this.#doc.defaultView?.requestAnimationFrame?.(() => this.measure());
-    const said = [this.#heading];
-    if (request) said.push(this.#request.node);
-    if (summary) said.push(this.#summary.node);
-    reconcile(this.head, compact ? said : []);
-    reconcile(this.element, compact ? [this.#actions] : [...said, this.#actions]);
+    reconcile(this.element, [this.#name, ...(request ? [this.#request.node] : []), ...(summary ? [this.#summary.node] : [])]);
   }
 
   #clamped(label: string): Clamped {
