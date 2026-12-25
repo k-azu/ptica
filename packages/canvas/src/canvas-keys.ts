@@ -40,6 +40,7 @@ type KeyHost = ShortcutHost &
     | "reveal"
     | "copyFormat"
     | "pasteFormat"
+    | "stepTextSize"
     | "openFind"
     | "dismissFind"
     | "openObjectMenu"
@@ -369,7 +370,8 @@ export class CanvasKeys {
 
   /**
    * Ctrl+F and Ctrl+H open find, also from a field; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format, also while
-   * editing text. With nothing to give the format to, Ctrl+Shift+V pastes the clipboard as plain text.
+   * editing text, and so do the keys for the size of the text. With nothing to give the format to, Ctrl+Shift+V pastes the
+   * clipboard as plain text.
    */
   #findAndFormat(e: KeyboardEvent): true | undefined {
     const h = this.#h;
@@ -384,7 +386,7 @@ export class CanvasKeys {
     else if (shortcut === "pasteFormat" && h.formatCopied && h.model.elements.ids.length) {
       h.pasteFormat();
       handled = true;
-    }
+    } else if (shortcut === "largerText" || shortcut === "smallerText") handled = h.stepTextSize(shortcut === "largerText" ? 1 : -1);
     return handled ? taken(e) : undefined;
   }
 

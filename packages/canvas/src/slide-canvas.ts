@@ -7,7 +7,6 @@ import { CanvasPlugins, validateCanvasPlugins } from "./plugins.ts";
 import {
   applyFormat,
   type ChangeEvent,
-  type Color,
   type CopiedFormat,
   clearTableCells,
   copyFormat,
@@ -33,6 +32,7 @@ import {
   type TableRange,
   type TextBody,
   type TextFormat,
+  type TextStyle,
   type TextStylePatch,
   type TextTarget,
   textLength as textLengthOf,
@@ -44,7 +44,7 @@ import {
   designSurfaces,
   frameCapabilities,
   freezeSnapshot,
-  mapTextColor,
+  mapTextStyle,
   panImageCrop,
   parentVectorToFrame,
   resolvePosition,
@@ -148,6 +148,7 @@ import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
 import { tableBandAt } from "./table-bands.ts";
 import { drawnLink } from "./text-link.ts";
+import { stepTextSize } from "./text-sizes.ts";
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4;
@@ -260,7 +261,7 @@ export class SlideCanvas {
   /** The text of the selected elements, or the text being edited. */
   readonly text: CanvasTextApi = {
     format: (style, paragraph, anchor) => this._formatSelection(style, paragraph, anchor),
-    formatColor: (map) => this._formatSelectionColor(map),
+    formatColor: (map) => this._mapTextStyle(({ color }) => ({ color: map(color) })),
     currentFormat: () => this._currentTextFormat(),
     targets: () => this._textTargets(),
     drawnRange: (from, to) => this._editing?.drawnRange(from, to),
@@ -634,6 +635,7 @@ export class SlideCanvas {
       nudge: (dx, dy) => this._nudge(dx, dy),
       textTargets: () => this._textTargets(),
       formatText: (style) => this._formatSelection(style),
+      stepTextSize: (by) => this._stepTextSize(by),
       chooseImage: (replaceId) => this._imageInsertion.choose(replaceId),
       insertImages: (files, place) => this._imageInsertion.insertFiles(files, place),
       paste: (pasteOptions) => this._paste.paste(pasteOptions),
@@ -1765,15 +1767,21 @@ export class SlideCanvas {
     if (caret && Object.keys(style).length) this._editing!.format(style);
   }
 
-  /** 文字の色を範囲の中のランごとに置き換える。色と不透明度の片方だけを変えるときに使う。 */
-  private _formatSelectionColor(map: (color: Color) => Color): void {
+  /** Changes the text run by run, from the format that each run has. */
+  private _mapTextStyle(map: (style: TextStyle) => TextStylePatch, mergeKey?: string): void {
     if (!this._editable()) return;
     if (this._editing && this._editing.selection.anchor === this._editing.selection.focus) {
-      this._formatSelection({ color: map(this._editing.currentStyle.color) });
+      this._formatSelection(map(this._editing.currentStyle));
       return;
     }
-    const operations = this._textTargets().flatMap((target) => mapTextColor(this.editor.deck, target, map));
-    if (operations.length) this._commit(operations, "文字書式");
+    const operations = this._textTargets().flatMap((target) => mapTextStyle(this.editor.deck, target, map));
+    if (operations.length) this._commit(operations, "文字書式", mergeKey);
+  }
+
+  private _stepTextSize(by: 1 | -1): boolean {
+    if (!this._textTargets().length) return false;
+    this._mapTextStyle(({ size }) => ({ size: stepTextSize(size, by) }), `text-size:${this._selection.join(",")}`);
+    return true;
   }
 
   /**

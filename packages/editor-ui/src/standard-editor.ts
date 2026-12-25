@@ -30,6 +30,7 @@ import {
 import type { Deck as StoredDeck } from "@ptica/core";
 import { Editor as BasicEditor, type Deck, EMU_PER_CM, type FontCheckOptions, OperationError, themedDeck } from "@ptica/core/app-api";
 import { createImageStore, saveDocument } from "@ptica/document";
+import { type Area, focusFirst, stepArea } from "./areas.ts";
 import { type BubbleContext, bubbleContents } from "./bubble-controls.ts";
 import { withEditorItems } from "./canvas-menu-items.ts";
 import { AiChanges } from "./changes/ai-changes.ts";
@@ -283,6 +284,7 @@ export class StandardEditor {
   private _conflict: FileConflictBar | undefined;
   private _export!: ExportMenu;
   private _headerOverflow!: HeaderOverflow;
+  private _footer!: HTMLElement;
   private _zoom!: ZoomControl;
   private _keyList!: KeyList;
   private _check: SlideCheck | undefined;
@@ -427,6 +429,11 @@ export class StandardEditor {
       event.stopPropagation();
       return;
     }
+    if (this._changesArea(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (this.canvas.state.mode.kind === "text" && this._canvasArea.contains(event.target as Node) && textKeys.find(event) === "link") {
       event.preventDefault();
       // Ctrl+K also begins the chords of VS Code.
@@ -496,6 +503,38 @@ export class StandardEditor {
     if (key !== "presentFromStart" && key !== "present" && key !== "presenter") return false;
     if (event.isComposing || !this._holds(event)) return false;
     if (!this._cover()) this._present({ first: key === "presentFromStart", presenter: key === "presenter" });
+    return true;
+  }
+
+  /** F6 goes round the areas, also from a field or a popover, which closes. */
+  private _changesArea(event: KeyboardEvent): boolean {
+    const key = editorKeys.find(event);
+    if ((key !== "nextArea" && key !== "previousArea") || event.isComposing || this._cover()) return false;
+    if (!this._root.contains(event.target as Node)) return false;
+    openPopovers(this._root)[0]?.close(true);
+    const { header, slideMarkers, slidePanel, workspace, inspector } = this._shell;
+    const area = (enter: () => void, ...elements: (HTMLElement | undefined)[]): Area => ({
+      holds: (node) => elements.some((element) => element?.contains(node)),
+      focus: enter,
+    });
+    const list = () => {
+      // The markers do not show while the list is open.
+      this._shell.focusMarker();
+      if (slideMarkers.contains(this._doc.activeElement)) return;
+      (this._designList.element.hidden ? this._list : this._designList).focus();
+    };
+    const canvas = () => (this._compare?.showing ? this._compare : this.canvas).focus();
+    stepArea(
+      this._doc,
+      [
+        area(() => focusFirst(header), header, this._conflict?.element),
+        area(list, slideMarkers, slidePanel),
+        area(canvas, workspace, this._wayBack.element),
+        area(() => focusFirst(inspector), inspector),
+        area(() => focusFirst(this._footer), this._footer),
+      ],
+      key === "nextArea" ? 1 : -1,
+    );
     return true;
   }
 
@@ -1054,8 +1093,8 @@ export class StandardEditor {
     this._overflow.className = "pg-overflow-count";
     this._overflow.title = "はみ出した文字を順に選ぶ";
     this._overflow.hidden = true;
-    const footer = this._el("footer", "pg-footer");
-    footer.append(shell.position, this._design.effect, this._overflow, this._agentStatus, this.canvas.view.layout.status, footerEnd);
+    this._footer = this._el("footer", "pg-footer");
+    this._footer.append(shell.position, this._design.effect, this._overflow, this._agentStatus, this.canvas.view.layout.status, footerEnd);
     for (const status of [this._agentStatus, this.canvas.view.layout.status]) status.setAttribute("role", "status");
     const actions = options.files?.owner === "application" ? options.files.conflict : undefined;
     if (actions)
@@ -1079,7 +1118,7 @@ export class StandardEditor {
       this._wayBack.element,
       shell.workspace,
       shell.inspector,
-      footer,
+      this._footer,
     );
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
     for (const type of ["compositionstart", "compositionend"]) root.addEventListener(type, this._onComposition);

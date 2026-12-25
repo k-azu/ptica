@@ -53,3 +53,4 @@ export { whenPersonIdle } from "./person-idle.ts";
 export type { CanvasPlugin, CanvasPluginContext, CanvasPluginInstance, CanvasPluginUpdate } from "./plugins.ts";
 export { SlideCanvas } from "./slide-canvas.ts";
 export { drawnLink, isOpenableUrl, openUrl } from "./text-link.ts";
+export { TEXT_SIZES } from "./text-sizes.ts";

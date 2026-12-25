@@ -26,12 +26,19 @@ export interface KeyListGroup {
 export const editorKeys = new KeyTable({
   keyList: [{ key: "/", mod: true, shift: "any" }],
   bubble: [{ key: "F10", alt: true }],
+  nextArea: [{ key: "F6" }],
+  previousArea: [{ key: "F6", shift: true }],
   presentFromStart: [{ key: "F5" }],
   present: [{ key: "F5", shift: true }],
   presenter: [{ key: "F5", alt: true }],
 });
 
 const row = (keys: readonly KeyPress[], action: string, when?: string): KeyListRow => ({ keys, action, ...(when && { when }) });
+
+const AREAS = row(
+  editorKeys.presses("nextArea", "previousArea"),
+  "ヘッダー → 一覧 → キャンバス → パネル → ステータスバーの順に移る。Shift で逆に",
+);
 
 export const EDITING_KEYS: readonly KeyListGroup[] = [
   {
@@ -61,6 +68,8 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       row(canvasKeys.presses("duplicate"), "複製"),
       row(canvasKeys.presses("delete"), "削除"),
       row(canvasKeys.presses("nudge"), "1px 動かす。Shift で 10px"),
+      row(canvasKeys.presses("orderForward", "orderBackward"), "前へ、後ろへ"),
+      row(canvasKeys.presses("orderFront", "orderBack"), "いちばん前へ、いちばん後ろへ"),
       row(canvasKeys.presses("copyFormat", "pasteFormat"), "書式をコピー、貼り付け"),
       row(canvasKeys.presses("group"), "グループ化", "2つ以上"),
       row(canvasKeys.presses("ungroup"), "グループ解除", "グループ"),
@@ -83,6 +92,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
     title: "文字",
     rows: [
       row(textKeys.presses("bold", "italic", "underline"), "太字、斜体、下線", "文字のあるもの、編集中"),
+      row(canvasKeys.presses("largerText", "smallerText"), "文字を大きく、小さく", "文字のあるもの、編集中"),
       row(textKeys.presses("indent", "outdent"), "行の先頭で、箇条書きの段を下げる、上げる", "編集中"),
       row(textKeys.presses("levelDown", "levelUp"), "箇条書きの段を下げる、上げる。表のセルでも同じ", "編集中"),
       row(textKeys.presses("link"), "リンク", "編集中"),
@@ -101,6 +111,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       ),
       row(canvasKeys.presses("pan"), "押しながらドラッグで、見える場所を動かす", "文字のあるものを選んでいないとき"),
       row(canvasKeys.presses("previousSlide", "nextSlide"), "前、次のスライド"),
+      AREAS,
     ],
   },
 ];
@@ -166,6 +177,7 @@ export const COMPARISON_KEYS: readonly KeyListGroup[] = [
     rows: [
       row(compareKeys.presses("outlines"), "変更箇所を囲む"),
       row(wayBackKeys.presses("leave"), "編集に戻る"),
+      AREAS,
       row(editorKeys.presses("keyList"), "キーの一覧"),
     ],
   },

@@ -107,6 +107,10 @@ const KEYS: Partial<Record<Command, CanvasKeyName>> = {
   "select-all": "selectAll",
   group: "group",
   ungroup: "ungroup",
+  "order-front": "orderFront",
+  "order-forward": "orderForward",
+  "order-backward": "orderBackward",
+  "order-back": "orderBack",
   "insert-text": "insertText",
   "insert-image": "insertImage",
 };

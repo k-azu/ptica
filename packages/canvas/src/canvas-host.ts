@@ -186,6 +186,8 @@ export interface CanvasHost {
   /** The text that formatText changes: the selected range while text is edited, or else the selected elements. */
   textTargets(): TextTarget[];
   formatText(style: TextStylePatch): void;
+  /** Makes that text one step larger or smaller. Returns false without any. */
+  stepTextSize(by: 1 | -1): boolean;
   /** Lets the person choose an image file and put it on the slide, or replaces the image replaceId with it. */
   chooseImage(replaceId?: string): void;
   /**

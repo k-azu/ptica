@@ -53,6 +53,8 @@ const KEYS: Record<string, KeyPress> = {
   duplicate: { key: "d", mod: true },
   group: { key: "g", mod: true },
   ungroup: { key: "g", mod: true, shift: true },
+  orderForward: { key: "]", mod: true },
+  largerText: { key: ">", mod: true, shift: true },
   copyFormat: { key: "c", mod: true, shift: true },
   pasteFormat: { key: "v", mod: true, shift: true },
   delete: { key: "Delete" },
@@ -74,11 +76,11 @@ it("leaves the keys that need a selection to VS Code while nothing is selected",
 });
 
 it.each([
-  [["text"], ["bold", "duplicate", "copyFormat", "pasteFormat", "delete", "escape"]],
-  [["line"], ["duplicate", "copyFormat", "pasteFormat", "delete", "escape"]],
+  [["text"], ["bold", "duplicate", "orderForward", "largerText", "copyFormat", "pasteFormat", "delete", "escape"]],
+  [["line"], ["duplicate", "orderForward", "copyFormat", "pasteFormat", "delete", "escape"]],
   [
     ["text", "line"],
-    ["bold", "duplicate", "group", "copyFormat", "pasteFormat", "delete", "escape"],
+    ["bold", "duplicate", "group", "orderForward", "largerText", "copyFormat", "pasteFormat", "delete", "escape"],
   ],
 ])("takes the keys that do something with %j, and Ctrl+G with one to say that it cannot group it", (ids, expected) => {
   const { canvas, slide, onMessage } = mount();

@@ -4,6 +4,7 @@ import { getTextBody, locateElement, styleAt } from "@ptica/core/engine";
 import { neighborCell } from "@ptica/interaction";
 import type { CanvasHost } from "./canvas-host.ts";
 import { shownSurface } from "./canvas-state.ts";
+import type { COMMAND_NAMES } from "./command-names.ts";
 import type { Insertion } from "./insertion.ts";
 import { type CanvasKeyName, canvasKeys } from "./key-table.ts";
 
@@ -36,6 +37,17 @@ const TOOLS: Partial<Record<CanvasKeyName, Insertion>> = {
   insertRectangle: { kind: "shape", geometry: "rect" },
   insertEllipse: { kind: "shape", geometry: "ellipse" },
   insertLine: { kind: "line", connector: "straight" },
+};
+
+/** The keys that run a command of the menu on the selection. */
+const COMMANDS: Partial<Record<CanvasKeyName, keyof typeof COMMAND_NAMES>> = {
+  duplicate: "duplicate",
+  group: "group",
+  ungroup: "ungroup",
+  orderFront: "order-front",
+  orderForward: "order-forward",
+  orderBackward: "order-backward",
+  orderBack: "order-back",
 };
 
 /**
@@ -114,8 +126,8 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
           : { underline: style.underline === "none" ? "single" : "none" },
     );
   } else if (shortcut === "selectAll") canvas.select(shownSurface(canvas.model, canvas.editor.deck)?.elements.map((el) => el.id) ?? []);
-  else if (shortcut === "duplicate" || shortcut === "group" || shortcut === "ungroup") {
-    const command = selection.length ? canvas.command(shortcut) : undefined;
+  else if (shortcut && COMMANDS[shortcut]) {
+    const command = selection.length ? canvas.command(COMMANDS[shortcut]) : undefined;
     if (!command) return false;
     // A command that cannot be used now tells the person why.
     command.run?.();

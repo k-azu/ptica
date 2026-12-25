@@ -1,6 +1,6 @@
 // What the bubble shows for each kind of selection: the table of its groups, and a builder for each control that reads the
 // selection and leaves the control out where it would do nothing.
-import { COMMAND_NAMES, editFailed, type SlideCanvas, shapingKeys, textKeys } from "@ptica/canvas";
+import { COMMAND_NAMES, editFailed, type SlideCanvas, shapingKeys, TEXT_SIZES, textKeys } from "@ptica/canvas";
 import {
   applyColorEdit,
   applyFillEdit,
@@ -66,7 +66,7 @@ import {
   tableActions,
   tableBorderFields,
 } from "./table-properties.ts";
-import { SIZE_ITEMS, sizeField } from "./text-properties.ts";
+import { sizeField } from "./text-properties.ts";
 import { measure, shownNumber, storedNumber } from "./units.ts";
 
 /** What a button of the bubble shows. One that opens a popover also gets an arrow, except beside a swatch. */
@@ -448,7 +448,7 @@ const CONTROLS = {
         fields.onChange(() => set(fields.stored("size")));
         listBox(host, {
           label: "大きさの候補",
-          items: SIZE_ITEMS.map((size) => ({ value: String(size), label: `${size} pt` })),
+          items: TEXT_SIZES.map((size) => ({ value: String(size), label: `${size} pt` })),
           value: mixed ? undefined : shownNumber(size, "textPt"),
           choose: (value) => set(storedNumber(Number(value), "textPt")),
         });

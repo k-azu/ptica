@@ -1,7 +1,7 @@
 import { getTextBody, locateElement } from "./apply.ts";
 import { defaultBulletIndent } from "./bullet-defaults.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Color, Deck, Paragraph, TextBody, TextStyle } from "./drawing-view.ts";
+import type { Deck, Paragraph, TextBody, TextStyle } from "./drawing-view.ts";
 import { points } from "./factory.ts";
 import { sameJson } from "./snapshot.ts";
 import { surfaceSource } from "./surface.ts";
@@ -70,8 +70,11 @@ export function setTextStyle(deck: Deck, target: TextTarget, style: TextStylePat
   return operations;
 }
 
-/** 文字の色をランごとに置き換える。色と不透明度の片方だけを変えるときに使う。本文全体への指定では空段落と段落末も更新する。 */
-export function mapTextColor(deck: Deck, target: TextTarget, map: (color: Color) => Color): Operation[] {
+/**
+ * Changes the text run by run, from the format that each run has, as for a new opacity that leaves the colors as they are.
+ * Without a range it changes empty paragraphs and the ends of paragraphs too.
+ */
+export function mapTextStyle(deck: Deck, target: TextTarget, map: (style: TextStyle) => TextStylePatch): Operation[] {
   const { elementId, cellId, textSlot } = target;
   const body = getTextBody(deck, elementId, cellId, textSlot);
   const from = target.from ?? 0,
@@ -88,7 +91,7 @@ export function mapTextColor(deck: Deck, target: TextTarget, map: (color: Color)
       const next = position + inlineLength(inline);
       const left = Math.max(from, position),
         right = Math.min(to, next);
-      if (left < right) operations.push({ type: "formatText", ...ref, from: left, to: right, style: { color: map(inline.style.color) } });
+      if (left < right) operations.push({ type: "formatText", ...ref, from: left, to: right, style: map(inline.style) });
       position = next;
     }
     if ((target.from === undefined && target.to === undefined) || (from <= position && position < to))
@@ -96,7 +99,7 @@ export function mapTextColor(deck: Deck, target: TextTarget, map: (color: Color)
         type: "setParagraphProps",
         ...ref,
         index,
-        props: { endStyle: applyStylePatch(p.endStyle, { color: map(p.endStyle.color) }) },
+        props: { endStyle: applyStylePatch(p.endStyle, map(p.endStyle)) },
       });
     start = position + 1;
   }

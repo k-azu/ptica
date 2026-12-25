@@ -82,6 +82,16 @@ export async function checkSharedKeys(root: vscode.Uri, browser: Browser): Promi
   await untilEqual(async () => doc.deck.slides[0]!.elements.map(({ type }) => type), ["group"], "Ctrl+G makes a group");
   assert.equal(await goToLine.isVisible(), false, "VS Code does not get the key that Ptica used");
 
+  // F6 goes round the areas of the editor and back to the slide, and not to the next part of VS Code.
+  const visited: string[] = [];
+  do {
+    await press("F6");
+    visited.push(await keyboardOn(frame));
+  } while (visited.at(-1) !== SLIDE && visited.length < 6);
+  await sleep(300);
+  assert.equal(await keyboardOn(frame), SLIDE, `F6 comes back to the slide: ${visited.join(", ")}`);
+  assert.ok(visited.length > 3 && !visited.includes("nothing in this editor"), `F6 stays in the editor: ${visited.join(", ")}`);
+
   // The key of the extension itself works in the document alone.
   await press("ControlOrMeta+/");
   await keys.waitFor();

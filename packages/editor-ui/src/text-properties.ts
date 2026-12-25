@@ -1,4 +1,5 @@
 // The format of characters and of paragraphs, for the text of shapes and cells and for the text that is selected.
+import { TEXT_SIZES } from "@ptica/canvas";
 import {
   applyColorEdit,
   type Color,
@@ -39,15 +40,13 @@ export interface TextFields {
   readonly link?: { name(link: TextLink): string; toggle(control: HTMLElement): void };
 }
 
-/** The sizes that lists offer, in points. */
-export const SIZE_ITEMS: readonly number[] = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 72, 96];
 /** list: false leaves the values to a list beside the field. */
 export const sizeField = (fields: PropertyFields, size: number, mixed: boolean, caption?: string, list = true): HTMLInputElement =>
   fields.number("size", "文字の大きさ(pt)", size, {
     unit: "textPt",
     min: 1,
     max: 4000,
-    ...(list && { list: SIZE_ITEMS }),
+    ...(list && { list: TEXT_SIZES }),
     mixed,
     ...(caption !== undefined && { caption }),
   });

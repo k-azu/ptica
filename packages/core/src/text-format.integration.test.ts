@@ -12,7 +12,7 @@ import {
   createTextRun,
   Editor,
   getTextBody,
-  mapTextColor,
+  mapTextStyle,
   points,
   setParagraphStyle,
   setPlainText,
@@ -243,7 +243,7 @@ it("箇条書きを解除すると本文を記号位置へ戻し、階層・通�
   expect(getTextBody(editor.deck, "t").paragraphs[0]).toMatchObject({ marginLeft: points(9), indent: points(2), level: 1 });
 });
 
-it("mapTextColor は範囲の中だけ不透明度を変え、色はランごとに保ち、本文全体では段落末も更新する", () => {
+it("changes each run of a range from its own format, and without a range the ends of the paragraphs too", () => {
   const red = { kind: "rgb", value: "FF0000" } as const,
     blue = { kind: "rgb", value: "0000FF" } as const;
   const deck = createEmptyDeck();
@@ -260,7 +260,9 @@ it("mapTextColor は範囲の中だけ不透明度を変え、色はランごと
     getTextBody(editor.deck, "t").paragraphs[0]!.inlines.map((inline) => (inline.type === "text" ? [inline.text, inline.style.color] : []));
   const partial = new Editor(deck);
   expect(
-    partial.transact({ operations: mapTextColor(deck, { elementId: "t", from: 1, to: 3 }, (color) => withColorAlpha(color, 50000)) }).ok,
+    partial.transact({
+      operations: mapTextStyle(deck, { elementId: "t", from: 1, to: 3 }, ({ color }) => ({ color: withColorAlpha(color, 50000) })),
+    }).ok,
   ).toBe(true);
   expect(colors(partial)).toEqual([
     ["赤", red],
@@ -269,7 +271,9 @@ it("mapTextColor は範囲の中だけ不透明度を変え、色はランごと
     ["青", blue],
   ]);
   const whole = new Editor(deck);
-  expect(whole.transact({ operations: mapTextColor(deck, { elementId: "t" }, (color) => withColorAlpha(color, 25000)) }).ok).toBe(true);
+  expect(
+    whole.transact({ operations: mapTextStyle(deck, { elementId: "t" }, ({ color }) => ({ color: withColorAlpha(color, 25000) })) }).ok,
+  ).toBe(true);
   expect(colors(whole)).toEqual([
     ["赤赤", { ...red, alpha: 25000 }],
     ["青青", { ...blue, alpha: 25000 }],

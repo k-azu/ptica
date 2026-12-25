@@ -69,7 +69,7 @@ describe("what the menus offer", () => {
       "切り取り Ctrl+X, コピー Ctrl+C, 貼り付け Ctrl+V, 書式をコピー Ctrl+Shift+C, (書式を貼り付け Ctrl+Shift+V), |, " +
         "複製 Ctrl+D, 削除 Delete, |, 重なり順 ›, 整列 ›, (グループ化 Ctrl+G), |, 画像としてコピー",
     );
-    expect(submenu(canvas, "order")).toBe("最前面へ, 前へ, 後ろへ, 最背面へ");
+    expect(submenu(canvas, "order")).toBe("最前面へ Ctrl+Shift+], 前へ Ctrl+], 後ろへ Ctrl+[, 最背面へ Ctrl+Shift+[");
     canvas.copyFormat();
     expect(canvas.menu.command("paste-format")!.disabled).toBe(false);
   });

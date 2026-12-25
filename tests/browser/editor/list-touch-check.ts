@@ -13,7 +13,8 @@ const HOLD_MS = 900;
 const list = (page: Page) => page.locator(".pg-slide-panel");
 const deckOrder = (page: Page) => page.evaluate(() => window.playground.canvas.editor.deck.slides.map(({ id }) => id));
 
-test("list-touch-check: a long press on a slide opens its menu, and neither chooses nor drags anything", async ({ page }) => {
+test("list-touch-check", async ({ page }) => {
+  // A long press on a slide opens its menu, and neither chooses nor drags anything.
   await page.goto(serverURL("playground"));
   const deck = createEmptyDeck();
   deck.slides = ["a", "b", "c"].map((id) => createSlide(id, []));

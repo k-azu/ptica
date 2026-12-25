@@ -349,7 +349,7 @@ export class EditorShell {
     this.#peekHovered = false;
     this.#keyboardPeek = false;
     this.#setPeek(false);
-    if (collapsed && this.slidePanel.contains(this.#doc.activeElement)) this.#focusMarker();
+    if (collapsed && this.slidePanel.contains(this.#doc.activeElement)) this.focusMarker();
   }
   #setInspectorCollapsed(collapsed: boolean): void {
     const focused = collapsed && this.inspector.contains(this.#doc.activeElement);
@@ -484,9 +484,10 @@ export class EditorShell {
     });
     this.slideMarkers.tabIndex = items.length ? -1 : 0;
     if (changed) this.#scrollCurrentMarker();
-    if (restoreFocus) this.#focusMarker();
+    if (restoreFocus) this.focusMarker();
   }
-  #focusMarker(): void {
+  /** The closed list, which shows a marker for each slide, takes the focus. */
+  focusMarker(): void {
     (this.slideMarkers.querySelector<HTMLElement>('[aria-current="true"]') ?? this.slideMarkers).focus({ preventScroll: true });
   }
   /**
@@ -550,8 +551,7 @@ export class EditorShell {
     } else {
       const wasOpen = this.#root.dataset.slidesPeek === "true";
       delete this.#root.dataset.slidesPeek;
-      if (wasOpen && this.#root.dataset.slidesCollapsed === "true" && this.slidePanel.contains(this.#doc.activeElement))
-        this.#focusMarker();
+      if (wasOpen && this.#root.dataset.slidesCollapsed === "true" && this.slidePanel.contains(this.#doc.activeElement)) this.focusMarker();
     }
     this.#syncToggles();
   }
