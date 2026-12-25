@@ -160,7 +160,7 @@ body {
   flex-shrink: 0;
 }
 /* The buttons of the header are taller, but not those of its menus. */
-.pg-header :is(.pg-icon-button, .pg-primary, .pg-save > button),
+.pg-header :is(.pg-icon-button, .pg-start, .pg-save > button),
 .pg-header .pg-menu > :first-child {
   min-width: var(--pg-size-control-header);
   min-height: var(--pg-size-control-header);
@@ -320,6 +320,9 @@ body {
 }
 .pg-header .pg-button-label {
   white-space: nowrap;
+}
+.ptica-editor .pg-start {
+  padding-inline: var(--pg-space-12);
 }
 .ptica-editor .pg-primary {
   padding-inline: var(--pg-space-12);
@@ -1850,7 +1853,7 @@ body {
   flex: none;
   color: var(--pg-muted);
 }
-.pg-connect-popover > .pg-primary {
+.pg-connect-popover > .pg-button {
   align-self: end;
 }
 .pg-change-list {
@@ -3621,7 +3624,7 @@ body {
 .ptica-editor:not([data-small]) > .pg-header .pg-header-file > .pg-menu > summary > svg:first-child {
   display: none;
 }
-.ptica-editor[data-small] > .pg-header :is(.pg-primary, .pg-save > button, summary) {
+.ptica-editor[data-small] > .pg-header :is(.pg-start, .pg-save > button, summary) {
   padding-inline: var(--pg-space-4);
 }
 /* The name takes the room of the pencil, and gives way to the controls after it was edited in a wide editor too. */

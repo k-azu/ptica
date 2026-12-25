@@ -683,7 +683,7 @@ export class StandardEditor {
     root.classList.add("ptica-editor", "pg-theme");
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
-    this._wayBack = new WayBack(this._doc);
+    this._wayBack = new WayBack(this._doc, (shows) => start.classList.toggle("pg-primary", !shows));
     this._agentStatus = this._el("span", "pg-agent-status");
     this._marks = new OverflowMarks({ root, check: () => this._check, edit: (run, label) => this._ui.edit(run, label) });
     const canvasOptions = this._sdk.canvasOptions();
@@ -917,7 +917,7 @@ export class StandardEditor {
     shell.actions.append(this._el("span", "pg-header-separator"));
     const start = this._button(shell.actions, "発表", "", () => this._present());
     decorateButton(start, "play", "発表", editorKeys.presses("present")[0]);
-    start.classList.add("pg-primary");
+    start.classList.add("pg-start", "pg-primary");
     const starts = shell.menu(shell.actions, "発表の始め方", "chevronDown", { iconOnly: true });
     for (const [label, key, how] of [
       ["最初から", "presentFromStart", { first: true }],
