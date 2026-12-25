@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The view says that an agent waits for the person, as the requests of the extension host tell it.
+// What the view tells the person of agents: that one waits for them, and how to connect one.
 import {
   createEmptyDeck,
   createFrame,
@@ -88,4 +88,24 @@ it("says it until the last of several agents goes on, and no longer once an agen
     expect(status()).toBe("");
   });
   vi.restoreAllMocks();
+});
+
+it("connects an agent through the extension, and tells which files it left as they are", async () => {
+  const connect = () => document.querySelector<HTMLButtonElement>(".pg-connect-agent")!;
+  expect(connect().hidden).toBe(true);
+  host.agentConnected = false;
+  host.preserved = [".claude/skills/ptica/SKILL.md"];
+  host.post({ kind: "agent_connection" });
+  await settle();
+  expect(connect().hidden).toBe(false);
+  connect().click();
+  await settle();
+  expect(document.querySelector(".pg-connect-path")!.textContent).toBe(".mcp.json");
+  expect(host.requests).not.toContain("connectAgent");
+  document.querySelector<HTMLButtonElement>(".pg-connect-popover button")!.click();
+  await settle();
+  expect(connect().hidden).toBe(true);
+  expect(document.querySelector(".pg-notice-text")!.textContent).toBe(
+    "設定を書き込みました。変更されていたファイルは残しました（.claude/skills/ptica/SKILL.md）。AI のアプリで MCP をつなぎ直してください。",
+  );
 });

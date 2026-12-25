@@ -16,7 +16,7 @@ import {
 import { createDeckTools } from "@ptica/llm-tools";
 import type { PreparedCustomDocument } from "@ptica/renderer";
 import * as vscode from "vscode";
-import { startBridge } from "./bridge.ts";
+import { AiConnection } from "./ai-connection.ts";
 import { documentExtensions, documentSdk } from "./extensions.ts";
 import { collectFailures, log, tellFailure } from "./failures.ts";
 import { committedVersion } from "./git-version.ts";
@@ -49,7 +49,7 @@ import {
   type ViewResult,
   viewResult,
 } from "./protocol.ts";
-import { setupAI, setupNotice } from "./setup.ts";
+import { setupNotice } from "./setup.ts";
 import { checkFileSize, encodeArchive } from "./slide-document.ts";
 import { files, registerSlideEditor, reloadCount, SLIDE_EDITOR, saveThroughVsCode } from "./slide-editor.ts";
 import type { SlideFile } from "./slide-file.ts";
@@ -57,6 +57,8 @@ import { fileChoices, generalChoices, keepFileChoice, keepGeneralChoice, keepVie
 import { applyViewEdit } from "./view-edit.ts";
 import { createProjectDocument, documentPath } from "./workspace-documents.ts";
 
+/** Set once the extension starts, before any view can ask for it. */
+let aiConnection: AiConnection;
 const PTICA_GLOB = "[pP][tT][iI][cC][aA]";
 let requestId = 0;
 /** What the extension returns only to its integration tests, which VS Code runs in the test mode of extensions. */
@@ -152,50 +154,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       return documentHost(model);
     },
   };
-  let bridge: Promise<Awaited<ReturnType<typeof startBridge>>> | undefined;
-  const ensureBridge = async () => {
-    if (bridge) return bridge;
-    if (!vscode.workspace.isTrusted) throw new OperationError("no-project", "Configure AI integration in a trusted project.");
-    const roots = (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === "file").map((f) => f.uri.fsPath);
-    if (!roots.length) throw new OperationError("no-project", "Open a local or remote project.");
-    bridge = startBridge(roots, {
-      definitions: () => hostToolDefinitions(reference),
-      call: (name, args) => callHostTool(workspace, name, args),
-    }).catch((error) => {
-      bridge = undefined;
-      throw error;
-    });
-    await bridge;
-  };
+  const ai = new AiConnection(context.extensionUri, {
+    definitions: () => hostToolDefinitions(reference),
+    call: (name, args) => callHostTool(workspace, name, args),
+  });
+  aiConnection = ai;
   context.subscriptions.push(log);
-  let settingAI = false;
   const installAI = async () => {
-    if (settingAI) {
+    if (ai.settingUp) {
       void vscode.window.showInformationMessage(vscode.l10n.t("Updating AI integration settings. Wait for the completion notification."));
       return;
     }
-    settingAI = true;
-    try {
-      const folder = vscode.workspace.workspaceFolders?.[0];
-      if (folder?.uri.scheme !== "file") throw new OperationError("no-project", "Open the project folder.");
-      const result = await setupAI(
-        folder.uri.fsPath,
-        await readFile(vscode.Uri.joinPath(context.extensionUri, "dist/mcp.cjs").fsPath),
-        await readFile(vscode.Uri.joinPath(context.extensionUri, "dist/SKILL.md").fsPath, "utf8"),
-      );
-      await ensureBridge();
-      const notice = setupNotice(result);
-      log.info(`Workspace: ${folder.uri.fsPath}\n${notice.details}`);
-      const show = vscode.l10n.t("Show details");
-      const notification = notice.warning
-        ? vscode.window.showWarningMessage(notice.message, show)
-        : vscode.window.showInformationMessage(notice.message, show);
-      void notification.then((action) => {
-        if (action === show) log.show(true);
-      });
-    } finally {
-      settingAI = false;
-    }
+    const notice = setupNotice(await ai.setUp());
+    const show = vscode.l10n.t("Show details");
+    const notification = notice.warning
+      ? vscode.window.showWarningMessage(notice.message, show)
+      : vscode.window.showInformationMessage(notice.message, show);
+    void notification.then((action) => {
+      if (action === show) log.show(true);
+    });
   };
   let bridgeFailure: string | undefined;
   const resolveEditor = async (file: SlideFile, panel: vscode.WebviewPanel) => {
@@ -212,7 +189,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     views.add(view);
     // The slide editor works without AI integration. Each editor that opens tries again, and tells of a reason once.
     if (vscode.workspace.isTrusted && vscode.workspace.workspaceFolders?.length)
-      void ensureBridge().catch(async (error: unknown) => {
+      void ai.start().catch(async (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         if (message === bridgeFailure) return;
         bridgeFailure = message;
@@ -403,7 +380,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
   context.subscriptions.push({
     dispose: () => {
       documents.clear();
-      void bridge?.then((server) => server.close()).catch((error: unknown) => log.error(String(error)));
+      ai.dispose();
     },
   });
   if (context.extensionMode !== vscode.ExtensionMode.Test) return undefined;
@@ -635,7 +612,7 @@ async function dispatch(file: SlideFile, { method, args }: HostCall, view: Docum
   return handle(await file.open(), args, view);
 }
 /** The requests of the view that need no document, so that it can tell of one that does not open. */
-type FileMethod = "reopen" | "hasGitVersion" | "openGitVersion" | "log" | "showLog";
+type FileMethod = "reopen" | "hasGitVersion" | "openGitVersion" | "log" | "showLog" | "agentConnected" | "connectionFiles" | "connectAgent";
 const fileHandlers: { [M in FileMethod]: (file: SlideFile, args: HostArgs<M>) => Promise<HostResult<M>> } = {
   reopen: async (file) => {
     await file.retry();
@@ -655,6 +632,12 @@ const fileHandlers: { [M in FileMethod]: (file: SlideFile, args: HostArgs<M>) =>
   showLog: async () => {
     log.show(true);
     return true;
+  },
+  agentConnected: () => aiConnection.connected(),
+  connectionFiles: () => aiConnection.files(),
+  connectAgent: async () => {
+    const { entries } = await aiConnection.setUp();
+    return { preserved: entries.filter(({ status }) => status === "preserved").map(({ path }) => path) };
   },
 };
 /** The handler of each other request of the view, by its method. */

@@ -1173,6 +1173,7 @@ export class StandardEditor {
         this._list.update(this.canvas.shownDeck(), false);
         this._shell.showUnseen(this._changes?.waiting === true);
       },
+      leave: () => this.canvas.focus(),
     });
     this.aside.append(this._changes.element);
   }

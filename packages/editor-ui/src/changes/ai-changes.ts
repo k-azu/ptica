@@ -7,6 +7,7 @@ import type { EditorNotice, Notices } from "../notices.ts";
 import { ChangeList } from "./change-list.ts";
 import type { EditorChange, EditorChangeEvent, EditorChangeSource } from "./change-source.ts";
 import type { CompareView } from "./compare-view.ts";
+import { ConnectAgent } from "./connect-agent.ts";
 
 interface AiChangesOptions {
   source: EditorChangeSource;
@@ -21,6 +22,8 @@ interface AiChangesOptions {
   /** What the person has not looked at changed, which the dots of the slide list and of the AI tab show. */
   marked: () => void;
   undoTitle: (title: string | undefined) => void;
+  /** Gives the keyboard back to the slide. */
+  leave: () => void;
 }
 
 type Arrival = NonNullable<EditorChangeEvent["arrived"]>;
@@ -35,6 +38,7 @@ export class AiChanges {
   readonly #options: AiChangesOptions;
   readonly #list: ChangeList;
   readonly #stop: () => void;
+  readonly #connect: ConnectAgent | undefined;
   #reading: Promise<void> | undefined;
   /** Something happened that the read in progress may not have seen. */
   #again = false;
@@ -52,6 +56,11 @@ export class AiChanges {
     this.#options = options;
     this.#list = new ChangeList(doc, { compare: (id) => void this.compare(id) });
     this.#list.render([]);
+    const { connection } = options.source;
+    if (connection) {
+      this.#connect = new ConnectAgent(doc, { connection, failed: options.failed, log: options.log, leave: options.leave });
+      this.element.append(this.#connect.element);
+    }
     this.#stop = options.source.subscribe(({ arrived }) => {
       this.#eventSeq++;
       if (arrived) this.#arrived.push(arrived);
@@ -107,6 +116,7 @@ export class AiChanges {
     this.#disposed = true;
     this.#compareSeq++;
     this.#stop();
+    this.#connect?.dispose();
     this.#options.undoTitle(undefined);
     // Its buttons speak of the changes of this source.
     if (this.#notice) this.#options.notices.dismiss(this.#notice.notice);

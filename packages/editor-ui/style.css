@@ -1852,6 +1852,41 @@ body {
   margin: 0;
   color: var(--pg-muted);
 }
+.pg-connect-agent {
+  margin-top: var(--pg-space-8);
+}
+.pg-connect-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pg-space-12);
+  width: 320px;
+}
+.pg-connect-title {
+  font: var(--pg-font-title);
+}
+.pg-connect-popover > ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pg-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pg-connect-popover li {
+  display: flex;
+  gap: var(--pg-space-12);
+}
+.pg-connect-path {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.pg-connect-state {
+  flex: none;
+  color: var(--pg-muted);
+}
+.pg-connect-popover > .pg-primary {
+  align-self: end;
+}
 .pg-change-list {
   display: flex;
   flex-direction: column;

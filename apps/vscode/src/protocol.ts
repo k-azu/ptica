@@ -120,6 +120,12 @@ export const hostMethods = {
   /** Historical snapshots of one change. Null when there is none. */
   compareChange: method(Type.Object({ id: Type.String() }), Type.Union([Opaque<ChangeComparison>(), Type.Null()])),
   undoLatest: method(Type.Object({ version: Type.Integer() }), Type.Boolean()),
+  /** Whether an agent can reach the documents of the project. */
+  agentConnected: method(None, Type.Boolean()),
+  /** What `connectAgent` would write now. */
+  connectionFiles: method(None, Type.Array(Type.Object({ path: Type.String(), exists: Type.Boolean() }))),
+  /** Writes the settings of the AI clients in the project. Answers which files it left as they are, since others changed them. */
+  connectAgent: method(None, Type.Object({ preserved: Type.Array(Type.String()) })),
   /** The document in the file, for the conflict with an ID. Null when the file has other content by now. */
   fileContent: method(Conflict, Type.Union([Type.Object({ deck: Opaque<StoredDeck>(), images: Images }), Type.Null()])),
   /** Takes the content of the file as an edit. False when the file has other content by now. */
@@ -179,6 +185,8 @@ const HostEvent = Type.Union([
   /** The command that shows the keys, whose own key the person can change. */
   Type.Object({ kind: Type.Literal("toggle_key_list") }),
   Type.Object({ kind: Type.Literal("release_image"), id: Type.String() }),
+  /** The answer to `agentConnected` can have changed. */
+  Type.Object({ kind: Type.Literal("agent_connection") }),
   /**
    * An agent wrote to `slides` for the change `arrived`, or the document changed in a way that can move what is left of
    * the changes. The view asks for `changes`, once for the messages that come while it waits for the answer.

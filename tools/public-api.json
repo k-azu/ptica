@@ -348,7 +348,9 @@
     "xmlText"
   ],
   "@ptica/editor-ui": [
+    "AgentConnection",
     "ApplicationFiles",
+    "ConnectionFile",
     "EditorChange",
     "EditorChangeComparison",
     "EditorChangeEvent",

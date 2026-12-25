@@ -30,6 +30,7 @@ import { checkArchive } from "./archive.ts";
 import { checkAutoSave, checkOldAutoSave } from "./auto-save.ts";
 import { checkCommands } from "./commands.ts";
 import { checkConcurrentEdits } from "./concurrent-edits.ts";
+import { checkConnectAgent } from "./connect-agent.ts";
 import { checkConnectors } from "./connectors.ts";
 import { checkDense } from "./dense.ts";
 import { checkDocuments } from "./documents.ts";
@@ -528,6 +529,10 @@ async function checkRename(root: vscode.Uri, browser: import("playwright").Brows
 export async function run(): Promise<void> {
   const root = vscode.workspace.workspaceFolders![0]!.uri;
   const api = await testApi();
+  if (process.env.PTICA_TEST_ONLY === "connect-agent") {
+    await checkConnectAgent(root);
+    return;
+  }
   await vscode.commands.executeCommand("ptica.createProject");
   const uri = vscode.Uri.joinPath(root, "slides/presentation.ptica");
   const doc = new ScenarioDocument(api, uri);

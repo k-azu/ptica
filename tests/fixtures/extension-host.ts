@@ -28,6 +28,9 @@ export class ExtensionHost {
   /** Why the document does not open, until it does. */
   unopened: Error | undefined;
   hasGitVersion = false;
+  /** Whether an agent can reach the documents, and the files that a setup would leave as they are. */
+  agentConnected = true;
+  preserved: string[] = [];
   /** Where the person was, as the view told the extension, and as VS Code keeps it for the tab. */
   readonly places: HostArgs<"keepPlace">[] = [];
   tabState: Record<string, string> | undefined;
@@ -124,6 +127,13 @@ export class ExtensionHost {
     if (method === "undo" || method === "undoLatest") {
       if (this.done) this.edits[--this.done]!.undo();
       return true;
+    }
+    if (method === "agentConnected") return this.agentConnected;
+    if (method === "connectionFiles") return [{ path: ".mcp.json", exists: false }];
+    if (method === "connectAgent") {
+      this.agentConnected = true;
+      this.post({ kind: "agent_connection" });
+      return { preserved: this.preserved };
     }
     if (method === "keepChoice") return true;
     if (method === "keepPlace") {

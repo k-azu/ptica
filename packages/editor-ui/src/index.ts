@@ -4,6 +4,8 @@
 export { canvasKeys, type KeyPress, KeyTable, shapingKeys } from "@ptica/canvas";
 // What a host tells the editor of the changes that agents made in the document.
 export type {
+  AgentConnection,
+  ConnectionFile,
   EditorChange,
   EditorChangeComparison,
   EditorChangeEvent,
