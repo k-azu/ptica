@@ -43,9 +43,9 @@ export const fillEdit =
 /** What a fill looks like in a sample: a CSS background. */
 export function sampleFill(canvas: SlideCanvas, deck: Deck, fill: Fill, size = 16): string {
   const asset = (id: string) => deck.assets.find((asset) => asset.id === id);
-  const url = (id: string) => {
+  const url = (id: string, embedded?: boolean) => {
     const image = asset(id);
-    return image && canvas.view.renderOptions().resolveAssetUrl?.(image);
+    return image && canvas.view.renderOptions().resolveAssetUrl?.(image, embedded);
   };
   return cssFill(fill, deck.theme, size, size, 0.5, url, asset);
 }

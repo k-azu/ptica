@@ -66,6 +66,7 @@ import {
   drawnCellAt,
   drawnElement,
   drawnElementPath,
+  ImageUrls,
   inInteractiveCustom,
   interactiveCustomFocusTarget,
   measureTableCellHeights,
@@ -369,7 +370,7 @@ export class SlideCanvas {
   private _zoom = 1;
   private _fit: CanvasFit | null = null;
   private _resizeObserver?: ResizeObserver;
-  private _urls = new Map<string, string>();
+  private readonly _urls = new ImageUrls();
   /** The state of the canvas. Every change goes through it, and it shows the result once for each call or event. */
   private _store: CanvasStore<CanvasModel>;
   /** What the next flush has to draw and tell. */
@@ -1855,9 +1856,7 @@ export class SlideCanvas {
       for (const [id, old] of this._knownImages) {
         const next = images[id];
         if (next && (old === next || (old.length === next.length && old.every((byte, i) => byte === next[i])))) continue;
-        const url = this._urls.get(id);
-        if (url) URL.revokeObjectURL(url);
-        this._urls.delete(id);
+        this._urls.release(id);
         imagesChanged = true;
       }
       for (const id of Object.keys(images)) if (!this._knownImages.has(id)) imagesChanged = true;
@@ -1912,7 +1911,7 @@ export class SlideCanvas {
     this._drawing?.controller.abort();
     this._drawing = undefined;
     this._unsubscribe();
-    for (const url of this._urls.values()) URL.revokeObjectURL(url);
+    this._urls.dispose();
   }
 
   /** The document and the images as they are now, which an output keeps to the end. */
@@ -2361,19 +2360,14 @@ export class SlideCanvas {
       labels: this._renderLabels,
       width: this._width,
       document: this._doc,
-      resolveAssetUrl: (a: ImageAsset) => this._assetUrl(a),
+      resolveAssetUrl: (asset: ImageAsset, embedded?: boolean) => this._assetUrl(asset, embedded),
     };
     return { ...options, ...this._options.configureRendering?.(options) };
   }
 
-  private _assetUrl(asset: ImageAsset): string {
-    let url = this._urls.get(asset.id);
+  private _assetUrl(asset: ImageAsset, embedded?: boolean): string {
     const bytes = this._images[asset.id];
-    if (url === undefined && bytes) {
-      url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: asset.mimeType }));
-      this._urls.set(asset.id, url);
-    }
-    return url ?? "";
+    return bytes ? this._urls.get(asset, bytes, embedded) : "";
   }
 
   private _writeStatus(text: string, error: boolean): void {

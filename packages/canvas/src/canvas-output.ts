@@ -14,7 +14,7 @@ import {
   renderSlidePngs,
   type SlideOutputOptions,
 } from "@ptica/renderer/adapter";
-import { StaticImageCache } from "@ptica/renderer/engine";
+import { imageDataUrl, StaticImageCache } from "@ptica/renderer/engine";
 
 /** What an output starts with. */
 export interface OutputSource {
@@ -74,12 +74,10 @@ export interface PrintOptions {
 }
 
 /** An image of the document as a data URL, which a standalone output can keep. */
-function assetDataUrl(images: ImageStore, asset: ImageAsset): string {
+export function assetDataUrl(images: ImageStore, asset: ImageAsset): string {
   const data = images[asset.id];
   if (!data) throw new OperationError("missing-media", `The image store has no bytes for the asset: ${asset.id}`);
-  let binary = "";
-  for (const byte of data) binary += String.fromCharCode(byte);
-  return `data:${asset.mimeType};base64,${btoa(binary)}`;
+  return imageDataUrl(asset.mimeType, data);
 }
 
 const standalone = (source: OutputSource) => (asset: ImageAsset) => assetDataUrl(source.images, asset);

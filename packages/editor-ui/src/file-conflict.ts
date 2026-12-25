@@ -1,6 +1,7 @@
 // The bar that tells of a change to the file from elsewhere while the document has unsaved edits. It stays until the
 // person chose what to do or the file and the edits agree again.
 import { type Deck, type ImageAsset, unitsBetween } from "@ptica/core/app-api";
+import { ImageUrls } from "@ptica/renderer/engine";
 import type { Comparison, ComparisonWords } from "./changes/change-source.ts";
 import type { CompareView } from "./changes/compare-view.ts";
 import type { DocumentData } from "./document-data.ts";
@@ -71,7 +72,7 @@ function lostText({ changes, readable }: FileConflict): string {
 interface ShownFile {
   data: DocumentData;
   /** The URLs of its images, once they were drawn. */
-  urls: Map<string, string>;
+  urls: ImageUrls;
 }
 
 export class FileConflictBar {
@@ -197,7 +198,7 @@ export class FileConflictBar {
       const compare = this.#options.compare();
       const again = this.#comparing;
       this.#release();
-      this.#file = { data, urls: new Map() };
+      this.#file = { data, urls: new ImageUrls() };
       if (again) compare.update(this.#comparison(this.#file));
       else compare.open(this.#comparison(this.#file));
     } catch (error) {
@@ -238,18 +239,15 @@ export class FileConflictBar {
       before,
       deck: data.deck,
       parts: unitsBetween(before, data.deck),
-      imageUrl: ({ id, mimeType }: ImageAsset) => {
-        const bytes = data.images[id];
-        if (!bytes) return "";
-        const url = urls.get(id) ?? URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mimeType }));
-        urls.set(id, url);
-        return url;
+      imageUrl: (asset: ImageAsset, embedded?: boolean) => {
+        const bytes = data.images[asset.id];
+        return bytes ? urls.get(asset, bytes, embedded) : "";
       },
     };
   }
 
   #release(): void {
-    for (const url of this.#file?.urls.values() ?? []) URL.revokeObjectURL(url);
+    this.#file?.urls.dispose();
     this.#file = undefined;
   }
 

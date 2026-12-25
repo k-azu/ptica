@@ -2172,6 +2172,7 @@
     "renderSlidePngs"
   ],
   "@ptica/renderer/engine": [
+    "ImageUrls",
     "MeasuredTextBox",
     "StaticImageCache",
     "cssFill",
@@ -2185,6 +2186,7 @@
     "drawnTextSlotAt",
     "drawnTexts",
     "escapeHtml",
+    "imageDataUrl",
     "inInteractiveCustom",
     "interactiveCustomFocusTarget",
     "isAvoidedPosition",

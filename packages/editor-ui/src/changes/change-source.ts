@@ -44,8 +44,8 @@ export interface Comparison extends Pick<EditorChange, "title" | "request" | "su
   before: Deck;
   deck: Deck;
   words?: ComparisonWords;
-  /** The images of `deck`, where the document that is open does not have them. */
-  imageUrl?: (asset: ImageAsset) => string;
+  /** The images of `deck`, where the document that is open does not have them. Works as `resolveAssetUrl` of the renderer. */
+  imageUrl?: (asset: ImageAsset, embedded?: boolean) => string;
 }
 
 export interface EditorChangeEvent {

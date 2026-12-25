@@ -22,7 +22,7 @@ export const checks: Record<string, BrowserCheck> = {
   "autofit-import-check": { file: "tests/browser/text/autofit-import-check.ts", place: "A", servers: ["playground"] },
   "vertical-text-check": { file: "tests/browser/text/vertical-text-check.ts", place: "A", servers: ["playground"] },
   "freeform-check": { file: "tests/browser/drawing/freeform-check.ts", place: "A", servers: ["playground"] },
-  "image-tile-check": { file: "tests/browser/drawing/image-tile-check.ts", place: "A", servers: [] },
+  "image-tile-check": { file: "tests/browser/drawing/image-tile-check.ts", place: "A", servers: ["playground"] },
   "path-gradient-check": { file: "tests/browser/drawing/path-gradient-check.ts", place: "A", servers: [] },
   "pdf-print-check": { file: "tests/visual/print-check.ts", place: "A", servers: [] },
   "authoring-check": {

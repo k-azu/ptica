@@ -65,8 +65,11 @@ export interface RenderOptions {
   now?: () => Date;
   /** スライドの幅（px）。既定は 96dpi の等倍（16:9 で 1280px）。 */
   width?: number;
-  /** 画像アセットの URL を返す。省略すると画像の位置に代わりの枠を描く。 */
-  resolveAssetUrl?: (asset: ImageAsset) => string;
+  /**
+   * Returns the URL of an image asset. Without it, a frame stands in for each image. `embedded` asks for a data: URL,
+   * since the image goes into an SVG image, where a browser loads nothing else.
+   */
+  resolveAssetUrl?: (asset: ImageAsset, embedded?: boolean) => string;
   document?: Document;
   /**
    * フォントの上下の高さ（em 単位）を返す。省略すると、ブラウザが報告する寸法（Canvas）を使う。
@@ -112,7 +115,7 @@ interface Context extends TextContext {
   options: RenderOptions;
   labels: RenderLabels;
   customInstances: Map<string, { extension: string; version: number; instance: CustomRenderInstance }>;
-  imageUrl: (assetId: string) => string | undefined;
+  imageUrl: (assetId: string, embedded?: boolean) => string | undefined;
   /** The drawn surface is a layout or master, whose placeholders hold the prompts. */
   design: boolean;
   /** The prompt that the layout of the slide gives an empty placeholder. */
@@ -270,9 +273,9 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         deck,
         options,
         labels,
-        imageUrl: (id) => {
+        imageUrl: (id, embedded) => {
           const asset = deck.assets.find((a) => a.id === id);
-          return asset && options.resolveAssetUrl?.(asset);
+          return asset && options.resolveAssetUrl?.(asset, embedded);
         },
         alignmentQueue: [],
         design: !isSlide(slide),
@@ -810,10 +813,7 @@ function renderGeometry(el: ShapeElement, units: Units, ctx: Context): SVGSVGEle
           width: tile.width,
           height: tile.height,
         });
-        if (url)
-          pattern.append(
-            svgEl(doc, "image", { href: `data:image/svg+xml,${encodeURIComponent(tile.svg)}`, width: tile.width, height: tile.height }),
-          );
+        if (url) pattern.innerHTML = tile.svg;
         else pattern.append(svgEl(doc, "rect", { width: w, height: h, fill: "#ddd" }));
         const defs = svgEl(doc, "defs", {});
         defs.append(pattern);

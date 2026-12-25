@@ -12,6 +12,7 @@ import {
 import { renderElementsPng, renderSlidePng } from "@ptica/renderer/adapter";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
+import { assetDataUrl } from "./canvas-output.ts";
 import { currentSlide, selectedSlideIds, shownSurface } from "./canvas-state.ts";
 import {
   type ClipboardContent,
@@ -349,13 +350,7 @@ export class CanvasClipboard {
       ...this._h.renderOptions(),
       document: this._h.doc,
       width: 1280,
-      resolveAssetUrl: (asset: ImageAsset) => {
-        const bytes = images[asset.id];
-        if (!bytes) throw new OperationError("missing-media", `The image store has no bytes for the asset: ${asset.id}`);
-        let binary = "";
-        for (let i = 0; i < bytes.length; i += 4096) binary += String.fromCharCode(...bytes.subarray(i, i + 4096));
-        return `data:${asset.mimeType};base64,${btoa(binary)}`;
-      },
+      resolveAssetUrl: (asset: ImageAsset) => assetDataUrl(images, asset),
     };
     const png = (
       target === "selection"
