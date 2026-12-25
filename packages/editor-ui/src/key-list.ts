@@ -74,7 +74,8 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
     title: "文字",
     rows: [
       row(textKeys.presses("bold", "italic", "underline"), "太字、斜体、下線", "文字のあるもの、編集中"),
-      row(textKeys.presses("indent", "outdent"), "箇条書きの段を下げる、上げる", "編集中"),
+      row(textKeys.presses("indent", "outdent"), "行の先頭で、箇条書きの段を下げる、上げる", "編集中"),
+      row(textKeys.presses("levelDown", "levelUp"), "箇条書きの段を下げる、上げる。表のセルでも同じ", "編集中"),
       row(textKeys.presses("pastePlain"), "書式なしで貼り付け", "編集中"),
       row(textKeys.presses("finish"), "編集を終える", "編集中"),
     ],

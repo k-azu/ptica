@@ -61,7 +61,18 @@ export interface TextEditingLabels {
 }
 
 /** A command of the text being edited that has a key. */
-export type TextEditingKey = "bold" | "italic" | "underline" | "undo" | "redo" | "indent" | "outdent" | "pastePlain" | "finish";
+export type TextEditingKey =
+  | "bold"
+  | "italic"
+  | "underline"
+  | "undo"
+  | "redo"
+  | "indent"
+  | "outdent"
+  | "levelDown"
+  | "levelUp"
+  | "pastePlain"
+  | "finish";
 
 interface TextEditingOptions {
   editor: Editor;
@@ -194,8 +205,11 @@ export class TextEditing {
     });
   }
 
-  /** Tabは段落先頭か文字選択時に階層変更に使う。 */
-  #tabListLevel(direction: -1 | 1): boolean {
+  /**
+   * Moves the selected paragraphs of a list to another level. Returns false when they are in none. With `atStart`, as for
+   * Tab, which is a character elsewhere, the caret must be at the start of a paragraph.
+   */
+  #changeLevel(direction: -1 | 1, atStart: boolean): boolean {
     if (this.busy) return false;
     this.selection = this.#readSelection() ?? this.selection;
     const { anchor, focus } = this.selection;
@@ -203,7 +217,7 @@ export class TextEditing {
     const from = Math.min(anchor, focus),
       to = Math.max(anchor, focus);
     const start = resolvePosition(body, from);
-    if (from === to && start.offset !== 0) return false;
+    if (atStart && from === to && start.offset !== 0) return false;
     const target = {
       elementId: this.elementId,
       ...(this.cellId ? { cellId: this.cellId } : {}),
@@ -547,8 +561,11 @@ export class TextEditing {
     const forward = isVerticalText(body) ? (body.vertical === "vert270" ? "ArrowUp" : "ArrowDown") : "ArrowRight";
     // ブラウザの Undo の履歴は空なので（入力はすべて止めている）、Editor の Undo を直接呼ぶ。
     const command = this.#options.keyOf(e);
-    if ((command === "indent" || command === "outdent") && this.#tabListLevel(command === "outdent" ? -1 : 1)) {
+    if ((command === "indent" || command === "outdent") && this.#changeLevel(command === "outdent" ? -1 : 1, true)) {
       e.preventDefault();
+    } else if (command === "levelDown" || command === "levelUp") {
+      e.preventDefault();
+      this.#changeLevel(command === "levelUp" ? -1 : 1, false);
     } else if (command === "indent" && !this.busy) {
       e.preventDefault();
       if (!this.busy) {

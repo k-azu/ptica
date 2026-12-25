@@ -118,6 +118,9 @@ const TEXT_KEYS = {
   redo: CANVAS_KEYS.redo,
   indent: [{ key: "Tab" }],
   outdent: [{ key: "Tab", shift: true }],
+  // In a table cell too, where Tab goes to the next cell.
+  levelDown: [mod("]")],
+  levelUp: [mod("[")],
   // The browser runs this one, unless a format was copied.
   pastePlain: [modShift("v")],
   finish: [plain("Escape")],

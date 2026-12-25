@@ -30,6 +30,8 @@ const labels: TextEditingLabels = {
 const KEYS: Record<string, TextEditingKey> = {
   Tab: "indent",
   "Shift+Tab": "outdent",
+  "Ctrl+]": "levelDown",
+  "Ctrl+[": "levelUp",
   "Ctrl+b": "bold",
   "Ctrl+i": "italic",
   "Ctrl+u": "underline",
@@ -233,6 +235,35 @@ describe("TextEditing", () => {
       expect(p()[0]!.level).toBe(0);
     });
   });
+
+  it.each(["a text box", "a table cell"])(
+    "changes the level of a list with Ctrl+] and Ctrl+[ from anywhere in the paragraph of %s",
+    (place) => {
+      if (place === "a table cell") {
+        session.detach();
+        const deck = createEmptyDeck();
+        const table = createTable("table", createFrame(0, 0, 3000000, 1500000), 1, 2);
+        deck.slides.push(createSlide("s", [table]));
+        editor = new Editor(deck);
+        session = new TextEditing({ labels, keyOf, editor, elementId: "table", cellId: table.cells[0]!.id });
+        editor.subscribe(render);
+        render();
+        input("insertText", "abc");
+      }
+      const level = (key: string) => {
+        const event = new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true });
+        root().dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+        return getTextBody(editor.deck, session.elementId, session.cellId).paragraphs[0]!.level;
+      };
+      session.selection = { anchor: 1, focus: 1 };
+      render();
+      expect(level("]")).toBe(0);
+      session.formatParagraph({ bullet: { kind: "char", char: "•", size: 100000 } });
+      expect(["]", "]", "[", "[", "["].map(level)).toEqual([1, 2, 1, 0, 0]);
+      expect(session.selection).toEqual({ anchor: 1, focus: 1 });
+    },
+  );
 
   describe("文頭の箇条書き入力", () => {
     const paragraphs = () => getTextBody(editor.deck, session.elementId, session.cellId).paragraphs;
