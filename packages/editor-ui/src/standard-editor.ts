@@ -1266,10 +1266,22 @@ export class StandardEditor {
         this._keyList.close();
         if (refused) this._notices.dismiss(refused);
         this._placeNotices();
-        const index = this.canvas.editor.deck.slides.findIndex(({ id }) => id === slideId);
-        if (index >= 0 && index !== this.canvas.state.slideIndex) this.canvas.selectSlide(index);
+        this._endAt(this.canvas.editor.deck.slides.findIndex(({ id }) => id === slideId));
         if (this._doc.activeElement === this._doc.body) this.canvas.focus();
       },
+    });
+  }
+
+  /** Goes to the slide that a presentation showed last. A layout or a master that is open stays, and leads back to that slide. */
+  private _endAt(index: number): void {
+    const { canvas } = this;
+    if (index < 0 || index === this._slideIndex) return;
+    const { design, slideId, selection } = canvas.state;
+    canvas.batch(() => {
+      canvas.selectSlide(index);
+      if (!design) return;
+      canvas.openDesign(slideId!);
+      canvas.select([...selection]);
     });
   }
 
