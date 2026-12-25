@@ -1,6 +1,7 @@
 import {
   createEmptyDeck,
   createFrame,
+  createImage,
   createShape,
   createSlide,
   type Fill,
@@ -44,4 +45,20 @@ it.each(["none", "x", "y", "xy"] as const)("画像タイルの原本属性・透
   const again = importPptx(result.data);
   expect((again.deck.slides[0]!.elements[0] as ShapeElement).fill).toEqual(fill);
   expect(again.diagnostics).toEqual([]);
+});
+
+it("reports the opacity of a picture, which a document cannot hold", async () => {
+  const deck = createEmptyDeck();
+  deck.assets.push({ id: "image", kind: "image", mimeType: "image/png", uri: "asset:image", pixelWidth: 64, pixelHeight: 64 });
+  deck.slides.push(createSlide("s", [createImage("picture", "image", createFrame(0, 0, 3000000, 2000000))]));
+  const parts = (await exportPptxParts(deck, { resolveAsset: () => images.gradient! })).data;
+  const path = "ppt/slides/slide1.xml";
+  const plain = String(parts.get(path));
+  parts.set(path, plain.replace(/<a:blip (r:embed="[^"]+")\/>/, '<a:blip $1><a:alphaModFix amt="47000"/></a:blip>'));
+  expect(parts.get(path)).not.toBe(plain);
+  const imported = importPptx(
+    zipSync(Object.fromEntries([...parts].map(([path, bytes]) => [path, typeof bytes === "string" ? strToU8(bytes) : bytes]))),
+  );
+  expect(imported.deck.slides[0]!.elements).toMatchObject([{ type: "image" }]);
+  expect(imported.diagnostics).toMatchObject([{ code: "unsupported-image-effect", severity: "warning" }]);
 });
