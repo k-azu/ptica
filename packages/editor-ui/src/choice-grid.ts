@@ -1,5 +1,14 @@
 import { iconButton } from "./icon-controls.ts";
 
+/** How far an arrow key goes. For fingers the style sheet lays some grids out in other columns, or with rows for columns. */
+function steps(grid: HTMLElement, columns: number): { across: number; down: number } {
+  const { gridAutoFlow, gridTemplateColumns, gridTemplateRows } = grid.ownerDocument.defaultView!.getComputedStyle(grid);
+  const turned = gridAutoFlow === "column";
+  const tracks = (turned ? gridTemplateRows : gridTemplateColumns).split(" ");
+  const line = tracks.every((track) => track.endsWith("px")) ? tracks.length : columns;
+  return turned ? { across: line, down: 1 } : { across: 1, down: line };
+}
+
 /** Moves the focus in a grid of samples by the arrow keys. Tab stops at the grid once. */
 function gridKeys(grid: HTMLElement, columns: number): void {
   const cells = [...grid.querySelectorAll<HTMLButtonElement>("button")];
@@ -7,11 +16,12 @@ function gridKeys(grid: HTMLElement, columns: number): void {
   for (const cell of cells) cell.tabIndex = cell === stop ? 0 : -1;
   grid.addEventListener("keydown", (event) => {
     const index = cells.indexOf(grid.ownerDocument.activeElement as HTMLButtonElement);
+    const { across, down } = steps(grid, columns);
     const next = {
-      ArrowLeft: index - 1,
-      ArrowRight: index + 1,
-      ArrowUp: index - columns,
-      ArrowDown: index + columns,
+      ArrowLeft: index - across,
+      ArrowRight: index + across,
+      ArrowUp: index - down,
+      ArrowDown: index + down,
       Home: 0,
       End: cells.length - 1,
     }[event.key];

@@ -30,7 +30,7 @@ export async function checkSearching(root: vscode.Uri, browser: Browser): Promis
   const frame = await editorFrame(browser, "words");
   const doc = new ScenarioDocument(await testApi(), uri);
   const page = frame.page();
-  const [query, replacement, notes] = ["検索する文字", "置き換える文字", "発表者ノート本文"] as const;
+  const [query, replacement, notes] = ["検索する文字", "置き換える文字", "ノート"] as const;
   const on = (control: string, message: string) => untilEqual(() => keyboardOn(frame), control, message);
   const count = (expected: string, message: string) => untilEqual(() => frame.locator(".pg-find-count").textContent(), expected, message);
 

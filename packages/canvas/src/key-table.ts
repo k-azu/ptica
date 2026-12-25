@@ -79,9 +79,16 @@ const CANVAS_KEYS = {
   selectAll: [mod("a")],
   group: [mod("g")],
   ungroup: [modShift("g")],
+  orderForward: [mod("]")],
+  orderBackward: [mod("[")],
+  // With Shift, the key that prints ] gives } on most keyboards.
+  orderFront: [modShift("]"), { ...modShift("}"), alias: true }],
+  orderBack: [modShift("["), { ...modShift("{"), alias: true }],
   bold: [mod("b")],
   italic: [mod("i")],
   underline: [mod("u")],
+  largerText: [modShift(">")],
+  smallerText: [modShift("<")],
   find: [mod("f")],
   replace: [mod("h")],
   edit: [plain("Enter"), { key: "F2" }],
@@ -111,6 +118,13 @@ export type CanvasKeyName = keyof typeof CANVAS_KEYS;
 
 /** The keys on the canvas. While text is being edited, `textKeys` come first. */
 export const canvasKeys = new KeyTable<CanvasKeyName>(CANVAS_KEYS);
+
+/**
+ * Whether a key that a window over the slide has no use for goes on to the editor and to the application around it: one
+ * with Ctrl or Alt, or a function key that the slide does not use. The slide would take any other for what is selected.
+ */
+export const passesOn = (event: KeyboardEvent): boolean =>
+  event.ctrlKey || event.metaKey || event.altKey || (/^F\d+$/.test(event.key) && !canvasKeys.find(event));
 
 const TEXT_KEYS = {
   bold: CANVAS_KEYS.bold,

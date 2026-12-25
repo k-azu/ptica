@@ -107,6 +107,8 @@ export interface EditorUiBubbleControl {
     columns?: number;
     choose(value: string): void;
   };
+  /** Fills a popover with fields, as the sections of the panel do, and again after each change while it is open. */
+  render?(host: HTMLElement): void;
   /** Opens the color picker, and shows the color on the button. */
   color?: {
     value: Color;
@@ -161,8 +163,13 @@ export interface EditorUiExtension {
    * edited. error is what the renderer of the element reported for its data as it is.
    */
   emptyReason?(element: SlideElement, error: unknown): string | undefined;
-  /** The name of an element in the path at the top of the panel, such as SmartArt, or undefined. A custom element uses label. */
+  /** What to call an element, such as SmartArt, or undefined. A custom element uses label. */
   elementLabel?(element: SlideElement): string | undefined;
+  /**
+   * What an element shows in a few words, such as the title of a chart, or undefined. A screen reader reads it after the
+   * name of the element, unless the element has an alternative text.
+   */
+  elementContent?(element: SlideElement): string | undefined;
   /** Drawing tools below the shapes of the shape menu. */
   shapeMenu?: readonly EditorUiMenuItem[];
   /** The geometries that the shape gallery offers besides the basic ones. */

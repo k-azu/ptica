@@ -2,7 +2,7 @@
 // consistent with the document. Nothing here touches the DOM, so the rules for the selection, the modes and the shown
 // slide can be tested without a browser.
 import { type Deck, findSurface, getTextBody, type SlideElement, type Surface } from "@ptica/core/app-api";
-import { designSurfaces, isElementVisible, locateElement, nextSlideSelection, surfaceMaster } from "@ptica/core/engine";
+import { designSurfaces, isElementVisible, isLineGeometry, locateElement, nextSlideSelection, surfaceMaster } from "@ptica/core/engine";
 import type { ShapePoint } from "./canvas-api.ts";
 
 /** A range of table cells, from the cell where it started to the cell where it ends. */
@@ -156,6 +156,9 @@ export function slideElements(deck: Deck, slide: Surface | undefined): SlideElem
   return result;
 }
 
+/** Whether an element is a shape without a text body, as in some files. It takes a text all the same, unlike a line. */
+export const isBare = (element: SlideElement): boolean => element.type === "shape" && !element.text && !isLineGeometry(element.geometry);
+
 /** Whether the target of text editing still has text in the document. */
 function hasText(deck: Deck, mode: Extract<ModeState, { kind: "text" }>): boolean {
   try {
@@ -166,7 +169,7 @@ function hasText(deck: Deck, mode: Extract<ModeState, { kind: "text" }>): boolea
   }
 }
 
-const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
+export const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
 /** The place in the slides that are left. Returns the same object when nothing changes. */
 function normalizePlace(place: SlidePlace, deck: Deck): SlidePlace {
@@ -385,8 +388,12 @@ export function openGroup(model: CanvasModel): string | undefined {
   return group !== undefined && ids.every((id) => parents.get(id) === group) ? group : undefined;
 }
 
+/** The names of the texts that an extension draws in its element, in the order that Tab goes through them. */
+export const textSlotNames = (element: SlideElement | undefined): string[] =>
+  element?.type === "custom" ? Object.keys(element.textSlots ?? {}) : [];
+
 /** The visible elements beside the selected ones, in drawing order: those of the open group, or those of the slide. */
-function siblingIds(model: CanvasModel, deck: Deck): string[] {
+export function siblingIds(model: CanvasModel, deck: Deck): string[] {
   const { visible, parents } = slideElements(deck, shownSurface(model, deck));
   const group = openGroup(model);
   return [...visible.keys()].filter((id) => parents.get(id) === group);

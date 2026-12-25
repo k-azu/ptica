@@ -83,6 +83,7 @@ const chartUi: EditorUiExtension = {
   id: CHART_ID,
   label: "グラフ",
   customElement: { version: CHART_DATA_VERSION },
+  elementContent: (element) => (element as ChartElement).data.title,
   sections(element, ui) {
     const el = element as ChartElement;
     const chart = drawnChart(el.data);
@@ -134,6 +135,7 @@ const chartUi: EditorUiExtension = {
   bubble(element, ui) {
     const { data } = element as ChartElement;
     const { kind } = data;
+    const apply: ApplyChart = (edit) => ui.edit(editChart(element.id, edit), "グラフの更新");
     return [
       ...partColor(element.id, data, ui),
       {
@@ -146,14 +148,11 @@ const chartUi: EditorUiExtension = {
           items: CHART_KIND_OPTIONS,
           picture: chartKindPicture,
           columns: CHART_KIND_COLUMNS,
-          choose: (value) =>
-            ui.edit(
-              editChart(element.id, (chart) => changeChartKind(chart, value as typeof kind)),
-              "グラフの更新",
-            ),
+          choose: (value) => apply((chart) => changeChartKind(chart, value as typeof kind)),
         },
       },
       { id: "data", label: EDIT_DATA, icon: "table", run: () => ui.openData(element.id) },
+      { id: "elements", label: "要素", render: (host) => chartElementFields(host, drawnChart(data), apply) },
     ];
   },
   emptyReason(element) {

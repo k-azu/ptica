@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 const field = <T extends HTMLElement>(label: string) => root.querySelector<T>(`.pg-inspector [aria-label="${label}"]`)!;
-const notesField = () => field<HTMLTextAreaElement>("発表者ノート本文");
+const notesField = () => field<HTMLTextAreaElement>("ノート");
 const moveOther: Operation = { type: "setElementProps", elementId: "b", props: { frame: createFrame(500000, 2000000, 3000000, 1000000) } };
 const setNotes = (notes: string): Operation => ({ type: "setSlideProps", slideId: "s1", props: { notes } });
 /** A change of others, as an edit of the same editor or as a new document in its place. */

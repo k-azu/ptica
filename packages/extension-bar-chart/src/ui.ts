@@ -7,7 +7,7 @@ const barChartUi: EditorUiExtension = {
   id: BAR_CHART_ID,
   label: "棒グラフ",
   insert: {
-    label: "一系列の棒グラフ",
+    label: "棒グラフ（1系列）",
     run: ({ canvas }) =>
       canvas.place({
         kind: "custom",
@@ -20,11 +20,12 @@ const barChartUi: EditorUiExtension = {
             { label: "項目 B", value: 20 },
           ],
         },
-        name: "一系列の棒グラフ",
+        name: "棒グラフ（1系列）",
       }),
   },
   bubble: (element, ui) => [{ id: "data", label: "データを編集", icon: "table", run: () => ui.showSection(element.id, "bar-chart") }],
   customElement: { version: 1 },
+  elementContent: (element) => (element.type === "custom" ? barChartData(element).title : undefined),
   sections(element, { canvas }) {
     if (element.type !== "custom") return undefined;
     const data = barChartData(element);

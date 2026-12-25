@@ -1,5 +1,8 @@
 import type { FindOptions } from "@ptica/core/engine";
-import { canvasKeys, findKeys } from "./key-table.ts";
+import { type CanvasKeyName, canvasKeys, findKeys, passesOn } from "./key-table.ts";
+
+/** The browser runs these in the fields. VS Code would run them for the document. */
+const FIELD_KEYS = new Set<CanvasKeyName>(["undo", "redo", "cut", "copy", "paste", "pasteFormat", "selectAll"]);
 
 interface FindPanelHost {
   search(query: string, options: FindOptions): void;
@@ -98,9 +101,10 @@ export class FindPanel {
     this.#count.className = "pg-find-count";
     this.#count.setAttribute("role", "status");
     field.append(this.#count);
-    const previous = button(search, "前を検索", icon(doc, "previous"), () => host.move(-1), findKeys.label("previous", platform));
-    const next = button(search, "次を検索", icon(doc, "next"), () => host.move(1), findKeys.label("next", platform));
-    button(search, "検索を閉じる", icon(doc, "close"), () => host.close(), findKeys.label("close", platform));
+    const moves = box(search, "pg-find-moves");
+    const previous = button(moves, "前を検索", icon(doc, "previous"), () => host.move(-1), findKeys.label("previous", platform));
+    const next = button(moves, "次を検索", icon(doc, "next"), () => host.move(1), findKeys.label("next", platform));
+    button(moves, "検索を閉じる", icon(doc, "close"), () => host.close(), findKeys.label("close", platform));
     this.#replaceRow = box(element, "pg-find-row pg-find-below");
     this.#replacement = input(this.#replaceRow, "置き換える文字");
     this.#onMatches = [
@@ -122,8 +126,8 @@ export class FindPanel {
       else if (pressed && event.target === this.#replacement) host.replace(this.#replacement.value);
       else if (shortcut === "find" || shortcut === "replace") this.open(shortcut === "replace");
       else {
-        // Typing here must not run the canvas shortcuts. Ctrl with another key goes on to the application, such as Ctrl+S.
-        if (shortcut || !(event.ctrlKey || event.metaKey)) event.stopPropagation();
+        // The canvas leaves the keys that go on from here alone, so that VS Code has them, such as Ctrl+S and Ctrl+B.
+        if (!passesOn(event) || (shortcut && FIELD_KEYS.has(shortcut))) event.stopPropagation();
         return;
       }
       event.preventDefault();

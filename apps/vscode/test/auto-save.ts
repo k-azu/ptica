@@ -35,7 +35,7 @@ export async function checkAutoSave(root: vscode.Uri, browser: Browser): Promise
     const doc = new ScenarioDocument(api, uri);
     const frame = await editorFrame(browser, "deck");
     const page = frame.page();
-    const notes = frame.getByLabel("発表者ノート本文");
+    const notes = frame.getByRole("textbox", { name: "ノート", exact: true });
     const tab = () =>
       vscode.window.tabGroups.all
         .flatMap((group) => group.tabs)

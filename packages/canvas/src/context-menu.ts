@@ -10,8 +10,10 @@ export interface MenuItem {
   reason?: string;
   /** The key that does the same, as the keyboard of the person names it. */
   shortcut?: string;
-  /** Whether the item is the one that holds now, for a choice of one among several. */
+  /** Whether the item is the one that holds now, for a choice of one among several, or whether it is on, with `toggles`. */
   checked?: boolean;
+  /** The item turns on and off by itself, whatever the ones beside it are. */
+  toggles?: boolean;
   run?: () => void;
   children?: (MenuItem | null)[];
 }
@@ -84,7 +86,7 @@ export class ContextMenu {
       }
       const button = this.#doc.createElement("button");
       button.type = "button";
-      button.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemradio");
+      button.setAttribute("role", item.checked === undefined ? "menuitem" : item.toggles ? "menuitemcheckbox" : "menuitemradio");
       if (item.checked !== undefined) button.setAttribute("aria-checked", String(item.checked));
       button.tabIndex = -1;
       button.disabled = item.disabled ?? false;

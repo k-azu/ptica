@@ -38,8 +38,14 @@ function mount(width: number) {
   root.className = "ptica-editor";
   document.body.append(root);
   const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
-  const shell = new EditorShell(root, { choices: new ViewChoices(storage) });
+  const canvas = document.createElement("div");
+  canvas.tabIndex = 0;
+  const shell = new EditorShell(root, {
+    choices: new ViewChoices(storage),
+    canvas: { focus: () => canvas.focus(), dragging: () => false },
+  });
   shells.push(shell);
+  shell.workspace.append(canvas);
   root.append(shell.header, shell.slidePanel, shell.slideMarkers, shell.workspace, shell.inspector);
   Observer.resize(root, width);
   const [slides, panel] = [".pg-slides-toggle", ".pg-panel-toggle"].map((name) => shell.header.querySelector<HTMLButtonElement>(name)!);
@@ -275,17 +281,6 @@ it("leaves the names of the tools out while the canvas is narrower than 480 px",
   expect([tight(479), tight(480), tight(320), tight(900)]).toEqual([true, false, true, false]);
 });
 
-it("closes the list when the editor becomes narrow, and leaves it closed when it widens again", () => {
-  const { root } = mount(1280);
-  expect(root.dataset.slidesCollapsed).toBe("false");
-  Observer.resize(root, 800);
-  vi.advanceTimersByTime(1000);
-  expect(root.dataset.slidesCollapsed).toBe("true");
-  expect(root.dataset.slidesPeek).toBeUndefined();
-  Observer.resize(root, 1280);
-  expect(root.dataset.slidesCollapsed).toBe("true");
-});
-
 it("leaves a closed list on show under the pointer when the editor becomes narrow", () => {
   const { shell, root, slides } = mount(1280);
   slides.click();
@@ -296,7 +291,7 @@ it("leaves a closed list on show under the pointer when the editor becomes narro
   expect(root.dataset.slidesPeek).toBe("true");
 });
 
-it("keeps the list open when the editor is narrow for a moment, as when VS Code shows a hidden tab", () => {
+it("keeps the panels open when the editor is narrow for a moment, as when VS Code shows a hidden tab", () => {
   const { root } = mount(1280);
   // VS Code lays out a webview it shows again at the default iframe size, 300 by 150, for a frame.
   Observer.resize(root, 300);

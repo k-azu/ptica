@@ -15,9 +15,12 @@ export class WayBack {
   readonly element: HTMLElement;
   readonly #what: HTMLElement;
   readonly #controls: HTMLElement;
+  readonly #shown: () => void;
   #leave: (() => void) | undefined;
 
-  constructor(doc: Document) {
+  /** `shown` hears when the bar opens and closes. Its button is then the one main button of the screen. */
+  constructor(doc: Document, shown: () => void = () => {}) {
+    this.#shown = shown;
     const el = (className: string) => {
       const node = doc.createElement("div");
       node.className = className;
@@ -42,6 +45,7 @@ export class WayBack {
     this.element.setAttribute("aria-label", name);
     this.#leave = leave;
     this.element.hidden = false;
+    this.#shown();
   }
 
   /** What shows, at the left, and its controls beside the button. A control that stays in its part keeps the focus. */
@@ -53,6 +57,7 @@ export class WayBack {
   close(): void {
     this.#leave = undefined;
     this.element.hidden = true;
+    this.#shown();
     this.show([]);
   }
 

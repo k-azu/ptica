@@ -1,6 +1,6 @@
 // What the bubble shows for each kind of selection: the table of its groups, and a builder for each control that reads the
 // selection and leaves the control out where it would do nothing.
-import { COMMAND_NAMES, editFailed, type SlideCanvas, shapingKeys, textKeys } from "@ptica/canvas";
+import { COMMAND_NAMES, editFailed, type SlideCanvas, shapingKeys, TEXT_SIZES, textKeys } from "@ptica/canvas";
 import {
   applyColorEdit,
   applyFillEdit,
@@ -66,7 +66,7 @@ import {
   tableActions,
   tableBorderFields,
 } from "./table-properties.ts";
-import { SIZE_ITEMS, sizeField } from "./text-properties.ts";
+import { sizeField } from "./text-properties.ts";
 import { measure, shownNumber, storedNumber } from "./units.ts";
 
 /** What a button of the bubble shows. One that opens a popover also gets an arrow, except beside a swatch. */
@@ -249,7 +249,7 @@ export function bubbleContents(context: BubbleContext): BubbleContents | undefin
 }
 
 function declaredControl(
-  { id, label, icon, text, reason, options, color, run }: EditorUiBubbleControl,
+  { id, label, icon, text, reason, options, render, color, run }: EditorUiBubbleControl,
   { theme }: Selection,
 ): BubbleControl {
   return {
@@ -269,6 +269,7 @@ function declaredControl(
         },
       },
     }),
+    ...(render && { popover: (host: HTMLElement) => render(host) }),
     ...(options && {
       popover: (host: HTMLElement) => {
         const { items, value, picture, columns } = options;
@@ -448,7 +449,7 @@ const CONTROLS = {
         fields.onChange(() => set(fields.stored("size")));
         listBox(host, {
           label: "大きさの候補",
-          items: SIZE_ITEMS.map((size) => ({ value: String(size), label: `${size} pt` })),
+          items: TEXT_SIZES.map((size) => ({ value: String(size), label: `${size} pt` })),
           value: mixed ? undefined : shownNumber(size, "textPt"),
           choose: (value) => set(storedNumber(Number(value), "textPt")),
         });
@@ -552,10 +553,7 @@ const CONTROLS = {
         segments(host, "箇条書き", BULLET_KINDS, mixed || bullet.kind === "image" ? undefined : bullet.kind, (kind) =>
           format(selection, {}, { bullet: newBullet(kind) }),
         );
-        actionGrid(host, "箇条書きの階層", [
-          level("outdent", LEVEL_NAMES.up, "outdent", -1),
-          level("indent", LEVEL_NAMES.down, "indent", 1),
-        ]);
+        actionGrid(host, "箇条書きの段", [level("outdent", LEVEL_NAMES.up, "outdent", -1), level("indent", LEVEL_NAMES.down, "indent", 1)]);
       },
     };
   },

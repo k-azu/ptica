@@ -2,6 +2,7 @@
 // one-slide view of a comparison show the same control in the same place.
 
 import { type CanvasFit, type KeyPress, KeyTable } from "@ptica/canvas";
+import { setText } from "./editor-shell.ts";
 import { iconButton } from "./icon-controls.ts";
 
 export const MIN_ZOOM = 0.1;
@@ -53,9 +54,10 @@ export function zoomForKey(event: KeyboardEvent, zoom: number): number | CanvasF
   return undefined;
 }
 
-const FITS: readonly [CanvasFit, string][] = [
-  ["fit", "画面に合わせる"],
-  ["fit-width", "幅に合わせる"],
+/** The words of the list, and those that a small editor has room for. */
+const FITS: readonly [CanvasFit, string, string][] = [
+  ["fit", "画面に合わせる", "合わせる"],
+  ["fit-width", "幅に合わせる", "幅"],
 ];
 
 /**
@@ -68,6 +70,7 @@ export class ZoomControl {
   readonly #out: HTMLButtonElement;
   readonly #in: HTMLButtonElement;
   readonly #select: HTMLSelectElement;
+  readonly #short: HTMLElement;
   #zoom = 1;
   #fit: CanvasFit | null = "fit";
 
@@ -104,7 +107,14 @@ export class ZoomControl {
       // Where the zoom could not change, as while text is being composed, the control goes back to what is on screen.
       this.show(this.#zoom, this.#fit);
     };
-    this.element.append(this.#out, this.#select, this.#in);
+    // A small editor shows this in place of the field, which lies over it unseen.
+    this.#short = doc.createElement("span");
+    this.#short.className = "pg-zoom-short";
+    this.#short.setAttribute("aria-hidden", "true");
+    const choice = doc.createElement("div");
+    choice.className = "pg-zoom-choice";
+    choice.append(this.#short, this.#select);
+    this.element.append(this.#out, choice, this.#in);
   }
 
   show(zoom: number, fit: CanvasFit | null): void {
@@ -124,6 +134,7 @@ export class ZoomControl {
       }
     }
     if (this.#select.value !== value) this.#select.value = value;
+    setText(this.#short, FITS.find(([of]) => of === fit)?.[2] ?? `${Math.round(zoom * 100)}%`);
   }
 
   #option(value: string, text: string): HTMLOptionElement {

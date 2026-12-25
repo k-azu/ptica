@@ -197,6 +197,16 @@ test("footer-check: opens the key list over the text being edited, and goes back
     const wide = await page.locator(".pg-key-groups").evaluate((node) => node.scrollWidth - node.clientWidth);
     assert.equal(wide, 0, `the list needs no scroll to the side at ${width}px`);
   }
+  // The list has the keyboard, and the ring that says so is not cut by the frame of the list.
+  const ring = await page.locator(".pg-key-groups").evaluate((node) => {
+    const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(node);
+    return {
+      focused: node === document.activeElement,
+      outlineStyle,
+      over: Number.parseFloat(outlineWidth) + Number.parseFloat(outlineOffset),
+    };
+  });
+  assert.deepEqual(ring, { focused: true, outlineStyle: "solid", over: 0 });
   // The arrow keys scroll the list, and nothing behind it changes.
   await page.keyboard.press("End");
   await expect.poll(() => page.locator(".pg-key-groups").evaluate((node) => node.scrollTop)).toBeGreaterThan(0);

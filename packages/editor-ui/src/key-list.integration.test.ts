@@ -112,6 +112,18 @@ const PLACES: Record<string, () => Element> = {
     ui!.canvas.select(["s2-text"]);
     return surface();
   },
+  "2つ以上": () => {
+    ui!.canvas.select(["s2-shape", "s2-text"]);
+    return surface();
+  },
+  "グループ、表": () => {
+    ui!.canvas.select(["s2-table"]);
+    return surface();
+  },
+  "画像、グラフ": () => {
+    ui!.canvas.select(["s2-image"]);
+    return surface();
+  },
   グループ: () => {
     ui!.canvas.editStructure(() => groupElements(ui!.canvas.editor.deck, ["s2-shape", "s2-text"], "group"), { label: "グループ化" });
     return surface();
@@ -119,6 +131,12 @@ const PLACES: Record<string, () => Element> = {
   形を変えられる図形: () => {
     ui!.canvas.select(["s2-round"]);
     return surface();
+  },
+  折れ線のハンドル: () => {
+    ui!.canvas.insertElement(createShape("elbow", "bentConnector3", createFrame(1000000, 1000000, 2000000, 2000000)));
+    ui!.canvas.select(["elbow"]);
+    press(surface(), { key: "F2", shift: true });
+    return document.activeElement!;
   },
   表のセル: () => {
     const table = ui!.canvas.editor.deck.slides[1]!.elements[2]!;

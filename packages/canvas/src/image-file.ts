@@ -1,4 +1,5 @@
 import { type ImageAsset, OperationError } from "@ptica/core/app-api";
+import { imageDataUrl } from "@ptica/renderer/engine";
 
 /** SVGの代替画像の長辺（px）の範囲。PowerPointの古い版とサムネイルが使うので、拡大しても粗くならない大きさにする。 */
 const SVG_RASTER_MIN = 1024;
@@ -89,10 +90,8 @@ async function rasterizeSvg(bytes: Uint8Array, size: { width: number; height: nu
   const scale = Math.min(SVG_RASTER_MAX, Math.max(SVG_RASTER_MIN, Math.max(size.width, size.height))) / Math.max(size.width, size.height);
   const width = Math.max(1, Math.round(size.width * scale)),
     height = Math.max(1, Math.round(size.height * scale));
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
   const image = doc.createElement("img");
-  image.src = `data:image/svg+xml;base64,${btoa(binary)}`;
+  image.src = imageDataUrl("image/svg+xml", bytes);
   await image.decode();
   const canvas = doc.createElement("canvas");
   canvas.width = width;

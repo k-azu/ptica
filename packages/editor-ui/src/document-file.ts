@@ -63,6 +63,8 @@ export class DocumentFile {
   readonly #options: DocumentFileOptions;
   readonly #title: DocumentTitle | undefined;
   readonly #label: HTMLElement | undefined;
+  /** The parts of the header that may leave it for its menu, the first one first. */
+  readonly controls: readonly HTMLElement[] = [];
   #name: string;
   #saving = false;
   /** Whether the application's file lacks changes, once it said so. */
@@ -87,12 +89,16 @@ export class DocumentFile {
     menu.parentElement!.hidden = !menu.childElementCount;
     const rename = files ? files.rename && ((name: string) => files.rename!(name)) : async () => {};
     this.#title = new DocumentTitle(this.#doc, options.title, rename, options.renameFailed);
-    const save = this.#button("保存", () => void this.save());
-    decorateButton(save, "save", "保存");
+    const button = this.#button("保存", () => void this.save());
+    decorateButton(button, "save", "保存");
     this.#label = this.#doc.createElement("span");
     this.#label.className = "pg-save-state";
     this.#label.setAttribute("role", "status");
-    shell.file.append(this.#title.element, save, this.#label, shell.history);
+    const save = this.#doc.createElement("div");
+    save.className = "pg-save";
+    save.append(button, this.#label);
+    shell.file.append(this.#title.element, save, shell.history);
+    this.controls = [menu.parentElement!, save];
     shell.actions.before(shell.file);
   }
 

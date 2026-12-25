@@ -84,7 +84,7 @@
         "command": "ptica.showKeys",
         "key": "ctrl+/",
         "mac": "cmd+/",
-        "when": "activeCustomEditorId == 'ptica.archive'"
+        "when": "ptica.focused"
       }
     ],
     "languages": [

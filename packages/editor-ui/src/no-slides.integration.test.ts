@@ -23,3 +23,16 @@ it("offers to add a slide while the document has none, also after an undo", () =
   ui.canvas.undo();
   expect(page.hidden).toBe(false);
 });
+
+it("has one main button on the screen, with and without slides", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  ui = new StandardEditor(root, { deck: createEmptyDeck() });
+  const main = () =>
+    [...root.querySelectorAll<HTMLElement>(".pg-primary")].filter((node) => !node.closest("[hidden]")).map((node) => node.textContent);
+  expect(main()).toEqual(["スライドを追加"]);
+  root.querySelector<HTMLElement>(".pg-page-message button")!.click();
+  expect(main()).toEqual(["発表"]);
+  ui.canvas.undo();
+  expect(main()).toEqual(["スライドを追加"]);
+});

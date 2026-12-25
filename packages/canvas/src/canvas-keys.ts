@@ -6,13 +6,21 @@
 // pressed in its own UI. The text being edited takes keys at its own element, before the document sees them, so three
 // steps listen earlier, in the capture phase: plugin keys, Escape for the search box, and Tab between table cells. Text
 // editing ends with Escape at its element, which is why the mode step here does not see a text mode.
-import { changeTableAxis, locateElement, parentVectorToFrame } from "@ptica/core/engine";
+import {
+  changeTableAxis,
+  connectorLocalPoints,
+  insertConnectorSegmentDetour,
+  isCurvedConnector,
+  isRoutedConnector,
+  locateElement,
+  parentVectorToFrame,
+} from "@ptica/core/engine";
 import { formatHandle, type PointHandle, parseHandle } from "@ptica/interaction";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleCanvasShortcut, type ShortcutHost, typingPlace } from "./canvas-shortcuts.ts";
-import { elementBeside } from "./canvas-state.ts";
+import { elementBeside, textSlotNames } from "./canvas-state.ts";
 import { COMMAND_NAMES } from "./command-names.ts";
 import { type CanvasKeyName, canvasKeys, placingKeys, shapingKeys } from "./key-table.ts";
 import { DRAG_LABELS } from "./labels.ts";
@@ -40,6 +48,7 @@ type KeyHost = ShortcutHost &
     | "reveal"
     | "copyFormat"
     | "pasteFormat"
+    | "stepTextSize"
     | "openFind"
     | "dismissFind"
     | "openObjectMenu"
@@ -58,6 +67,11 @@ type Step = (e: KeyboardEvent) => true | undefined;
 const ADJUST_HANDLE = '.cx-handles [data-handle^="adjust:"]';
 /** Those of a freeform whose points are edited. A line between two points also has the area around it, which takes no focus. */
 const POINT_HANDLE = `${ADJUST_HANDLE}, .cx-handles button[data-handle^="segment:"]`;
+/** How far from a side of a connector a key puts a detour, in CSS pixels. */
+const DETOUR = 24;
+/** The fields where a person sets a value and types no text. */
+const WITHOUT_TEXT = 'select, input:is([type="checkbox"], [type="radio"], [type="range"], [type="color"])';
+const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const target = (e: KeyboardEvent) => e.target as Element | null;
 const isEscape = (e: KeyboardEvent) => canvasKeys.find(e) === "escape";
 /** The shortcuts that edit the selection in place: during drawing they belong to the tool. */
@@ -114,11 +128,15 @@ export class CanvasKeys {
     else this.#closeFind(event);
   };
 
-  /** Capture phase on the slide: Tab moves between table cells, also out of the text of a cell. */
+  /** Capture phase on the slide: Tab moves between table cells, also out of the text of a cell, and between the texts of an element. */
   readonly onCellKeyDown = (e: KeyboardEvent): void => {
     const h = this.#h;
     const shortcut = canvasKeys.find(e);
     if (e.isComposing || e.keyCode === 229 || !h.editable() || (shortcut !== "next" && shortcut !== "previous")) return;
+    if (h.editing?.textSlot) {
+      this.#slotTab(e, h.editing.elementId, h.editing.textSlot, shortcut === "next" ? 1 : -1);
+      return;
+    }
     const selected = h.selectedTable();
     if (!selected) return;
     taken(e);
@@ -140,9 +158,24 @@ export class CanvasKeys {
     });
   };
 
-  /** Bubble phase on the document: keys pressed in this canvas, after the text being edited had them. */
+  /** Past the last text and before the first one, the element is selected. */
+  #slotTab(e: KeyboardEvent, id: string, slot: string, step: 1 | -1): void {
+    const h = this.#h;
+    taken(e);
+    const slots = textSlotNames(locateElement(h.editor.deck, id)?.element);
+    const textSlot = slots[slots.indexOf(slot) + step];
+    h.batch(() => {
+      h.exitMode("text");
+      if (textSlot) h.startEditing(id, { textSlot });
+    });
+  }
+
+  /**
+   * Bubble phase on the document: keys pressed in this canvas, after the text being edited had them. The search box has
+   * keys of its own.
+   */
   readonly onKeyDown = (e: KeyboardEvent): void => {
-    if (target(e)?.closest?.("[data-slide-editor]") !== this.#h.root) return;
+    if (target(e)?.closest?.("[data-slide-editor], .pg-find") !== this.#h.root) return;
     if (!this.handleStateKey(e)) this.handleShortcut(e);
   };
 
@@ -178,7 +211,7 @@ export class CanvasKeys {
       return true;
     }
     if (shortcut === "adjustShape" && h.model.mode.kind !== "text") {
-      const first = h.slideElement.querySelector<HTMLElement>(ADJUST_HANDLE);
+      const [first] = this.#formHandles();
       if (!first) return false;
       first.focus({ preventScroll: true });
       return taken(e);
@@ -295,15 +328,44 @@ export class CanvasKeys {
     return isEscape(e) && !e.isComposing && this.#h.dismissFind() ? taken(e) : undefined;
   }
 
+  /** The handles of the form in the order of Tab: those that move, and then the sides at the ends of a connector. */
+  #formHandles(): HTMLElement[] {
+    const handles = [...this.#h.slideElement.querySelectorAll<HTMLElement>(POINT_HANDLE)];
+    return handles.toSorted((a, b) => Number(b.matches(ADJUST_HANDLE)) - Number(a.matches(ADJUST_HANDLE)));
+  }
+
+  /**
+   * Space puts a detour on the side of a connector whose handle has the focus. So does an arrow on a side at an end, which
+   * does not move. The focus goes to the detour, which the arrows move.
+   */
+  #detour(e: KeyboardEvent, handle: HTMLElement): true | undefined {
+    const h = this.#h;
+    const id = parseHandle(handle.dataset.handle!) as PointHandle;
+    const arrow = canvasKeys.find(e) === "nudge" ? ARROWS[e.key] : undefined;
+    if (shapingKeys.find(e) !== "addPoint" && !(arrow && id.kind === "segment")) return undefined;
+    const shape = locateElement(h.editor.drawingDeck(), handle.dataset.elementId!)?.element;
+    if (shape?.type !== "shape" || !isRoutedConnector(shape) || isCurvedConnector(shape)) return undefined;
+    const side = id.kind === "segment" ? id.index : id.index + 1;
+    const from = connectorLocalPoints(shape)[side]!;
+    const far = (DETOUR * h.emuPerPx()) / h.zoom;
+    const by = arrow ? parentVectorToFrame(shape.frame, { x: arrow[0] * far, y: arrow[1] * far }) : { x: far, y: far };
+    const detour = insertConnectorSegmentDetour(shape, side, { x: from.x + by.x, y: from.y + by.y });
+    if (detour.length)
+      h.batch(() => {
+        h.editStructure(() => h.editor.storeDrawingOperations(detour), { label: DRAG_LABELS.detour });
+        this.#focusHandle({ kind: "adjust", index: side + 1 });
+      });
+    return taken(e);
+  }
+
   /** The adjustment handles, which the arrow keys move: Tab goes to the next one, and Escape or Tab past the last back to the slide. */
   #adjustHandle(e: KeyboardEvent): true | undefined {
     const h = this.#h;
-    const handle = target(e)?.closest?.<HTMLElement>(ADJUST_HANDLE);
+    const handle = target(e)?.closest?.<HTMLElement>(POINT_HANDLE);
     const shortcut = canvasKeys.find(e);
-    if (h.model.mode.kind === "vertices") return undefined;
-    if (!handle || !h.slideElement.contains(handle) || (shortcut !== "escape" && shortcut !== "next" && shortcut !== "previous"))
-      return undefined;
-    const handles = [...h.slideElement.querySelectorAll<HTMLElement>(ADJUST_HANDLE)];
+    if (h.model.mode.kind === "vertices" || !handle || !h.slideElement.contains(handle)) return undefined;
+    if (shortcut !== "escape" && shortcut !== "next" && shortcut !== "previous") return this.#detour(e, handle);
+    const handles = this.#formHandles();
     const next = shortcut === "escape" ? undefined : handles[handles.indexOf(handle) + (shortcut === "next" ? 1 : -1)];
     (next ?? h.slideElement).focus({ preventScroll: true });
     return taken(e);
@@ -366,7 +428,8 @@ export class CanvasKeys {
 
   /**
    * Ctrl+F and Ctrl+H open find, also from a field; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format, also while
-   * editing text.
+   * editing text, and so do the keys for the size of the text. With nothing to give the format to, Ctrl+Shift+V pastes the
+   * clipboard as plain text.
    */
   #findAndFormat(e: KeyboardEvent): true | undefined {
     const h = this.#h;
@@ -378,10 +441,10 @@ export class CanvasKeys {
     if (target(e)?.closest?.("input, textarea, select")) return undefined;
     let handled = false;
     if (shortcut === "copyFormat") handled = h.copyFormat();
-    else if (shortcut === "pasteFormat" && h.formatCopied) {
+    else if (shortcut === "pasteFormat" && h.formatCopied && h.model.elements.ids.length) {
       h.pasteFormat();
       handled = true;
-    }
+    } else if (shortcut === "largerText" || shortcut === "smallerText") handled = h.stepTextSize(shortcut === "largerText" ? 1 : -1);
     return handled ? taken(e) : undefined;
   }
 
@@ -407,8 +470,11 @@ export class CanvasKeys {
     return taken(e);
   }
 
-  /** Keys typed in a field belong to it. */
+  /** Keys pressed in a field belong to it. Only text that is typed has an undo of its own. */
   #field(e: KeyboardEvent): true | undefined {
-    return target(e)?.closest?.('input, textarea, select, [contenteditable="true"]') ? true : undefined;
+    const field = target(e)?.closest?.('input, textarea, select, [contenteditable="true"]');
+    if (!field) return undefined;
+    const shortcut = canvasKeys.find(e);
+    return (shortcut === "undo" || shortcut === "redo") && field.matches(WITHOUT_TEXT) ? undefined : true;
   }
 }

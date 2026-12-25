@@ -26,12 +26,19 @@ export interface KeyListGroup {
 export const editorKeys = new KeyTable({
   keyList: [{ key: "/", mod: true, shift: "any" }],
   bubble: [{ key: "F10", alt: true }],
+  nextArea: [{ key: "F6" }],
+  previousArea: [{ key: "F6", shift: true }],
   presentFromStart: [{ key: "F5" }],
   present: [{ key: "F5", shift: true }],
   presenter: [{ key: "F5", alt: true }],
 });
 
 const row = (keys: readonly KeyPress[], action: string, when?: string): KeyListRow => ({ keys, action, ...(when && { when }) });
+
+const AREAS = row(
+  editorKeys.presses("nextArea", "previousArea"),
+  "ヘッダー → 一覧 → キャンバス → パネル → ステータスバーの順に移る。Shift で逆に",
+);
 
 export const EDITING_KEYS: readonly KeyListGroup[] = [
   {
@@ -61,12 +68,17 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       row(canvasKeys.presses("duplicate"), "複製"),
       row(canvasKeys.presses("delete"), "削除"),
       row(canvasKeys.presses("nudge"), "1px 動かす。Shift で 10px"),
+      row(canvasKeys.presses("orderForward", "orderBackward"), "前へ、後ろへ"),
+      row(canvasKeys.presses("orderFront", "orderBack"), "いちばん前へ、いちばん後ろへ"),
       row(canvasKeys.presses("copyFormat", "pasteFormat"), "書式をコピー、貼り付け"),
-      row(canvasKeys.presses("group", "ungroup"), "グループ化、グループ解除"),
+      row(canvasKeys.presses("group"), "グループ化", "2つ以上"),
+      row(canvasKeys.presses("ungroup"), "グループ解除", "グループ"),
       row(canvasKeys.presses("next", "previous"), "次、前のものを選ぶ"),
       row(canvasKeys.presses("edit"), "文字を編集する。打ち始めてもよい", "文字のあるもの"),
-      row(canvasKeys.presses("edit"), "中のものを選ぶ", "グループ"),
+      row(canvasKeys.presses("edit"), "中のもの、最初のセルを選ぶ", "グループ、表"),
+      row(canvasKeys.presses("edit"), "切り抜く、データを開く", "画像、グラフ"),
       row(canvasKeys.presses("adjustShape"), "形を変えるハンドルへ移る。矢印で動かす", "形を変えられる図形"),
+      row(shapingKeys.presses("addPoint"), "迂回を足す", "折れ線のハンドル"),
       row(canvasKeys.presses("nudge"), "隣のセルを選ぶ。Shift で範囲を選ぶ", "表のセル"),
       row(canvasKeys.presses("next", "previous"), "次、前のセルを編集する。最後のセルでは行を足す", "表のセル"),
       row(shapingKeys.presses("finish"), "決めて終える", "切り抜き"),
@@ -82,6 +94,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
     title: "文字",
     rows: [
       row(textKeys.presses("bold", "italic", "underline"), "太字、斜体、下線", "文字のあるもの、編集中"),
+      row(canvasKeys.presses("largerText", "smallerText"), "文字を大きく、小さく", "文字のあるもの、編集中"),
       row(textKeys.presses("indent", "outdent"), "行の先頭で、箇条書きの段を下げる、上げる", "編集中"),
       row(textKeys.presses("levelDown", "levelUp"), "箇条書きの段を下げる、上げる。表のセルでも同じ", "編集中"),
       row(textKeys.presses("link"), "リンク", "編集中"),
@@ -100,6 +113,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       ),
       row(canvasKeys.presses("pan"), "押しながらドラッグで、見える場所を動かす", "文字のあるものを選んでいないとき"),
       row(canvasKeys.presses("previousSlide", "nextSlide"), "前、次のスライド"),
+      AREAS,
     ],
   },
 ];
@@ -110,6 +124,7 @@ export const SLIDE_LIST_KEYS: KeyListGroup = {
   rows: [
     row(slideListKeys.presses("select"), "前、次のスライド。Shift で範囲を選ぶ"),
     row(slideListKeys.presses("previous", "next"), "選んだスライドを前、後へ動かす。見出しではセクションを動かす"),
+    row(slideListKeys.presses("toggle"), "Tab で移ったスライドを、選択に足す、外す"),
     row(slideListKeys.presses("add"), "スライドを追加"),
     row(canvasKeys.presses("copy", "cut", "paste"), "コピー、切り取り、貼り付け"),
     row(canvasKeys.presses("duplicate"), "複製"),
@@ -152,6 +167,7 @@ export const PRESENTATION_KEYS: KeyListGroup = {
     row(presentationKeys.presses("previous"), "前のスライド"),
     row(presentationKeys.presses("first", "last"), "最初、最後のスライド"),
     row(presentationKeys.presses("digit", "go"), "番号を打って、そのスライドへ"),
+    row(presentationKeys.presses("control"), "次のリンク、ボタンへ移る。Enter で開く、押す"),
     row(presentationKeys.presses("black"), "画面を黒くする、戻す"),
     row(presentationKeys.presses("notesUp", "notesDown"), "ノートを送る", "発表者の画面"),
     row(presentationKeys.presses("end"), "発表を終える"),
@@ -165,6 +181,7 @@ export const COMPARISON_KEYS: readonly KeyListGroup[] = [
     rows: [
       row(compareKeys.presses("outlines"), "変更箇所を囲む"),
       row(wayBackKeys.presses("leave"), "編集に戻る"),
+      AREAS,
       row(editorKeys.presses("keyList"), "キーの一覧"),
     ],
   },
@@ -173,6 +190,7 @@ export const COMPARISON_KEYS: readonly KeyListGroup[] = [
     rows: [
       row(compareSlideKeys.presses("previous", "next"), "前、次のスライド"),
       row(compareSlideKeys.presses("side"), "変更前と変更後を切り替える"),
+      row(compareSlideKeys.presses("pan"), "見える場所を動かす", "拡大しているとき"),
       row(zoomKeys.presses("in", "out"), "拡大、縮小"),
       row(zoomKeys.presses("fit", "actual"), "画面に合わせる、100%"),
       row(compareSlideKeys.presses("close"), "一覧に戻る"),

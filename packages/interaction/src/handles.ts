@@ -45,11 +45,12 @@ export interface HandleLabels {
  */
 export const HANDLE_UNIT = "--cx-handle-unit";
 const units = (n: number) => `calc(${n} * var(${HANDLE_UNIT}))`;
-/** Sizes on the screen: what a handle shows, the area that a press can hit, and the handle that turns an element. */
+/** Sizes on the screen: what a handle shows, and the handle that turns an element. */
 const MARK = 10,
-  AREA = 24,
   ROTATE_MARK = 16,
-  ROTATE_DISTANCE = 20;
+  MOVE_MARK = 24;
+/** The area that a press can hit, on the screen. A finger needs a larger one, and what shows stays the same. */
+const areaFor = (coarse = false) => (coarse ? 44 : 24);
 
 /** Where each resize handle sits on the frame, as fractions of its width and height. */
 const RESIZE_POINTS = [
@@ -67,17 +68,17 @@ const RESIZE_POINTS = [
  * The resize handles that a frame of this size on the screen has room for. The corners always stay. The handle in the
  * middle of an edge goes when its area would cover those of the corners.
  */
-export function fittingDirections(width: number, height: number): ReadonlySet<ResizeDirection> {
+export function fittingDirections(width: number, height: number, coarse = false): ReadonlySet<ResizeDirection> {
+  const least = 2 * areaFor(coarse);
   return new Set(
-    RESIZE_POINTS.filter(([, x, y]) => (x !== 0.5 || width >= 2 * AREA) && (y !== 0.5 || height >= 2 * AREA)).map(
-      ([direction]) => direction,
-    ),
+    RESIZE_POINTS.filter(([, x, y]) => (x !== 0.5 || width >= least) && (y !== 0.5 || height >= least)).map(([direction]) => direction),
   );
 }
 
 /** Shows the handles that the frame has room for at the zoom. The other sizes follow HANDLE_UNIT. */
 export function fitHandles(host: HTMLElement, zoom: number): void {
-  const fitting = fittingDirections(Number.parseFloat(host.style.width) * zoom, Number.parseFloat(host.style.height) * zoom);
+  const { width, height } = host.style;
+  const fitting = fittingDirections(Number.parseFloat(width) * zoom, Number.parseFloat(height) * zoom, "coarse" in host.dataset);
   for (const node of host.querySelectorAll<HTMLElement>("[data-direction]"))
     node.hidden = !fitting.has(node.dataset.direction as ResizeDirection);
 }
@@ -106,7 +107,7 @@ interface HandleShape {
    * outward, so that the middle of a small element can still be pressed.
    */
   out?: Point;
-  /** Half of the area, as a CSS length. Half of AREA when left out. */
+  /** Half of the area, as a CSS length. Half of that of the host when left out. */
   half?: string;
   mark?: Styles;
   size?: number;
@@ -140,18 +141,27 @@ class HandleHost {
   /** The size of the frame in slide pixels. */
   readonly width: number;
   readonly height: number;
+  /** The area of a handle that a press can hit, on the screen. */
+  readonly area: number;
   readonly #doc: Document;
   readonly #labels: HandleLabels;
 
   /** Without an element id, the handles belong to all selected elements. */
-  constructor(doc: Document, frame: Frame, elementId: string | undefined, scale: number, labels: HandleLabels) {
+  constructor(
+    doc: Document,
+    frame: Frame,
+    elementId: string | undefined,
+    { scale, labels, coarse }: { scale: number; labels: HandleLabels; coarse?: boolean | undefined },
+  ) {
     this.#doc = doc;
     this.#labels = labels;
+    this.area = areaFor(coarse);
     this.width = frame.cx / scale;
     this.height = frame.cy / scale;
     this.node = doc.createElement("div");
     if (elementId !== undefined) this.node.dataset.elementId = elementId;
     this.node.className = "cx-handles";
+    this.node.toggleAttribute("data-coarse", Boolean(coarse));
     Object.assign(this.node.style, {
       position: "absolute",
       left: `${frame.x / scale}px`,
@@ -162,7 +172,7 @@ class HandleHost {
     });
   }
 
-  add({ id, label, cursor, at, out = { x: 0, y: 0 }, half = units(AREA / 2), mark, size = MARK, round = false }: HandleShape) {
+  add({ id, label, cursor, at, out = { x: 0, y: 0 }, half = units(this.area / 2), mark, size = MARK, round = false }: HandleShape) {
     const button = this.#doc.createElement("button");
     button.type = "button";
     // Tab goes from element to element, not through their handles.
@@ -259,7 +269,7 @@ class HandleHost {
     const joints = stems.map(([from, to]) => `M ${at(from)} L ${at(to)}`).join(" ");
     for (const d of [segments.join(" "), joints]) if (d) paths.append(line(d, 3, MARKS.halo), line(d, 1, MARKS.accent));
     segments.forEach((d, index) => {
-      const hit = line(d, 12, "transparent");
+      const hit = line(d, this.area / 2, "transparent");
       Object.assign(hit.style, { pointerEvents: "stroke", cursor: "pointer" });
       hit.dataset.handle = formatHandle({ kind: "segment", index });
       hit.dataset.elementId = this.node.dataset.elementId;
@@ -274,15 +284,17 @@ class HandleHost {
 
   /** The handle above the frame that turns it, on a stem from the top edge. */
   rotate(): void {
+    // Its area ends where that of the handle in the middle of the top edge starts, and the mark is at that end.
+    const distance = (this.area + ROTATE_MARK) / 2;
     const stem = this.#doc.createElement("div");
     stem.className = "cx-rotate-stem";
     Object.assign(stem.style, {
       position: "absolute",
       pointerEvents: "none",
       left: `calc(${this.width / 2}px - ${units(0.5)})`,
-      top: units(ROTATE_MARK / 2 - ROTATE_DISTANCE),
+      top: units(ROTATE_MARK / 2 - distance),
       width: units(1),
-      height: units(ROTATE_DISTANCE - ROTATE_MARK / 2),
+      height: units(distance - ROTATE_MARK / 2),
       background: MARKS.accent,
       boxShadow: `0 0 0 ${units(1)} ${MARKS.halo}`,
     } satisfies Styles);
@@ -296,9 +308,8 @@ class HandleHost {
       round: true,
       mark: center,
     });
-    // The area ends where that of the handle in the middle of the top edge starts.
-    button.style.top = units(-AREA * 1.5);
-    mark.style.top = units(AREA * 1.5 - ROTATE_DISTANCE - ROTATE_MARK / 2);
+    button.style.top = units(-this.area * 1.5);
+    mark.style.top = units(this.area * 1.5 - distance - ROTATE_MARK / 2);
     mark.append(icon(this.#doc, 10, "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7", "2.6"));
   }
 }
@@ -310,9 +321,9 @@ class HandleHost {
 export function createSelectionHandles(
   doc: Document,
   frame: Frame,
-  options: { scale: number; zoom?: number; turns: boolean; labels: HandleLabels },
+  options: { scale: number; zoom?: number; turns: boolean; labels: HandleLabels; coarse?: boolean },
 ): HTMLElement {
-  const host = new HandleHost(doc, frame, undefined, options.scale, options.labels);
+  const host = new HandleHost(doc, frame, undefined, options);
   host.resize(CORNER_POINTS, (direction) => ({ kind: "group", direction: direction as Corner }));
   if (options.turns) host.rotate();
   fitHandles(host.node, options.zoom ?? 1);
@@ -340,22 +351,26 @@ export function createHandles(
     chosen?: PointHandle | null;
     adjustments?: ShapeAdjustments | undefined;
     labels: HandleLabels;
+    /** Whether fingers press the handles, which need larger areas. */
+    coarse?: boolean;
   },
 ): HTMLElement {
-  const { scale, zoom = 1, mode = "normal", adjustments, labels } = options;
+  const { scale, zoom = 1, mode = "normal", adjustments, labels, coarse = false } = options;
   const crop = mode === "crop";
-  const host = new HandleHost(doc, contentFrame(element), element.id, scale, labels);
+  const host = new HandleHost(doc, contentFrame(element), element.id, options);
   const { width, height } = host;
   const line = element.type === "shape" && isLineGeometry(element.geometry);
   /** The marks so far, in slide pixels. The area of a handle inside a shape ends halfway to the nearest of them. */
   const taken: Point[] = [];
   if (element.type === "table") {
-    appendTableBorders(host.node, element, scale, labels);
+    appendTableBorders(host.node, element, scale, labels, coarse);
+    // The bands that select rows and columns are over the other two edges.
+    const free = units(coarse ? host.area : TABLE_EDGE);
     for (const [edge, styles] of [
       ["top", { left: "0", bottom: "100%", width: "100%", height: units(TABLE_EDGE) }],
-      ["bottom", { left: "0", top: "100%", width: "100%", height: units(TABLE_EDGE) }],
+      ["bottom", { left: "0", top: "100%", width: "100%", height: free }],
       ["left", { right: "100%", top: "0", width: units(TABLE_EDGE), height: "100%" }],
-      ["right", { left: "100%", top: "0", width: units(TABLE_EDGE), height: "100%" }],
+      ["right", { left: "100%", top: "0", width: free, height: "100%" }],
     ] as const) {
       const border = doc.createElement("div");
       border.dataset.tableMove = element.id;
@@ -419,13 +434,13 @@ export function createHandles(
         label: labels.moveTextBox,
         cursor: "move",
         at: { x: width / 2, y: height },
-        size: AREA,
+        size: MOVE_MARK,
         round: true,
-        mark: center,
+        mark: { ...center, top: "0" },
       });
       button.dataset.elementMove = element.id;
       // Below the area of the handle in the middle of the bottom edge.
-      button.style.top = `calc(${height}px + ${units(AREA + 2)} - min(${units(AREA / 2)}, ${height / 3}px))`;
+      button.style.top = `calc(${height}px + ${units(host.area + 2)} - min(${units(host.area / 2)}, ${height / 3}px))`;
       mark.append(icon(doc, 16, "M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3", "2"));
     }
     const curved = isCurvedConnector(element),
@@ -441,10 +456,7 @@ export function createHandles(
     const handles = (adjustments?.handles(element) ?? []).map((h) => ({ ...h, x: h.x / scale, y: h.y / scale }));
     const adjusts = handles.filter((h) => h.kind !== "vertex");
     taken.push(...segments, ...adjusts);
-    const half = (at: Point) => {
-      const near = Math.min(...taken.map((p) => Math.max(Math.abs(p.x - at.x), Math.abs(p.y - at.y))).filter((d) => d > 0));
-      return `clamp(${units(MARK / 2)}, ${Math.min(near / 2, 1e6)}px, ${units(AREA / 2)})`;
-    };
+    const half = (at: Point) => halfTo(at, taken, MARK / 2, host.area / 2);
     for (const at of segments) {
       const { button } = host.add({
         id: { kind: "segment", index: at.index },
@@ -476,11 +488,17 @@ export function createHandles(
         host,
         handles.filter((h) => h.kind === "vertex"),
         adjustments?.points?.segments(element) ?? [],
-        { scale, labels, chosen: options.chosen },
+        { scale, labels, chosen: options.chosen, coarse },
       );
   }
   fitHandles(host.node, zoom);
   return host.node;
+}
+
+/** Half of the area of a handle, which ends halfway to the nearest mark, between two sizes on the screen. */
+function halfTo(at: Point, marks: readonly Point[], least: number, most: number): string {
+  const near = Math.min(...marks.map((p) => Math.max(Math.abs(p.x - at.x), Math.abs(p.y - at.y))).filter((d) => d > 0));
+  return `clamp(${units(least)}, ${Math.min(near / 2, 1e6)}px, ${units(most)})`;
 }
 
 /** The point or the segment of a freeform that a person works on, by the index of its handle. */
@@ -497,7 +515,7 @@ function pointHandles(
   host: HandleHost,
   points: readonly ShapeHandle[],
   segments: readonly ShapeSegment[],
-  { scale, labels, chosen }: { scale: number; labels: HandleLabels; chosen: PointHandle | null | undefined },
+  { scale, labels, chosen, coarse }: { scale: number; labels: HandleLabels; chosen: PointHandle | null | undefined; coarse: boolean },
 ): void {
   const anchors = points.filter((point) => !point.anchors);
   const numbers = new Map(anchors.map((point, i) => [point.index, i + 1]));
@@ -518,6 +536,8 @@ function pointHandles(
     button.dataset.chosen = "";
     mark.style.boxShadow = `0 0 0 ${units(1)} ${MARKS.halo}, 0 0 0 ${units(3)} ${MARKS.accent}`;
   };
+  const middles = segments.map(({ x, y }) => ({ x: x / scale, y: y / scale }));
+  const half = (at: Point) => (coarse ? halfTo(at, [...anchors, ...controls, ...middles], 8, host.area / 2) : units(8));
   // In the order of the outline, which is that of the Tab key. A point lies over the mark of a short line.
   const segment = ({ index, x, y, ends }: ShapeSegment) => {
     const { name, title } = labels.point("segment", numbers.get(ends[0]!) ?? index + 1);
@@ -526,7 +546,7 @@ function pointHandles(
       label: name,
       cursor: "pointer",
       at: { x: x / scale, y: y / scale },
-      half: units(8),
+      half: half({ x: x / scale, y: y / scale }),
       size: 8,
       round: true,
       mark: { border: `${units(1.5)} solid ${MARKS.adjustEdge}` },
@@ -541,7 +561,7 @@ function pointHandles(
       label: name,
       cursor: "move",
       at: point,
-      half: units(8),
+      half: half(point),
       size: control ? 8 : MARK,
       round: !control,
       mark: control
@@ -573,7 +593,7 @@ function isEmptyTextBox(element: ShapeElement): boolean {
 const TABLE_EDGE = 6;
 
 /** Makes the borders between cells draggable whatever their format, except where merged cells have none. */
-function appendTableBorders(host: HTMLElement, table: TableElement, scale: number, labels: HandleLabels): void {
+function appendTableBorders(host: HTMLElement, table: TableElement, scale: number, labels: HandleLabels, coarse: boolean): void {
   const rows = table.rows.map((r) => r.height).length,
     columns = table.columns.map((c) => c.width).length;
   const grid = Array.from({ length: rows }, () => Array<TableCell>(columns));
@@ -593,8 +613,15 @@ function appendTableBorders(host: HTMLElement, table: TableElement, scale: numbe
       across = vertical ? xs : ys;
     for (let index = 0; index < across.length - 1; index++) {
       const last = index === across.length - 2;
+      const at = across[index + 1]!;
+      // For fingers the border reaches into the cells, which keep the half in their middle.
+      const reach = (size: number) =>
+        coarse ? `clamp(${units(TABLE_EDGE / 2)}, ${size / 4}px, ${units(areaFor(coarse) / 2)})` : units(TABLE_EDGE / 2);
+      const before = coarse || !last ? reach(at - across[index]!) : units(TABLE_EDGE);
       // A press outside the table moves it, so the last border is inside.
-      const near = `calc(${across[index + 1]!}px - ${units(last ? TABLE_EDGE : TABLE_EDGE / 2)})`;
+      const after = last ? "0px" : reach(across[index + 2]! - at);
+      const near = `calc(${at}px - ${before})`,
+        thickness = `calc(${before} + ${after})`;
       let start: number | null = null;
       for (let segment = 0; segment < along.length; segment++) {
         const a = segment < along.length - 1 ? (vertical ? grid[segment]![index]! : grid[index]![segment]!) : undefined;
@@ -623,8 +650,8 @@ function appendTableBorders(host: HTMLElement, table: TableElement, scale: numbe
             background: "transparent",
             left: vertical ? near : from,
             top: vertical ? from : near,
-            width: vertical ? units(TABLE_EDGE) : length,
-            height: vertical ? length : units(TABLE_EDGE),
+            width: vertical ? thickness : length,
+            height: vertical ? length : thickness,
           });
           border.addEventListener("pointerenter", () => {
             border.style.background = `${MARKS.accent}33`;

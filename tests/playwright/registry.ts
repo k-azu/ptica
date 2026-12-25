@@ -22,7 +22,7 @@ export const checks: Record<string, BrowserCheck> = {
   "autofit-import-check": { file: "tests/browser/text/autofit-import-check.ts", place: "A", servers: ["playground"] },
   "vertical-text-check": { file: "tests/browser/text/vertical-text-check.ts", place: "A", servers: ["playground"] },
   "freeform-check": { file: "tests/browser/drawing/freeform-check.ts", place: "A", servers: ["playground"] },
-  "image-tile-check": { file: "tests/browser/drawing/image-tile-check.ts", place: "A", servers: [] },
+  "image-tile-check": { file: "tests/browser/drawing/image-tile-check.ts", place: "A", servers: ["playground"] },
   "path-gradient-check": { file: "tests/browser/drawing/path-gradient-check.ts", place: "A", servers: [] },
   "pdf-print-check": { file: "tests/visual/print-check.ts", place: "A", servers: [] },
   "authoring-check": {
@@ -87,6 +87,13 @@ export const checks: Record<string, BrowserCheck> = {
     place: "A",
     servers: ["playground"],
   },
+  "narrow-check": { file: "tests/browser/editor/narrow-check.ts", place: "A", servers: ["playground"] },
+  "touch-check": { file: "tests/browser/editor/touch-check.ts", place: "A", servers: ["playground"] },
+  "areas-check": { file: "tests/browser/editor/areas-check.ts", place: "A", servers: ["playground"] },
+  "speech-check": { file: "tests/browser/editor/speech-check.ts", place: "A", servers: ["playground"] },
+  "escape-check": { file: "tests/browser/editor/escape-check.ts", place: "A", servers: ["playground"] },
+  "keyboard-check": { file: "tests/browser/editor/keyboard-check.ts", place: "A", servers: ["playground"] },
+  "list-touch-check": { file: "tests/browser/editor/list-touch-check.ts", place: "A", servers: ["playground"] },
   "format-check": {
     file: "tests/browser/text/format-check.ts",
     place: "A",

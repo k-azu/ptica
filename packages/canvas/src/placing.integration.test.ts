@@ -281,7 +281,7 @@ describe("the letters", () => {
     key("Escape");
     canvas.select(["a"]);
     key("r");
-    expect(canvas.state.mode).toEqual({ kind: "select" });
+    expect(canvas.state.mode).toMatchObject({ kind: "text", elementId: "a" });
   });
 
   it("belong to a field, and to a combination with Ctrl", () => {

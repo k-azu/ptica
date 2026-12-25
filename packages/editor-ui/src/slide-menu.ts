@@ -10,6 +10,8 @@ export const slideListKeys = new KeyTable({
     { key: "ArrowDown", shift: "any" },
   ],
   add: [{ key: "Enter" }],
+  // Ctrl+Space does this too, as a press of the button, but the system takes it on many computers.
+  toggle: [{ key: "Enter", mod: true }],
   previous: [{ key: "ArrowUp", alt: true }],
   next: [{ key: "ArrowDown", alt: true }],
   rename: [{ key: "F2" }],

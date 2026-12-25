@@ -329,9 +329,11 @@ const progressUi: EditorUiExtension = {
 - `PropertyFields` builds fields that look like the rest of the panel. `number` takes and gives a value as the document stores it: name its `unit`, such as `cm`, and the field shows centimeters, steps with the arrow keys, says the range below when a number is outside `min` and `max`, and gives EMU from `stored`. `onChange` runs after a field changes, unless that field holds no value to apply. The panel then says why below the field and keeps what the person typed. For a check of your own, call `showFieldProblem(field, reason)`, and call it with `undefined` once the value is good. When something else fails, call `canvas.showFailure(what, error)`, which shows a notice.
 - When one of these functions throws, the panel says so in the place of that section. The other sections go on working.
 - `insert` adds an item to the menu そのほか at the end of the toolbar. `toolbarMenus` adds a tool of its own with a menu of pictures, such as the kinds of charts.
-- `bubble` returns the one to three controls that come first in the bubble beside a selected element, the most used first. A control runs something, opens a list of `options`, or changes a `color`. Give a `reason` while it cannot be used: the bubble then shows it as disabled with the reason. The bubble adds its own controls for the text, when every text slot of the element has text, and the menu of the element after yours. `showSection` selects the element, opens one of its sections and moves the focus there.
+- `bubble` returns the few controls that come first in the bubble beside a selected element, the most used first. A control runs something, opens a list of `options`, changes a `color`, or opens a popover that `render` fills with fields, as a section does. Give a `reason` while it cannot be used: the bubble then shows it as disabled with the reason. The bubble adds its own controls for the text, when every text slot of the element has text, and the menu of the element after yours. `showSection` selects the element, opens one of its sections and moves the focus there.
 - `data` opens the data of an element, such as the table of a chart, in an area under the canvas. The slide above moves up and shows the result of each edit. `openData` of the context opens it, and so does a double click on the element. It ends with Escape, the button 完了 or a press outside, and the element stays selected. To make what a person types in one place a single undo step, pass the same `mergeKey` to `edit` each time.
 - `emptyReason` returns why an element shows nothing and what to do, in the words of the person. The editor shows it in the place of the element, and leaves it out of presentations and exported files. The second argument is the error that your renderer reported with `reportError` for the data as it is.
+- `elementContent` returns what an element shows in a few words, such as the title of a chart. A screen reader reads it after the name of the element, unless the element has an alternative text. The editor reads the text slots itself.
+- Everything has to work without a pointer. Enter does what a double click does: it opens the data, or edits the first text slot, from where Tab goes to the next. Give a part that a person chooses with a press a place in the panel as well.
 - To let a person choose one part of an element, such as a series of a chart, mark what the renderer draws for it with the attribute `data-part`. A press on a selected element then chooses the part under the pointer and outlines it, and Escape goes back to the whole element. `part` of the context returns the value of that attribute, so that `bubble` can offer what changes the part.
 - `keys` adds the keys of your own tool to the key list. Let the tool match its key presses with a `KeyTable`, and give the list the keys of that table, so that both stay the same.
 
@@ -380,8 +382,8 @@ export const progressEditorExtension = {
 
 | What is selected | IDs of the built-in sections |
 |---|---|
-| Text box, shape or line | `page-number`, `fill`, `line`, `line-ends`, `shape`, `text`, `paragraph`, `text-box`, `arrange`, `description` |
-| Image | `image`, `line`, `arrange`, `description` |
+| Text box, shape or line | `placeholder` in the layouts, `page-number`, `fill`, `line`, `line-ends`, `shape`, `text`, `paragraph`, `text-box`, `arrange`, `description` |
+| Image | `image`, `line`, `shape`, `arrange`, `description` |
 | Table or its cells | `table`, `cell`, `borders`, `text`, `paragraph`, `rows-and-columns`, `arrange`, `description` |
 | Group | `children`, `arrange`, `description` |
 | Several elements | `fill`, `line`, `text`, `paragraph`, `text-box`, `arrange` |

@@ -30,6 +30,7 @@ import {
 import type { Deck as StoredDeck } from "@ptica/core";
 import { Editor as BasicEditor, type Deck, EMU_PER_CM, type FontCheckOptions, OperationError, themedDeck } from "@ptica/core/app-api";
 import { createImageStore, saveDocument } from "@ptica/document";
+import { type Area, focusFirst, stepArea } from "./areas.ts";
 import { type BubbleContext, bubbleContents } from "./bubble-controls.ts";
 import { withEditorItems } from "./canvas-menu-items.ts";
 import { AiChanges } from "./changes/ai-changes.ts";
@@ -43,6 +44,7 @@ import { DesignView } from "./design-view.ts";
 import { DocumentFile, type StandardEditorFiles } from "./document-file.ts";
 import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
 import { decorateButton, EditorShell, icon, setText } from "./editor-shell.ts";
+import { elementWords } from "./element-extensions.ts";
 import { EmptyNotes } from "./empty-notes.ts";
 import { ExportMenu } from "./export-menu.ts";
 import type { ExportedFile } from "./export-report.ts";
@@ -50,6 +52,7 @@ import type { EditorUiContext } from "./extensions.ts";
 import { EDITOR_ADVICE, type EditorLog, type FailureOptions, type ShowFailure } from "./failure.ts";
 import { type FileConflict, FileConflictBar } from "./file-conflict.ts";
 import { FormatPanel } from "./format-panel.ts";
+import { HeaderOverflow } from "./header-overflow.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
 import { InsertBar } from "./insert-bar.ts";
 import {
@@ -169,6 +172,7 @@ export class StandardEditor {
     this._bubble?.propertyEditEnded();
   };
   private _format!: FormatPanel;
+  private _words!: ReturnType<typeof elementWords>;
   private _list!: SlideListPanel;
 
   /** 範囲の階層の部品。 */
@@ -275,12 +279,15 @@ export class StandardEditor {
   private _emptyNotes: EmptyNotes | undefined;
   /** Stands in place of the slide while the document has none. */
   private _noSlides: HTMLElement | undefined;
+  private _start: HTMLElement | undefined;
   /** The changes of agents, once the host connected them, and the comparison that shows one of them. */
   private _changes: AiChanges | undefined;
   private _compare: CompareView | undefined;
   private readonly _wayBack: WayBack;
   private _conflict: FileConflictBar | undefined;
   private _export!: ExportMenu;
+  private _headerOverflow!: HeaderOverflow;
+  private _footer!: HTMLElement;
   private _zoom!: ZoomControl;
   private _keyList!: KeyList;
   private _check: SlideCheck | undefined;
@@ -330,6 +337,7 @@ export class StandardEditor {
         () => this._compare?.dispose(),
         () => this._conflict?.dispose(),
         () => this._export?.dispose(),
+        () => this._headerOverflow?.dispose(),
       ]) {
         try {
           teardown();
@@ -424,6 +432,11 @@ export class StandardEditor {
       event.stopPropagation();
       return;
     }
+    if (this._changesArea(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (this.canvas.state.mode.kind === "text" && this._canvasArea.contains(event.target as Node) && textKeys.find(event) === "link") {
       event.preventDefault();
       // Ctrl+K also begins the chords of VS Code.
@@ -496,6 +509,38 @@ export class StandardEditor {
     return true;
   }
 
+  /** F6 goes round the areas, also from a field or a popover, which closes. */
+  private _changesArea(event: KeyboardEvent): boolean {
+    const key = editorKeys.find(event);
+    if ((key !== "nextArea" && key !== "previousArea") || event.isComposing || this._cover()) return false;
+    if (!this._root.contains(event.target as Node)) return false;
+    openPopovers(this._root)[0]?.close(true);
+    const { header, slideMarkers, slidePanel, workspace, inspector } = this._shell;
+    const area = (enter: () => void, ...elements: (HTMLElement | undefined)[]): Area => ({
+      holds: (node) => elements.some((element) => element?.contains(node)),
+      focus: enter,
+    });
+    const list = () => {
+      // The markers do not show while the list is open.
+      this._shell.focusMarker();
+      if (slideMarkers.contains(this._doc.activeElement)) return;
+      (this._designList.element.hidden ? this._list : this._designList).focus();
+    };
+    const canvas = () => (this._compare?.showing ? this._compare : this.canvas).focus();
+    stepArea(
+      this._doc,
+      [
+        area(() => focusFirst(header), header, this._conflict?.element),
+        area(list, slideMarkers, slidePanel),
+        area(canvas, workspace, this._wayBack.element),
+        area(() => focusFirst(inspector), inspector),
+        area(() => focusFirst(this._footer), this._footer),
+      ],
+      key === "nextArea" ? 1 : -1,
+    );
+    return true;
+  }
+
   /** Opens the list of the keys that work now, or closes it when it is open. */
   toggleKeyList(): void {
     if (!this._disposed) this._keyList.toggle();
@@ -543,6 +588,8 @@ export class StandardEditor {
     if (dialog && this._root.contains(dialog)) return false;
     const zoom = zoomForKey(event, this.canvas.state.view.zoom);
     if (zoom === undefined) return false;
+    // With nothing selected, Ctrl+2 is the second group of editors in VS Code.
+    if (zoom === "selection" && !selection.length && (event.ctrlKey || event.metaKey)) return false;
     if (zoom === "selection") this.canvas.view.zoomToSelection();
     else if (typeof zoom === "string" || zoomKeys.find(event) === "actual" || zoom !== this.canvas.state.view.zoom)
       this.canvas.view.setZoom(zoom);
@@ -631,11 +678,23 @@ export class StandardEditor {
     });
   }
 
-  /** The dock covers the bottom of the canvas surface, and a notice sits just above it. */
+  /** What covers the bottom of the canvas: the toolbar, or in a small editor the right panel. */
+  private _footHeight(): number {
+    return this._shell.panelBelow || this._shell.dockHeight;
+  }
+
+  /** A notice sits just above what covers the bottom, and the canvas keeps clear of it. */
   private _applyViewportInsets(): void {
-    const dock = this._shell?.dockHeight ?? 0;
-    this.canvas.view.setInsets({ bottom: dock });
-    this._root.style.setProperty("--pg-dock-height", `${dock}px`);
+    const height = this._footHeight();
+    this.canvas.view.setInsets({ bottom: height });
+    this._root.style.setProperty("--pg-dock-height", `${height}px`);
+  }
+
+  private _footResized(): void {
+    this._applyViewportInsets();
+    if (this._shell.panelBelow) this.canvas.view.reveal(this.canvas.state.selection);
+    // The bubble is away while the panel has the same controls right below.
+    this._bubble?.update();
   }
 
   readonly aside: HTMLElement;
@@ -666,7 +725,7 @@ export class StandardEditor {
     root.classList.add("ptica-editor", "pg-theme");
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
-    this._wayBack = new WayBack(this._doc);
+    this._wayBack = new WayBack(this._doc, () => this._syncMainButton());
     this._agentStatus = this._el("span", "pg-agent-status");
     this._marks = new OverflowMarks({ root, check: () => this._check, edit: (run, label) => this._ui.edit(run, label) });
     const canvasOptions = this._sdk.canvasOptions();
@@ -674,6 +733,9 @@ export class StandardEditor {
       outline = this._el("div", ""),
       notes = this._el("div", "");
     overlay.append(notes, outline);
+    // The canvas asks for the words while it is made.
+    this._words = elementWords(this._sdk.ui, () => !!this.canvas?.state.design);
+    const { nameOf, contentOf } = this._words;
     this.canvas = new SlideCanvas(this._canvasArea, {
       // The editor offers PDF and PPTX exports, which draw only the charts changed since the user paused.
       drawStaticImagesAhead: true,
@@ -701,6 +763,7 @@ export class StandardEditor {
         },
       ],
       openElement: (id) => this._data?.open(id) ?? false,
+      describeElement: (element) => ({ kind: nameOf(element), content: contentOf(element) }),
       editor: this._createDocumentEditor(options.deck),
       onMessage: ({ kind, text, failure, action }) => {
         if (failure) this.showFailure(failure.what, failure.error, { ...(action && { actions: [action] }) });
@@ -746,7 +809,8 @@ export class StandardEditor {
     this._placeChoices = new ViewChoices(options.documentViewStorage);
     const shell = new EditorShell(root, {
       choices: new ViewChoices(options.documentViewStorage, viewStorage),
-      onDockResize: () => this._applyViewportInsets(),
+      canvas: { focus: () => this.canvas.focus(), dragging: () => this.canvas.state.gesture !== null },
+      onFootResize: () => this._footResized(),
       onTab: () => this._keepPlace(),
     });
     this._shell = shell;
@@ -786,10 +850,18 @@ export class StandardEditor {
       file: this._file,
       transfers: options.files,
       fonts: () => this._fonts,
+      nameOf,
       notify: (notice) => this.notify(notice),
       failed: this._failed,
       showDocument: () => this._compare?.close(),
+      shown: () => this._headerOverflow.fit(),
     });
+    const [fileMenu, save] = this._file.controls;
+    this._headerOverflow = new HeaderOverflow(
+      shell.header,
+      shell.menu(shell.actions, "そのほか", "more", { iconOnly: true }),
+      [fileMenu, this._findButton, this._export.control, save, shell.history].filter((control) => control !== undefined),
+    );
     const add = () => this._slideCommands.add();
     this._button(shell.slideActions, "スライドを追加", "", add);
     this._noSlides = pageMessage(this._doc, {
@@ -839,7 +911,7 @@ export class StandardEditor {
     this._restoreViewGuides();
     guideButton("ルーラー", "rulers");
     guideButton("グリッド線", "grid");
-    guideButton("グリッドに吸着", "snapToGrid");
+    guideButton("グリッドに吸い付く", "snapToGrid");
     const spacingLabel = this._doc.createElement("label");
     spacingLabel.className = "pg-menu-field";
     spacingLabel.textContent = "グリッドの間隔";
@@ -887,12 +959,14 @@ export class StandardEditor {
         return failureText(what, error, ...this._advice);
       },
       ui: this._ui,
+      nameOf,
       uiExtensions: this._sdk.ui,
     });
     shell.actions.append(this._el("span", "pg-header-separator"));
     const start = this._button(shell.actions, "発表", "", () => this._present());
     decorateButton(start, "play", "発表", editorKeys.presses("present")[0]);
-    start.classList.add("pg-primary");
+    start.classList.add("pg-start", "pg-primary");
+    this._start = start;
     const starts = shell.menu(shell.actions, "発表の始め方", "chevronDown", { iconOnly: true });
     for (const [label, key, how] of [
       ["最初から", "presentFromStart", { first: true }],
@@ -973,7 +1047,7 @@ export class StandardEditor {
       workspace: shell.workspace,
       takesEdits: () => this._takesEdits(editFailed("貼り付け方の変更")),
       covered: () => this._compare?.showing === true,
-      dockHeight: () => shell.dockHeight,
+      dockHeight: () => this._footHeight(),
       thumbnail: (id) => this._list.thumbnail(id),
       leave: () => this._list.focus(),
     });
@@ -998,10 +1072,12 @@ export class StandardEditor {
         workspace: shell.workspace,
         // While the person searches, the bubble would lie over the search box and the next match.
         contents: () =>
-          this._compare?.showing || this.canvas.find.panel.contains(this._doc.activeElement) ? undefined : bubbleContents(context),
+          this._compare?.showing || shell.panelBelow || this.canvas.find.panel.contains(this._doc.activeElement)
+            ? undefined
+            : bubbleContents(context),
         colorPicker: () => this._colorPicker,
         propertyEditing: () => propertyEditing(root),
-        dockHeight: () => shell.dockHeight,
+        dockHeight: () => this._footHeight(),
         covers: () => [this.canvas.find.panel, ...this._notices.element.children],
       });
       const { panel } = this.canvas.find;
@@ -1027,9 +1103,9 @@ export class StandardEditor {
     this._overflow.className = "pg-overflow-count";
     this._overflow.title = "はみ出した文字を順に選ぶ";
     this._overflow.hidden = true;
-    const footer = this._el("footer", "pg-footer");
-    footer.append(shell.position, this._design.effect, this._overflow, this._agentStatus, this.canvas.view.layout.status, footerEnd);
-    for (const status of [this._agentStatus, this.canvas.view.layout.status]) status.setAttribute("role", "status");
+    this._footer = this._el("footer", "pg-footer");
+    this._footer.append(shell.position, this._design.effect, this._overflow, this._agentStatus, this.canvas.view.layout.status, footerEnd);
+    this._agentStatus.setAttribute("role", "status");
     const actions = options.files?.owner === "application" ? options.files.conflict : undefined;
     if (actions)
       this._conflict = new FileConflictBar(this._doc, {
@@ -1052,7 +1128,7 @@ export class StandardEditor {
       this._wayBack.element,
       shell.workspace,
       shell.inspector,
-      footer,
+      this._footer,
     );
     root.addEventListener(PROPERTY_EDIT_END, this._propertySettled);
     for (const type of ["compositionstart", "compositionend"]) root.addEventListener(type, this._onComposition);
@@ -1177,6 +1253,7 @@ export class StandardEditor {
       wayBack: this._wayBack,
       drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
       renderOptions: () => this.canvas.view.renderOptions(),
+      nameOf: this._words.nameOf,
       changed: () => this._comparisonChanged(),
       leave: () => this.canvas.focus(),
       moved: () => this._slideShown(),
@@ -1523,6 +1600,7 @@ export class StandardEditor {
     const comparing = this._compare?.showing === true;
     this._shell.slideActions.inert = comparing;
     if (this._noSlides) this._noSlides.hidden = comparing || this.canvas.editor.deck.slides.length > 0;
+    this._syncMainButton();
     if (this._findButton) this._syncFindButton(this._findButton, comparing);
     if (!this._history) return;
     for (const name of ["undo", "redo"] as const) {
@@ -1532,6 +1610,11 @@ export class StandardEditor {
       // A browser gives the keys to nothing once the button cannot be used.
       if (focused && button.disabled && !comparing) this.canvas.focus();
     }
+  }
+
+  /** A screen has one main button. The way back to editing and the page without slides bring their own. */
+  private _syncMainButton(): void {
+    this._start?.classList.toggle("pg-primary", this._wayBack.element.hidden && this._noSlides?.hidden !== false);
   }
 
   /** While a master or a layout shows, a press says why the search does not open, and offers to go back to the slides. */

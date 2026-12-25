@@ -22,20 +22,19 @@ import { connectionStart, groupFrames } from "./canvas-overlay.ts";
 import type { ConnectionSiteMark } from "./canvas-preview.ts";
 import { openGroups, shownSurface, withElement } from "./canvas-state.ts";
 import { valueText } from "./drag-value.ts";
-import { Refusal, requireFreeChildren, transactionError } from "./failure.ts";
+import { requireFreeChildren, transactionError } from "./failure.ts";
 import { DRAG_LABELS } from "./labels.ts";
 import type { Point } from "./new-thing.ts";
 import type { PlacingDrag } from "./placing-drag.ts";
 import { bandCells, bandIndexAt, coversBand, type TableAxis, tableAddAt, tableBandAt } from "./table-bands.ts";
 import { fitTableAxis } from "./table-fit.ts";
-import { drawnLink, openUrl } from "./text-link.ts";
+import { drawnLink, followLink } from "./text-link.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
 /** How far the pointer can go from the number of a drag that a snap holds, in CSS px. */
 const VALUE_REACH = 12;
 const DRAG_FAILED = "ドラッグした変更を反映できませんでした";
-const LINK_FAILED = "リンクを開けませんでした";
 
 /** The keys that change a drag while they are held. A pointer event and a keyboard event both tell them. */
 type Held = Pick<PointerEvent, "altKey" | "shiftKey" | "ctrlKey" | "metaKey">;
@@ -111,13 +110,11 @@ type PointerHost = Pick<
   | "pasteFormat"
   | "setFormatBrush"
   | "editStructure"
-  | "startCustomInteraction"
-  | "startCropping"
+  | "open"
   | "croppingKey"
   | "points"
   | "choosePoint"
   | "startEditing"
-  | "chooseImage"
   | "insertion"
 >;
 
@@ -214,18 +211,6 @@ export class CanvasPointer {
     return snapToGrid ? { gridSpacing } : {};
   }
 
-  private _openLink(link: TextLink): void {
-    if ("slideId" in link) {
-      const index = this._h.editor.deck.slides.findIndex(({ id }) => id === link.slideId);
-      if (index >= 0) this._h.selectSlide(index);
-      else this._h.showFailure(LINK_FAILED, new Refusal("linked-slide-deleted", `The document has no slide ${link.slideId}`));
-    } else if (!openUrl(link.url, this._h.doc.defaultView!))
-      this._h.showFailure(
-        LINK_FAILED,
-        new Refusal("unsupported-link", `The link has another scheme than http, https and mailto: ${link.url}`),
-      );
-  }
-
   /** Returns whether the drag went far enough to change something. */
   private _commitDrag({ kind, session }: Drag | HandleDrag, e: PointerEvent): boolean {
     if (!this._h.editable()) {
@@ -289,6 +274,25 @@ export class CanvasPointer {
       (surface.offsetWidth > surface.clientWidth && x >= surface.clientWidth) ||
       (surface.offsetHeight > surface.clientHeight && y >= surface.clientHeight)
     );
+  }
+
+  /** Whether a press is only the start of a drag, as on a handle. The points of a freeform have a menu too. */
+  grips({ target }: PointerEvent): boolean {
+    const { kind } = this._h.model.mode;
+    if (kind === "place") return true;
+    if (kind === "select" && connectionStart(target)) return true;
+    return kind !== "vertices" && (target as Element).closest("[data-handle]") !== null;
+  }
+
+  /** Whether a drag from this press changes something. */
+  drags(e: PointerEvent): boolean {
+    if (this.grips(e)) return true;
+    const { mode, brush, elements } = this._h.model;
+    if (!this._h.editable()) return false;
+    if ((e.target as Element).closest("[data-handle]") || tableBandAt(e.target)) return true;
+    if (mode.kind === "vertices" || mode.kind === "crop" || brush) return false;
+    const id = this._h.hit(e.target);
+    return id !== undefined && elements.ids.includes(id);
   }
 
   readonly onPointerDown = (e: PointerEvent): void => {
@@ -726,7 +730,7 @@ export class CanvasPointer {
     const link = this.#link;
     this.#link = undefined;
     const opens = link?.pointerId === e.pointerId && Math.hypot(e.clientX - link.x, e.clientY - link.y) < DRAG_THRESHOLD;
-    if (opens) this._openLink(link.to);
+    if (opens) followLink(this._h, link.to);
     const gesture = this.#gesture;
     if (!gesture || gesture.pointerId !== e.pointerId) return;
     if (gesture.kind === "marquee") {
@@ -740,8 +744,13 @@ export class CanvasPointer {
       const drag = gesture;
       this.#setGesture(null);
       if (drag.press) {
-        // クリック時はボタンを描き直さず、ブラウザのダブルクリック判定へ渡す。
+        // A click does not draw the button again, so that the browser can tell a double click.
         drag.session.cancel();
+        // For a finger the border of a table reaches into the cells, and a press without a drag is meant for the cell.
+        const cell =
+          e.pointerType === "touch" &&
+          this._h.surface.ownerDocument.elementsFromPoint(e.clientX, e.clientY).flatMap((node) => drawnCellAt(node) ?? [])[0];
+        if (cell) this._h.selectCells({ tableId: cell.tableId, anchor: cell.cellId, focus: cell.cellId });
         return;
       }
       if (this._h.slideElement.hasPointerCapture?.(e.pointerId)) this._h.slideElement.releasePointerCapture(e.pointerId);
@@ -837,7 +846,17 @@ export class CanvasPointer {
    * fourth is the second double click, which edits the child.
    */
   readonly onMouseDown = (e: MouseEvent): void => {
-    if (e.detail < 2 || e.detail % 2 || e.button !== 0 || this._h.editing) return;
+    if (e.detail >= 2 && e.detail % 2 === 0 && e.button === 0) this._openPressed(e);
+  };
+
+  /** Two presses of a finger do what a double click does. */
+  onPressTwice(e: PointerEvent): void {
+    this.onHandleDoubleClick(e);
+    this._openPressed(e);
+  }
+
+  private _openPressed(e: MouseEvent): void {
+    if (this._h.editing) return;
     const { kind } = this._h.model.mode;
     if (kind === "draw" || kind === "place" || kind === "vertices") return;
     const id = this._h.hit(e.target);
@@ -851,28 +870,18 @@ export class CanvasPointer {
       return;
     }
     const textSlot = drawnTextSlotAt(e.target);
-    if (!textSlot && (this._h.startCustomInteraction(id) || this._h.options.openElement?.(id))) {
-      e.preventDefault();
+    // The default, to give the focus to what is pressed, would take it from the text whose editing starts.
+    e.preventDefault();
+    if (!textSlot && this._h.open(id)) {
       // The slide can move under the pointer, which would drag the element.
       this.cancel();
       return;
     }
-    // 既定の動作（押した場所へのフォーカスの移動）が、編集を始めたテキストのフォーカスを外さないようにする。
-    e.preventDefault();
     if (this.#gesture?.kind === "cells") this.#setGesture(null);
-    const element = locateElement(this._h.editor.deck, id)?.element;
-    if (element?.type === "image") {
-      this._h.startCropping(id);
-      return;
-    }
-    if (element?.placeholder?.kind === "picture" && !this._h.model.design) {
-      this._h.chooseImage(id);
-      return;
-    }
     const cell = drawnCellAt(e.target);
     const cellId = cell && cell.tableId === id ? cell.cellId : undefined;
     this._h.startEditing(id, { point: { x: e.clientX, y: e.clientY }, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) });
-  };
+  }
 
   /**
    * Ends a gesture without its change and removes what it showed, so that nothing of it stays on the slide. Drawing is

@@ -45,7 +45,7 @@ export function handleLabels(translate: (text: string) => string): HandleLabels 
     tableBand: (axis, index) => translate(`${index + 1}${axis === "row" ? "行" : "列"}目を選ぶ`),
     addToTable: (axis) => translate(axis === "row" ? "ここに行を足す" : "ここに列を足す"),
     handle: (handle, several) => translate(handleName(handle, several)),
-    adjustment: (index) => translate(`図形の調整 ${index + 1}`),
+    adjustment: (index) => translate(`形を変えるハンドル ${index + 1}`),
     point(kind, number) {
       const [name, title] = {
         point: [`点 ${number}`, "ドラッグで動かす。Delete で消す"],
@@ -58,10 +58,10 @@ export function handleLabels(translate: (text: string) => string): HandleLabels 
       translate(
         curved
           ? "ドラッグで曲がり具合を変更。ダブルクリックで自動の通り道に戻す"
-          : "ドラッグで辺を移動・向きを変更。Shift+ドラッグで迂回を追加。ダブルクリックで自動の通り道に戻す",
+          : "ドラッグで辺を移動・向きを変更。Shift+ドラッグかスペースで迂回を追加。ダブルクリックで自動の通り道に戻す",
       ),
     get connectorSegment() {
-      return translate("ドラッグで迂回を追加・ダブルクリックで自動の通り道に戻す");
+      return translate("端の辺。ドラッグか矢印で迂回を追加・ダブルクリックで自動の通り道に戻す");
     },
     tableBorder(axis, index) {
       const column = axis === "column";
@@ -88,10 +88,13 @@ const PLACEHOLDER_PROMPTS: Partial<Record<Placeholder["kind"], string>> = {
   date: "日付",
 };
 
+/** What an empty placeholder shows in place of its text. */
+export const placeholderPrompt = (kind: Placeholder["kind"]): string => PLACEHOLDER_PROMPTS[kind] ?? "テキストを入力";
+
 export function renderLabels(translate: (text: string) => string): RenderLabels {
   return {
     unsupportedElement: (extension) => translate(`未対応の要素: ${extension}`),
-    placeholder: (kind) => translate(PLACEHOLDER_PROMPTS[kind] ?? "テキストを入力"),
+    placeholder: (kind) => translate(placeholderPrompt(kind)),
     placeholderLevel: (level) => translate(`${level + 1}段目`),
   };
 }
@@ -100,15 +103,15 @@ export const DRAG_LABELS: DragLabels = {
   move: "移動",
   copy: "複製",
   transform: "寸法・切り抜きの変更",
-  adjust: "図形の形状変更",
+  adjust: "形の変更",
   detour: "コネクタの迂回を追加",
   bend: "線を曲げる",
-  resizeTable: "表のサイズ変更",
+  resizeTable: "表の大きさの変更",
 };
 
 export const TEXT_EDITING_LABELS: TextEditingLabels = {
   typing: "テキストの編集",
-  textFormat: "文字書式",
-  paragraphFormat: "段落書式",
-  listLevel: "箇条書きの階層変更",
+  textFormat: "文字の書式",
+  paragraphFormat: "段落の書式",
+  listLevel: "箇条書きの段の変更",
 };

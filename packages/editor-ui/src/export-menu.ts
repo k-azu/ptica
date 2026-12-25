@@ -5,6 +5,7 @@ import { writeZip, type ZipEntries } from "@ptica/zip";
 import type { DocumentFile, FileTransfers } from "./document-file.ts";
 import type { EditorSdk } from "./editor-sdk.ts";
 import type { EditorShell } from "./editor-shell.ts";
+import type { NameOf } from "./element-names.ts";
 import { type ExportedFile, type ExportLoss, ExportReport, exportLosses, type PptxExport } from "./export-report.ts";
 import type { ShowFailure } from "./failure.ts";
 import { nameIcon } from "./icon-controls.ts";
@@ -21,10 +22,13 @@ interface ExportMenuOptions {
   file: DocumentFile;
   transfers: FileTransfers | undefined;
   fonts(): FontCheckOptions | undefined;
+  nameOf: NameOf;
   notify(notice: EditorNotice): void;
   failed: ShowFailure;
   /** Shows the document again, in place of a comparison that lies over it. */
   showDocument(): void;
+  /** The words of the button changed. */
+  shown?(): void;
 }
 
 type Progress = (current: number, total: number) => void;
@@ -61,6 +65,11 @@ export class ExportMenu {
     this.#item("ほかの形式…", () => this.#run(OTHER, () => transfers.exportOther!()));
   }
 
+  /** The menu in the header. */
+  get control(): HTMLElement {
+    return this.#panel.parentElement!;
+  }
+
   pptx(): Promise<void> {
     return this.#run("PowerPoint", () => this.#pptx());
   }
@@ -69,7 +78,7 @@ export class ExportMenu {
   show(made: ExportedFile): void {
     this.closeReport();
     const text = `${"format" in made ? made.format : "PowerPoint"} を書き出しました`;
-    const losses = "format" in made ? [] : exportLosses(made);
+    const losses = "format" in made ? [] : exportLosses(made, this.#options.nameOf);
     this.#options.notify(
       losses.length
         ? {
@@ -114,6 +123,7 @@ export class ExportMenu {
     this.#button.querySelector(".pg-button-label")!.textContent = label;
     this.#button.toggleAttribute("data-running", this.#running);
     for (const item of this.#panel.querySelectorAll("button")) item.disabled = this.#running;
+    this.#options.shown?.();
   }
 
   async #pptx(): Promise<PptxExport | undefined> {

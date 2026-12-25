@@ -1,5 +1,5 @@
 import type { CanvasDrawingContext } from "@ptica/canvas";
-import { KeyTable } from "@ptica/editor-ui";
+import { KeyTable, passesOn } from "@ptica/editor-ui";
 import { createFreeform, type FreeformNode } from "./freeform.ts";
 
 export const freeformKeys = new KeyTable({
@@ -88,10 +88,10 @@ class FreeformDrawing {
     options.surface.addEventListener("scroll", this.positionControls);
     doc.defaultView!.addEventListener("resize", this.positionControls);
     canvas.focus({ preventScroll: true });
-    doc.addEventListener("pointerdown", this.down, true);
-    doc.addEventListener("pointermove", this.move, true);
-    doc.addEventListener("pointerup", this.up, true);
-    doc.addEventListener("pointercancel", this.pointerCancel, true);
+    options.surface.addEventListener("pointerdown", this.down, true);
+    options.surface.addEventListener("pointermove", this.move, true);
+    options.surface.addEventListener("pointerup", this.up, true);
+    options.surface.addEventListener("pointercancel", this.pointerCancel, true);
     doc.addEventListener("dblclick", this.doubleClick, true);
     doc.addEventListener("keydown", this.key, true);
     this.render();
@@ -126,6 +126,8 @@ class FreeformDrawing {
     if (this.nodes.length >= 1000) return;
     this.nodes.push(point);
     this.dragging = e.pointerId;
+    // The curve goes on where the pointer leaves the surface.
+    this.options.canvas.setPointerCapture?.(e.pointerId);
     this.cursor = point;
     this.render();
   };
@@ -182,7 +184,7 @@ class FreeformDrawing {
     else if (delta) {
       const step = this.canvasScale() * (e.shiftKey ? 10 : 1);
       this.cursor = { x: Math.round(this.cursor.x + delta[0]! * step), y: Math.round(this.cursor.y + delta[1]! * step) };
-    } else if (e.key === "Tab") return;
+    } else if (e.key === "Tab" || passesOn(e)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (!this.ended) this.render();
@@ -230,10 +232,10 @@ class FreeformDrawing {
   private stop() {
     this.ended = true;
     const doc = this.options.canvas.ownerDocument;
-    doc.removeEventListener("pointerdown", this.down, true);
-    doc.removeEventListener("pointermove", this.move, true);
-    doc.removeEventListener("pointerup", this.up, true);
-    doc.removeEventListener("pointercancel", this.pointerCancel, true);
+    this.options.surface.removeEventListener("pointerdown", this.down, true);
+    this.options.surface.removeEventListener("pointermove", this.move, true);
+    this.options.surface.removeEventListener("pointerup", this.up, true);
+    this.options.surface.removeEventListener("pointercancel", this.pointerCancel, true);
     doc.removeEventListener("dblclick", this.doubleClick, true);
     doc.removeEventListener("keydown", this.key, true);
     this.options.surface.removeEventListener("scroll", this.positionControls);

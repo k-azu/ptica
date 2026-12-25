@@ -17,7 +17,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 const title = () => document.querySelector(".pg-notes-title")!.textContent;
-const field = () => document.querySelector<HTMLTextAreaElement>('[aria-label="発表者ノート本文"]')!;
+const field = () => document.querySelector<HTMLTextAreaElement>('[aria-label="ノート"]')!;
 const selected = () => field().value.slice(field().selectionStart, field().selectionEnd);
 const marked = () => document.querySelector(".pg-notes-found mark")?.textContent;
 const place = () => [...document.querySelectorAll(".pg-scope")].map((node) => node.textContent);

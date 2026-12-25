@@ -56,6 +56,7 @@
   --pg-radius-sample: 4px;
   --pg-size-control: 28px;
   --pg-size-control-header: 32px;
+  --pg-size-control-touch: 44px;
   --pg-size-icon: 16px;
   --pg-shadow-float: 0 4px 16px #00000024;
   /* The only motion is a change of color or opacity, and none for a person who asked for less motion. */
@@ -63,6 +64,14 @@
   /* The mark of a failure and of a problem, which takes the color of its text. */
   --pg-icon-warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 3 20h18zM12 10v4M12 17h.01'/%3E%3C/svg%3E");
   color-scheme: light;
+}
+/* A finger covers more than the point of a mouse. */
+@media (pointer: coarse) {
+  .pg-theme,
+  .pg-presentation {
+    --pg-size-control: var(--pg-size-control-touch);
+    --pg-size-control-header: var(--pg-size-control-touch);
+  }
 }
 /* A presentation is dark in every theme. */
 body.vscode-dark .pg-theme,
@@ -374,7 +383,6 @@ body.vscode-reduce-motion .pg-theme {
 }
 .pg-canvas {
   position: relative;
-  box-shadow: 0 0 0 1px var(--pg-border-control);
   user-select: none;
   touch-action: none;
 }
@@ -476,6 +484,23 @@ body.vscode-reduce-motion .pg-theme {
 .pg-table-band[data-axis]:hover {
   background: var(--pg-accent);
 }
+/* A finger needs more than what shows, away from the table. The signs show only under a mouse. */
+@media (pointer: coarse) {
+  .pg-table-band::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .pg-table-band[data-axis="column"]::after {
+    top: calc(-34 * var(--line));
+  }
+  .pg-table-band[data-axis="row"]::after {
+    left: calc(-34 * var(--line));
+  }
+  .pg-table-add {
+    display: none;
+  }
+}
 .pg-table-add {
   --reach: min(6 * var(--line), var(--room));
 }
@@ -555,6 +580,18 @@ body.vscode-reduce-motion .pg-theme {
   user-select: text;
   cursor: text;
   outline: none;
+}
+
+/* For a screen reader alone, which reads nothing that is hidden. */
+.pg-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  contain: strict;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 /* The status line, which a host shows where it wants. The mark says that it is a failure without its color. */
@@ -669,7 +706,8 @@ body.vscode-reduce-motion .pg-theme {
 .pg-grid[hidden] {
   display: none;
 }
-.pg-find-row {
+.pg-find-row,
+.pg-find-moves {
   display: flex;
   align-items: center;
   gap: var(--pg-space-4);
@@ -726,6 +764,23 @@ body.vscode-reduce-motion .pg-theme {
 }
 .pg-find[data-missed] .pg-find-field > input[type="text"] {
   padding-right: 84px;
+}
+/* The buttons take a line of their own where the words to search would not have room beside them. */
+@media (pointer: coarse) {
+  .pg-find {
+    width: 400px;
+  }
+  .pg-find-row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 var(--pg-space-4);
+  }
+  .pg-find-field {
+    flex-basis: 140px;
+  }
+  .pg-find-row label {
+    min-height: var(--pg-size-control);
+  }
 }
 .pg-context-menu {
   position: fixed;

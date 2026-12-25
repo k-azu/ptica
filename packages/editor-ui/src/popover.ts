@@ -1,4 +1,5 @@
 // The small windows that belong to a field or a button: lists, colors, and the fields of a control of the bubble.
+import { passesOn } from "@ptica/canvas";
 import { EDGE_GAP } from "./bubble-place.ts";
 import { editorRoot, focusText } from "./property-edit.ts";
 
@@ -132,8 +133,7 @@ export class Popover {
       event.preventDefault();
       event.stopPropagation();
       this.close(true);
-      // The slide would take an arrow or Delete for the selection. Undo and the like go on to the editor.
-    } else if (inside && !event.ctrlKey && !event.metaKey && !event.altKey) event.stopPropagation();
+    } else if (inside && !passesOn(event)) event.stopPropagation();
   };
   /** This one, and those that were opened from inside it. */
   #inner(): readonly Popover[] {

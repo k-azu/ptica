@@ -76,10 +76,10 @@ export function shapeFields(
     apply((deck) => {
       const own = outlineOf(locateElement(deck, shape.id)?.element);
       return own ? setShapeAdjustments(own, values) : [];
-    }, "図形の形状変更");
+    }, "形の変更");
   });
   if (!shape.customGeometry && Object.keys(shape.adjustments).length)
     fields.link("形を元に戻す", () =>
-      apply(() => [{ type: "setElementProps", elementId: shape.id, props: { adjustments: {} } }], "図形の調整をリセット"),
+      apply(() => [{ type: "setElementProps", elementId: shape.id, props: { adjustments: {} } }], "形を元に戻す"),
     );
 }

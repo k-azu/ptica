@@ -108,6 +108,9 @@ export interface CanvasHost {
   selectedTable(): { table: TableElement; range: TableRange } | undefined;
   selectedCells(table: TableElement): TableCell[];
 
+  /** The kind of an element beside the selected ones and what it holds, in short, to choose it from a list. */
+  describe(id: string): string;
+
   // -- Showing and telling
 
   /** Runs changes as one: the canvas shows the final state and notifies once. */
@@ -156,7 +159,11 @@ export interface CanvasHost {
   startCropping(id: string): void;
   /** The key that makes all edits of the cropping in progress one step of undo. */
   readonly croppingKey: string | undefined;
-  startCustomInteraction(id: string): boolean;
+  /**
+   * Starts the work on what an element holds: the input of a custom element, its data in the host, the cropping of an
+   * image, or the choice of a picture for a placeholder. Returns false for an element without any of these.
+   */
+  open(id: string): boolean;
   startVertexEditing(id: string): void;
   /** Works on a point, a line or a curve of the freeform whose points are edited, or on none. */
   choosePoint(point: ShapePoint | null): void;
@@ -186,6 +193,8 @@ export interface CanvasHost {
   /** The text that formatText changes: the selected range while text is edited, or else the selected elements. */
   textTargets(): TextTarget[];
   formatText(style: TextStylePatch): void;
+  /** Makes that text one step larger or smaller. Returns false without any. */
+  stepTextSize(by: 1 | -1): boolean;
   /** Lets the person choose an image file and put it on the slide, or replaces the image replaceId with it. */
   chooseImage(replaceId?: string): void;
   /**

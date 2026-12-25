@@ -11,10 +11,12 @@ body {
 .ptica-editor {
   --pg-left: 196px;
   --pg-right: 280px;
+  --pg-footer: 28px;
   display: grid;
   grid-template:
     "header header header" auto "problem problem problem" auto "slides bar inspector" auto
-    "slides workspace inspector" minmax(0, 1fr) "slides footer inspector" 28px / var(--pg-left) minmax(0, 1fr) var(--pg-right);
+    "slides workspace inspector" minmax(0, 1fr) "slides footer inspector" var(--pg-footer) / var(--pg-left) minmax(0, 1fr)
+    var(--pg-right);
   height: 100dvh;
   width: 100%;
   overflow: hidden;
@@ -45,6 +47,11 @@ body {
 .ptica-editor :is(.pg-control, .pg-toggle) > :is(input, select):focus-visible {
   outline: none;
 }
+/* These fill their frame, which clips what lies outside them. */
+.ptica-editor :is(.pg-key-groups, .pg-compare-viewport, .pg-compare-details):focus-visible {
+  outline: 2px solid var(--pg-focus);
+  outline-offset: -2px;
+}
 
 .pg-presentation {
   /* It is dark whatever the theme is, so the colors of the theme must not reach its tokens. */
@@ -71,6 +78,12 @@ body {
 }
 .pg-presentation :is([data-href], [data-slide-link]) {
   cursor: pointer;
+}
+/* The halo keeps the ring visible on any color of the slide. */
+.pg-presentation :is([data-href], [data-slide-link]):focus-visible {
+  outline: 2px solid var(--pg-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--pg-mark-halo);
 }
 .pg-presentation button:not(:where(.cx-slide *)) {
   border-color: var(--pg-border-control);
@@ -130,12 +143,12 @@ body {
 .pg-presentation-shade[hidden] {
   display: none;
 }
-.pg-menu-panel > button {
+:is(.pg-menu-panel, .pg-menu-group) > button {
   width: 100%;
   justify-content: flex-start;
   text-align: left;
 }
-.pg-menu-panel > button > .pg-menu-hint {
+.pg-menu-panel button > .pg-menu-hint {
   margin-left: auto;
 }
 /* These have the frame of a pg-outline button without its class. */
@@ -158,7 +171,7 @@ body {
   flex-shrink: 0;
 }
 /* The buttons of the header are taller, but not those of its menus. */
-.pg-header :is(.pg-icon-button, .pg-primary, .pg-header-file > button),
+.pg-header :is(.pg-icon-button, .pg-start, .pg-save > button),
 .pg-header .pg-menu > :first-child {
   min-width: var(--pg-size-control-header);
   min-height: var(--pg-size-control-header);
@@ -166,12 +179,11 @@ body {
 .pg-icon-button .pg-button-label {
   display: none;
 }
-/* 44px high. Where the file's part does not fit beside the rest, the rest takes a second line. */
+/* 44px high. header-overflow.ts takes away what does not fit into the row. */
 .pg-header {
   grid-area: header;
   position: relative;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--pg-space-4);
   padding: 6px var(--pg-space-8) 5px;
@@ -179,12 +191,17 @@ body {
   background: var(--pg-bg);
   z-index: 30;
 }
+.pg-header [data-away] {
+  display: none;
+}
+/* Its controls stand in the row of the header, where the name of the document gives way to the others. */
 .pg-header-file {
+  display: contents;
+}
+.pg-save {
   display: flex;
-  flex: 1 1 260px;
   align-items: center;
   gap: var(--pg-space-4);
-  min-width: 0;
 }
 .pg-document-title {
   --pg-title-max: 240px;
@@ -315,6 +332,9 @@ body {
 .pg-header .pg-button-label {
   white-space: nowrap;
 }
+.ptica-editor .pg-start {
+  padding-inline: var(--pg-space-12);
+}
 .ptica-editor .pg-primary {
   padding-inline: var(--pg-space-12);
   background-color: var(--pg-primary);
@@ -444,6 +464,7 @@ body {
 .pg-list-title {
   min-width: 0;
   font-weight: 600;
+  word-break: auto-phrase;
 }
 .pg-slide-count {
   color: var(--pg-muted);
@@ -500,6 +521,8 @@ body {
 .pg-thumb-frame {
   flex: none;
   overflow: hidden;
+  /* A list that opens styles and lays out only the pictures in view. The frame has its size without them. */
+  content-visibility: auto;
   border-radius: var(--pg-radius-sample);
   outline: 1px solid var(--pg-border-control);
   pointer-events: none;
@@ -1195,6 +1218,7 @@ body {
 .pg-key-groups {
   min-height: 0;
   padding: var(--pg-space-16);
+  border-radius: 0 0 var(--pg-radius-float) var(--pg-radius-float);
   overflow-y: auto;
   columns: 2 280px;
   column-gap: var(--pg-space-24);
@@ -1243,20 +1267,48 @@ body {
   position: absolute;
   /* Placed in its own grid area, which reaches from the header down past the footer. */
   top: 0;
-  bottom: 28px;
+  bottom: var(--pg-footer);
   left: 0;
   width: 196px;
   box-shadow: var(--pg-shadow-float);
   z-index: 40;
 }
+/* In a small editor the right panel comes from below. panel-height.ts holds the same limits of its height. */
 .ptica-editor[data-small] > .pg-inspector {
   position: absolute;
-  top: 0;
-  bottom: 28px;
-  right: 0;
-  width: min(280px, 85vw);
+  grid-area: workspace;
+  inset: auto 0 0;
+  height: clamp(120px, var(--pg-panel-height, 58%), 100% - 80px);
   z-index: 40;
+  border-width: 1px 0 0;
+  border-top: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius-float) var(--pg-radius-float) 0 0;
   box-shadow: var(--pg-shadow-float);
+}
+.pg-panel-edge {
+  flex: none;
+  position: relative;
+  height: 16px;
+  margin-bottom: calc(-1 * var(--pg-space-4));
+  border-radius: var(--pg-radius-float) var(--pg-radius-float) 0 0;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.pg-panel-edge::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--pg-border-control);
+}
+.pg-panel-edge:is(:hover, :focus-visible)::before {
+  background: var(--pg-accent-text);
+}
+.ptica-editor:not([data-small]) > .pg-inspector > .pg-panel-edge {
+  display: none;
 }
 .ptica-editor[data-slides-collapsed="true"]:not([data-slides-peek="true"]) .pg-slide-panel,
 .ptica-editor[data-inspector-collapsed="true"] .pg-inspector {
@@ -1265,7 +1317,7 @@ body {
 .ptica-editor[data-slides-collapsed="true"][data-slides-peek="true"] > .pg-slide-panel {
   position: absolute;
   top: 0;
-  bottom: 28px;
+  bottom: var(--pg-footer);
   left: 100%;
   width: 196px;
   box-shadow: var(--pg-shadow-float);
@@ -1491,7 +1543,7 @@ body {
   height: 16px;
   overflow: hidden;
   border: 1px solid var(--pg-muted);
-  border-radius: 4px;
+  border-radius: var(--pg-radius-sample);
   background: repeating-conic-gradient(var(--pg-border-control) 0 25%, var(--pg-bg) 0 50%) 0 0 / 8px 8px;
 }
 .pg-bubble-swatch[data-none] {
@@ -1744,12 +1796,16 @@ body {
   gap: var(--pg-space-4);
   margin-left: auto;
 }
-.pg-zoom {
+.pg-zoom,
+.pg-zoom-choice {
   display: flex;
   align-items: center;
 }
+.pg-zoom-short {
+  display: none;
+}
 .ptica-editor .pg-footer-end > .pg-menu > summary,
-.ptica-editor .pg-footer-end > .pg-zoom > * {
+.ptica-editor .pg-footer-end .pg-zoom :is(button, select) {
   min-height: 24px;
   padding: 0 var(--pg-space-8);
   font: var(--pg-font-label);
@@ -1812,7 +1868,7 @@ body {
   flex: none;
   color: var(--pg-muted);
 }
-.pg-connect-popover > .pg-primary {
+.pg-connect-popover > .pg-button {
   align-self: end;
 }
 .pg-change-list {
@@ -1927,6 +1983,12 @@ body {
   height: 20px;
   border-right: 1px solid var(--pg-border);
 }
+.pg-compare-place {
+  display: flex;
+  align-items: center;
+  gap: var(--pg-space-8);
+  min-width: 0;
+}
 .pg-compare-moves {
   display: flex;
   flex: none;
@@ -1936,6 +1998,7 @@ body {
   color: var(--pg-muted);
   font: var(--pg-font-label);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .pg-compare-sides {
   display: inline-flex;
@@ -2086,10 +2149,6 @@ body {
   touch-action: none;
   user-select: none;
 }
-:is(.pg-compare-viewport, .pg-compare-details):focus-visible {
-  outline: 2px solid var(--pg-accent-text);
-  outline-offset: -2px;
-}
 .pg-compare-viewport[data-fit="fit"] {
   overflow: hidden;
 }
@@ -2190,6 +2249,10 @@ body {
 .ptica-editor[data-small] .pg-compare-list {
   padding: var(--pg-space-12);
 }
+.ptica-editor[data-small] .pg-compare-columns {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--pg-space-12);
+}
 /* The two values take the whole width, below what they are of. */
 .ptica-editor[data-small] .pg-compare-row {
   flex-wrap: wrap;
@@ -2264,8 +2327,7 @@ body {
 }
 .pg-page-message > .pg-page-title {
   color: var(--pg-text);
-  font-size: 15px;
-  font-weight: 600;
+  font: var(--pg-font-title);
 }
 .pg-page-actions {
   display: flex;
@@ -3206,11 +3268,11 @@ body {
 .pg-link-popover {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--pg-space-8);
   width: 300px;
 }
 .pg-link-popover > .pg-list-heading {
-  margin-bottom: -6px;
+  margin-bottom: calc(-1 * var(--pg-space-4));
 }
 .pg-link-popover > .pg-list {
   flex: none;
@@ -3220,7 +3282,7 @@ body {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 6px;
+  gap: var(--pg-space-8);
 }
 /* The words that get the link, which no longer show their selection. The text keeps its color on any slide. */
 ::highlight(pg-link-words) {
@@ -3238,6 +3300,9 @@ body {
   flex-direction: column;
   gap: var(--pg-space-8);
   padding: var(--pg-space-8);
+}
+.pg-insert-popover .pg-control.pg-number {
+  min-width: 96px;
 }
 .pg-insert-popover > .pg-list {
   flex: 0 1 auto;
@@ -3351,6 +3416,10 @@ body {
   flex-direction: column;
   gap: var(--pg-space-8);
   width: 290px;
+}
+/* In a low window the popover scrolls. */
+.pg-color-picker > * {
+  flex: none;
 }
 .ptica-editor .pg-color-picker h3 {
   margin: 0;
@@ -3530,9 +3599,31 @@ body {
   grid-template-columns: repeat(3, 16px);
 }
 
+/* What did not fit into the header, and how far an export among it is. */
+.pg-menu-group ~ .pg-menu-group {
+  margin-top: var(--pg-space-4);
+  padding-top: var(--pg-space-4);
+  border-top: 1px solid var(--pg-border);
+}
+.pg-menu-heading {
+  padding: var(--pg-space-4) var(--pg-space-8);
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+}
+.ptica-editor .pg-header-more > summary[data-running] {
+  width: auto;
+  padding-inline: var(--pg-space-4);
+}
+.ptica-editor .pg-header-more > summary[data-running] > svg {
+  display: none;
+}
+
 /* A narrow and a small editor. breakpoints.ts holds the widths. */
 .ptica-editor[data-narrow] .pg-dock {
   padding-inline: var(--pg-space-8);
+}
+.ptica-editor[data-small]:not([data-inspector-collapsed="true"]) .pg-dock {
+  display: none;
 }
 .ptica-editor[data-small] > .pg-header {
   gap: 2px;
@@ -3546,16 +3637,16 @@ body {
  */
 .ptica-editor[data-small] > .pg-header [data-running] > svg,
 .ptica-editor[data-small] > .pg-header :not([data-running]) > .pg-button-label,
-.ptica-editor:not([data-small]) > .pg-header .pg-header-file > button > svg,
+.ptica-editor:not([data-small]) > .pg-header .pg-save > button > svg,
 .ptica-editor:not([data-small]) > .pg-header .pg-header-file > .pg-menu > summary > svg:first-child {
   display: none;
 }
-.ptica-editor[data-small] > .pg-header :is(.pg-primary, .pg-header-file > button, summary) {
+.ptica-editor[data-small] > .pg-header :is(.pg-start, .pg-save > button, summary) {
   padding-inline: var(--pg-space-4);
 }
 /* The name takes the room of the pencil, and gives way to the controls after it was edited in a wide editor too. */
 .ptica-editor[data-small] .pg-document-title {
-  min-width: 44px;
+  min-width: 72px;
 }
 .ptica-editor[data-small] .pg-document-title > :is(.pg-title-size, button) {
   padding-right: var(--pg-space-8);
@@ -3563,9 +3654,12 @@ body {
 .ptica-editor[data-small] .pg-title-indicator:not([data-pending]) {
   display: none;
 }
-/* The menus open from the edge of the header, since from their buttons they would not fit. */
-.ptica-editor[data-small] > .pg-header .pg-menu {
+/* The menus open from the edge of the header or of the footer, since from their buttons they would not fit. */
+.ptica-editor[data-small] > :is(.pg-header, .pg-footer) .pg-menu {
   position: static;
+}
+.ptica-editor[data-small] > .pg-footer .pg-menu-panel {
+  right: var(--pg-space-8);
 }
 .ptica-editor[data-small] > .pg-header .pg-menu-panel {
   left: var(--pg-space-8);
@@ -3606,8 +3700,40 @@ body {
 .ptica-editor[data-small] .pg-footer-end {
   gap: 0;
 }
+.ptica-editor[data-small] .pg-zoom-choice {
+  position: relative;
+  min-height: 24px;
+  padding-inline: var(--pg-space-4);
+  border-radius: var(--pg-radius-control);
+  font: var(--pg-font-label);
+}
+.ptica-editor[data-small] .pg-zoom-short {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* A chevron */
+.ptica-editor[data-small] .pg-zoom-short::after {
+  content: "";
+  width: 4px;
+  height: 4px;
+  margin: -2px 2px 0 4px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
 .ptica-editor[data-small] .pg-footer-end .pg-zoom select {
-  max-width: 76px;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  opacity: 0;
+}
+.ptica-editor[data-small] .pg-zoom-choice:has(select:hover) {
+  background: var(--pg-hover);
+}
+.ptica-editor[data-small] .pg-zoom-choice:has(select:focus-visible) {
+  outline: 2px solid var(--pg-focus);
 }
 /* How many slides a change of a layout reaches is worth more than its place, which the markers show too. */
 .ptica-editor[data-small] .pg-slide-position:has(+ .pg-design-effect:not([hidden])) {
@@ -3627,6 +3753,10 @@ body {
 .ptica-editor[data-small] > .pg-way-back > .pg-way-back-what {
   flex: 1 1 0;
 }
+/* Also beside a name of two lines. */
+.ptica-editor[data-small] > .pg-way-back > .pg-primary {
+  align-self: flex-start;
+}
 .ptica-editor[data-small] > .pg-way-back > .pg-way-back-controls {
   flex-basis: 100%;
   order: 1;
@@ -3639,9 +3769,153 @@ body {
 .ptica-editor[data-small] .pg-compare-back {
   margin-right: 0;
 }
+/* The name of a slide and its count go on in a second line where one is too short, so that nothing is cut. */
+.ptica-editor[data-small] .pg-compare-place {
+  display: block;
+  /* Two lines add no more than 4px to the bar, which leaves the height to the slide. */
+  line-height: 16px;
+}
+.ptica-editor[data-small] .pg-compare-place > * {
+  display: inline;
+  line-height: inherit;
+  /* Letters of two sizes on one baseline would make a line higher. */
+  vertical-align: top;
+}
+.ptica-editor[data-small] .pg-compare-place > h3 {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .ptica-editor[data-small] .pg-compare-back > span,
 .ptica-editor[data-small] .pg-compare-back::after {
   display: none;
+}
+
+/*
+ * Fingers. Every control takes a press on 44 px, most of them through the size of a control, and these have a size of their
+ * own. The marks of the slides are too narrow for that: a press anywhere on them opens the list.
+ */
+@media (pointer: coarse) {
+  .ptica-editor {
+    --pg-footer: var(--pg-size-control);
+  }
+  .pg-compare-footer {
+    height: var(--pg-size-control);
+  }
+  /* The buttons beside the name are blank around their icons, and take the press where it lies over them. */
+  .ptica-editor[data-small] .pg-compare-place {
+    margin: 0 calc(-1 * var(--pg-space-16)) 0 calc(-1 * var(--pg-space-12));
+    pointer-events: none;
+  }
+  .pg-slide-marker {
+    pointer-events: none;
+  }
+  .ptica-editor
+    :is(
+      .pg-tab,
+      .pg-scope,
+      .pg-link,
+      .pg-section-head,
+      .pg-section-title,
+      .pg-overflow-count,
+      .pg-compare-link,
+      .pg-compare-back,
+      .pg-compare-disclosure[aria-expanded],
+      .pg-toolbar > button,
+      .pg-slide-actions > button,
+      .pg-slide-actions > .pg-icon-button,
+      .pg-footer-end > .pg-icon-button,
+      .pg-footer-end > .pg-menu > summary,
+      .pg-footer-end .pg-zoom button,
+      .pg-footer-end .pg-zoom select,
+      .pg-bubble-group > button,
+      .pg-change-actions button,
+      .pg-paint-kinds > button,
+      .pg-mark-grid > button,
+      .pg-shape-grid button,
+      .pg-segments > button,
+      .pg-joined > button,
+      .pg-border-targets > button,
+      .pg-compare-sides > button,
+      .pg-theme-colors .pg-color,
+      .pg-details-row > .pg-field > .pg-color,
+      .pg-field-list
+    ),
+  .ptica-editor details:not(.pg-menu) > summary,
+  .ptica-editor input[type="range"],
+  .ptica-editor[data-small] .pg-zoom-choice {
+    min-width: var(--pg-size-control);
+    min-height: var(--pg-size-control);
+  }
+  .ptica-editor :where([data-tight]) .pg-toolbar {
+    gap: 0;
+  }
+  .ptica-editor :where([data-tight]) .pg-toolbar-separator {
+    margin-inline: 0;
+  }
+  /* The edge reaches over the canvas above it. */
+  .pg-panel-edge {
+    height: 20px;
+  }
+  .pg-panel-edge::after {
+    content: "";
+    position: absolute;
+    inset: -24px 0 0;
+  }
+  /* The colors of the theme stand in rows, with their shades beside them. */
+  .pg-color-picker {
+    width: 304px;
+  }
+  :is(.pg-color-samples, .pg-pattern-samples) {
+    grid-template-columns: repeat(6, var(--pg-size-control));
+    justify-content: space-between;
+    gap: 2px;
+  }
+  .pg-color-samples.pg-theme-samples {
+    grid-template: repeat(10, var(--pg-size-control)) / none;
+    grid-auto-columns: var(--pg-size-control);
+    grid-auto-flow: column;
+  }
+  .ptica-editor .pg-color-samples > button:nth-child(n) {
+    height: auto;
+  }
+  /* What is dragged is larger than what shows of it. */
+  :is(.pg-gradient-stop, .pg-color-hue)::before {
+    content: "";
+    position: absolute;
+    inset: -16px;
+  }
+  .pg-border-targets {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .pg-row-tight > .pg-row-fields {
+    flex-wrap: wrap;
+  }
+  .pg-row-fields > .pg-field:has(> .pg-control > .pg-field-list) {
+    min-width: 98px;
+  }
+  .pg-data-cell {
+    height: var(--pg-size-control);
+  }
+  .pg-data-body {
+    scroll-padding-top: calc(var(--pg-size-control) + 1px);
+  }
+  /* As many rows and columns as fit. The fields below take any number. */
+  .pg-table-grid {
+    grid-template-columns: repeat(6, var(--pg-size-control));
+  }
+  .ptica-editor .pg-table-grid > button {
+    width: auto;
+    height: var(--pg-size-control);
+  }
+  .pg-table-grid > button:nth-child(8n),
+  .pg-table-grid > button:nth-child(8n + 7) {
+    display: none;
+  }
+  /* The list of the zoom has every level, and two fingers zoom. */
+  .ptica-editor[data-small] .pg-zoom button {
+    display: none;
+  }
 }
 
 /* The error of a page that shows no editor yet. The page puts pg-theme on it. */

@@ -55,7 +55,7 @@ export function layoutFields(parent: HTMLElement, deck: Deck, slide: Slide, edit
   const used = deck.masterLayouts?.find((layout) => layout.id === slide.masterLayoutId);
   if (!used) return;
   const links = fields.row("", () => {
-    const reset = fields.link("レイアウトの形に戻す", () => edit((deck) => resetMasterLayout(deck, slide.id), "レイアウトをリセット"));
+    const reset = fields.link("レイアウトの形に戻す", () => edit((deck) => resetMasterLayout(deck, slide.id), "レイアウトの形に戻す"));
     reset.title = "入力枠をレイアウトの位置・書式に戻す";
     fields.link("レイアウトを編集", () => actions.editDesign(used.id));
   });
@@ -64,7 +64,7 @@ export function layoutFields(parent: HTMLElement, deck: Deck, slide: Slide, edit
   fields.onChange(() =>
     edit(
       () => [{ type: "setSlideProps", slideId: slide.id, props: { hideMasterGraphics: fields.checked("hideMasterGraphics") || null } }],
-      "共通図形の表示",
+      "レイアウトの図形の表示",
     ),
   );
 }

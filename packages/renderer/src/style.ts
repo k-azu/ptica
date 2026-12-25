@@ -43,7 +43,7 @@ function cssImageFill(fill: Extract<Fill, { kind: "image" }>, url: string | unde
 
 /**
  * pixel is the size in px of a pixel at 96 dpi, by which a pattern and a tiled image are drawn. imageUrl returns the URL
- * of the asset of an image fill.
+ * of the asset of an image fill, as a data: URL when the image is `embedded` in an SVG image.
  */
 export function cssFill(
   fill: Fill,
@@ -51,13 +51,14 @@ export function cssFill(
   width: number,
   height: number,
   pixel = 1,
-  imageUrl?: (assetId: string) => string | undefined,
+  imageUrl?: (assetId: string, embedded?: boolean) => string | undefined,
   imageAsset?: (assetId: string) => ImageAsset | undefined,
 ): string {
   if (fill.kind === "none") return "transparent";
   if (fill.kind === "image") {
-    const url = imageUrl?.(fill.assetId);
-    if (url && (fill.tile || fill.alpha !== undefined)) {
+    const embedded = fill.tile !== undefined || fill.alpha !== undefined;
+    const url = imageUrl?.(fill.assetId, embedded);
+    if (url && embedded) {
       const tile = imageFillTile(fill, url, imageAsset?.(fill.assetId) ?? { pixelWidth: 1, pixelHeight: 1 }, width, height, pixel);
       return `url("data:image/svg+xml,${encodeURIComponent(tile.svg)}") ${tile.x}px ${tile.y}px / ${tile.width}px ${tile.height}px repeat`;
     }

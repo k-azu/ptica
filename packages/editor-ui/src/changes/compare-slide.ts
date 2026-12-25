@@ -23,11 +23,16 @@ const CHANGE_MARGIN = 48;
 export const CHANGED_CLASS = "pg-compare-changed";
 
 export const compareSlideKeys = new KeyTable({
-  previous: [{ key: "ArrowLeft", shift: "any" }],
-  next: [{ key: "ArrowRight", shift: "any" }],
+  previous: [{ key: "ArrowLeft" }],
+  next: [{ key: "ArrowRight" }],
+  // The keys that scroll go to another slide here, so these move the picture where it is larger than the view.
+  pan: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].map((key) => ({ key, shift: true })),
   side: [{ key: " ", shift: "any" }],
   close: [{ key: "Escape", shift: "any" }],
 });
+
+/** How much of the view one press moves the picture by. */
+const PAN_STEP = 0.2;
 
 /** The zoom that shows `content` whole in `view` with `margin` on every side. Empty content takes the largest zoom. */
 export function fitZoom(view: Size, content: Size, margin: number): number {
@@ -174,7 +179,9 @@ export class CompareSlide {
       this.#sideButtons.set(side, button);
       this.sides.append(button);
     }
-    this.heading = [back, this.#title, this.#position, moves];
+    const place = this.#el("div", "pg-compare-place");
+    place.append(this.#title, " ", this.#position);
+    this.heading = [back, place, moves];
     this.#viewport = this.#el("div", "pg-compare-viewport");
     this.#viewport.tabIndex = 0;
     this.#viewport.setAttribute("role", "group");
@@ -195,14 +202,13 @@ export class CompareSlide {
     this.#viewport.addEventListener("lostpointercapture", this.#up);
     // Dragging pans the view, so images in the slide must not start a drag of their own.
     this.#viewport.addEventListener("dragstart", (event) => event.preventDefault());
-    this.#gesture = new CanvasZoom(
-      this.#viewport,
-      () => {
+    this.#gesture = new CanvasZoom(this.#viewport, {
+      begin: () => {
         this.#endPan();
         return true;
       },
-      (factor, point) => this.#zoomAt(this.#zoom * factor, point),
-    );
+      zoom: (factor, point) => this.#zoomAt(this.#zoom * factor, point),
+    });
     const Observer = doc.defaultView?.ResizeObserver;
     this.#resize = Observer
       ? new Observer(() => {
@@ -285,6 +291,12 @@ export class CompareSlide {
     if (inField(event)) return false;
     if (key === "previous" || key === "next") {
       this.move(key === "previous" ? -1 : 1);
+      return true;
+    }
+    if (key === "pan") {
+      const { clientWidth, clientHeight } = this.#viewport;
+      const [left, top] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]!;
+      this.#viewport.scrollBy({ left: left! * clientWidth * PAN_STEP, top: top! * clientHeight * PAN_STEP });
       return true;
     }
     if (key === "side") {

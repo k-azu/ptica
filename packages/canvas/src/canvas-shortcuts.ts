@@ -3,7 +3,8 @@
 import { getTextBody, locateElement, styleAt } from "@ptica/core/engine";
 import { neighborCell } from "@ptica/interaction";
 import type { CanvasHost } from "./canvas-host.ts";
-import { shownSurface } from "./canvas-state.ts";
+import { isBare, shownSurface } from "./canvas-state.ts";
+import type { COMMAND_NAMES } from "./command-names.ts";
 import type { Insertion } from "./insertion.ts";
 import { type CanvasKeyName, canvasKeys } from "./key-table.ts";
 
@@ -28,6 +29,7 @@ export type ShortcutHost = Pick<
   | "nudge"
   | "insertion"
   | "chooseImage"
+  | "open"
 >;
 
 /** The letters that start a tool. */
@@ -36,6 +38,17 @@ const TOOLS: Partial<Record<CanvasKeyName, Insertion>> = {
   insertRectangle: { kind: "shape", geometry: "rect" },
   insertEllipse: { kind: "shape", geometry: "ellipse" },
   insertLine: { kind: "line", connector: "straight" },
+};
+
+/** The keys that run a command of the menu on the selection. */
+const COMMANDS: Partial<Record<CanvasKeyName, keyof typeof COMMAND_NAMES>> = {
+  duplicate: "duplicate",
+  group: "group",
+  ungroup: "ungroup",
+  orderFront: "order-front",
+  orderForward: "order-forward",
+  orderBackward: "order-backward",
+  orderBack: "order-back",
 };
 
 /**
@@ -60,8 +73,8 @@ export function typingPlace(
 
 /**
  * Runs a shortcut. Returns true when it handled the key, and the caller then stops the default action and the
- * propagation. When the key starts typing, it stops only the propagation and returns false, so that the first character
- * goes to the native input.
+ * propagation. A key that has nothing to act on is not handled, so that VS Code gets it. When the key starts typing, it
+ * stops only the propagation and returns false, so that the first character goes to the native input.
  */
 export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): boolean {
   const shortcut = canvasKeys.find(e);
@@ -69,6 +82,8 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
   const place = typingPlace(canvas, e);
   if (place) {
     const { elementId, ...cell } = place;
+    // As with a double click, what the host opens comes before a text that is not there yet.
+    if (shortcut === "edit" && isBare(locateElement(canvas.editor.deck, elementId)!.element) && canvas.open(elementId)) return true;
     canvas.startEditing(elementId, cell);
     // The native beforeinput or the IME gets the first character too, which text editing inserts at the end.
     if (shortcut === "edit") e.preventDefault();
@@ -81,10 +96,12 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
     selection.length === 1 &&
     !(e.target as Element | null)?.closest?.("button, summary, a")
   ) {
-    const element = locateElement(canvas.editor.deck, selection[0]!)?.element;
-    const first = element?.type === "group" && element.children[0];
-    if (!first) return false;
-    canvas.select([first.id]);
+    const element = locateElement(canvas.editor.deck, selection[0]!)!.element;
+    if (element.type === "group") canvas.select([element.children[0]!.id]);
+    else if (element.type === "table") {
+      const { id } = element.cells.find(({ row, column }) => row === 0 && column === 0)!;
+      canvas.selectCells({ tableId: element.id, anchor: id, focus: id });
+    } else return canvas.open(element.id);
     return true;
   }
   if (e.isComposing || e.keyCode === 229) return false;
@@ -114,12 +131,19 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
           : { underline: style.underline === "none" ? "single" : "none" },
     );
   } else if (shortcut === "selectAll") canvas.select(shownSurface(canvas.model, canvas.editor.deck)?.elements.map((el) => el.id) ?? []);
-  // A command that cannot be used now tells the person why.
-  else if (shortcut === "duplicate" || shortcut === "group" || shortcut === "ungroup") canvas.command(shortcut)?.run?.();
+  else if (shortcut && COMMANDS[shortcut]) {
+    const command = selection.length ? canvas.command(COMMANDS[shortcut]) : undefined;
+    if (!command) return false;
+    // A command that cannot be used now tells the person why.
+    command.run?.();
+  }
+  // The browser would undo what was typed in a field, so these two stay here also with nothing to undo.
   else if (shortcut === "undo") canvas.undo();
   else if (shortcut === "redo") canvas.redo();
-  else if (shortcut === "delete") canvas.deleteSelection();
-  else if (shortcut === "escape") return canvas.stepOut();
+  else if (shortcut === "delete") {
+    if (!selection.length) return false;
+    canvas.deleteSelection();
+  } else if (shortcut === "escape") return canvas.stepOut();
   else if (shortcut === "nextSlide") canvas.showBeside(1);
   else if (shortcut === "previousSlide") canvas.showBeside(-1);
   else if (shortcut === "nudge" && canvas.model.cells) {

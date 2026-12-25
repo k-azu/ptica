@@ -16,6 +16,7 @@ export {
 } from "./drawn-dom.ts";
 export { onFontsChange } from "./font-caches.ts";
 export { escapeHtml } from "./html.ts";
+export { ImageUrls, imageDataUrl } from "./image-urls.ts";
 export { type MeasuredTextBox, measureTextLayout } from "./measure.ts";
 export { domFromTextPosition, isAvoidedPosition, textPositionFromDom } from "./position.ts";
 export { cssFill, splitByScript } from "./style.ts";

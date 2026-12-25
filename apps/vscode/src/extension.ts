@@ -74,6 +74,8 @@ export interface PticaTestApi {
   held(uri: vscode.Uri): WeakRef<object> | undefined;
   /** What failed, as the extension told the person, with the reasons. */
   failures(): string[];
+  /** Whether a slide editor has the keyboard, as the extension told VS Code last. */
+  focused(): boolean;
   /** Send a request from the slide editor of an open document, as its view does. The request is checked as one from the view. */
   viewRequest(uri: vscode.Uri, method: string, args?: unknown): Promise<unknown>;
 }
@@ -182,6 +184,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
     // Register disposal before any await so closing the tab early cannot leak panels.
     panel.onDidDispose(() => {
       views.delete(view);
+      tellFocus(view, false);
       ready.resolve();
       for (const p of requests.values()) p.reject(toolError("editor-closed", "The editor view closed."));
       requests.clear();
@@ -401,6 +404,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PticaT
       const model = documents.get(uri.toString());
       return model && new WeakRef(model);
     },
+    focused: () => focusedView !== undefined,
     async viewRequest(uri, method, args) {
       const file = files.get(uri.toString());
       if (!file) throw new Error(`The document is not open: ${uri.toString()}`);
@@ -611,6 +615,13 @@ async function dispatch(file: SlideFile, { method, args }: HostCall, view: Docum
   const handle = documentHandlers[method as Exclude<HostMethod, FileMethod>] as Handler;
   return handle(await file.open(), args, view);
 }
+let focusedView: DocumentView | undefined;
+/** Sets the context with which package.json gives a view its keys. Anywhere else in VS Code, they are those of VS Code. */
+function tellFocus(view: DocumentView, focused: boolean): void {
+  if (!focused && view !== focusedView) return;
+  focusedView = focused ? view : undefined;
+  void vscode.commands.executeCommand("setContext", "ptica.focused", focused);
+}
 /** The requests of the view that need no document, so that it can tell of one that does not open. */
 type FileMethod = "reopen" | "hasGitVersion" | "openGitVersion" | "log" | "showLog" | "agentConnected" | "connectionFiles" | "connectAgent";
 const fileHandlers: { [M in FileMethod]: (file: SlideFile, args: HostArgs<M>) => Promise<HostResult<M>> } = {
@@ -645,6 +656,10 @@ const documentHandlers: {
   [M in Exclude<HostMethod, FileMethod>]: (model: OpenDocument, args: HostArgs<M>, view: DocumentView) => Promise<HostResult<M>>;
 } = {
   ready: async (_model, _args, view) => view.panel.active,
+  focus: async (_model, { focused }, view) => {
+    tellFocus(view, focused);
+    return true;
+  },
   save: async ({ document }) => saveThroughVsCode(document),
   state: async (model, _, view) => snapshot(model, view, true),
   transact: async (model, args, view) => {

@@ -1,4 +1,5 @@
 // The format of characters and of paragraphs, for the text of shapes and cells and for the text that is selected.
+import { TEXT_SIZES } from "@ptica/canvas";
 import {
   applyColorEdit,
   type Color,
@@ -39,15 +40,13 @@ export interface TextFields {
   readonly link?: { name(link: TextLink): string; toggle(control: HTMLElement): void };
 }
 
-/** The sizes that lists offer, in points. */
-export const SIZE_ITEMS: readonly number[] = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 72, 96];
 /** list: false leaves the values to a list beside the field. */
 export const sizeField = (fields: PropertyFields, size: number, mixed: boolean, caption?: string, list = true): HTMLInputElement =>
   fields.number("size", "文字の大きさ(pt)", size, {
     unit: "textPt",
     min: 1,
     max: 4000,
-    ...(list && { list: SIZE_ITEMS }),
+    ...(list && { list: TEXT_SIZES }),
     mixed,
     ...(caption !== undefined && { caption }),
   });
@@ -208,8 +207,8 @@ export function paragraphFields(parent: HTMLElement, text: TextFields, bullets: 
   const { paragraph, body } = drawn;
   const { mixed } = text;
   const fields = new PropertyFields(parent);
-  fields.row("揃え", () => fields.segments("align", "横揃え", TEXT_ALIGN_ITEMS, mixed.has("align") ? undefined : paragraph.align));
-  fields.row("上下", () => fields.segments("anchor", "縦揃え", TEXT_ANCHOR_ITEMS, mixed.has("anchor") ? undefined : body.anchor));
+  fields.row("揃え", () => fields.segments("align", "揃え", TEXT_ALIGN_ITEMS, mixed.has("align") ? undefined : paragraph.align));
+  fields.row("上下", () => fields.segments("anchor", "上下", TEXT_ANCHOR_ITEMS, mixed.has("anchor") ? undefined : body.anchor));
   fields.onChange(() =>
     text.apply(
       {},

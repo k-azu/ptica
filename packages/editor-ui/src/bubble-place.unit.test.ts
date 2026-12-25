@@ -66,6 +66,15 @@ describe("the place of the bubble", () => {
     expect(placed(selected(box(400, 200, 200, 100)))).toEqual({ side: "below", gap: 12, center: 500 });
   });
 
+  test("leaves a finger the larger areas of the handles, and those of the bands of a table", () => {
+    const frame = box(400, 200, 200, 100);
+    // An area of 44px reaches 22px out from the frame.
+    expect(placed({ ...selected(frame), coarse: true })).toEqual({ side: "below", gap: 34, center: 500 });
+    // The bands show up to 16px above the table, and a press hits them up to 50px above it.
+    const table = { ...selected(frame, { turns: false }), shown: { ...frame, top: 184 }, coarse: true };
+    expect(placed(table)).toEqual({ side: "above", gap: 50, center: 500 });
+  });
+
   test("goes above the rotate handle, 36px from the frame, when the toolbar leaves no room below", () => {
     const area = { ...AREA, bottom: 340 };
     expect(placed(selected(box(400, 200, 200, 100), { area }))).toEqual({ side: "above", gap: 36, center: 500 });

@@ -1,5 +1,5 @@
 // Where the selected elements are on the slide, how large they are, and what lies over what.
-import { COMMAND_NAMES } from "@ptica/canvas";
+import { type CanvasKeyName, COMMAND_NAMES } from "@ptica/canvas";
 import {
   align,
   contentFrame,
@@ -18,7 +18,7 @@ import {
   slideSpace,
   stepElements,
 } from "@ptica/core/engine";
-import { iconButton, iconToggle, type PropertyIconName, propertyIcon } from "./icon-controls.ts";
+import { iconButton, iconToggle, nameIcon, type PropertyIconName, propertyIcon } from "./icon-controls.ts";
 import { type ApplyEdit, elementEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
 import { measure, shownNumber } from "./units.ts";
@@ -120,13 +120,17 @@ export function arrangeFields(parent: HTMLElement, target: ArrangeTarget): void 
 
   const order = new PropertyFields(parent);
   const row = order.row("", () => {
-    for (const [text, id, run] of [
-      ["最前面", "order-front", (deck) => reorderElements(deck, ids, "front")],
-      ["前へ", "order-forward", (deck) => stepElements(deck, ids, "forward")],
-      ["後ろへ", "order-backward", (deck) => stepElements(deck, ids, "backward")],
-      ["最背面", "order-back", (deck) => reorderElements(deck, ids, "back")],
-    ] as const satisfies readonly (readonly [string, keyof typeof COMMAND_NAMES, (deck: Deck) => Operation[]])[])
-      order.button(text, () => edit(run, COMMAND_NAMES[id])).setAttribute("aria-label", COMMAND_NAMES[id]);
+    for (const [text, id, keys, run] of [
+      ["最前面", "order-front", "orderFront", (deck) => reorderElements(deck, ids, "front")],
+      ["前へ", "order-forward", "orderForward", (deck) => stepElements(deck, ids, "forward")],
+      ["後ろへ", "order-backward", "orderBackward", (deck) => stepElements(deck, ids, "backward")],
+      ["最背面", "order-back", "orderBack", (deck) => reorderElements(deck, ids, "back")],
+    ] as const satisfies readonly (readonly [string, keyof typeof COMMAND_NAMES, CanvasKeyName, (deck: Deck) => Operation[]])[])
+      nameIcon(
+        order.button(text, () => edit(run, COMMAND_NAMES[id])),
+        COMMAND_NAMES[id],
+        keys,
+      );
   });
   row.setAttribute("aria-label", "重なり順");
   row.classList.add("pg-row-even");

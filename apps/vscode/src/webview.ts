@@ -659,6 +659,11 @@ window.addEventListener("message", (event) => {
       );
   }
 });
+/** Tells VS Code whether the keys are for the document. A view that shows none has no use for them. */
+function tellFocus(): void {
+  if (ui) void call("focus", { focused: document.hasFocus() }).catch(() => {});
+}
+for (const type of ["focus", "blur"]) window.addEventListener(type, tellFocus);
 /** Gives the keyboard to the slide, or to the text that is being edited, when no control has it. */
 function focusSlide(): void {
   if (!ui || root.inert || document.activeElement !== document.body) return;
@@ -672,6 +677,7 @@ async function load({ first = false } = {}): Promise<void> {
     const inTab = await call("ready");
     // VS Code focuses a tab that the person opens, but the start of the page can take the focus away again.
     if (first && inTab) window.focus();
+    tellFocus();
     focusSlide();
   } catch (error) {
     showUnopened(error);

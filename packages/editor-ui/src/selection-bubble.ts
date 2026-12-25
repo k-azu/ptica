@@ -568,6 +568,7 @@ export class SelectionBubble {
         .covers()
         .map((node) => node.getBoundingClientRect())
         .filter((box) => box.width > 0 && box.height > 0),
+      coarse: this.#view.matchMedia("(pointer: coarse)").matches,
       area: { left: view.left, top: view.top, right: view.right, bottom: view.bottom - this.#h.dockHeight() },
     };
     const place = this.#place;

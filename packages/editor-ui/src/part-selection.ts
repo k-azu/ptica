@@ -3,8 +3,8 @@
 import type { SlideCanvas } from "@ptica/canvas";
 import { drawnElement } from "@ptica/renderer/engine";
 
-/** A press that moves further than this is a drag, in CSS px. */
-const DRAG_THRESHOLD = 3;
+/** A press that moves further than this is a drag, in CSS px. A finger slips more. */
+const DRAG_THRESHOLD = { mouse: 3, touch: 8 };
 /** How far beside a thin line a press still counts for it, in CSS px. */
 const REACH = 4;
 const SVG = "http://www.w3.org/2000/svg";
@@ -48,6 +48,7 @@ export class PartSelection {
     const options = { capture: true, signal: this.#listening.signal };
     surface.addEventListener("pointerdown", this.#down, options);
     surface.ownerDocument.defaultView!.addEventListener("pointerup", this.#up, options);
+    surface.ownerDocument.defaultView!.addEventListener("pointercancel", this.#cancel, options);
   }
   dispose(): void {
     this.#listening.abort();
@@ -142,11 +143,16 @@ export class PartSelection {
     this.#press = { id, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
   };
 
+  readonly #cancel = (): void => {
+    this.#press = undefined;
+  };
+
   readonly #up = (event: PointerEvent): void => {
     const press = this.#press;
     this.#press = undefined;
     if (press?.pointerId !== event.pointerId) return;
-    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= DRAG_THRESHOLD) return;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= DRAG_THRESHOLD[event.pointerType === "touch" ? "touch" : "mouse"])
+      return;
     const root = drawn(this.#canvas, press.id);
     const part = root ? partAt(root, press.x, press.y) : undefined;
     this.#choose(part === undefined ? undefined : { id: press.id, part });

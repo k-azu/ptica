@@ -92,6 +92,8 @@ export const hostMethods = {
   openGitVersion: method(None, Done),
   /** The view shows the document. Answers whether its tab is the chosen one. */
   ready: method(None, Type.Boolean()),
+  /** The view got the keyboard of VS Code or lost it. */
+  focus: method(Type.Object({ focused: Type.Boolean() }), Done),
   transact: method(
     Type.Object({ baseVersion: Type.Number(), operations: Operations, images: Images, mergeKey: Type.Optional(Type.String()) }),
     /** The operations that the host committed, when its rules made something else of the edit. */

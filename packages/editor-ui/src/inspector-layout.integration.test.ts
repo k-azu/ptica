@@ -35,7 +35,7 @@ function setup(options: Partial<ConstructorParameters<typeof StandardEditor>[1]>
       createLine("line", { x: 2000000, y: 2000000 }, { x: 3000000, y: 2000000 }),
       createTable("table", createFrame(3500000, 0, 3000000, 1000000), 2, 2),
       createGroup("group", [
-        createShape("c1", "rect", createFrame(4000000, 3000000, 500000, 500000)),
+        createShape("c1", "rect", createFrame(4000000, 3000000, 500000, 500000), { text: text("計画") }),
         createShape("c2", "ellipse", createFrame(5000000, 3000000, 500000, 500000)),
       ]),
     ]),
@@ -109,6 +109,7 @@ it("says beside each closed title the value that its fields show", async () => {
   expect([shownValue(panel, "description"), shownValue(panel, "arrange")]).toEqual(["四角", "5.0 × 2.8 cm"]);
   ui.canvas.select(["group"]);
   expect(head(panel, "children").textContent).toBe("中身 2");
+  expect([...section(panel, "children").querySelectorAll("li")].map((node) => node.textContent)).toEqual(["図形「計画」", "図形"]);
   section(panel, "children").querySelector<HTMLButtonElement>("li button")!.click();
   expect(ui.canvas.state.selection).toEqual(["c1"]);
   // The path leads back through the group.
@@ -187,7 +188,7 @@ it("opens a section on request until something else is selected, and gives its f
 it("has the settings that few need in folds, and none that nothing on the screen shows", () => {
   const panel = setup();
   ui.canvas.select(["a"]);
-  for (const label of ["文字の大きさ(pt)", "文字の色", "太字", "下線", "横揃え", "縦揃え", "行間", "段落前の間隔", "箇条書き"])
+  for (const label of ["文字の大きさ(pt)", "文字の色", "太字", "下線", "揃え", "上下", "行間", "段落前の間隔", "箇条書き"])
     expect(foldOf(panel, label), label).toBeUndefined();
   for (const label of ["下線の種類", "上付き・下付き", "大文字", "文字の間隔(pt)", "リンク: なし", "日本語と欧文を分ける"])
     expect(foldOf(panel, label), label).toBe("文字の詳細");

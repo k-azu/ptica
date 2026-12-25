@@ -11,7 +11,7 @@ import {
   Editor,
   getTextBody,
   insertText,
-  mapTextColor,
+  mapTextStyle,
   migrateDeck,
   type Operation,
   resizeGroup,
@@ -165,7 +165,9 @@ it("色の部分変更でも名前付き本文の対象を保ち、他の領域�
   const before = editor.deck;
   const target = { elementId: "card", textSlot: "title" };
   const color = getTextBody(before, "card", undefined, "title").paragraphs[0]!.inlines[0]!.style.color;
-  expect(editor.transact({ operations: mapTextColor(editor.deck, target, (own) => withColorAlpha(own, 30000)) }).ok).toBe(true);
+  expect(
+    editor.transact({ operations: mapTextStyle(editor.deck, target, ({ color }) => ({ color: withColorAlpha(color, 30000) })) }).ok,
+  ).toBe(true);
   const title = getTextBody(editor.deck, "card", undefined, "title").paragraphs[0]!;
   expect(title.inlines[0]!.style.color).toEqual({ ...color, alpha: 30000 });
   expect(title.endStyle.color.alpha).toBe(30000);

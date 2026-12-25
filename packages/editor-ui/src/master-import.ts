@@ -1,7 +1,8 @@
 // The window where a person chooses masters of another file by their pictures. Nothing changes until all of them are read.
 import { imageMatchesAsset, readImageFile } from "@ptica/canvas";
-import { type Deck, type ImageAsset, type Operation, OperationError } from "@ptica/core/app-api";
+import { type Deck, type Operation, OperationError } from "@ptica/core/app-api";
 import { importMasters } from "@ptica/core/engine";
+import { ImageUrls } from "@ptica/renderer/engine";
 import type { RenderSdk } from "@ptica/sdk/render";
 import type { DocumentData } from "./document-data.ts";
 import { FILE_ADVICE, type ShowFailure } from "./failure.ts";
@@ -60,20 +61,12 @@ export function openMasterImport(root: HTMLElement, options: MasterImportOptions
   const choices = new Map<string, HTMLInputElement>();
   const chosen = () => [...choices].filter(([, { checked }]) => checked).map(([id]) => id);
   const previews = new LayoutPreviews(options.sdk, doc, PICTURE);
-  const urls = new Map<string, string>();
-  const imageUrl = ({ images }: DocumentData, { id, uri, mimeType }: ImageAsset) => {
-    const bytes = images[id];
-    if (!bytes) return uri;
-    const url = urls.get(id) ?? URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mimeType }));
-    urls.set(id, url);
-    return url;
-  };
+  const urls = new ImageUrls();
   const clearSource = () => {
     source = undefined;
     choices.clear();
     previews.dispose();
-    for (const url of urls.values()) URL.revokeObjectURL(url);
-    urls.clear();
+    urls.dispose();
     gallery.replaceChildren();
   };
 
@@ -114,7 +107,10 @@ export function openMasterImport(root: HTMLElement, options: MasterImportOptions
       choices.set(master.id, check);
       const layouts = masterLayouts.filter(({ masterId }) => masterId === master.id);
       card.append(
-        previews.draw(data.deck, master, (asset) => imageUrl(data, asset)),
+        previews.draw(data.deck, master, (asset, embedded) => {
+          const bytes = data.images[asset.id];
+          return bytes ? urls.get(asset, bytes, embedded) : asset.uri;
+        }),
         check,
         el("span", "", `${master.name}（${layouts.length}レイアウト）`),
         el("small", "", layouts.map(({ name }) => name).join(" / ")),
@@ -139,7 +135,7 @@ export function openMasterImport(root: HTMLElement, options: MasterImportOptions
     });
     file.value = "";
   });
-  const browse = button("Pticaファイルを選ぶ", "", () => {
+  const browse = button("文書を選ぶ", "", () => {
     if (!options.load) {
       file.click();
       return;

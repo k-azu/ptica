@@ -442,16 +442,16 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   const menuOpen = () => viewMenu.evaluate((node) => (node as HTMLDetailsElement).open);
   assert.equal(await menuOpen(), true, "項目を押しても閉じない");
   await page.getByRole("button", { name: "グリッド線", exact: true }).click();
-  await page.getByRole("button", { name: "グリッドに吸着", exact: true }).click();
+  await page.getByRole("button", { name: "グリッドに吸い付く", exact: true }).click();
   assert.equal(await menuOpen(), true);
   await page.locator(".pg-ruler-top").waitFor();
   // 切り替えの状態が見た目で分かる。
-  const toggle = page.getByRole("button", { name: "グリッドに吸着", exact: true, includeHidden: true });
+  const toggle = page.getByRole("button", { name: "グリッドに吸い付く", exact: true, includeHidden: true });
   const mark = () => toggle.evaluate((node) => getComputedStyle(node, "::after").content);
   assert.match(await mark(), /✓/, "有効な項目に印を付ける");
-  await clickEditorButton(page, "グリッドに吸着");
+  await clickEditorButton(page, "グリッドに吸い付く");
   assert.equal(await mark(), "none", "もう一度押すと解除して印を消す");
-  await clickEditorButton(page, "グリッドに吸着");
+  await clickEditorButton(page, "グリッドに吸い付く");
   // ルーラーは編集画面のテーマの色で描く（変数の変更だけで描き直す）。
   const rulerPixel = () =>
     page
@@ -508,7 +508,7 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   assert.equal(await marker.isVisible(), false);
   await clickEditorButton(page, "ルーラー");
   await clickEditorButton(page, "グリッド線");
-  await clickEditorButton(page, "グリッドに吸着");
+  await clickEditorButton(page, "グリッドに吸い付く");
   assert.equal(await page.locator(".pg-ruler-top").isVisible(), false);
 
   // The presenter's view: the notes, the next slide, the timer, and the window of the audience in step with it.

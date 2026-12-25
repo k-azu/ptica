@@ -256,6 +256,23 @@ it("段落レベルごとに既定書式を更新し、本文のレベルを保�
   });
 });
 
+it("keeps what was written when another layout has no place for it, and leaves no empty placeholder behind", () => {
+  const e = new Editor(createDeck());
+  const layout = (name: string) => e.deck.masterLayouts!.find((l) => l.name === name)!.id;
+  run(e, addSlide(e.deck, "s", 0, layout("左右比較")));
+  const [title, left] = e.deck.slides[0]!.elements;
+  run(e, setPlainText(e.deck, { elementId: left!.id }, "左の本文"));
+  const before = e.deck;
+  run(e, applyMasterLayout(e.deck, "s", layout("白紙")));
+  const plain = e.deck.slides[0]!.elements;
+  expect(plain.map(({ id }) => id)).toEqual([left!.id]);
+  expect(plain[0]).not.toHaveProperty("placeholder");
+  expect(e.undo()?.ok).toBe(true);
+  expect(e.deck).toEqual(before);
+  run(e, applyMasterLayout(e.deck, "s", layout("タイトルのみ")));
+  expect(e.deck.slides[0]!.elements.map(({ id }) => id)).toEqual([title!.id, left!.id]);
+});
+
 it("原本の案内文字は新規スライドの本文へコピーしない", () => {
   const e = setup(),
     master = structuredClone(e.deck.masters![0]!),

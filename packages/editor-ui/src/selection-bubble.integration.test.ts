@@ -101,7 +101,7 @@ describe("the controls of each kind of selection", () => {
       () => ui.canvas.selectCells({ tableId: "table", anchor: "table.r0c0", focus: "table.r0c1" }),
       `セルの塗り 罫線 | ${TEXT} 揃え | 行と列 セルを結合 | 書式をコピー | そのほか`,
     ],
-    ["a chart", () => ui.canvas.select(["chart"]), "グラフの種類 データを編集 | そのほか"],
+    ["a chart", () => ui.canvas.select(["chart"]), "グラフの種類 データを編集 要素 | そのほか"],
     ["a line", () => ui.canvas.select(["line"]), "色 太さ 種類 | 始点 終点 | 経路 | 書式をコピー | そのほか"],
     ["several shapes", () => ui.canvas.select(["rect", "named"]), "整列 グループ化 | 塗り 線 | 書式をコピー | そのほか"],
     ["several with text", () => ui.canvas.select(["text", "named"]), `整列 グループ化 | 塗り 線 | ${TEXT} | 書式をコピー | そのほか`],
@@ -365,6 +365,19 @@ it("shows the controls that an extension declares, and tells it of a choice", { 
   await frame();
   expect(root.dataset.inspectorCollapsed).toBe("true");
   expect(document.activeElement!.closest(".pg-data-area")!.getAttribute("aria-label")).toBe("グラフのデータ");
+});
+
+it("turns the parts of a chart on and off in the bubble, in a popover that stays open", { timeout: HEAVY_TEST_TIMEOUT }, async () => {
+  const root = setup();
+  ui.canvas.select(["chart"]);
+  button(root, "要素").click();
+  await change(field(root, "軸を出す"), false);
+  expect(element("chart")).toMatchObject({ data: { categoryAxis: { hidden: true }, valueAxis: { hidden: true } } });
+  await change(field(root, "グラフの題"), "");
+  await change(field<HTMLSelectElement>(root, "凡例"), "none");
+  expect(element("chart")).toMatchObject({ data: { title: "", legend: "none" } });
+  await change(field(root, "軸を出す"), true);
+  expect(element("chart")).not.toMatchObject({ data: { valueAxis: { hidden: true } } });
 });
 
 it("sets the shape and the size of each end of a line from one list, in the panel and in the bubble", async () => {

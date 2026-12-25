@@ -6,6 +6,7 @@ import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { sameJson } from "@ptica/core/engine";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
 import { isSmall } from "../breakpoints.ts";
+import type { NameOf } from "../element-names.ts";
 import { propertyIcon, tooltip } from "../icon-controls.ts";
 import { inField, type WayBack } from "../way-back.ts";
 import type { Comparison, ComparisonWords } from "./change-source.ts";
@@ -51,6 +52,7 @@ interface CompareViewOptions {
   /** A document as the renderer draws it. */
   drawn: (deck: Deck) => DrawingDeck;
   renderOptions: () => RenderOptions;
+  nameOf: NameOf;
   /** The comparison opened, closed or changed what the editor must lock or show. */
   changed: () => void;
   /** The comparison closed with the keyboard in it, which goes back to the editor so that its keys keep working. */
@@ -364,7 +366,7 @@ export class CompareView {
     this.#columns.clear();
     this.#frames = [];
     const restyled = restyledSlides(comparison.before, comparison.deck);
-    this.#parts = comparison.parts.map((part) => partView(comparison.before, comparison.deck, part, restyled, this.#sample));
+    this.#parts = comparison.parts.map((part) => partView(comparison, part, restyled, this.#sample, this.#options.nameOf));
     this.#entries = this.#parts.flatMap((view) => view.slides.map((slideId) => ({ id: `${view.part.key}/${slideId}`, view, slideId })));
     if (!this.#parts.some(({ part }) => part.key === this.#current)) this.#current = this.#parts[0]?.part.key;
     this.#asked = this.#asked && this.#entry(this.#asked.id);
@@ -447,7 +449,7 @@ export class CompareView {
     return card;
   }
 
-  /** The two versions of a slide, side by side. */
+  /** The two versions of a slide, side by side, or one below the other in a small editor. */
   #sides(view: PartView, slideId: string): HTMLElement {
     const row = this.#el("div", "pg-compare-columns");
     row.append(this.#figure(view, slideId, "before"), this.#figure(view, slideId, "now"));
@@ -629,7 +631,10 @@ export class CompareView {
     if (!first) this.#options.changed();
   }
 
-  /** Each column takes its share of its row's width, and the pair stays within the height of the list. */
+  /**
+   * Each column takes its share of its row's width, and the pair stays within the height of the list. In a small editor
+   * the two versions are below each other, and each of them with its caption stays within that height.
+   */
   #layout(again = true): void {
     const width = this.#list.clientWidth || this.#pane.clientWidth;
     const height = this.#list.clientHeight;
@@ -638,9 +643,11 @@ export class CompareView {
     // away the scroll bar of the list.
     const row = this.#frames[0]?.frame.closest(".pg-compare-columns");
     const gap = row ? Number.parseFloat(this.#doc.defaultView?.getComputedStyle(row).columnGap ?? "") || 0 : 0;
-    const column = (row?.clientWidth ? row.clientWidth - gap : width - 64) / 2;
+    const room = row?.clientWidth || width - 64;
+    const column = this.#narrow ? room : (room - gap) / 2;
+    const around = this.#narrow ? 40 : 180;
     for (const { frame, slide, size } of this.#frames) {
-      const capped = height ? Math.min(column, ((height - 180) * size.width) / size.height) : column;
+      const capped = height ? Math.min(column, ((height - around) * size.width) / size.height) : column;
       const scale = Math.max(120, capped) / size.width;
       frame.style.width = `${size.width * scale}px`;
       frame.style.height = `${size.height * scale}px`;
@@ -669,8 +676,14 @@ export class CompareView {
 }
 
 /** `look` holds the slides that the change of the deck makes look different, and `sample` the one of them to show. */
-function partView(before: Deck, deck: Deck, part: ChangePart, look: readonly string[], sample: string | undefined): PartView {
-  const rows = describePart(before, deck, part);
+function partView(
+  { before, deck }: Comparison,
+  part: ChangePart,
+  look: readonly string[],
+  sample: string | undefined,
+  nameOf: NameOf,
+): PartView {
+  const rows = describePart(before, deck, part, nameOf);
   const own = partSlides(before, deck, part).filter((id) => findSlide(deck, id) || findSlide(before, id));
   const restyled = part.members.includes("deck") ? look.filter((id) => !own.includes(id)) : [];
   const shown = restyled.find((id) => id === sample) ?? (own.length ? undefined : restyled[0]);

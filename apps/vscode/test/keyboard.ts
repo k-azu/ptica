@@ -69,8 +69,8 @@ export async function checkKeyboard(root: vscode.Uri, browser: Browser): Promise
   // A field that the person left has the keyboard again, not the slide, where the next key would edit the selection.
   if ((await frame.locator(".pg-panel-toggle").getAttribute("aria-expanded")) === "false") await frame.locator(".pg-panel-toggle").click();
   await frame.getByRole("tab", { name: "ノート", exact: true }).click();
-  const notes = "発表者ノート本文";
-  await frame.getByLabel(notes, { exact: true }).fill("ab");
+  const notes = "ノート";
+  await frame.getByRole("textbox", { name: notes, exact: true }).fill("ab");
   await explorer();
   await on("nothing in this editor", "The explorer has the keyboard");
   await byKey();

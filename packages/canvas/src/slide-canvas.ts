@@ -7,10 +7,10 @@ import { CanvasPlugins, validateCanvasPlugins } from "./plugins.ts";
 import {
   applyFormat,
   type ChangeEvent,
-  type Color,
   type CopiedFormat,
   clearTableCells,
   copyFormat,
+  createTextBody,
   type Deck,
   type Editor,
   type Frame,
@@ -33,6 +33,7 @@ import {
   type TableRange,
   type TextBody,
   type TextFormat,
+  type TextStyle,
   type TextStylePatch,
   type TextTarget,
   textLength as textLengthOf,
@@ -44,7 +45,7 @@ import {
   designSurfaces,
   frameCapabilities,
   freezeSnapshot,
-  mapTextColor,
+  mapTextStyle,
   panImageCrop,
   parentVectorToFrame,
   resolvePosition,
@@ -64,12 +65,13 @@ import {
   drawnCellAt,
   drawnElement,
   drawnElementPath,
+  ImageUrls,
   inInteractiveCustom,
   interactiveCustomFocusTarget,
   measureTableCellHeights,
   onFontsChange,
 } from "@ptica/renderer/engine";
-import { TextEditing } from "@ptica/text-editor";
+import { TextEditing, typingKey } from "@ptica/text-editor";
 import type {
   CanvasCellRange,
   CanvasChange,
@@ -116,6 +118,7 @@ import { CanvasPointer } from "./canvas-pointer.ts";
 import { CanvasPoints } from "./canvas-points.ts";
 import { CanvasPreview } from "./canvas-preview.ts";
 import { CanvasScroll } from "./canvas-scroll.ts";
+import { CanvasSpeech } from "./canvas-speech.ts";
 import * as canvasState from "./canvas-state.ts";
 import {
   type CanvasDecks,
@@ -148,6 +151,7 @@ import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
 import { tableBandAt } from "./table-bands.ts";
 import { drawnLink } from "./text-link.ts";
+import { stepTextSize } from "./text-sizes.ts";
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4;
@@ -260,7 +264,7 @@ export class SlideCanvas {
   /** The text of the selected elements, or the text being edited. */
   readonly text: CanvasTextApi = {
     format: (style, paragraph, anchor) => this._formatSelection(style, paragraph, anchor),
-    formatColor: (map) => this._formatSelectionColor(map),
+    formatColor: (map) => this._mapTextStyle(({ color }) => ({ color: map(color) })),
     currentFormat: () => this._currentTextFormat(),
     targets: () => this._textTargets(),
     drawnRange: (from, to) => this._editing?.drawnRange(from, to),
@@ -365,7 +369,7 @@ export class SlideCanvas {
   private _zoom = 1;
   private _fit: CanvasFit | null = null;
   private _resizeObserver?: ResizeObserver;
-  private _urls = new Map<string, string>();
+  private readonly _urls = new ImageUrls();
   /** The state of the canvas. Every change goes through it, and it shows the result once for each call or event. */
   private _store: CanvasStore<CanvasModel>;
   /** What the next flush has to draw and tell. */
@@ -375,6 +379,8 @@ export class SlideCanvas {
   private _mergeKey: string | undefined;
   /** Text editing, the resource of the text mode, for one session on one connection to a document. */
   private _editing: TextEditing | null = null;
+  /** The shape that got a text body for its editing. */
+  private _bodyAdded: string | undefined;
   private _editingSession = 0;
   private _editingConnection: object | undefined;
   /** The text selection to keep when text editing is recreated on a new connection. */
@@ -438,6 +444,7 @@ export class SlideCanvas {
   private _canvasZoom: CanvasZoom;
   private _canvasScroll: CanvasScroll;
   private _canvasPan: CanvasPan;
+  private readonly _coarse: MediaQueryList | undefined;
   /** 本体の表示。文書の変わったところだけを描き直す。 */
   private _stage: SlideView;
   private readonly _cellHighlight = new CellHighlight();
@@ -449,6 +456,7 @@ export class SlideCanvas {
   private _marqueeLayer: HTMLElement;
   private _overlay: HTMLElement;
   private readonly _pointed: PointedOutline;
+  private readonly _speech: CanvasSpeech;
   /** The text host attached at the last render, used to find the edited element without searching the slide. */
   private _editingHost: HTMLElement | undefined;
   /** What the text had of the keyboard when a new Editor ended its editing, for the editing that goes on in its place. */
@@ -493,7 +501,9 @@ export class SlideCanvas {
     this._marqueeLayer = this._el("div", "pg-marquee-layer");
     this._canvas = this._el("div", "pg-canvas");
     this._canvas.tabIndex = 0;
-    this._canvas.setAttribute("aria-label", "スライド編集領域");
+    // The keys are those of the canvas, and not those with which a screen reader walks a page.
+    this._canvas.setAttribute("role", "application");
+    this._canvas.setAttribute("aria-label", this._translate("スライド編集領域"));
     this._space = new CanvasSpace(this._el("div", "pg-canvas-space"));
     this._overlay = this._el("div", "pg-overlay");
     this._pointed = new PointedOutline(this._el("div", "pg-pointed"), this._translate("ドラッグで線をつなぐ"));
@@ -503,7 +513,6 @@ export class SlideCanvas {
     this._space.element.append(this._canvas);
     this._surface.append(this._space.element);
     this._status = this._el("div", "pg-status");
-    this._status.setAttribute("role", "status");
     this._status.hidden = true;
     // The one host of the internal modules. Each module takes the part of it that it uses.
     const canvas = this;
@@ -616,7 +625,8 @@ export class SlideCanvas {
       startCropping: (id) => this.startCropping(id),
       startVertexEditing: (id) => this.startVertexEditing(id),
       choosePoint: (point) => this._update((model) => canvasState.choosePoint(model, point)),
-      startCustomInteraction: (id) => this.startCustomInteraction(id),
+      open: (id) => this._open(id),
+      describe: (id) => this._speech.describe(id),
       setFormatBrush: (brush) => this.setFormatBrush(brush),
       copyFormat: () => this.copyFormat(),
       openFind: (replace) => this._finder.open(replace),
@@ -633,10 +643,12 @@ export class SlideCanvas {
       nudge: (dx, dy) => this._nudge(dx, dy),
       textTargets: () => this._textTargets(),
       formatText: (style) => this._formatSelection(style),
+      stepTextSize: (by) => this._stepTextSize(by),
       chooseImage: (replaceId) => this._imageInsertion.choose(replaceId),
       insertImages: (files, place) => this._imageInsertion.insertFiles(files, place),
       paste: (pasteOptions) => this._paste.paste(pasteOptions),
     };
+    this._speech = new CanvasSpeech(host);
     this._finder = new CanvasFind(host);
     this._clipboard = new CanvasClipboard(host);
     this._paste = new CanvasPaste(host);
@@ -654,19 +666,30 @@ export class SlideCanvas {
     });
     if (options.findPanel !== false) this._marqueeLayer.append(this._finder.panel);
     this._surface.addEventListener("scroll", () => this._updateRulers(), { passive: true });
-    root.replaceChildren(this._surface, this._marqueeLayer, this._status);
+    root.replaceChildren(this._surface, this._marqueeLayer, this._status, this._speech.element);
     this._contextMenu = new ContextMenu(root, this._translate);
+    this._coarse = this._doc.defaultView?.matchMedia?.("(pointer: coarse)");
     this._canvasPan = new CanvasPan(this._surface);
     this._canvasZoom = new CanvasZoom(
       this._surface,
-      () => {
-        if (this._busy) return false;
-        this._contextMenu.close(false);
-        this._pointer.onPointerCancel();
-        return true;
+      {
+        begin: () => {
+          if (this._busy) return false;
+          this._contextMenu.close(false);
+          this._pointer.onPointerCancel();
+          return true;
+        },
+        zoom: (factor, point) => this._zoomAt(factor, point),
+        batch: (run) => this._batch(run),
       },
-      (factor, point) => this._zoomAt(factor, point),
-      (run) => this._batch(run),
+      {
+        owns: ({ target }) =>
+          this._model.mode.kind === "draw" || (target as Element).closest('[contenteditable="true"], .cx-plugin-layer') !== null,
+        drags: (event) => this._pointer.drags(event),
+        press: (event) => this._batch(() => this._pointer.onPointerDown(event)),
+        pressTwice: (event) => this._batch(() => this._pointer.onPressTwice(event)),
+        holds: (event) => !this._pointer.grips(event),
+      },
     );
     this._canvasScroll = new CanvasScroll(
       this._surface,
@@ -723,6 +746,7 @@ export class SlideCanvas {
     this._listen(this._doc, "copy", this._clipboard.onCopy);
     this._listen(this._doc, "cut", this._clipboard.onCopy);
     this._listen(this._doc, "paste", this._paste.onPaste);
+    if (this._coarse) this._listen(this._coarse, "change", () => this._render());
     // Text drawn before a web font loaded keeps the widths of the fallback font until it is drawn again.
     this._removeListeners.push(
       onFontsChange(this._doc, () =>
@@ -1068,6 +1092,7 @@ export class SlideCanvas {
         this.showFailure(editFailed(label), transactionError(result.errors));
         return;
       }
+      this._speech.did(this._translate(label));
       if (result.changes.scope === "order") return;
       const inserted = operations.find((op) => op.type === "insertSlide");
       if (inserted || !this._model.design) {
@@ -1253,6 +1278,19 @@ export class SlideCanvas {
     this._update((model, deck) => canvasState.selectElements(model, deck, ids));
   }
 
+  private _open(id: string): boolean {
+    if (this.startCustomInteraction(id) || this._options.openElement?.(id)) return true;
+    const element = locateElement(this.editor.deck, id)?.element;
+    if (element?.type === "image") this.startCropping(id);
+    else if (element?.placeholder?.kind === "picture" && !this._model.design) this._imageInsertion.choose(id);
+    else {
+      const [textSlot] = canvasState.textSlotNames(element);
+      if (!textSlot) return false;
+      this.startEditing(id, { textSlot });
+    }
+    return true;
+  }
+
   startCustomInteraction(id: string): boolean {
     if (!this._editable()) return false;
     const element = locateElement(this.editor.deck, id)?.element;
@@ -1308,6 +1346,7 @@ export class SlideCanvas {
     const element = locateElement(this.editor.deck, id)?.element;
     if (element?.type === "shape" && (element.pageNumber || element.dateField)) return false;
     if (element?.placeholder?.kind === "picture" && !this._model.design) return false;
+    if (element && cellId === undefined && textSlot === undefined && canvasState.isBare(element)) return true;
     try {
       getTextBody(this.editor.deck, id, cellId, textSlot);
       return true;
@@ -1323,6 +1362,18 @@ export class SlideCanvas {
     const { point, cellId, textSlot } = options;
     if (!this._editable() || !this._takesText(id, cellId, textSlot)) return;
     this._batch(() => {
+      if (canvasState.isBare(locateElement(this.editor.deck, id)!.element)) {
+        // It undoes together with what is typed, and goes again while nothing is.
+        if (
+          !this.execute(
+            [{ type: "setElementProps", elementId: id, props: { text: createTextBody([]) } }],
+            TEXT_EDITING_LABELS.typing,
+            typingKey(id),
+          )
+        )
+          return;
+        this._bodyAdded = id;
+      }
       this._update((model, deck) =>
         enterMode(model, deck, { kind: "text", elementId: id, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) }),
       );
@@ -1705,7 +1756,7 @@ export class SlideCanvas {
         }
         return [{ elementId: id }];
       }
-      if (el?.type === "custom") return Object.keys(el.textSlots ?? {}).map((textSlot) => ({ elementId: id, textSlot }));
+      if (el?.type === "custom") return canvasState.textSlotNames(el).map((textSlot) => ({ elementId: id, textSlot }));
       if (el?.type === "table")
         return (this._cellRange(el) ? this._selectedCells(el) : el.cells).map((c) => ({ elementId: id, cellId: c.id }));
       return [];
@@ -1748,19 +1799,25 @@ export class SlideCanvas {
       for (const op of operations)
         if (op.type === "setParagraphProps" && op.props.bullet?.kind === "none")
           op.props.level = getTextBody(this.editor.deck, op.elementId, op.cellId, op.textSlot).paragraphs[op.index]!.level;
-    if (operations.length && !this._commit(operations, "文字書式")) return;
+    if (operations.length && !this._commit(operations, "文字の書式")) return;
     if (caret && Object.keys(style).length) this._editing!.format(style);
   }
 
-  /** 文字の色を範囲の中のランごとに置き換える。色と不透明度の片方だけを変えるときに使う。 */
-  private _formatSelectionColor(map: (color: Color) => Color): void {
+  /** Changes the text run by run, from the format that each run has. */
+  private _mapTextStyle(map: (style: TextStyle) => TextStylePatch, mergeKey?: string): void {
     if (!this._editable()) return;
     if (this._editing && this._editing.selection.anchor === this._editing.selection.focus) {
-      this._formatSelection({ color: map(this._editing.currentStyle.color) });
+      this._formatSelection(map(this._editing.currentStyle));
       return;
     }
-    const operations = this._textTargets().flatMap((target) => mapTextColor(this.editor.deck, target, map));
-    if (operations.length) this._commit(operations, "文字書式");
+    const operations = this._textTargets().flatMap((target) => mapTextStyle(this.editor.deck, target, map));
+    if (operations.length) this._commit(operations, "文字の書式", mergeKey);
+  }
+
+  private _stepTextSize(by: 1 | -1): boolean {
+    if (!this._textTargets().length) return false;
+    this._mapTextStyle(({ size }) => ({ size: stepTextSize(size, by) }), `text-size:${this._selection.join(",")}`);
+    return true;
   }
 
   /**
@@ -1823,9 +1880,7 @@ export class SlideCanvas {
       for (const [id, old] of this._knownImages) {
         const next = images[id];
         if (next && (old === next || (old.length === next.length && old.every((byte, i) => byte === next[i])))) continue;
-        const url = this._urls.get(id);
-        if (url) URL.revokeObjectURL(url);
-        this._urls.delete(id);
+        this._urls.release(id);
         imagesChanged = true;
       }
       for (const id of Object.keys(images)) if (!this._knownImages.has(id)) imagesChanged = true;
@@ -1867,6 +1922,8 @@ export class SlideCanvas {
     this._lateChanges = [];
     this._pendingAfterCommit = [];
     this._stage.dispose();
+    this._speech.dispose();
+    this._speech.element.remove();
     this._surface.remove();
     this._rulers.dispose();
     this._marqueeLayer.remove();
@@ -1880,7 +1937,7 @@ export class SlideCanvas {
     this._drawing?.controller.abort();
     this._drawing = undefined;
     this._unsubscribe();
-    for (const url of this._urls.values()) URL.revokeObjectURL(url);
+    this._urls.dispose();
   }
 
   /** The document and the images as they are now, which an output keeps to the end. */
@@ -1925,9 +1982,14 @@ export class SlideCanvas {
     this._cellHighlight.setUnit(unit);
     for (const handles of this._overlay.querySelectorAll<HTMLElement>(".cx-handles")) fitHandles(handles, this._zoom);
     const deck = this.shownDeck();
-    // 拡大時に等倍の合成レイヤーを引き伸ばさず、文字・図形を表示倍率の解像度で描く。
+    // At a larger zoom, text and shapes are drawn at that size instead of stretching a layer of the actual size.
     this._stage.element.style.willChange = this._zoom > 1 ? "auto" : "transform";
-    Object.assign(this._canvas.style, { width: `${this._width}px`, transform: `scale(${this._zoom})`, transformOrigin: "0 0" });
+    Object.assign(this._canvas.style, {
+      width: `${this._width}px`,
+      transform: `scale(${this._zoom})`,
+      transformOrigin: "0 0",
+      boxShadow: `0 0 0 ${unit} var(--pg-border-control)`,
+    });
     this._updateCanvasSpace(deck);
     this._updateGrid();
     this._updateRulers();
@@ -2079,6 +2141,7 @@ export class SlideCanvas {
   private _documentChanged(event: ChangeEvent): void {
     // Move the caret with a change from elsewhere before the text is drawn again, which would restore its old offset.
     this._editing?.documentChanged(event);
+    if (event.kind !== "transact") this._speech.stepped(event.kind);
     this._batch(() => {
       this._round.documents.push(event);
       if (event.changes.scope === "order") this._round.order = true;
@@ -2102,7 +2165,8 @@ export class SlideCanvas {
   /**
    * Creates and releases what the modes use so that it matches the state: text editing for the text mode on the current
    * connection, the drawing session, and the interactive drawing of a custom element. A resource is released as soon
-   * as its mode ends. Text being composed is released when the composition settles.
+   * as its mode ends. Text being composed is released when the composition settles. What waits for the drawing is only
+   * queued here: the change that ended the mode draws, once all resources match it.
    */
   private _reconcileResources(): void {
     const mode = this._model.mode;
@@ -2110,10 +2174,16 @@ export class SlideCanvas {
     const editing = this._editing;
     if (editing && !editing.busy && !(text && this._editingSession === text.session && this._editingConnection === this._connection)) {
       if (text) this._heldByText = editing.held;
+      // The text that has the focus goes away, also when undo removes its element.
+      else if (editing.held === "focus") this._pendingAfterCommit.push(() => this._canvas.focus({ preventScroll: true }));
       editing.detach();
       // Editing rewrote the DOM, for example the width of punctuation. Draw the element as it was.
       this._stage.invalidate(editing.elementId);
       this._editing = null;
+      if (this._bodyAdded === editing.elementId && !text) {
+        this._bodyAdded = undefined;
+        this._afterCommit(() => this._dropEmptyBody(editing.elementId));
+      }
     }
     if (text && !this._editing) this._editing = this._createEditing(text);
     if (this._drawing && !(mode.kind === "draw" && mode.session === this._drawing.session)) {
@@ -2131,10 +2201,17 @@ export class SlideCanvas {
       if (previous) {
         this._stage.invalidate(previous);
         // Give the keyboard back to the canvas when it was in the custom element that stops taking input.
-        if (this._canvas.contains(this._doc.activeElement)) this._afterCommit(() => this._canvas.focus({ preventScroll: true }));
+        if (this._canvas.contains(this._doc.activeElement))
+          this._pendingAfterCommit.push(() => this._canvas.focus({ preventScroll: true }));
       }
       if (custom) this._stage.invalidate(custom);
     }
+  }
+
+  /** Takes back the text body that a shape got for the editing, when nothing was written in it. */
+  private _dropEmptyBody(id: string): void {
+    const element = locateElement(this.editor.deck, id)?.element;
+    if (element?.type === "shape" && element.text && !textLengthOf(element.text)) this.cancelEdits(typingKey(id));
   }
 
   private _createEditing(mode: Extract<ModeState, { kind: "text" }>): TextEditing {
@@ -2155,10 +2232,7 @@ export class SlideCanvas {
         this._reconcileResources();
         this._render();
       },
-      onExit: () => {
-        this._stopEditing();
-        this._canvas.focus({ preventScroll: true });
-      },
+      onExit: () => this._stopEditing(),
       onSelectionChange: () => this._notify({ kind: "text-selection" }),
     });
     this._editingSession = mode.session;
@@ -2189,6 +2263,7 @@ export class SlideCanvas {
       this._renderView();
     }
     this._showGuidance();
+    this._speech.changed();
     for (const run of this._pendingAfterCommit.splice(0)) {
       run();
       if (this._disposed) return true;
@@ -2237,6 +2312,7 @@ export class SlideCanvas {
       const content = this._stage.element;
       if (content.parentElement !== this._canvas)
         this._canvas.replaceChildren(content, this._gridLayer, this._finder.layer, this._pointed.layer, this._overlay);
+      this._speech.name(content, deck);
       const table = this._cells ? locateElement(deck, this._cells.tableId)?.element : undefined;
       this._cellHighlight.update(
         content,
@@ -2248,6 +2324,9 @@ export class SlideCanvas {
         const text = findTextHost(content, this._editing, this._editingHost);
         this._editingHost = text;
         if (text) {
+          text.setAttribute("role", "textbox");
+          text.setAttribute("aria-multiline", "true");
+          text.setAttribute("aria-label", this._translate("文字"));
           this._editing.attach(text, held);
           this._measureEditingText(deck);
         } else textShown = false;
@@ -2277,6 +2356,7 @@ export class SlideCanvas {
       frame,
       scale: this._emuPerPx(),
       zoom: this._zoom,
+      coarse: this._coarse?.matches ?? false,
       mode: this._model.mode,
       adjustments: this._options.adjustments,
       cells: this._selectedTable()?.range,
@@ -2318,23 +2398,19 @@ export class SlideCanvas {
       labels: this._renderLabels,
       width: this._width,
       document: this._doc,
-      resolveAssetUrl: (a: ImageAsset) => this._assetUrl(a),
+      resolveAssetUrl: (asset: ImageAsset, embedded?: boolean) => this._assetUrl(asset, embedded),
     };
     return { ...options, ...this._options.configureRendering?.(options) };
   }
 
-  private _assetUrl(asset: ImageAsset): string {
-    let url = this._urls.get(asset.id);
+  private _assetUrl(asset: ImageAsset, embedded?: boolean): string {
     const bytes = this._images[asset.id];
-    if (url === undefined && bytes) {
-      url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: asset.mimeType }));
-      this._urls.set(asset.id, url);
-    }
-    return url ?? "";
+    return bytes ? this._urls.get(asset, bytes, embedded) : "";
   }
 
   private _writeStatus(text: string, error: boolean): void {
     this._status.textContent = this._translate(text);
+    this._speech.tell(this._status.textContent);
     this._status.toggleAttribute("data-error", error);
   }
 
@@ -2348,7 +2424,7 @@ export class SlideCanvas {
       // ドラッグ中の見た目の移動を戻す。
       this._render();
       this.showFailure(editFailed(label), transactionError(result.errors));
-    }
+    } else this._speech.did(this._translate(label));
     return result.ok;
   }
 
@@ -2376,7 +2452,8 @@ export class SlideCanvas {
    * puts the new thing in the middle;
    * Ctrl+F and Ctrl+H open find; Ctrl+Shift+C and Ctrl+Shift+V copy and paste a format.
    * The canvas does this for keys pressed in its own area. A host calls it for keys pressed in its own UI as well.
-   * Returns true when the key is taken: the host should not give it another meaning. Keys typed in a field are taken.
+   * Returns true when the key is taken: the host should not give it another meaning. Keys pressed in a field are taken,
+   * except undo and redo in one without text, such as a check box, which handleShortcut runs for the document.
    */
   handleStateKey(e: KeyboardEvent): boolean {
     return this._keys.handleStateKey(e);

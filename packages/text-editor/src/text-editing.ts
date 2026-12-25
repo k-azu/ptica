@@ -97,6 +97,10 @@ interface TextEditingOptions {
 const COMPOSITION_INPUT = new Set(["insertCompositionText", "deleteCompositionText", "insertFromComposition"]);
 const GRAPHEMES = new Intl.Segmenter("und", { granularity: "grapheme" });
 
+/** The mergeKey of what a person types into a text, which is one step of undo. */
+export const typingKey = (elementId: string, cellId = "", textSlot = ""): string => mergeKeyOf("typing", elementId, cellId, textSlot);
+const mergeKeyOf = (merge: string, ...target: readonly string[]): string => [merge, ...target].join(":");
+
 export class TextEditing {
   readonly elementId: string;
   readonly cellId: string | undefined;
@@ -791,7 +795,7 @@ export class TextEditing {
       operations,
       origin: "user",
       label: this.#options.labels.typing,
-      ...(merge ? { mergeKey: `${merge}:${this.elementId}:${this.cellId ?? ""}:${this.textSlot ?? ""}` } : {}),
+      ...(merge ? { mergeKey: mergeKeyOf(merge, this.elementId, this.cellId ?? "", this.textSlot ?? "") } : {}),
     });
     if (!result.ok) this.selection = before;
   }
