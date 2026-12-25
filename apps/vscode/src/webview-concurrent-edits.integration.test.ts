@@ -381,7 +381,7 @@ it("lets a write that is not the person's wait for a drag, and gives up on a com
   pointer("pointerdown", shape("a"), 10);
   pointer("pointermove", shape("a"), 60);
   let ready = false;
-  const waiting = host.ask("flush").then(() => (ready = true));
+  const waiting = host.ask("flush", { agent: true }).then(() => (ready = true));
   await settle();
   expect([ready, await host.ask("idle")]).toEqual([false, false]);
   pointer("pointerup", shape("a"), 60);
@@ -394,7 +394,7 @@ it("lets a write that is not the person's wait for a drag, and gives up on a com
   const now = performance.now.bind(performance);
   let skipped = 0;
   vi.spyOn(performance, "now").mockImplementation(() => now() + skipped);
-  const refused = expect(host.ask("flush")).rejects.toMatchObject({ code: "editor-busy" });
+  const refused = expect(host.ask("flush", { agent: true })).rejects.toMatchObject({ code: "editor-busy" });
   await settle();
   skipped = 60_000;
   await refused;

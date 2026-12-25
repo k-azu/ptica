@@ -1,4 +1,3 @@
-import { whenPersonIdle } from "@ptica/canvas";
 import { type Deck, Editor } from "@ptica/core";
 import { createEditorSdk, StandardEditor, type StandardEditorOptions } from "@ptica/editor-ui";
 import { officeEditorExtension } from "@ptica/extension-office/ui";
@@ -41,7 +40,7 @@ export function createPlayground(root: HTMLElement, options: PlaygroundOptions):
     const own = tools;
     return own.executeAsync(name, input, {
       settle: async () => {
-        if (!(await whenPersonIdle({ busy: () => editor.personBusy })))
+        if (!(await editor.agentWaitsForPerson()))
           throw new DeckToolError({
             error: "The user is composing text or dragging in the editor. Wait a moment and retry.",
             code: "editor-busy",

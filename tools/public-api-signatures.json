@@ -1852,6 +1852,7 @@
     "within(target: HTMLElement, run: ()=> void): void"
   ],
   "@ptica/editor-ui#StandardEditor": [
+    "agentWaitsForPerson(options?: { settle?: ()=> Promise<unknown>; timeoutMs?: number }): Promise<boolean>",
     "constructor(root: HTMLElement, options: StandardEditorOptions)",
     "dispose(): void",
     "downloadPptx(): Promise<void>",

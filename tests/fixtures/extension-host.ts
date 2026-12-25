@@ -78,20 +78,20 @@ export class ExtensionHost {
   }
   /** An agent's write, which waits for the person as the extension lets it. */
   async write(edits: unknown[], baseVersion = this.session.editor.version): Promise<string> {
-    const settle = async () => void (await this.ask("flush"));
+    const settle = async () => void (await this.ask("flush", { agent: true }));
     const outcome = await this.session.run("edit_deck", { baseVersion, title: "Agent", edits }, { settle });
     if (!outcome.ok) throw outcome.error;
     return (outcome.value as { changeId: string }).changeId;
   }
   /** A request of the extension host to the view, with the reply or the error of the view. */
-  ask(method: string): Promise<unknown> {
+  ask(method: string, args?: unknown): Promise<unknown> {
     const id = ++this.#request;
     const reply = new Promise<unknown>((resolve, reject) =>
       this.#replies.set(id, (message) =>
         message.error === undefined ? resolve(message.value) : reject(Object.assign(new Error(message.error), { code: message.code })),
       ),
     );
-    this.post({ kind: "request", id, method });
+    this.post({ kind: "request", id, method, args });
     return reply;
   }
   async receive(message: Request | Reply): Promise<void> {

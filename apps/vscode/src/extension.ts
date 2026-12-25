@@ -449,7 +449,7 @@ function documentHost(model: OpenDocument): HostDocument {
   return {
     session: model.session,
     async settle() {
-      await askViews(model, "flush");
+      await askViews(model, "flush", { agent: true });
     },
     measure: (write) => requestView(model, "measure", write),
     async inspect(deck, slideId, version) {
@@ -619,15 +619,10 @@ function requestView<M extends ViewMethod>(
   });
 }
 /** Asks every view of a document that has opened it. One that has not has no edits, and may never answer. */
-const askViews = <M extends "flush" | "settle" | "idle">(model: OpenDocument, method: M): Promise<ViewResult<M>[]> =>
-  Promise.all(
-    [...model.views].flatMap((view) =>
-      // The three methods take no arguments, which TypeScript does not find out for one of them.
-      view.ready.done ? [requestView(model, method, undefined as ViewArgs<M>, view)] : [],
-    ),
-  );
-const settle = async (model: OpenDocument) => void (await askViews(model, "settle"));
-const idle = async (model: OpenDocument) => (await askViews(model, "idle")).every(Boolean);
+const askViews = <M extends "flush" | "settle" | "idle">(model: OpenDocument, method: M, args: ViewArgs<M>): Promise<ViewResult<M>[]> =>
+  Promise.all([...model.views].flatMap((view) => (view.ready.done ? [requestView(model, method, args, view)] : [])));
+const settle = async (model: OpenDocument) => void (await askViews(model, "settle", undefined));
+const idle = async (model: OpenDocument) => (await askViews(model, "idle", undefined)).every(Boolean);
 const attribute = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 async function dispatch(file: SlideFile, { method, args }: HostCall, view: DocumentView): Promise<unknown> {
   // TypeScript does not relate the arguments in the union of requests to the handler of their method.
@@ -743,7 +738,7 @@ const documentHandlers: {
 /** Where to write a file of another format: beside the document, unless the person or the command names another place. */
 async function exportTarget(model: OpenDocument, extension: string, output?: vscode.Uri): Promise<vscode.Uri | undefined> {
   // The file holds what the person has just done in the view.
-  await askViews(model, "flush");
+  await askViews(model, "flush", { agent: false });
   if (output) return output;
   const name = model.document.uri.path
     .split("/")

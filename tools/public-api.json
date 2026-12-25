@@ -2247,6 +2247,7 @@
     "within"
   ],
   "@ptica/editor-ui#StandardEditor": [
+    "agentWaitsForPerson",
     "aside",
     "canvas",
     "dispose",

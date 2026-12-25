@@ -697,7 +697,7 @@ body {
 }
 :is(.pg-slide-marker, .pg-tab)[data-unseen]::after,
 .pg-section-header[data-unseen] .pg-section-count::after,
-.pg-change-unseen::before,
+:is(.pg-change-unseen, .pg-agent-status:not(:empty))::before,
 .pg-thumb[data-unseen]::before {
   content: "";
   position: absolute;
@@ -716,7 +716,7 @@ body {
   left: 8px;
   top: 24px;
 }
-.pg-change-unseen::before {
+:is(.pg-change-unseen, .pg-agent-status:not(:empty))::before {
   position: static;
 }
 :is(.pg-section-header[data-unseen] .pg-section-count, .pg-tab[data-unseen])::after {
@@ -1039,6 +1039,14 @@ body {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* It gives way to nothing: the person can end what the agent waits for only when they know of it. */
+.pg-agent-status:not(:empty) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--pg-space-4);
+  color: var(--pg-text);
 }
 .pg-thumb[data-dragging],
 .pg-section-header[data-dragging] {
@@ -2235,7 +2243,7 @@ body {
   .pg-slide-marker::before,
   :is(.pg-slide-marker, .pg-tab, .pg-panel-toggle)[data-unseen]::after,
   .pg-section-header[data-unseen] .pg-section-count::after,
-  .pg-change-unseen::before,
+  :is(.pg-change-unseen, .pg-agent-status:not(:empty))::before,
   .pg-thumb[data-unseen]::before {
     forced-color-adjust: none;
   }
@@ -2246,7 +2254,7 @@ body {
   .pg-slide-marker[data-unseen]::before,
   :is(.pg-slide-marker, .pg-tab, .pg-panel-toggle)[data-unseen]::after,
   .pg-section-header[data-unseen] .pg-section-count::after,
-  .pg-change-unseen::before,
+  :is(.pg-change-unseen, .pg-agent-status:not(:empty))::before,
   .pg-thumb[data-unseen]::before {
     background: Highlight;
   }
@@ -3608,7 +3616,7 @@ body {
   padding-inline: var(--pg-space-8);
 }
 /* The guidance of an operation does not fit beside the zoom, so it lies over the canvas, above the toolbar. */
-.ptica-editor[data-small] > .pg-footer .pg-status:not(:empty) {
+.ptica-editor[data-small] > .pg-footer :is(.pg-status, .pg-agent-status):not(:empty) {
   position: absolute;
   inset: auto var(--pg-space-8) calc(100% + var(--pg-dock-height, 0px)) var(--pg-space-8);
   padding: var(--pg-space-4) var(--pg-space-8);
@@ -3616,6 +3624,9 @@ body {
   border-radius: var(--pg-radius-control);
   background: var(--pg-surface);
   white-space: normal;
+}
+.ptica-editor[data-small] > .pg-footer .pg-agent-status:not(:empty) + .pg-status {
+  display: none;
 }
 .ptica-editor[data-small] .pg-overflow-label {
   display: none;

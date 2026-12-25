@@ -25,6 +25,7 @@ import {
   type SlideCanvasOptions,
   textKeys,
   type ViewGuides,
+  whenPersonIdle,
 } from "@ptica/canvas";
 import type { Deck as StoredDeck } from "@ptica/core";
 import {
@@ -198,6 +199,27 @@ export class StandardEditor {
   get personBusy(): boolean {
     return this.canvas.personBusy || this._list.dragging || this._composing?.isConnected === true;
   }
+  /**
+   * Waits as {@link whenPersonIdle} for an agent that is about to read or write the document. While it waits for the
+   * person, the footer says so.
+   */
+  async agentWaitsForPerson(options: { settle?: () => Promise<unknown>; timeoutMs?: number } = {}): Promise<boolean> {
+    const agent = {};
+    const waits = (waiting: boolean) => {
+      if (waiting) this._agentsWaiting.add(agent);
+      else this._agentsWaiting.delete(agent);
+      const text = this._agentsWaiting.size ? "AI が入力の終わりを待っています" : "";
+      if (this._agentStatus.textContent !== text) this._agentStatus.textContent = text;
+      return waiting;
+    };
+    try {
+      return await whenPersonIdle({ ...options, busy: () => waits(this.personBusy) });
+    } finally {
+      waits(false);
+    }
+  }
+  private readonly _agentsWaiting = new Set<object>();
+  private readonly _agentStatus: HTMLElement;
   /** The field where text is being composed. */
   private _composing: Element | undefined;
   private _documentGeneration = 0;
@@ -635,6 +657,7 @@ export class StandardEditor {
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
     this._wayBack = new WayBack(this._doc);
+    this._agentStatus = this._el("span", "pg-agent-status");
     this._marks = new OverflowMarks({ root, check: () => this._check, edit: (run, label) => this._ui.edit(run, label) });
     const canvasOptions = this._sdk.canvasOptions();
     const overlay = this._el("div", "pg-overlay-parts"),
@@ -975,8 +998,8 @@ export class StandardEditor {
     this._overflow.title = "はみ出した文字を順に選ぶ";
     this._overflow.hidden = true;
     const footer = this._el("footer", "pg-footer");
-    footer.append(shell.position, this._overflow, this.canvas.view.layout.status, footerEnd);
-    this.canvas.view.layout.status.setAttribute("role", "status");
+    footer.append(shell.position, this._overflow, this._agentStatus, this.canvas.view.layout.status, footerEnd);
+    for (const status of [this._agentStatus, this.canvas.view.layout.status]) status.setAttribute("role", "status");
     const actions = options.files?.owner === "application" ? options.files.conflict : undefined;
     if (actions)
       this._conflict = new FileConflictBar(this._doc, {

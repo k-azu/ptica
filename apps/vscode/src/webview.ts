@@ -538,8 +538,8 @@ const viewHandlers: { [M in ViewMethod]: (args: ViewArgs<M>) => Promise<ViewResu
     await settle();
     return true;
   },
-  flush: async () => {
-    if (!(await whenPersonIdle({ busy: personBusy, settle })))
+  flush: async ({ agent }) => {
+    if (!(await (agent && ui ? ui.agentWaitsForPerson({ settle }) : whenPersonIdle({ busy: personBusy, settle }))))
       throw viewError("editor-busy", "The user is composing text or dragging in the editor. Wait a moment and retry.");
     return true;
   },

@@ -147,7 +147,8 @@ export const viewMethods = {
     Type.Object({ families: Type.Optional(Type.Array(Type.String())) }),
     Type.Object({ fonts: Type.Array(Opaque<FontChoice>()) }),
   ),
-  flush: method(None, Done),
+  /** Waits until the person has finished what they enter, and it reached the host. The view says when an agent waits for that. */
+  flush: method(Type.Object({ agent: Type.Boolean() }), Done),
   settle: method(None, Done),
   idle: method(None, Type.Boolean()),
   inspect_slide: method(SlideRequest, Opaque<Awaited<ReturnType<HostDocument["inspect"]>> & { version: number }>()),
