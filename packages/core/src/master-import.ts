@@ -4,43 +4,48 @@ import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
 import { copier } from "./element-copy.ts";
 import { walkElements } from "./element-traits.ts";
+import { fitDocument } from "./fit-document.ts";
 import { copyJson } from "./snapshot.ts";
 import { validateDeck } from "./validate.ts";
 
-/** 原本を独立コピーする。画像実体は戻り値のnewId→sourceIdに従って利用側がコピーする。 */
+/**
+ * Copies masters with their layouts and images. Those of another slide size are scaled so that all of them goes on the
+ * slides of the document. The caller copies the bytes of the images, by the map from the new IDs to those in the source.
+ */
 export function importMasters(
   deck: Deck,
-  source: Deck,
+  original: Deck,
   masterIds: readonly string[],
   idPrefix = "",
 ): { operations: Operation[]; assetIds: Record<string, string>; masterIds: string[] } {
   if (!/^[A-Za-z0-9._:-]*$/.test(idPrefix)) throw new OperationError("invalid-id", "Use only letters, digits, and ._:- in the ID prefix.");
-  const errors = validateDeck(source).filter((d) => d.severity === "error");
+  const errors = validateDeck(original).filter((d) => d.severity === "error");
   if (errors.length) throw new OperationError("invalid-source", errors.map((e) => e.message).join(" / "));
-  if (deck.slideSize.cx !== source.slideSize.cx || deck.slideSize.cy !== source.slideSize.cy)
-    throw new OperationError("invalid-size", "The source and target slide dimensions must match.");
   const ids = new Set(masterIds);
-  if (!ids.size || [...ids].some((id) => !source.masters?.some((m) => m.id === id)))
+  if (!ids.size || [...ids].some((id) => !original.masters?.some((m) => m.id === id)))
     throw new OperationError("not-found", "Select a master to import.");
+  const chosen = {
+    ...original,
+    slides: [],
+    masters: original.masters!.filter(({ id }) => ids.has(id)),
+    masterLayouts: (original.masterLayouts ?? []).filter(({ masterId }) => ids.has(masterId)),
+  };
+  const source = fitDocument(chosen, deck.slideSize, "contain");
   const copy = copier(deck, idPrefix);
   const operations: Operation[] = [];
   const assetIds: Record<string, string> = {};
   const assets = new Map<string, string>();
-  const masters = source
-    .masters!.filter((m) => ids.has(m.id))
-    .map((m) => {
-      const id = copy.id(m.id);
-      copy.mapping.set(m.id, id);
-      return { ...copyJson(m), id, theme: copyJson(m.theme ?? source.theme), elements: m.elements.map((e) => copy.element(e)) };
-    });
-  const layouts = (source.masterLayouts ?? [])
-    .filter((l) => ids.has(l.masterId))
-    .map((l) => ({
-      ...copyJson(l),
-      id: copy.id(l.id),
-      masterId: copy.mapping.get(l.masterId)!,
-      elements: l.elements.map((e) => copy.element(e)),
-    }));
+  const masters = source.masters!.map((m) => {
+    const id = copy.id(m.id);
+    copy.mapping.set(m.id, id);
+    return { ...copyJson(m), id, theme: copyJson(m.theme ?? source.theme), elements: m.elements.map((e) => copy.element(e)) };
+  });
+  const layouts = source.masterLayouts!.map((l) => ({
+    ...copyJson(l),
+    id: copy.id(l.id),
+    masterId: copy.mapping.get(l.masterId)!,
+    elements: l.elements.map((e) => copy.element(e)),
+  }));
   const mapAsset = (sourceId: string) => {
     let id = assets.get(sourceId);
     if (!id) {
@@ -58,7 +63,7 @@ export function importMasters(
     walkElements(surface.elements, (el) => {
       if (el.placeholder?.sourceId) el.placeholder.sourceId = copy.mapping.get(el.placeholder.sourceId)!;
     });
-    surface.elements = copy.reconnect(surface.elements, deck === source);
+    surface.elements = copy.reconnect(surface.elements, deck === original);
   }
   operations.push({
     type: "setDeckProps",
