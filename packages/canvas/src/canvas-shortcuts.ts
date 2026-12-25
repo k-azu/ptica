@@ -29,6 +29,7 @@ export type ShortcutHost = Pick<
   | "nudge"
   | "insertion"
   | "chooseImage"
+  | "open"
 >;
 
 /** The letters that start a tool. */
@@ -93,10 +94,12 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
     selection.length === 1 &&
     !(e.target as Element | null)?.closest?.("button, summary, a")
   ) {
-    const element = locateElement(canvas.editor.deck, selection[0]!)?.element;
-    const first = element?.type === "group" && element.children[0];
-    if (!first) return false;
-    canvas.select([first.id]);
+    const element = locateElement(canvas.editor.deck, selection[0]!)!.element;
+    if (element.type === "group") canvas.select([element.children[0]!.id]);
+    else if (element.type === "table") {
+      const { id } = element.cells.find(({ row, column }) => row === 0 && column === 0)!;
+      canvas.selectCells({ tableId: element.id, anchor: id, focus: id });
+    } else return canvas.open(element.id);
     return true;
   }
   if (e.isComposing || e.keyCode === 229) return false;

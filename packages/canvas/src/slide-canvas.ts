@@ -621,7 +621,8 @@ export class SlideCanvas {
       startCropping: (id) => this.startCropping(id),
       startVertexEditing: (id) => this.startVertexEditing(id),
       choosePoint: (point) => this._update((model) => canvasState.choosePoint(model, point)),
-      startCustomInteraction: (id) => this.startCustomInteraction(id),
+      open: (id) => this._open(id),
+      describe: (id) => this._speech.describe(id),
       setFormatBrush: (brush) => this.setFormatBrush(brush),
       copyFormat: () => this.copyFormat(),
       openFind: (replace) => this._finder.open(replace),
@@ -1271,6 +1272,15 @@ export class SlideCanvas {
   select(ids: string[]): void {
     if (!this._movable()) return;
     this._update((model, deck) => canvasState.selectElements(model, deck, ids));
+  }
+
+  private _open(id: string): boolean {
+    if (this.startCustomInteraction(id) || this._options.openElement?.(id)) return true;
+    const element = locateElement(this.editor.deck, id)?.element;
+    if (element?.type === "image") this.startCropping(id);
+    else if (element?.placeholder?.kind === "picture" && !this._model.design) this._imageInsertion.choose(id);
+    else return false;
+    return true;
   }
 
   startCustomInteraction(id: string): boolean {

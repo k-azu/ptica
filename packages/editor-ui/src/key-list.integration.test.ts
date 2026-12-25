@@ -116,6 +116,14 @@ const PLACES: Record<string, () => Element> = {
     ui!.canvas.select(["s2-shape", "s2-text"]);
     return surface();
   },
+  "グループ、表": () => {
+    ui!.canvas.select(["s2-table"]);
+    return surface();
+  },
+  "画像、グラフ": () => {
+    ui!.canvas.select(["s2-image"]);
+    return surface();
+  },
   グループ: () => {
     ui!.canvas.editStructure(() => groupElements(ui!.canvas.editor.deck, ["s2-shape", "s2-text"], "group"), { label: "グループ化" });
     return surface();

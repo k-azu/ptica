@@ -74,6 +74,12 @@ body {
 .pg-presentation :is([data-href], [data-slide-link]) {
   cursor: pointer;
 }
+/* The halo keeps the ring visible on any color of the slide. */
+.pg-presentation :is([data-href], [data-slide-link]):focus-visible {
+  outline: 2px solid var(--pg-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--pg-mark-halo);
+}
 .pg-presentation button:not(:where(.cx-slide *)) {
   border-color: var(--pg-border-control);
   background-color: var(--pg-raised);

@@ -30,10 +30,12 @@ interface Heard {
 const SETTLE = 50;
 /** How much of a text a message reads, in characters. The element itself has all of it. */
 const SHORT = 60;
+/** How much of it the name of an item shows. */
+const BRIEF = 20;
 const DEGREE = 60000;
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-const shorten = (text: string) => (text.length > SHORT ? `${text.slice(0, SHORT)}…` : text);
+const shorten = (text: string, limit = SHORT) => (text.length > limit ? `${text.slice(0, limit)}…` : text);
 const joined = (...words: (string | false | undefined)[]) => words.filter(Boolean).join("、");
 const bodyText = (body: TextBody) =>
   oneLine(
@@ -160,6 +162,13 @@ export class CanvasSpeech {
       setAttribute(node, "role", inside || element.type === "table" || element.type === "group" ? "group" : "img");
       setAttribute(node, "aria-label", this.#h.translate(joined(kind, content, placeOf(beside.indexOf(id), beside.length))));
     }
+  }
+
+  /** The kind of an element beside the selected ones and what it holds, or else its place, short enough for a list. */
+  describe(id: string): string {
+    const deck = this.#h.shownDeck();
+    const { kind, content } = this.#name(this.#visible(deck).get(id)!);
+    return joined(kind, shorten(content, BRIEF) || `${siblingIds(this.#h.model, deck).indexOf(id) + 1}個目`);
   }
 
   #name(element: SlideElement): { kind: string; content: string } {

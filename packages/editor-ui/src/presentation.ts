@@ -24,6 +24,7 @@ export const presentationKeys = new KeyTable({
   last: [{ key: "End", shift: "any" }],
   digit: [{ key: "1" }, ...["0", "2", "3", "4", "5", "6", "7", "8", "9"].map(digit)],
   go: [{ key: "Enter" }],
+  control: [{ key: "Tab", shift: "any" }],
   black: [{ key: "b", shift: "any" }],
   notesUp: [{ key: "ArrowUp", mod: true }],
   notesDown: [{ key: "ArrowDown", mod: true }],
@@ -80,6 +81,9 @@ function duration(ms: number): string {
   const hours = Math.floor(seconds / 3600);
   return `${hours ? `${hours}:` : ""}${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
 }
+
+/** What takes input in the custom elements on a slide. */
+const SLIDE_INPUTS = '[data-custom-interactive="true"] :is(a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"]))';
 
 /** What takes a press for itself, so that it does not go on to the next slide. */
 const CONTROL = "a[href], button, input, label, select, summary, textarea, dialog, .pg-presentation-controls, .pg-notices";
@@ -162,7 +166,16 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
     return element?.type === "custom" && options.customRenderers?.get(element.extension)?.interactive === true;
   };
   const drawSlide = (slide: Slide) => {
-    if (presenter) return show(canvas, drawScaled(canvas, deck, slide, options));
+    if (presenter) show(canvas, drawScaled(canvas, deck, slide, options));
+    else drawWhole(slide);
+    for (const link of canvas.querySelectorAll<HTMLElement>("[data-href], [data-slide-link]")) {
+      // The end of a line has the link of the text before it, and nothing to see.
+      if (link.textContent === "\u200b") continue;
+      link.tabIndex = -1;
+      link.setAttribute("role", "link");
+    }
+  };
+  const drawWhole = (slide: Slide) => {
     const width = Math.max(1, Math.min(win.innerWidth, (win.innerHeight * deck.slideSize.cx) / deck.slideSize.cy));
     const view = renderSlide(deck, slide, { ...options, width, customInteractive: takesInput });
     canvas.replaceChildren(view.element);
@@ -186,8 +199,14 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
         ? "終わり"
         : `${slides.length ? state.index + 1 : 0} / ${slides.length}`;
   };
+  const links = () => [...canvas.querySelectorAll<HTMLElement>('[role="link"]')];
+  /** The slide that shows now, which a change of the size draws again. */
+  let shown: Slide | undefined;
   const draw = () => {
     host.toggleAttribute("data-small", isSmall(win.innerWidth));
+    const focused = doc.activeElement as HTMLElement | null;
+    const inside = canvas.contains(focused);
+    const link = focused ? links().indexOf(focused) : -1;
     release(canvas);
     const slide = slides[state.index];
     if (state.ended) canvas.replaceChildren(el("p", "pg-presentation-end", END), el("p", "", "もう一度進むと、編集に戻ります"));
@@ -195,6 +214,9 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
     else canvas.textContent = "スライドがありません";
     if (presenter) drawPresenter(slide);
     shade.hidden = !state.black;
+    // The focus was on what is drawn again, and the keys stay with the presentation.
+    if (inside) ((slide === shown && links()[link]) || host).focus();
+    shown = slide;
     drawAudience();
     showPlace();
   };
@@ -216,15 +238,21 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
     draw();
   };
 
-  /** A press goes on, or follows the link that it is on. */
-  const onPress = ({ target }: MouseEvent) => {
+  /** Follows the link that a press or a key is on. Returns false without one. */
+  const follow = (target: EventTarget | null): boolean => {
     const link = state.black ? undefined : drawnLink(target);
-    if (link && "url" in link) openUrl(link.url, win);
-    else if (link) {
+    if (!link) return false;
+    if ("url" in link) openUrl(link.url, win);
+    else {
       // A link leads to a slide that is skipped otherwise, too. Going on from there takes the slides after it.
       const linked = slides.findIndex(({ id }) => id === link.slideId);
       if (linked >= 0) move(linked);
-    } else if (!inInteractiveCustom(target) && !(target as Element).closest(CONTROL)) move("next");
+    }
+    return true;
+  };
+  const onPress = ({ target }: MouseEvent) => {
+    if (follow(target)) return;
+    if (!inInteractiveCustom(target) && !(target as Element).closest(CONTROL)) move("next");
   };
 
   // The timer runs only while the presenter's view shows, and does not count the time it was stopped.
@@ -309,7 +337,10 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
 
   const scrollNotes = (direction: 1 | -1) => notes.scrollBy({ top: (direction * notes.clientHeight) / 2 });
   const focusNext = (step: 1 | -1) => {
-    const stops = [...host.querySelectorAll<HTMLElement>("button, .pg-presenter-notes")];
+    // Not those of the next slide, nor those that nobody sees while the screen is black.
+    const stops = [...host.querySelectorAll<HTMLElement>(`button, .pg-presenter-notes, .cx-slide [role="link"], ${SLIDE_INPUTS}`)].filter(
+      (stop) => !stop.closest(".cx-slide") || (canvas.contains(stop) && !state.black),
+    );
     const current = stops.indexOf(doc.activeElement as HTMLElement);
     stops.at(current < 0 && step < 0 ? -1 : (current + step) % stops.length)?.focus();
   };
@@ -327,14 +358,16 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
       }
     }
     if (key === "end") close();
-    else if (key === "next" || key === "previous" || key === "first" || key === "last") move(key);
+    else if (event.key === "Enter" && !typed && follow(target)) {
+      // The link opened.
+    } else if (key === "next" || key === "previous" || key === "first" || key === "last") move(key);
     else if (key === "black") toggleBlack();
     else if (key === "digit") {
       typed += event.key;
       showPlace();
     } else if (key === "go") move(typed ? Number(typed) - 1 : "next");
+    else if (key === "control") focusNext(event.shiftKey ? -1 : 1);
     else if (presenter && key) scrollNotes(key === "notesUp" ? -1 : 1);
-    else if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) focusNext(event.shiftKey ? -1 : 1);
     else return;
     event.preventDefault();
     event.stopPropagation();

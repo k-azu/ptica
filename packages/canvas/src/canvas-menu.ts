@@ -17,8 +17,12 @@ import {
   groupElements,
   inBoundGroup,
   isConnectionTarget,
+  isLineGeometry,
+  lineConnectionSites,
+  lineEndpoints,
   locateElement,
   mergeTableCells,
+  moveLineEnd,
   type Operation,
   reorderElements,
   type ShapeElement,
@@ -33,7 +37,7 @@ import {
 } from "@ptica/core/engine";
 import { measureTableCellHeights } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
-import { shownSurface } from "./canvas-state.ts";
+import { shownSurface, siblingIds, withElement } from "./canvas-state.ts";
 import { COMMAND_NAMES } from "./command-names.ts";
 import type { MenuItem, MenuPlace } from "./context-menu.ts";
 import { editFailed, REFUSALS } from "./failure.ts";
@@ -62,12 +66,13 @@ const TABLE_SIZES = ["table-sizes", "fit-rows", "distribute-rows", "distribute-c
 /** The menus by what a person opens them on. An item that does not apply to the selection is left out. */
 const MENUS = {
   elements: [
-    ...(["cut", "copy", "paste", "copy-format", "paste-format", null, "duplicate", "delete", null] as const),
+    ...(["cut", "copy", "paste", "copy-format", "paste-format", null, "duplicate", "delete", null, "select-more", null] as const),
     ORDER,
     ALIGN,
     "group",
     "ungroup",
     ["connect", "connect-straight", "connect-elbow", "connect-curved"],
+    ["connect-ends", "connect-start", "connect-end"],
     ["image", "replace-image", "crop-image", "contain-image", "cover-image"],
     TABLE_SIZES,
     "edit-text",
@@ -139,6 +144,8 @@ type MenuHost = Pick<
   | "startVertexEditing"
   | "points"
   | "options"
+  | "shownDeck"
+  | "describe"
   | "showFailure"
 >;
 
@@ -160,7 +167,9 @@ export interface CanvasMenuApi {
 interface Action {
   /** Names what the command does to the selection, where that says more than its name. */
   readonly label?: string;
-  readonly run: () => void;
+  readonly run?: () => void;
+  /** What the command does it to, for the person to choose, in place of `run`. */
+  readonly children?: (MenuItem | null)[];
   readonly reason?: string | false | undefined;
 }
 /** Tells about a command, or undefined when it does not apply to the selection. */
@@ -203,7 +212,7 @@ export class CanvasMenu {
       const children = inside.flatMap((child) => this.#item(child, commands[child]) ?? []);
       return children.length ? [{ id, label: COMMAND_NAMES[id], children }] : [];
     });
-    return items.filter((item, i) => item || (items[i - 1] && items[i + 1]));
+    return items.filter((item, i) => item || (items[i - 1] && items.slice(i).some(Boolean)));
   }
 
   command(id: string): MenuItem | undefined {
@@ -223,7 +232,8 @@ export class CanvasMenu {
       disabled: !!action.reason,
       ...(action.reason && { reason: action.reason }),
       ...(shortcut && { shortcut }),
-      run: action.run,
+      ...(action.run && { run: action.run }),
+      ...(action.children && { children: action.children }),
     };
   }
 
@@ -298,6 +308,7 @@ export class CanvasMenu {
     const { slideSize } = h.editor.deck;
     // Commands that join elements need them side by side, on the slide or in one group.
     const together = new Set(ids.map((id) => h.model.elements.parents.get(id))).size === 1;
+    const beside = siblingIds(h.model, h.shownDeck());
     const edge = (side: Parameters<typeof align>[2]) =>
       this.#edit(() => align(h.editor.deck, ids, side, ids.length === 1 ? { x: 0, y: 0, ...slideSize } : undefined));
     const spread = (axis: "horizontal" | "vertical") =>
@@ -308,6 +319,15 @@ export class CanvasMenu {
         ? this.#edit(() => this.#connect(ids[0]!, ids[1]!, kind))
         : undefined;
     return {
+      ...(beside.length > 1 && {
+        "select-more": () => ({
+          children: beside.map((id) => {
+            const checked = ids.includes(id);
+            const next = () => (checked ? ids.filter((selected) => selected !== id) : withElement(h.model, h.shownDeck(), id));
+            return { label: h.describe(id), checked, toggles: true, run: () => h.select(next()) };
+          }),
+        }),
+      }),
       "order-front": this.#edit(() => reorderElements(h.editor.deck, ids, "front")),
       "order-forward": this.#edit(() => stepElements(h.editor.deck, ids, "forward")),
       "order-backward": this.#edit(() => stepElements(h.editor.deck, ids, "backward")),
@@ -347,6 +367,34 @@ export class CanvasMenu {
     return [...operations, ...setConnectorKind(connected, locateElement(connected, id)!.element as ShapeElement, kind)];
   }
 
+  /** What an end of a line can connect to, at the point of it that is nearest to the other end. */
+  #lineEnd(line: ShapeElement, end: "start" | "end"): Definition {
+    const h = this.#h;
+    return (label) => {
+      const { deck } = h.editor;
+      const points = lineEndpoints(line);
+      const other = points[end === "start" ? "end" : "start"];
+      const far = ({ x, y }: { x: number; y: number }) => Math.hypot(x - other.x, y - other.y);
+      const sites = lineConnectionSites(deck, line.id);
+      const nearest = (id: string) => sites.filter(({ elementId }) => elementId === id).toSorted((a, b) => far(a) - far(b))[0]!;
+      const connected = line.connections?.[end]?.elementId;
+      const move = (point: { x: number; y: number }, tolerance: 0 | null) =>
+        h.editStructure(() => moveLineEnd(deck, line.id, end, point, tolerance), { label });
+      return {
+        children: [
+          { label: "つながない", checked: !connected, run: () => connected && move(points[end], null) },
+          null,
+          ...[...new Set(sites.map(({ elementId }) => elementId))].map((id) => ({
+            label: h.describe(id),
+            checked: id === connected,
+            run: () => id !== connected && move(nearest(id), 0),
+          })),
+        ],
+        reason: !sites.length && "つなぐものがありません",
+      };
+    };
+  }
+
   #shape(shape: ShapeElement): Definitions {
     if (shape.pageNumber && this.#h.model.design) return {};
     if (shape.pageNumber)
@@ -369,6 +417,8 @@ export class CanvasMenu {
     const drawn = locateElement(h.editor.drawingDeck(), shape.id)?.element;
     const freeform = drawn?.type === "shape" && h.options.adjustments?.handles(drawn).some(({ kind }) => kind === "vertex");
     return {
+      ...(isLineGeometry(shape.geometry) &&
+        !shape.text && { "connect-start": this.#lineEnd(shape, "start"), "connect-end": this.#lineEnd(shape, "end") }),
       ...(shape.text && { "edit-text": () => ({ run: () => h.startEditing(shape.id) }) }),
       ...(freeform && { "edit-points": () => ({ run: () => h.startVertexEditing(shape.id) }) }),
     };

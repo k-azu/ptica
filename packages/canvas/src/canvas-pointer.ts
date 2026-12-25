@@ -111,13 +111,11 @@ type PointerHost = Pick<
   | "pasteFormat"
   | "setFormatBrush"
   | "editStructure"
-  | "startCustomInteraction"
-  | "startCropping"
+  | "open"
   | "croppingKey"
   | "points"
   | "choosePoint"
   | "startEditing"
-  | "chooseImage"
   | "insertion"
 >;
 
@@ -885,24 +883,14 @@ export class CanvasPointer {
       return;
     }
     const textSlot = drawnTextSlotAt(e.target);
-    if (!textSlot && (this._h.startCustomInteraction(id) || this._h.options.openElement?.(id))) {
-      e.preventDefault();
+    // The default, to give the focus to what is pressed, would take it from the text whose editing starts.
+    e.preventDefault();
+    if (!textSlot && this._h.open(id)) {
       // The slide can move under the pointer, which would drag the element.
       this.cancel();
       return;
     }
-    // 既定の動作（押した場所へのフォーカスの移動）が、編集を始めたテキストのフォーカスを外さないようにする。
-    e.preventDefault();
     if (this.#gesture?.kind === "cells") this.#setGesture(null);
-    const element = locateElement(this._h.editor.deck, id)?.element;
-    if (element?.type === "image") {
-      this._h.startCropping(id);
-      return;
-    }
-    if (element?.placeholder?.kind === "picture" && !this._h.model.design) {
-      this._h.chooseImage(id);
-      return;
-    }
     const cell = drawnCellAt(e.target);
     const cellId = cell && cell.tableId === id ? cell.cellId : undefined;
     this._h.startEditing(id, { point: { x: e.clientX, y: e.clientY }, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) });
