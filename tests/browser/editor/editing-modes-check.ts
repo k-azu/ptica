@@ -67,9 +67,8 @@ async function pressBeside(page: Page): Promise<void> {
   await page.mouse.click(box.x + 8, box.y + 8);
 }
 
-test("cropping starts with a double click or in the bubble, and ends with Enter, 完了, a press outside, Escape or やめる", async ({
-  page,
-}) => {
+// Cropping starts with a double click or in the bubble, and ends with Enter, 完了, a press outside, Escape or やめる.
+test("editing-modes-check", async ({ page }) => {
   await open(page, [
     createImage("image", "picture", at(300, 150, 240, 180), { crop: CROP }),
     createShape("other", "rect", at(700, 400, 60, 60), { text: createTextBody([createParagraph([createTextRun("図形")])]) }),

@@ -16,6 +16,7 @@ export type {
   CanvasViewportInsets,
   ShapeAdjustments,
   ShapeHandle,
+  ShapePoint,
   ShapePoints,
   ShapeSegment,
   SlideCanvasOptions,

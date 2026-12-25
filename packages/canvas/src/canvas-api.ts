@@ -60,6 +60,12 @@ export interface ShapeSegment {
   controls: readonly number[];
 }
 
+/** A point of a freeform by its handle, or the line or curve between two points. */
+export interface ShapePoint {
+  readonly kind: "adjust" | "segment";
+  readonly index: number;
+}
+
 /** Edits the points of a freeform. Without a place, an edit of a segment is about its middle. */
 export interface ShapePoints {
   segments(shape: ShapeElement): readonly ShapeSegment[];
@@ -106,8 +112,8 @@ export type CanvasMode =
   | {
       readonly kind: "vertices";
       readonly elementId: string;
-      /** The point that the person works on, by its handle, or the line or curve between two points. */
-      readonly point?: { readonly kind: "adjust" | "segment"; readonly index: number };
+      /** What the person works on. */
+      readonly point?: ShapePoint;
     }
   | { readonly kind: "draw" }
   /** tool is the kind of the thing that SlideCanvas.place got, "image", or the id of the extension of a custom element. */

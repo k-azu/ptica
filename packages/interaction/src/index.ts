@@ -12,4 +12,4 @@ export {
 } from "./handles.ts";
 export { MARKS } from "./marks.ts";
 export { neighborCell, tableSelectionRange } from "./selection.ts";
-export type { ShapeAdjustments, ShapePoints, ShapeSegment } from "./shape-adjustments.ts";
+export type { ShapeAdjustments } from "./shape-adjustments.ts";

@@ -33,7 +33,7 @@ export interface ShapeSegment {
 }
 
 /** Without a place, an edit of a segment is about its middle. */
-export interface ShapePoints {
+interface ShapePoints {
   segments(shape: ShapeElement): readonly ShapeSegment[];
   add(shape: ShapeElement, segment: number, place?: { x: number; y: number }): { operations: Operation[]; handle: number };
   bend(shape: ShapeElement, segment: number, by: { x: number; y: number }, place?: { x: number; y: number }): Operation[];

@@ -1,7 +1,7 @@
 // The SDK of the standard editor, which registers the bundles of the extensions with their parts of the UI.
 
 // The table with which a tool of a UI extension matches its keys, so that the key list shows the same ones.
-export { type KeyPress, KeyTable } from "@ptica/canvas";
+export { canvasKeys, type KeyPress, KeyTable, shapingKeys } from "@ptica/canvas";
 // What a host tells the editor of the changes that agents made in the document.
 export type {
   EditorChange,

@@ -1,6 +1,5 @@
-import { canvasKeys, shapingKeys } from "@ptica/canvas";
 import { PRESET_NAMES } from "@ptica/core/app-api";
-import { type EditorExtension, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
+import { canvasKeys, type EditorExtension, type EditorUiExtension, PropertyFields, shapingKeys } from "@ptica/editor-ui";
 import { chartEditorExtension } from "@ptica/extension-chart/ui";
 import { smartArtEditorExtension } from "@ptica/extension-smartart/ui";
 import { drawFreeform, freeformKeys } from "./freeform-drawing.ts";

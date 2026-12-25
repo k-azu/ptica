@@ -3,9 +3,8 @@
 // builds one host and passes it to every module. The package does not export it.
 import type { Deck, Editor, Frame, Operation, TableCell, TableElement, TableRange, TextStylePatch, TextTarget } from "@ptica/core/app-api";
 import type { ImageStore } from "@ptica/document";
-import type { PointHandle } from "@ptica/interaction";
 import type { RenderOptions, SlideView } from "@ptica/renderer/adapter";
-import type { CanvasChangeKind, CanvasMessage, SlideCanvasOptions, ViewGuides } from "./canvas-api.ts";
+import type { CanvasChangeKind, CanvasMessage, ShapePoint, SlideCanvasOptions, ViewGuides } from "./canvas-api.ts";
 import type { CanvasClipboard } from "./canvas-clipboard.ts";
 import type { CanvasInsertion } from "./canvas-insertion.ts";
 import type { CanvasPointer } from "./canvas-pointer.ts";
@@ -146,7 +145,7 @@ export interface CanvasHost {
   startCustomInteraction(id: string): boolean;
   startVertexEditing(id: string): void;
   /** Works on a point, a line or a curve of the freeform whose points are edited, or on none. */
-  choosePoint(point: PointHandle | null): void;
+  choosePoint(point: ShapePoint | null): void;
   setFormatBrush(brush: FormatBrush | null): void;
   copyFormat(): boolean;
   openFind(replace: boolean): void;

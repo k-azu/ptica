@@ -2,8 +2,7 @@
 // the bubble do to it.
 import { OperationError } from "@ptica/core/app-api";
 import { locateElement, parentPointToFrame, type ShapeElement, slideSpace } from "@ptica/core/engine";
-import type { HandleId, PointHandle } from "@ptica/interaction";
-import type { ShapeHandle, ShapePoints } from "./canvas-api.ts";
+import type { ShapeHandle, ShapePoint, ShapePoints } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { COMMAND_NAMES } from "./command-names.ts";
 
@@ -13,7 +12,7 @@ interface Edited {
   readonly shape: ShapeElement;
   readonly edits: ShapePoints;
   readonly points: readonly ShapeHandle[];
-  readonly chosen: PointHandle | null;
+  readonly chosen: ShapePoint | null;
 }
 
 export class CanvasPoints {
@@ -34,8 +33,8 @@ export class CanvasPoints {
   }
 
   /** A handle that stands for a point or for the line or curve between two, or undefined for any other. */
-  handle(id: HandleId | undefined): PointHandle | undefined {
-    return this.#h.model.mode.kind === "vertices" && (id?.kind === "adjust" || id?.kind === "segment")
+  handle(id: { readonly kind: string; readonly index?: number } | undefined): ShapePoint | undefined {
+    return this.#h.model.mode.kind === "vertices" && (id?.kind === "adjust" || id?.kind === "segment") && id.index !== undefined
       ? { kind: id.kind, index: id.index }
       : undefined;
   }
