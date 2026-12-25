@@ -360,6 +360,13 @@ export function deleteSlideMaster(deck: Deck, id: string): Operation[] {
   ];
 }
 
+const isEmptyText = (element: SlideElement): boolean =>
+  element.type === "shape" && !element.pageNumber && !!element.text?.paragraphs.every(({ inlines }) => !inlines.length);
+
+/**
+ * Puts a slide on a layout. A placeholder that has no counterpart there becomes an element like any other, or goes when it
+ * is empty.
+ */
 export function applyMasterLayout(deck: Deck, slideId: string, layoutId: string): Operation[] {
   const slide = deck.slides.find((s) => s.id === slideId),
     layout = deck.masterLayouts?.find((l) => l.id === layoutId);
@@ -393,13 +400,17 @@ export function applyMasterLayout(deck: Deck, slideId: string, layoutId: string)
         element: instance(source, slideId, ids),
       });
   }
-  for (const el of slide.elements)
-    if (el.placeholder && !used.has(el.id))
+  for (const el of slide.elements) {
+    if (!el.placeholder || used.has(el.id)) continue;
+    const { kind } = el.placeholder;
+    if (isEmptyText(el) && !isHeaderFooterKind(kind)) operations.push({ type: "deleteElement", elementId: el.id });
+    else
       operations.push({
         type: "setElementProps",
         elementId: el.id,
-        props: { placeholder: isHeaderFooterKind(el.placeholder.kind) ? { kind: el.placeholder.kind } : null },
+        props: { placeholder: isHeaderFooterKind(kind) ? { kind } : null },
       });
+  }
   return operations;
 }
 
@@ -534,7 +545,7 @@ export function moveToLayout(slide: Slide, from: MasterLayout, to: MasterLayout 
     const source = old && counterpart(old);
     if (source) return [{ ...synchronized(el, old, source), placeholder: { kind, sourceId: source.id } }];
     if (isHeaderFooterKind(kind)) return [{ ...el, placeholder: { kind } }];
-    if (el.type === "shape" && !el.pageNumber && el.text?.paragraphs.every((paragraph) => !paragraph.inlines.length)) return [];
+    if (isEmptyText(el)) return [];
     const { placeholder: _, ...rest } = el;
     return [rest];
   });

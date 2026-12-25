@@ -83,7 +83,7 @@ test("export-check", async ({ page }) => {
   await expect(notice).toHaveText("PowerPoint を書き出しました。再現できなかったもの 1 件");
   await page.getByRole("button", { name: "一覧を見る", exact: true }).click();
   const report = page.getByRole("region", { name: "再現できなかったもの　1 件", exact: true });
-  const row = report.getByRole("button", { name: /^スライド 3\sShape 2/ });
+  const row = report.getByRole("button", { name: /^スライド 3\s図形「A」/ });
   await expect(row).toBeFocused();
   await row.press("Enter");
   assert.deepEqual(

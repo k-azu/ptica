@@ -2,9 +2,22 @@
 // slides and the theme. Everything here is the difference between two documents: the one without the part and the
 // current one.
 
-import type { ChangePart, Color, Deck, Fill, FontRef, Paragraph, Slide, SlideElement, TextBody, TextStyle } from "@ptica/core/app-api";
+import type {
+  ChangePart,
+  Color,
+  Deck,
+  Fill,
+  FontRef,
+  Paragraph,
+  Slide,
+  SlideElement,
+  TextBody,
+  TextStyle,
+  Theme,
+} from "@ptica/core/app-api";
 import { masterGraphics, sameJson, slideMasterLayout, slideTheme } from "@ptica/core/engine";
 import { THEME_COLOR_LABELS } from "../color-field.ts";
+import { bodiesOf, elementText, type NameOf, plainText, shorten } from "../element-names.ts";
 import { TEXT_BOX_TITLE } from "../text-box-properties.ts";
 import { OPAQUE } from "../units.ts";
 
@@ -24,51 +37,8 @@ export interface CompareRow {
 
 const NONE = "（なし）";
 
-function plainText(body: TextBody | null | undefined): string {
-  if (!body) return "";
-  return body.paragraphs
-    .map((paragraph) => paragraph.inlines.map((inline) => (inline.type === "text" ? inline.text : "")).join(""))
-    .join("\n")
-    .trim();
-}
-
-/** The text bodies of an element: a shape's text, the cells of a table, the named texts of a custom element. */
-function bodiesOf(element: SlideElement): TextBody[] {
-  if (element.type === "table") return element.cells.map((cell) => cell.text);
-  if (element.type === "custom") return Object.values(element.textSlots ?? {});
-  return "text" in element && element.text ? [element.text] : [];
-}
-
-/** The text in an element. A table joins the text of its cells. */
-function elementText(element: SlideElement): string {
-  return bodiesOf(element)
-    .map((body) => plainText(body))
-    .join(" ");
-}
-
-/** What to call an element: its role when it has one, otherwise its kind. */
-function elementLabel(element: SlideElement): string {
-  if (element.role === "title") return "見出し";
-  if (element.role === "subtitle") return "サブタイトル";
-  if (element.role === "body") return "本文";
-  switch (element.type) {
-    case "image":
-      return "画像";
-    case "table":
-      return "表";
-    case "group":
-      return "グループ";
-    case "custom":
-      return "図";
-    default:
-      return elementText(element) ? "テキスト" : "図形";
-  }
-}
-
-function shorten(text: string, limit = 60): string {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length > limit ? `${line.slice(0, limit)}…` : line;
-}
+/** The role of an element stands for its kind. */
+const ROLES: Partial<Record<string, string>> = { title: "見出し", subtitle: "サブタイトル", body: "本文" };
 
 /** Every element of a slide, including those inside groups. The page numbers follow the order, so they are left out. */
 function elementsOf(slide: Slide): SlideElement[] {
@@ -263,7 +233,8 @@ function ownValues(element: SlideElement): object {
   return { ...own, cells: element.cells.map(({ text: _cellText, ...cell }) => cell) };
 }
 
-function elementChanges(before: Deck, after: Deck, slideId: string): CompareRow[] {
+function elementChanges(before: Deck, after: Deck, slideId: string, nameOf: NameOf): CompareRow[] {
+  const elementLabel = (element: SlideElement) => ROLES[element.role ?? ""] ?? nameOf(element);
   const changes: CompareRow[] = [];
   const source = findSlide(before, slideId),
     target = findSlide(after, slideId);
@@ -336,7 +307,7 @@ const STYLE_NAMES: { [K in keyof TextStyle]-?: ValueName<NonNullable<TextStyle[K
 };
 
 const PARAGRAPH_NAMES: { [K in keyof Omit<Paragraph, "inlines" | "endStyle">]-?: ValueName<NonNullable<Paragraph[K]>> } = {
-  align: { name: "横揃え", write: (align) => ({ left: "左", center: "中央", right: "右", justify: "両端" })[align] },
+  align: { name: "揃え", write: (align) => ({ left: "左", center: "中央", right: "右", justify: "両端" })[align] },
   latinLineBreak: { name: "段落の書式" },
   level: { name: "段落の書式" },
   marginLeft: { name: "段落の書式" },
@@ -350,7 +321,7 @@ const PARAGRAPH_NAMES: { [K in keyof Omit<Paragraph, "inlines" | "endStyle">]-?:
 };
 
 const BODY_NAMES: { [K in keyof Omit<TextBody, "paragraphs">]-?: ValueName<NonNullable<TextBody[K]>> } = {
-  anchor: { name: "縦揃え", write: (anchor) => ({ top: "上", middle: "中央", bottom: "下" })[anchor] },
+  anchor: { name: "上下", write: (anchor) => ({ top: "上", middle: "中央", bottom: "下" })[anchor] },
   insets: { name: TEXT_BOX_TITLE },
   wrap: { name: TEXT_BOX_TITLE },
   vertical: { name: TEXT_BOX_TITLE },
@@ -460,7 +431,7 @@ function slideChanges(before: Deck, after: Deck, source: Slide, target: Slide): 
   const chosen = (on: boolean | undefined) => (on ? "する" : "しない");
   if (!!source.hidden !== !!target.hidden) changes.push({ what: "発表で飛ばす", from: chosen(source.hidden), to: chosen(target.hidden) });
   if (!!source.hideMasterGraphics !== !!target.hideMasterGraphics)
-    changes.push({ what: "マスターの共通図形を隠す", from: chosen(source.hideMasterGraphics), to: chosen(target.hideMasterGraphics) });
+    changes.push({ what: "レイアウトの図形を隠す", from: chosen(source.hideMasterGraphics), to: chosen(target.hideMasterGraphics) });
   const rest = (slide: Slide) => Object.fromEntries(Object.entries(slide).filter(([key]) => !SLIDE_PARTS.has(key)));
   if (!sameJson(rest(source), rest(target))) changes.push({ what: "スライドの設定", to: "変更" });
   return changes;
@@ -472,11 +443,18 @@ const DECK_PARTS = new Set(["slides", "assets", "theme", "masters", "masterLayou
 function deckChanges(before: Deck, after: Deck): CompareRow[] {
   const changes: CompareRow[] = [];
   // A master can have a theme of its own, which its slides take in place of the deck's.
-  const themes = ({ theme, masters = [] }: Deck) => [theme, masters.flatMap((master) => (master.theme ? [[master.id, master.theme]] : []))];
+  const themes = ({ theme, masters = [] }: Deck, of: (theme: Theme) => unknown) => [
+    of(theme),
+    ...masters.flatMap((master) => (master.theme ? [[master.id, of(master.theme)]] : [])),
+  ];
   const designs = ({ masters = [], masterLayouts = [] }: Deck) => [masters.map(({ theme: _, ...master }) => master), masterLayouts];
-  if (!sameJson(themes(before), themes(after))) changes.push({ what: "テーマ", to: "配色や書体の変更" });
+  for (const [what, of] of [
+    ["配色", ({ name, colors }: Theme) => [name, colors]],
+    ["フォント", ({ fonts }: Theme) => fonts],
+  ] as const)
+    if (!sameJson(themes(before, of), themes(after, of))) changes.push({ what, to: "変更" });
   if (!sameJson(designs(before), designs(after))) changes.push({ what: "マスターとレイアウト", to: "変更" });
-  if (!sameJson(before.slideSize, after.slideSize)) changes.push({ what: "スライドのサイズ", to: "変更" });
+  if (!sameJson(before.slideSize, after.slideSize)) changes.push({ what: "スライドの大きさ", to: "変更" });
   // A slide that is new or gone joins or leaves a section, which its own line tells.
   const sections = (deck: Deck) =>
     (deck.sections ?? []).map((section) => ({
@@ -499,7 +477,7 @@ function orderChange(before: Deck, after: Deck): CompareRow {
 }
 
 /** What a part changed, one line each. Every change that the part made has a line. */
-export function describePart(before: Deck, after: Deck, part: Pick<ChangePart, "members">): CompareRow[] {
+export function describePart(before: Deck, after: Deck, part: Pick<ChangePart, "members">, nameOf: NameOf): CompareRow[] {
   const changes: CompareRow[] = [];
   const several = part.members.filter((member) => member.startsWith("slide:")).length > 1;
   for (const member of part.members) {
@@ -515,7 +493,7 @@ export function describePart(before: Deck, after: Deck, part: Pick<ChangePart, "
     const source = findSlide(before, id),
       target = findSlide(after, id);
     const own: CompareRow[] = source && target ? slideChanges(before, after, source, target) : [];
-    own.push(...elementChanges(before, after, id));
+    own.push(...elementChanges(before, after, id, nameOf));
     const fromNotes = source?.notes ?? "",
       toNotes = target?.notes ?? "";
     if (fromNotes !== toNotes) own.push({ what: "ノート", from: shorten(fromNotes) || NONE, to: shorten(toNotes) || NONE });

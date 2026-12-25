@@ -79,7 +79,7 @@ it.each([
   });
   try {
     root.querySelector<HTMLButtonElement>('.pg-toolbar [aria-label="そのほか"]')!.click();
-    const item = [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) => node.textContent === "一系列の棒グラフ");
+    const item = [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) => node.textContent === "棒グラフ（1系列）");
     expect(!!item).toBe(show);
     item?.click();
     root.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));

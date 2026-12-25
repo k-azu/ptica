@@ -10,6 +10,7 @@ import {
   type CopiedFormat,
   clearTableCells,
   copyFormat,
+  createTextBody,
   type Deck,
   type Editor,
   type Frame,
@@ -44,6 +45,7 @@ import {
   designSurfaces,
   frameCapabilities,
   freezeSnapshot,
+  isLineGeometry,
   mapTextStyle,
   panImageCrop,
   parentVectorToFrame,
@@ -64,12 +66,13 @@ import {
   drawnCellAt,
   drawnElement,
   drawnElementPath,
+  ImageUrls,
   inInteractiveCustom,
   interactiveCustomFocusTarget,
   measureTableCellHeights,
   onFontsChange,
 } from "@ptica/renderer/engine";
-import { TextEditing } from "@ptica/text-editor";
+import { TextEditing, typingKey } from "@ptica/text-editor";
 import type {
   CanvasCellRange,
   CanvasChange,
@@ -176,6 +179,8 @@ interface Round {
   /** Document changes for the plugins, in the order they happened. */
   documents: ChangeEvent[];
 }
+/** Whether an element is a shape without a text body, as in some files. It takes a text all the same, unlike a line. */
+const isBare = (element: SlideElement): boolean => element.type === "shape" && !element.text && !isLineGeometry(element.geometry);
 const newRound = (): Round => ({ view: false, order: false, state: false, layout: false, draw: false, changes: [], documents: [] });
 
 /**
@@ -367,7 +372,7 @@ export class SlideCanvas {
   private _zoom = 1;
   private _fit: CanvasFit | null = null;
   private _resizeObserver?: ResizeObserver;
-  private _urls = new Map<string, string>();
+  private readonly _urls = new ImageUrls();
   /** The state of the canvas. Every change goes through it, and it shows the result once for each call or event. */
   private _store: CanvasStore<CanvasModel>;
   /** What the next flush has to draw and tell. */
@@ -377,6 +382,8 @@ export class SlideCanvas {
   private _mergeKey: string | undefined;
   /** Text editing, the resource of the text mode, for one session on one connection to a document. */
   private _editing: TextEditing | null = null;
+  /** The shape that got a text body for its editing. */
+  private _bodyAdded: string | undefined;
   private _editingSession = 0;
   private _editingConnection: object | undefined;
   /** The text selection to keep when text editing is recreated on a new connection. */
@@ -1342,6 +1349,7 @@ export class SlideCanvas {
     const element = locateElement(this.editor.deck, id)?.element;
     if (element?.type === "shape" && (element.pageNumber || element.dateField)) return false;
     if (element?.placeholder?.kind === "picture" && !this._model.design) return false;
+    if (element && cellId === undefined && textSlot === undefined && isBare(element)) return true;
     try {
       getTextBody(this.editor.deck, id, cellId, textSlot);
       return true;
@@ -1357,6 +1365,18 @@ export class SlideCanvas {
     const { point, cellId, textSlot } = options;
     if (!this._editable() || !this._takesText(id, cellId, textSlot)) return;
     this._batch(() => {
+      if (isBare(locateElement(this.editor.deck, id)!.element)) {
+        // It undoes together with what is typed, and goes again while nothing is.
+        if (
+          !this.execute(
+            [{ type: "setElementProps", elementId: id, props: { text: createTextBody([]) } }],
+            TEXT_EDITING_LABELS.typing,
+            typingKey(id),
+          )
+        )
+          return;
+        this._bodyAdded = id;
+      }
       this._update((model, deck) =>
         enterMode(model, deck, { kind: "text", elementId: id, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) }),
       );
@@ -1782,7 +1802,7 @@ export class SlideCanvas {
       for (const op of operations)
         if (op.type === "setParagraphProps" && op.props.bullet?.kind === "none")
           op.props.level = getTextBody(this.editor.deck, op.elementId, op.cellId, op.textSlot).paragraphs[op.index]!.level;
-    if (operations.length && !this._commit(operations, "文字書式")) return;
+    if (operations.length && !this._commit(operations, "文字の書式")) return;
     if (caret && Object.keys(style).length) this._editing!.format(style);
   }
 
@@ -1794,7 +1814,7 @@ export class SlideCanvas {
       return;
     }
     const operations = this._textTargets().flatMap((target) => mapTextStyle(this.editor.deck, target, map));
-    if (operations.length) this._commit(operations, "文字書式", mergeKey);
+    if (operations.length) this._commit(operations, "文字の書式", mergeKey);
   }
 
   private _stepTextSize(by: 1 | -1): boolean {
@@ -1863,9 +1883,7 @@ export class SlideCanvas {
       for (const [id, old] of this._knownImages) {
         const next = images[id];
         if (next && (old === next || (old.length === next.length && old.every((byte, i) => byte === next[i])))) continue;
-        const url = this._urls.get(id);
-        if (url) URL.revokeObjectURL(url);
-        this._urls.delete(id);
+        this._urls.release(id);
         imagesChanged = true;
       }
       for (const id of Object.keys(images)) if (!this._knownImages.has(id)) imagesChanged = true;
@@ -1922,7 +1940,7 @@ export class SlideCanvas {
     this._drawing?.controller.abort();
     this._drawing = undefined;
     this._unsubscribe();
-    for (const url of this._urls.values()) URL.revokeObjectURL(url);
+    this._urls.dispose();
   }
 
   /** The document and the images as they are now, which an output keeps to the end. */
@@ -2165,6 +2183,10 @@ export class SlideCanvas {
       // Editing rewrote the DOM, for example the width of punctuation. Draw the element as it was.
       this._stage.invalidate(editing.elementId);
       this._editing = null;
+      if (this._bodyAdded === editing.elementId && !text) {
+        this._bodyAdded = undefined;
+        this._afterCommit(() => this._dropEmptyBody(editing.elementId));
+      }
     }
     if (text && !this._editing) this._editing = this._createEditing(text);
     if (this._drawing && !(mode.kind === "draw" && mode.session === this._drawing.session)) {
@@ -2187,6 +2209,12 @@ export class SlideCanvas {
       }
       if (custom) this._stage.invalidate(custom);
     }
+  }
+
+  /** Takes back the text body that a shape got for the editing, when nothing was written in it. */
+  private _dropEmptyBody(id: string): void {
+    const element = locateElement(this.editor.deck, id)?.element;
+    if (element?.type === "shape" && element.text && !textLengthOf(element.text)) this.cancelEdits(typingKey(id));
   }
 
   private _createEditing(mode: Extract<ModeState, { kind: "text" }>): TextEditing {
@@ -2373,19 +2401,14 @@ export class SlideCanvas {
       labels: this._renderLabels,
       width: this._width,
       document: this._doc,
-      resolveAssetUrl: (a: ImageAsset) => this._assetUrl(a),
+      resolveAssetUrl: (asset: ImageAsset, embedded?: boolean) => this._assetUrl(asset, embedded),
     };
     return { ...options, ...this._options.configureRendering?.(options) };
   }
 
-  private _assetUrl(asset: ImageAsset): string {
-    let url = this._urls.get(asset.id);
+  private _assetUrl(asset: ImageAsset, embedded?: boolean): string {
     const bytes = this._images[asset.id];
-    if (url === undefined && bytes) {
-      url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: asset.mimeType }));
-      this._urls.set(asset.id, url);
-    }
-    return url ?? "";
+    return bytes ? this._urls.get(asset, bytes, embedded) : "";
   }
 
   private _writeStatus(text: string, error: boolean): void {

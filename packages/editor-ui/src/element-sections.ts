@@ -19,6 +19,7 @@ import { changeBulletLevel } from "./bullet-properties.ts";
 import type { Design } from "./design-commands.ts";
 import { PLACEHOLDER_KINDS, placeholderFields } from "./design-fields.ts";
 import { descriptionField } from "./element-info.ts";
+import { elementTitle } from "./element-names.ts";
 import type { ShowFailure } from "./failure.ts";
 import { elementFill, fillField, fillSummary } from "./fill-properties.ts";
 import type { FontSources } from "./font-picker.ts";
@@ -443,9 +444,8 @@ function childrenList(
     const item = host.ownerDocument.createElement("li");
     const button = host.ownerDocument.createElement("button");
     button.type = "button";
-    const kind = nameOf(child);
     const name = host.ownerDocument.createElement("span");
-    name.textContent = child.name && child.name !== kind ? `${kind}「${child.name}」` : kind;
+    name.textContent = elementTitle(nameOf(child), child);
     button.append(propertyIcon(host.ownerDocument, childIcon(child)), name);
     button.onclick = () => select(child.id);
     item.append(button);

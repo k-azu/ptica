@@ -6,6 +6,7 @@ import type { Deck as DrawingDeck } from "@ptica/core/drawing";
 import { sameJson } from "@ptica/core/engine";
 import { type RenderOptions, renderSlide, type SlideView } from "@ptica/renderer";
 import { isSmall } from "../breakpoints.ts";
+import type { NameOf } from "../element-names.ts";
 import { propertyIcon, tooltip } from "../icon-controls.ts";
 import { inField, type WayBack } from "../way-back.ts";
 import type { Comparison, ComparisonWords } from "./change-source.ts";
@@ -51,6 +52,7 @@ interface CompareViewOptions {
   /** A document as the renderer draws it. */
   drawn: (deck: Deck) => DrawingDeck;
   renderOptions: () => RenderOptions;
+  nameOf: NameOf;
   /** The comparison opened, closed or changed what the editor must lock or show. */
   changed: () => void;
   /** The comparison closed with the keyboard in it, which goes back to the editor so that its keys keep working. */
@@ -364,7 +366,7 @@ export class CompareView {
     this.#columns.clear();
     this.#frames = [];
     const restyled = restyledSlides(comparison.before, comparison.deck);
-    this.#parts = comparison.parts.map((part) => partView(comparison.before, comparison.deck, part, restyled, this.#sample));
+    this.#parts = comparison.parts.map((part) => partView(comparison, part, restyled, this.#sample, this.#options.nameOf));
     this.#entries = this.#parts.flatMap((view) => view.slides.map((slideId) => ({ id: `${view.part.key}/${slideId}`, view, slideId })));
     if (!this.#parts.some(({ part }) => part.key === this.#current)) this.#current = this.#parts[0]?.part.key;
     this.#asked = this.#asked && this.#entry(this.#asked.id);
@@ -674,8 +676,14 @@ export class CompareView {
 }
 
 /** `look` holds the slides that the change of the deck makes look different, and `sample` the one of them to show. */
-function partView(before: Deck, deck: Deck, part: ChangePart, look: readonly string[], sample: string | undefined): PartView {
-  const rows = describePart(before, deck, part);
+function partView(
+  { before, deck }: Comparison,
+  part: ChangePart,
+  look: readonly string[],
+  sample: string | undefined,
+  nameOf: NameOf,
+): PartView {
+  const rows = describePart(before, deck, part, nameOf);
   const own = partSlides(before, deck, part).filter((id) => findSlide(deck, id) || findSlide(before, id));
   const restyled = part.members.includes("deck") ? look.filter((id) => !own.includes(id)) : [];
   const shown = restyled.find((id) => id === sample) ?? (own.length ? undefined : restyled[0]);

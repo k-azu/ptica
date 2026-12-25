@@ -205,7 +205,7 @@ class ColorWindow {
     const open = this.#owner.makerOpen;
     const link = doc.createElement("button");
     link.type = "button";
-    link.className = "pg-link pg-color-maker";
+    link.className = "pg-link";
     link.textContent = "ほかの色を作る";
     link.setAttribute("aria-expanded", String(open));
     link.onclick = () => {

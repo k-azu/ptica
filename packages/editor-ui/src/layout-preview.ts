@@ -19,7 +19,7 @@ export class LayoutPreviews {
   }
 
   /** The document is in its stored form, which the SDK gives the form that is drawn. */
-  draw(deck: Deck, design: Design, resolveAssetUrl: (asset: ImageAsset) => string): HTMLElement {
+  draw(deck: Deck, design: Design, resolveAssetUrl: (asset: ImageAsset, embedded?: boolean) => string): HTMLElement {
     const view = renderSdkSlide(this.#sdk, deck, design.id, {
       document: this.#doc,
       width: this.#width,

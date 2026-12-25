@@ -166,7 +166,7 @@ body {
   flex-shrink: 0;
 }
 /* The buttons of the header are taller, but not those of its menus. */
-.pg-header :is(.pg-icon-button, .pg-primary, .pg-save > button),
+.pg-header :is(.pg-icon-button, .pg-start, .pg-save > button),
 .pg-header .pg-menu > :first-child {
   min-width: var(--pg-size-control-header);
   min-height: var(--pg-size-control-header);
@@ -326,6 +326,9 @@ body {
 }
 .pg-header .pg-button-label {
   white-space: nowrap;
+}
+.ptica-editor .pg-start {
+  padding-inline: var(--pg-space-12);
 }
 .ptica-editor .pg-primary {
   padding-inline: var(--pg-space-12);
@@ -1532,7 +1535,7 @@ body {
   height: 16px;
   overflow: hidden;
   border: 1px solid var(--pg-muted);
-  border-radius: 4px;
+  border-radius: var(--pg-radius-sample);
   background: repeating-conic-gradient(var(--pg-border-control) 0 25%, var(--pg-bg) 0 50%) 0 0 / 8px 8px;
 }
 .pg-bubble-swatch[data-none] {
@@ -1857,7 +1860,7 @@ body {
   flex: none;
   color: var(--pg-muted);
 }
-.pg-connect-popover > .pg-primary {
+.pg-connect-popover > .pg-button {
   align-self: end;
 }
 .pg-change-list {
@@ -2313,8 +2316,7 @@ body {
 }
 .pg-page-message > .pg-page-title {
   color: var(--pg-text);
-  font-size: 15px;
-  font-weight: 600;
+  font: var(--pg-font-title);
 }
 .pg-page-actions {
   display: flex;
@@ -3255,11 +3257,11 @@ body {
 .pg-link-popover {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--pg-space-8);
   width: 300px;
 }
 .pg-link-popover > .pg-list-heading {
-  margin-bottom: -6px;
+  margin-bottom: calc(-1 * var(--pg-space-4));
 }
 .pg-link-popover > .pg-list {
   flex: none;
@@ -3269,7 +3271,7 @@ body {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 6px;
+  gap: var(--pg-space-8);
 }
 /* The words that get the link, which no longer show their selection. The text keeps its color on any slide. */
 ::highlight(pg-link-words) {
@@ -3628,7 +3630,7 @@ body {
 .ptica-editor:not([data-small]) > .pg-header .pg-header-file > .pg-menu > summary > svg:first-child {
   display: none;
 }
-.ptica-editor[data-small] > .pg-header :is(.pg-primary, .pg-save > button, summary) {
+.ptica-editor[data-small] > .pg-header :is(.pg-start, .pg-save > button, summary) {
   padding-inline: var(--pg-space-4);
 }
 /* The name takes the room of the pencil, and gives way to the controls after it was edited in a wide editor too. */
@@ -3778,7 +3780,6 @@ body {
       .pg-link,
       .pg-section-head,
       .pg-section-title,
-      .pg-section-input,
       .pg-overflow-count,
       .pg-compare-link,
       .pg-compare-back,

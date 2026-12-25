@@ -249,7 +249,7 @@ export function bubbleContents(context: BubbleContext): BubbleContents | undefin
 }
 
 function declaredControl(
-  { id, label, icon, text, reason, options, color, run }: EditorUiBubbleControl,
+  { id, label, icon, text, reason, options, render, color, run }: EditorUiBubbleControl,
   { theme }: Selection,
 ): BubbleControl {
   return {
@@ -269,6 +269,7 @@ function declaredControl(
         },
       },
     }),
+    ...(render && { popover: (host: HTMLElement) => render(host) }),
     ...(options && {
       popover: (host: HTMLElement) => {
         const { items, value, picture, columns } = options;
@@ -552,10 +553,7 @@ const CONTROLS = {
         segments(host, "箇条書き", BULLET_KINDS, mixed || bullet.kind === "image" ? undefined : bullet.kind, (kind) =>
           format(selection, {}, { bullet: newBullet(kind) }),
         );
-        actionGrid(host, "箇条書きの階層", [
-          level("outdent", LEVEL_NAMES.up, "outdent", -1),
-          level("indent", LEVEL_NAMES.down, "indent", 1),
-        ]);
+        actionGrid(host, "箇条書きの段", [level("outdent", LEVEL_NAMES.up, "outdent", -1), level("indent", LEVEL_NAMES.down, "indent", 1)]);
       },
     };
   },

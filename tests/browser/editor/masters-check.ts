@@ -235,7 +235,7 @@ test("masters-check", async ({ context }) => {
   await addMaster(page, "別のファイルから取り込む…");
   const importing = page.getByRole("dialog", { name: "別のファイルからマスターを取り込む", exact: true });
   const sourceChooser = page.waitForEvent("filechooser");
-  await importing.getByRole("button", { name: "Pticaファイルを選ぶ", exact: true }).click();
+  await importing.getByRole("button", { name: "文書を選ぶ", exact: true }).click();
   await (await sourceChooser).setFiles({ name: "source.ptica", mimeType: "application/zip", buffer: Buffer.from(bytes) });
   await importing.getByRole("checkbox", { name: "取り込む: 共通", exact: true }).check();
   await page.screenshot({ path: "out/master-import.png" });

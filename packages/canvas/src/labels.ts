@@ -103,15 +103,15 @@ export const DRAG_LABELS: DragLabels = {
   move: "移動",
   copy: "複製",
   transform: "寸法・切り抜きの変更",
-  adjust: "図形の形状変更",
+  adjust: "形の変更",
   detour: "コネクタの迂回を追加",
   bend: "線を曲げる",
-  resizeTable: "表のサイズ変更",
+  resizeTable: "表の大きさの変更",
 };
 
 export const TEXT_EDITING_LABELS: TextEditingLabels = {
   typing: "テキストの編集",
-  textFormat: "文字書式",
-  paragraphFormat: "段落書式",
-  listLevel: "箇条書きの階層変更",
+  textFormat: "文字の書式",
+  paragraphFormat: "段落の書式",
+  listLevel: "箇条書きの段の変更",
 };

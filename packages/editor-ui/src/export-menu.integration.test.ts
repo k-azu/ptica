@@ -14,7 +14,7 @@ import type { FileTransfers } from "./document-file.ts";
 import { type ExportedFile, exportLosses } from "./export-report.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
-const box = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000000, 1000000), { name: `Box ${id}` });
+const box = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000000, 1000000), { name: `箱 ${id}` });
 function sample(): Deck {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s1", [box("a")]), createSlide("s2", []), createSlide("s3", [createGroup("g", [box("b")])]));
@@ -100,7 +100,11 @@ it("lists what a PPTX could not reproduce, and goes to the slide of an item", as
   expect(ui.notice).toEqual({ kind: "info", text: "PowerPoint を書き出しました。再現できなかったもの 3 件" });
   root.querySelector<HTMLButtonElement>(".pg-notice-action")!.click();
   const rows = [...root.querySelectorAll<HTMLElement>(".pg-export-loss")];
-  expect(rows.map((row) => row.querySelector("strong")!.textContent)).toEqual(["スライド 3　Box b", "スライド 1　Box a", "文書"]);
+  expect(rows.map((row) => row.querySelector("strong")!.textContent)).toEqual([
+    "スライド 3　図形「箱 b」",
+    "スライド 1　図形「箱 a」",
+    "文書",
+  ]);
   rows[0]!.click();
   expect(ui.canvas.state).toMatchObject({ slideId: "s3", selection: ["g"] });
   // The list stays for the next item. What belongs to the whole document has no slide to go to.
@@ -133,8 +137,13 @@ it("makes one item of what an element loses several times, and shows the message
     loss("test-own-code", ["masters", 0, "elements", 5], "The host lost something."),
     { ...loss("font-not-bundled", ["slides", 1]), font: "Example Sans" },
   ];
-  expect(exportLosses({ deck, diagnostics })).toEqual([
-    { place: "スライド 1　Box a", text: "画像として書き出しました。PowerPoint では中身を編集できません", slideId: "s1", elementId: "a" },
+  expect(exportLosses({ deck, diagnostics }, () => "図形")).toEqual([
+    {
+      place: "スライド 1　図形「箱 a」",
+      text: "画像として書き出しました。PowerPoint では中身を編集できません",
+      slideId: "s1",
+      elementId: "a",
+    },
     { place: "文書", text: "The host lost something." },
     { place: "スライド 2", text: "フォント「Example Sans」がない環境では、別のフォントで表示されます", slideId: "s2" },
   ]);

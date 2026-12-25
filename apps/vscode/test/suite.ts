@@ -716,7 +716,7 @@ export async function run(): Promise<void> {
     await frame.getByRole("button", { name: "マスターを編集", exact: true }).click();
     await frame.getByRole("button", { name: "マスターを追加", exact: true }).click();
     await frame.getByRole("menuitem", { name: "別のファイルから取り込む…", exact: true }).click();
-    await frame.getByRole("button", { name: "Pticaファイルを選ぶ", exact: true }).click();
+    await frame.getByRole("button", { name: "文書を選ぶ", exact: true }).click();
     await enterFileDialogPath(frame.page(), sourceUri.fsPath);
     await frame.getByRole("checkbox", { name: "取り込む: 別ファイルの原本", exact: true }).check();
     await frame.getByRole("button", { name: "選んだマスターを取り込む", exact: true }).click();

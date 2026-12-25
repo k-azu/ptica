@@ -80,7 +80,7 @@ export class SlideCommands {
   }
 
   resetLayouts(ids = this.selected): void {
-    this.#edit("レイアウトをリセット", ids, (deck) => resetSlideLayouts(deck, ids));
+    this.#edit("レイアウトの形に戻す", ids, (deck) => resetSlideLayouts(deck, ids));
   }
 
   #edit(label: string, keepSlides: string[], run: (deck: Deck) => Operation[]): void {

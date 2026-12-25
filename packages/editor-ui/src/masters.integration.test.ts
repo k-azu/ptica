@@ -102,7 +102,7 @@ describe("the masters of another file", () => {
     return source;
   };
   const dialog = () => root.querySelector<HTMLDialogElement>("dialog.pg-master-import")!;
-  const browse = () => button(dialog(), "Pticaファイルを選ぶ").click();
+  const browse = () => button(dialog(), "文書を選ぶ").click();
   const openImport = () => {
     edit();
     button(root, "マスターを追加").click();
@@ -279,6 +279,17 @@ it("shows a layout with its master in the list, the panel and the bar, and goes 
   expect(list.hidden).toBe(false);
   expect(root.querySelector(".pg-designs")!.childElementCount).toBe(0);
   expect(root.querySelector(".pg-slide-position")!.textContent).toBe("2 / 2");
+});
+
+it("has one main button on the screen, which is the way back while a layout shows", () => {
+  setup();
+  const main = () =>
+    [...root.querySelectorAll<HTMLElement>(".pg-primary")].filter((node) => !node.closest("[hidden]")).map((node) => node.textContent);
+  expect(main()).toEqual(["発表"]);
+  edit();
+  expect(main()).toEqual(["編集に戻る"]);
+  leave();
+  expect(main()).toEqual(["発表"]);
 });
 
 it("opens from a placeholder of a slide at the one of its layout, and from the settings of the document at a master", () => {

@@ -277,6 +277,7 @@ export class StandardEditor {
   private _emptyNotes: EmptyNotes | undefined;
   /** Stands in place of the slide while the document has none. */
   private _noSlides: HTMLElement | undefined;
+  private _start: HTMLElement | undefined;
   /** The changes of agents, once the host connected them, and the comparison that shows one of them. */
   private _changes: AiChanges | undefined;
   private _compare: CompareView | undefined;
@@ -722,7 +723,7 @@ export class StandardEditor {
     root.classList.add("ptica-editor", "pg-theme");
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
-    this._wayBack = new WayBack(this._doc);
+    this._wayBack = new WayBack(this._doc, () => this._syncMainButton());
     this._agentStatus = this._el("span", "pg-agent-status");
     this._marks = new OverflowMarks({ root, check: () => this._check, edit: (run, label) => this._ui.edit(run, label) });
     const canvasOptions = this._sdk.canvasOptions();
@@ -844,6 +845,7 @@ export class StandardEditor {
       file: this._file,
       transfers: options.files,
       fonts: () => this._fonts,
+      nameOf: (element) => this._format.nameOf(element),
       notify: (notice) => this.notify(notice),
       failed: this._failed,
       showDocument: () => this._compare?.close(),
@@ -904,7 +906,7 @@ export class StandardEditor {
     this._restoreViewGuides();
     guideButton("ルーラー", "rulers");
     guideButton("グリッド線", "grid");
-    guideButton("グリッドに吸着", "snapToGrid");
+    guideButton("グリッドに吸い付く", "snapToGrid");
     const spacingLabel = this._doc.createElement("label");
     spacingLabel.className = "pg-menu-field";
     spacingLabel.textContent = "グリッドの間隔";
@@ -957,7 +959,8 @@ export class StandardEditor {
     shell.actions.append(this._el("span", "pg-header-separator"));
     const start = this._button(shell.actions, "発表", "", () => this._present());
     decorateButton(start, "play", "発表", editorKeys.presses("present")[0]);
-    start.classList.add("pg-primary");
+    start.classList.add("pg-start", "pg-primary");
+    this._start = start;
     const starts = shell.menu(shell.actions, "発表の始め方", "chevronDown", { iconOnly: true });
     for (const [label, key, how] of [
       ["最初から", "presentFromStart", { first: true }],
@@ -1244,6 +1247,7 @@ export class StandardEditor {
       wayBack: this._wayBack,
       drawn: (deck) => this._sdk.drawingDocument(deck as StoredDeck),
       renderOptions: () => this.canvas.view.renderOptions(),
+      nameOf: (element) => this._format.nameOf(element),
       changed: () => this._comparisonChanged(),
       leave: () => this.canvas.focus(),
       moved: () => this._slideShown(),
@@ -1590,6 +1594,7 @@ export class StandardEditor {
     const comparing = this._compare?.showing === true;
     this._shell.slideActions.inert = comparing;
     if (this._noSlides) this._noSlides.hidden = comparing || this.canvas.editor.deck.slides.length > 0;
+    this._syncMainButton();
     if (this._findButton) this._syncFindButton(this._findButton, comparing);
     if (!this._history) return;
     for (const name of ["undo", "redo"] as const) {
@@ -1599,6 +1604,11 @@ export class StandardEditor {
       // A browser gives the keys to nothing once the button cannot be used.
       if (focused && button.disabled && !comparing) this.canvas.focus();
     }
+  }
+
+  /** A screen has one main button. The way back to editing and the page without slides bring their own. */
+  private _syncMainButton(): void {
+    this._start?.classList.toggle("pg-primary", this._wayBack.element.hidden && this._noSlides?.hidden !== false);
   }
 
   /** While a master or a layout shows, a press says why the search does not open, and offers to go back to the slides. */

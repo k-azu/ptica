@@ -101,7 +101,7 @@ export class ConnectAgent {
     );
     const write = doc.createElement("button");
     write.type = "button";
-    write.className = "pg-primary";
+    write.className = "pg-button";
     write.textContent = "書き込む";
     write.addEventListener("click", () => {
       write.disabled = true;

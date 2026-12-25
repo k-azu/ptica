@@ -107,7 +107,7 @@ it("names added, deleted and moved slides and a theme change", async () => {
   await look([{ type: "moveSlide", slideId: "s2", index: 0 }], { title: "並べ替える" });
   expect(labels()).toEqual(["スライドの順序"]);
   await look([{ type: "setDeckProps", props: { theme: { ...deck().theme, colors: { ...deck().theme.colors, accent1: "FF0000" } } } }]);
-  expect(labels()).toEqual(["テーマ"]);
+  expect(labels()).toEqual(["配色"]);
 });
 
 it("names the slides that change together, and what each line speaks of", async () => {
@@ -190,7 +190,7 @@ it("shows a change of the look on the first slide that it reaches, beside the ca
   const theme = { ...deck().theme, colors: { ...deck().theme.colors, accent1: "FF0000" } };
   await look([{ type: "setDeckProps", props: { theme } }, notes("s1", "ノート")]);
   const figures = (part: string) => [...cardOf(part).querySelectorAll("figcaption")].map((node) => node.textContent);
-  expect(cards().map(({ title }) => title)).toEqual(["スライド1「一枚目」", "テーマ"]);
+  expect(cards().map(({ title }) => title)).toEqual(["スライド1「一枚目」", "配色"]);
   expect([figures("slide:s1"), figures("deck")]).toEqual([
     ["変更前", "変更後"],
     ["変更前", "変更後"],
@@ -198,7 +198,7 @@ it("shows a change of the look on the first slide that it reaches, beside the ca
   // The one-slide view of each card keeps to what the card shows.
   cardOf("deck").querySelector<HTMLButtonElement>(".pg-compare-open")!.click();
   const one = () => root.querySelector<HTMLElement>(".pg-compare-one")!;
-  expect(rowsOf(one())).toEqual(["テーマ配色や書体の変更"]);
+  expect(rowsOf(one())).toEqual(["配色変更"]);
   expect(root.querySelector(".pg-compare-position")!.textContent).toBe("2 / 2");
   press("ArrowLeft");
   expect(rowsOf(one())).toEqual(["ノート（なし）→ノート"]);
@@ -209,7 +209,7 @@ it("shows a change of the look on the first slide that it reaches, beside the ca
   const master = { id: "m", name: "M", theme, elements: [], background: deck().slides[0]!.background };
   canvas().execute([{ type: "setDeckProps", props: { masters: [master] } }] as never);
   await look([{ type: "setTheme", masterId: "m", colors: { accent1: "00FF00" } }], { title: "マスターの色" });
-  expect(cards()).toEqual([{ title: "テーマ", outlined: [] }]);
+  expect(cards()).toEqual([{ title: "配色", outlined: [] }]);
   expect(cardOf("deck").querySelector("figure")).toBeNull();
   press("Escape");
   // Sections and settings show on no slide.

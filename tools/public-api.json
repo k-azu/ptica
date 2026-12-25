@@ -596,7 +596,8 @@
     "clipboardText",
     "hasWords",
     "parseClipboardHtml",
-    "serializeClipboardHtml"
+    "serializeClipboardHtml",
+    "typingKey"
   ],
   "@ptica/zip": ["ZipEntries", "ZipErrorCode", "ZipReader", "ZipReaderOptions", "writeZip"],
   "@ptica/core/app-api": [
@@ -2172,6 +2173,7 @@
     "renderSlidePngs"
   ],
   "@ptica/renderer/engine": [
+    "ImageUrls",
     "MeasuredTextBox",
     "StaticImageCache",
     "cssFill",
@@ -2185,6 +2187,7 @@
     "drawnTextSlotAt",
     "drawnTexts",
     "escapeHtml",
+    "imageDataUrl",
     "inInteractiveCustom",
     "interactiveCustomFocusTarget",
     "isAvoidedPosition",

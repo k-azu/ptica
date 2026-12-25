@@ -135,7 +135,7 @@ it("says what a command did to the order, the format and the elements themselves
   const { press } = mount();
   press("Tab");
   expect(press("]", { ctrlKey: true })).toBe("2個目、全部で5個");
-  expect(press("b", { ctrlKey: true })).toBe("文字書式");
+  expect(press("b", { ctrlKey: true })).toBe("文字の書式");
   expect(press("d", { ctrlKey: true })).toBe("テキスト、重点施策、6個目、全部で6個");
   expect(press("Delete")).toBe("削除しました");
   expect(press("z", { ctrlKey: true })).toMatch(/^元に戻しました/);

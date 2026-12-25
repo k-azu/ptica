@@ -20,6 +20,7 @@ import { controlPlaces, fieldKeys, redrawControls } from "./control-places.ts";
 import { type DesignCommands, isLayout } from "./design-commands.ts";
 import { designFields } from "./design-fields.ts";
 import type { EditorShell } from "./editor-shell.ts";
+import { elementTitle } from "./element-names.ts";
 import { elementKind, elementSections, type SectionsContext, type SplitFields } from "./element-sections.ts";
 import type { EditorUiBubbleControl, EditorUiContext, EditorUiExtension } from "./extensions.ts";
 import type { ShowFailure } from "./failure.ts";
@@ -483,7 +484,6 @@ export class FormatPanel {
     this.issues.update(later ? [] : issues);
     if (later) this._issuesTimer = setTimeout(() => this.slideChecked(), 0);
     const body = this._doc.createElement("div");
-    body.className = "pg-scope-body";
     body.dataset.scope = scope === "text" ? "element" : scope;
     this.element.append(body);
     const { kind, sections } =
@@ -555,11 +555,11 @@ export class FormatPanel {
     return found.map((issue) => {
       const { fixes, elementId } = issue;
       const text = issueText(issue);
-      const name = elementIds?.length === 1 ? undefined : locateElement(this.canvas.editor.deck, elementId)?.element.name;
+      const element = elementIds?.length === 1 ? undefined : locateElement(this.canvas.editor.deck, elementId)?.element;
       return {
         key: issue.key,
         severity: issue.severity,
-        message: name ? `${name}：${text}` : text,
+        message: element ? `${elementTitle(this.nameOf(element), element)}：${text}` : text,
         elementId,
         actions: [
           ...fixes.map((fix) => ({

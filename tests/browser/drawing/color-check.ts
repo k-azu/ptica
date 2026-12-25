@@ -378,3 +378,54 @@ test("color-check", async ({ context }) => {
   ]);
   assert.deepEqual(errors, []);
 });
+
+test("the popover of a color leaves its field in view, takes one Tab for each group, and makes a color", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const deck = createEmptyDeck();
+  deck.slides.push(createSlide("s", [createShape("shape", "rect", createFrame(points(40), points(160), points(180), points(120)))]));
+  await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+  await page.evaluate(() => window.playground.canvas.select(["shape"]));
+  const picker = page.locator(".pg-color-picker");
+  /** The group of swatches that has the focus, and the swatch. */
+  const focused = () =>
+    page.evaluate(() => {
+      const at = document.activeElement;
+      return [at?.closest('[role="radiogroup"]')?.getAttribute("aria-label"), at?.getAttribute("aria-label") ?? at?.textContent];
+    });
+
+  for (const field of [await panelField(page, "塗りの色"), page.locator(".pg-bubble").getByRole("button", { name: /^塗り/ })]) {
+    await field.click();
+    await settled(page);
+    const [own, shown] = [(await field.boundingBox())!, (await picker.boundingBox())!];
+    const apart =
+      own.x + own.width <= shown.x || shown.x + shown.width <= own.x || own.y + own.height <= shown.y || shown.y + shown.height <= own.y;
+    assert.ok(apart, `The popover covers the field that it changes: ${JSON.stringify([own, shown])}`);
+    await page.keyboard.press("Escape");
+  }
+
+  await openColor(page, "塗りの色");
+  await picker.getByRole("radio", { name: "テーマの色 アクセント 1", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.deepEqual(await focused(), ["テーマの色", "テーマの色 アクセント 2"]);
+  await page.keyboard.press("ArrowDown");
+  assert.match((await focused())[1]!, /^テーマの色 アクセント 2・/);
+  await page.keyboard.press("Tab");
+  assert.deepEqual(await focused(), [undefined, "ほかの色を作る"]);
+
+  await page.keyboard.press("Enter");
+  await settled(page);
+  const area = (await picker.getByRole("slider", { name: "鮮やかさと明るさ" }).boundingBox())!;
+  await page.mouse.click(area.x + area.width * 0.8, area.y + area.height * 0.2);
+  await settled(page);
+  const fill = () =>
+    page.evaluate(() => {
+      const { fill } = window.playground.canvas.editor.deck.slides[0]!.elements[0] as ShapeElement;
+      return fill.kind === "solid" && fill.color.kind === "rgb" ? fill.color.value : undefined;
+    });
+  const made = await fill();
+  assert.ok(made, "A press in the area gives the shape the color");
+  await page.keyboard.press("Escape");
+  await openColor(page, "塗りの色");
+  await picker.getByRole("slider", { name: "鮮やかさと明るさ" }).waitFor();
+  await picker.getByRole("radio", { name: `最近使った色 #${made}`, exact: true }).waitFor();
+});

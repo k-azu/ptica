@@ -207,8 +207,8 @@ export function paragraphFields(parent: HTMLElement, text: TextFields, bullets: 
   const { paragraph, body } = drawn;
   const { mixed } = text;
   const fields = new PropertyFields(parent);
-  fields.row("揃え", () => fields.segments("align", "横揃え", TEXT_ALIGN_ITEMS, mixed.has("align") ? undefined : paragraph.align));
-  fields.row("上下", () => fields.segments("anchor", "縦揃え", TEXT_ANCHOR_ITEMS, mixed.has("anchor") ? undefined : body.anchor));
+  fields.row("揃え", () => fields.segments("align", "揃え", TEXT_ALIGN_ITEMS, mixed.has("align") ? undefined : paragraph.align));
+  fields.row("上下", () => fields.segments("anchor", "上下", TEXT_ANCHOR_ITEMS, mixed.has("anchor") ? undefined : body.anchor));
   fields.onChange(() =>
     text.apply(
       {},

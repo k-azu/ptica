@@ -14,6 +14,7 @@ import { masterGraphics, shownElements, visualBounds } from "@ptica/core/engine"
 import { refreshTextLayout } from "./alignment.ts";
 import { prepareCustomAssetSelection } from "./custom-static.ts";
 import { freezeExportStyles } from "./export-style.ts";
+import { imageDataUrl } from "./image-urls.ts";
 import { encodePng } from "./png.ts";
 import { type RenderOptions, renderSlide } from "./render.ts";
 
@@ -118,9 +119,7 @@ export async function prepareStaticRender(deck: Deck, options: RenderOptions, se
     resolveAssetUrl: (asset) => {
       const bytes = prepared.images[asset.id];
       if (!bytes) return originalResolver?.(asset) ?? "";
-      let binary = "";
-      for (const byte of bytes) binary += String.fromCharCode(byte);
-      return `data:${asset.mimeType};base64,${btoa(binary)}`;
+      return imageDataUrl(asset.mimeType, bytes);
     },
   };
   return { deck, options };
