@@ -1,6 +1,6 @@
 import { addSlide, createDeck, type Deck, Editor, migrateDeck } from "@ptica/extension-office/model";
 import * as vscode from "vscode";
-import { officeSdk } from "../../../tests/fixtures/office-sdk.ts";
+import { loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import type { PticaTestApi } from "../src/extension.ts";
 import { until } from "./wait.ts";
 
@@ -70,4 +70,26 @@ export async function openDocument(uri: vscode.Uri, column?: vscode.ViewColumn):
   const api = await testApi();
   await vscode.commands.executeCommand("vscode.openWith", uri, "ptica.archive", column);
   await until(() => api.document(uri), `The extension opens the document: ${uri.toString()}`);
+}
+
+/**
+ * The document in the file. VS Code empties a file before it writes it, so a read during a save finds a part of it. The
+ * read is then repeated, and fails when the file stays unreadable.
+ */
+export async function savedDocument(uri: vscode.Uri): Promise<ReturnType<typeof loadDocument>> {
+  let saved: ReturnType<typeof loadDocument> | undefined;
+  let problem: unknown;
+  await until(
+    async () => {
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      try {
+        saved = loadDocument(bytes);
+      } catch (error) {
+        problem = error;
+      }
+      return saved;
+    },
+    () => `The file is a whole document: ${uri.fsPath}: ${problem}`,
+  );
+  return saved!;
 }

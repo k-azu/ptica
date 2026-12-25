@@ -78,9 +78,10 @@ export interface DocumentExporter {
 export interface SlideSdk<View extends DrawingDeck = DrawingDeck> {
   readonly extensions: ExtensionRegistry;
   /**
-   * Convert a document in either form to the stored form, and check it and its drawing view. Pass validate: false
-   * when the result goes straight into an Editor created with editorOptions: the Editor checks both itself, and
-   * checking a large document twice took about half of the time to open it.
+   * Convert a document in either form to the stored form, check it and its drawing view, and convert the data of an
+   * older version of an extension. Pass validate: false when the result goes straight into an Editor created with
+   * editorOptions: the Editor does the checks and the conversion itself, and checking a large document twice took about
+   * half of the time to open it.
    */
   storeDocument(deck: View | Deck, options?: { validate?: boolean }): Deck;
   /** Resolve a document in the stored form to the drawing form of the registered extensions. */
@@ -90,8 +91,9 @@ export interface SlideSdk<View extends DrawingDeck = DrawingDeck> {
   createEditor(deck: Deck, options?: EditorSettings): Editor;
   /**
    * Read a .ptica file. Besides the migration and checks of the core, it checks the data of the extensions and the
-   * drawing view, as storeDocument does. The deck is in the stored form, and diagnostics hold warnings about what
-   * loading repaired. Pass validate: false when the deck goes straight into an Editor of this SDK, which checks the same.
+   * drawing view, as storeDocument does. The deck is in the stored form with the extension data in the registered
+   * versions, and diagnostics hold warnings about what loading repaired. Pass validate: false when the deck goes straight
+   * into an Editor of this SDK, which checks the same.
    */
   loadDocument(bytes: Uint8Array, options?: { maxBytes?: number; validate?: boolean }): DocumentData;
   /** Write a .ptica file of a document in either form, after the checks of loadDocument, so that the file opens again. */
@@ -195,6 +197,12 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
     requireValid(validateDeck(document));
     requireValid(extensionChecks(document));
   };
+  // Converting the data of an extension keeps the stored form.
+  const currentVersions = (document: DrawingDeck, validate: boolean) => {
+    const current = models.prepare(document);
+    if (validate) requireValid(extensionChecks(current));
+    return current as Deck;
+  };
   // A drawing converts a view that its check accepts. When it fails on one that its check refuses, such as a document of
   // the wrong shape from a file, the document is invalid, and the error of the conversion is the cause.
   const storeView = (view: DrawingDeck) => {
@@ -213,8 +221,9 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
     extensions: models,
     storeDocument(view, options = {}) {
       const document = storeView(view);
-      if (options.validate !== false) requireStorable(document);
-      return document as Deck;
+      if (options.validate === false) return document as Deck;
+      requireValid(validateDeck(document));
+      return currentVersions(document, true);
     },
     // Without drawings the stored form is the drawing form; the drawings resolve to View.
     drawingDocument: (deck) => resolve(deck) as View,
@@ -224,8 +233,7 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
     },
     loadDocument(bytes, options = {}) {
       const data = loadArchive(bytes, options.maxBytes);
-      if (options.validate !== false) requireValid(extensionChecks(data.deck));
-      return data;
+      return { ...data, deck: currentVersions(data.deck, options.validate !== false) };
     },
     saveDocument(view, images, options) {
       const document = storeView(view);
@@ -240,8 +248,8 @@ export function createSlideSdk<View extends DrawingDeck = Deck>(...plugins: Slid
       const stored = validateDeck(deck);
       const errors = stored.filter((d) => d.severity === "error");
       if (errors.length) throw new DeckValidationError(errors);
-      const view = resolve(deck);
-      // deck is the stored form of view, so writing view checks only its drawing again.
+      const view = resolve(models.prepare(deck));
+      // The prepared deck is the stored form of view, so writing view checks only its drawing again.
       const validateDocument = (document: DrawingDeck) =>
         document === view ? distinctDiagnostics([...stored, ...validateView(view)]) : checkDocument(store(document), document);
       const writers = exportProfile.writers ?? [];

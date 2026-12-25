@@ -104,6 +104,23 @@ export const CHART_KINDS: [string, ChartData][] = [
     },
   ],
   ["点だけの散布図", { kind: "scatter", title: "", categories: ["1", "2", "3"], xValues: [1, 2, 3], series: [series("x", [2, 1, 3], 0)] }],
+  [
+    "項目の色を選んだ円",
+    {
+      kind: "pie",
+      title: "構成",
+      categories: ["A", "B", "C"],
+      series: [
+        series("x", [1, 2, 3], 0, {
+          pointColors: [
+            { kind: "rgb", value: "C00000" },
+            { kind: "theme", value: "accent4", transforms: [{ kind: "lumMod", value: 75000 }] },
+            { kind: "theme", value: "accent3", alpha: 50000 },
+          ],
+        }),
+      ],
+    },
+  ],
 ];
 
 export function chartKindsDeck() {

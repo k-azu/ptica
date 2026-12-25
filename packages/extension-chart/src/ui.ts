@@ -12,14 +12,16 @@ import {
   chartElementFields,
   chartKindFields,
   chartKindPicture,
+  chartPointFields,
   chartSeriesFields,
   chartWithData,
   EDIT_DATA,
   hasAxes,
-  hasSeriesFields,
+  isCircular,
+  pointColors,
   seriesColors,
 } from "./chart-fields.ts";
-import { CHART_ID, type ChartElement } from "./index.ts";
+import { CHART_DATA_VERSION, CHART_ID, type ChartElement } from "./model.ts";
 
 /** An edit of the chart that has the ID, made from its data as it is when the edit applies. */
 const editChart =
@@ -27,7 +29,7 @@ const editChart =
   (deck: Deck): Operation[] => {
     const element = locateElement(deck, id)?.element;
     if (element?.type !== "custom" || element.extension !== CHART_ID) return [];
-    return [{ type: "setCustomData", elementId: id, dataVersion: 1, data: edit((element as ChartElement).data) }];
+    return [{ type: "setCustomData", elementId: id, dataVersion: CHART_DATA_VERSION, data: edit((element as ChartElement).data) }];
   };
 
 function chartData(parent: HTMLElement, el: ChartElement, ui: EditorUiContext): void {
@@ -79,7 +81,7 @@ const CHART_KINDS_TO_INSERT = (["bar", "line", "pie", "area", "scatter", "doughn
 const chartUi: EditorUiExtension = {
   id: CHART_ID,
   label: "グラフ",
-  customElement: { version: 1 },
+  customElement: { version: CHART_DATA_VERSION },
   sections(element, ui) {
     const el = element as ChartElement;
     const { data: chart } = el;
@@ -100,17 +102,21 @@ const chartUi: EditorUiExtension = {
         open: true,
         render: (host) => chartElementFields(host, chart, apply),
       },
-      ...(hasSeriesFields(chart)
-        ? [
-            {
-              id: "chart-series",
-              title: "系列",
-              summary: `${chart.series.length}系列`,
-              colors: seriesColors(chart, theme),
-              render: (host: HTMLElement) => chartSeriesFields(host, chart, theme, apply),
-            },
-          ]
-        : []),
+      isCircular(chart)
+        ? {
+            id: "chart-points",
+            title: "項目",
+            summary: `${chart.categories.length}項目`,
+            colors: pointColors(chart, theme),
+            render: (host: HTMLElement) => chartPointFields(host, chart, theme, apply),
+          }
+        : {
+            id: "chart-series",
+            title: "系列",
+            summary: `${chart.series.length}系列`,
+            colors: seriesColors(chart, theme),
+            render: (host: HTMLElement) => chartSeriesFields(host, chart, theme, apply),
+          },
       ...(hasAxes(chart)
         ? [
             {

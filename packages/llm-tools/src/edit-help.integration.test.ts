@@ -114,6 +114,17 @@ it("applies the examples of a native chart, a new column and an image annotation
   expect(call("get_edit_schema", { type: "addContent" }).value.creatable).toEqual(list.creatable);
 });
 
+it("tells how to color the slices of a pie or doughnut chart, and takes the colors", () => {
+  const { call, editDeck } = setup();
+  const { schema, example } = call("get_edit_schema", { extension: "ptica.chart" }).value;
+  expect(JSON.stringify(schema)).toContain("Colors of the slices of a pie or doughnut chart, one per category.");
+  const { input } = example.content;
+  const series = [{ ...input.series[0], pointColors: input.categories.map(() => ({ kind: "rgb", value: "C00000" })) }];
+  const pie = (series: unknown) => editDeck({ ...example, content: { ...example.content, input: { ...input, kind: "pie", series } } });
+  expect(pie(series).isError).toBe(false);
+  expect(pie([{ ...series[0], pointColors: series[0]!.pointColors.slice(1) }]).value.error).toContain("must match the category count");
+});
+
 it("列追加の詳細に載った例で値を入れ、表全体の幅と書式を保つ", () => {
   const { call, editor, editDeck } = setup();
   const before = locateElement(editor.deck, "table")!.element;

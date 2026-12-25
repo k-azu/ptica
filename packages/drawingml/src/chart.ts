@@ -74,6 +74,11 @@ export function chartAutoColor(index: number): Color {
   return transforms.length ? { kind: "theme", value, transforms: transforms.map((t) => ({ ...t })) } : { kind: "theme", value };
 }
 
+/** The color of a slice of a pie or doughnut chart. */
+export function chartPointColor(series: ChartData["series"][number], index: number): Color {
+  return series.pointColors?.[index] ?? chartAutoColor(index);
+}
+
 /** 棒・折れ線・面は、系列ごとの種類・第2軸・重ね方を持てる。 */
 export const AXIS_CHART_KINDS: ReadonlySet<ChartData["kind"]> = new Set(["bar", "line", "area"]);
 
@@ -209,7 +214,8 @@ export function chartDataErrors(chart: ChartData): string[] {
   if (chart.holeSize !== undefined && kind !== "doughnut") errors.push("Hole size requires a doughnut chart.");
   if (chart.radarStyle !== undefined && kind !== "radar") errors.push("Radar style requires a radar chart.");
   const circular = kind === "pie" || kind === "doughnut";
-
+  if (chart.series.some((s) => s.pointColors !== undefined && (!circular || s.pointColors.length !== chart.categories.length)))
+    errors.push("Point colors require a pie or doughnut chart and must match the category count.");
   if (circular && (chart.categoryAxis || chart.valueAxis)) errors.push("Pie and doughnut charts do not support axes.");
   if (kind === "radar" && chart.categoryAxis) errors.push("Radar charts do not support a category axis setting.");
   if (chart.secondaryValueAxis && !chart.series.some((s) => s.secondaryAxis))
@@ -320,9 +326,11 @@ export function changeChartKind(chart: ChartData, kind: ChartData["kind"]): Char
   const next: ChartData = { ...rest, kind };
   const axis = AXIS_CHART_KINDS.has(kind);
   const xy = kind === "scatter" || kind === "bubble";
+  const circular = kind === "pie" || kind === "doughnut";
   next.series = chart.series.map(
-    ({ kind: seriesKind, secondaryAxis, xValues: seriesX, bubbleSizes, bubble3D, bubbleInvertIfNegative, ...series }) => ({
+    ({ kind: seriesKind, secondaryAxis, xValues: seriesX, bubbleSizes, bubble3D, bubbleInvertIfNegative, pointColors, ...series }) => ({
       ...series,
+      ...(circular && pointColors ? { pointColors } : {}),
       ...(xy && seriesX ? { xValues: seriesX } : {}),
       ...(kind === "bubble"
         ? {
@@ -350,7 +358,6 @@ export function changeChartKind(chart: ChartData, kind: ChartData["kind"]): Char
   }
   if (kind === "doughnut" && holeSize) next.holeSize = holeSize;
   if (kind === "radar" && radarStyle) next.radarStyle = radarStyle;
-  const circular = kind === "pie" || kind === "doughnut";
   for (const series of next.series) {
     if (!series.dataLabels) continue;
     const { position, percent, bubbleSize, ...rest } = series.dataLabels;

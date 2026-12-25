@@ -391,6 +391,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
     button("別のファイルから取り込む", () => {
       flush();
       const panel = masterImportPanel(doc, {
+        sdk: options.sdk,
         deck: () => draft.deck,
         load: options.loadDocumentSource,
         preview,

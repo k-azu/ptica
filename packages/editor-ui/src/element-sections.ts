@@ -3,12 +3,14 @@ import { editFailed, type SlideCanvas } from "@ptica/canvas";
 import {
   changeListLevel,
   type Deck,
+  getTextBody,
   isLineGeometry,
   mixedTextKeys,
   type ShapeElement,
   type SlideElement,
   selectionFormat,
   shapeOutline,
+  type TextBody,
   textLength,
   themedDeck,
 } from "@ptica/core/engine";
@@ -46,7 +48,16 @@ import {
   tableBorderFields,
   tablePresetFields,
 } from "./table-properties.ts";
-import { autofitSummary, TEXT_BOX_TITLE, textBoxFields, VERTICAL_NAME, verticalField, verticalSummary } from "./text-box-properties.ts";
+import {
+  autofitSummary,
+  type EachSide,
+  insetFields,
+  TEXT_BOX_TITLE,
+  textBoxFields,
+  VERTICAL_NAME,
+  verticalField,
+  verticalSummary,
+} from "./text-box-properties.ts";
 import { characterFields, characterSummary, paragraphFields, paragraphSummary, type TextFields } from "./text-properties.ts";
 
 export type SplitFields = "fonts" | "insets";
@@ -80,6 +91,7 @@ interface Selection extends SectionsContext {
   readonly kind: ElementKind;
   /** With the theme of the slide. */
   readonly deck: Deck;
+  readonly eachSide: EachSide;
   readonly text: { readonly fields: TextFields; readonly format: NonNullable<ReturnType<TextFields["format"]>> } | undefined;
 }
 type Section = Omit<PanelSection, "id">;
@@ -150,7 +162,7 @@ export function elementKind(canvas: SlideCanvas, elements: readonly SlideElement
 
 /** The sections of the selection that the editor itself has, without those that a parent of the element decides. */
 export function elementSections(context: SectionsContext, elements: readonly SlideElement[], hidden: ReadonlySet<string>): PanelSection[] {
-  const { canvas } = context;
+  const { canvas, split, setSplit } = context;
   const kind = elementKind(canvas, elements);
   const deck = themedDeck(canvas.editor.drawingDeck(), canvas.state.slideId);
   const selection: Selection = {
@@ -160,6 +172,7 @@ export function elementSections(context: SectionsContext, elements: readonly Sli
     element: elements.length === 1 ? elements[0] : undefined,
     kind,
     deck,
+    eachSide: { eachSide: split.has("insets"), setEachSide: (on) => setSplit("insets", on) },
     text: selectedText(context, elements, deck),
   };
   const { order, open } = SECTIONS[kind];
@@ -275,8 +288,8 @@ const BUILDERS = {
         }),
     };
   },
-  "text-box"({ element, text, canvas, edit, split, setSplit }) {
-    // A table has the direction of its text beside the fill of its cells.
+  "text-box"({ element, text, canvas, edit, eachSide }) {
+    // A table has the direction of its text in the section of its cells.
     if (!text || element?.type === "table") return undefined;
     const direction = [text.format.body.vertical ?? "horz", text.fields.mixed.has("vertical")] as const;
     const shape = element?.type === "shape" ? element : undefined;
@@ -284,7 +297,7 @@ const BUILDERS = {
       title: TEXT_BOX_TITLE,
       summary: shape?.text ? autofitSummary(shape.text) : verticalSummary(...direction),
       render: (host) => {
-        if (shape?.text) textBoxFields(host, shape, edit, { eachSide: split.has("insets"), setEachSide: (on) => setSplit("insets", on) });
+        if (shape?.text) textBoxFields(host, shape, edit, eachSide);
         verticalField(host, ...direction, (vertical) => setVertical(canvas, edit, vertical));
       },
     };
@@ -293,7 +306,7 @@ const BUILDERS = {
     element?.type === "image" ? { title: "画像", render: (host) => imageFields(host, canvas, element, edit) } : undefined,
   table: ({ element, canvas }) =>
     element?.type === "table" ? { title: TABLE_LOOK, render: (host) => tablePresetFields(host, canvas, element) } : undefined,
-  cell({ element, text, canvas, deck, edit }) {
+  cell({ element, text, canvas, deck, edit, eachSide }) {
     if (element?.type !== "table") return undefined;
     const [fill, ...others] = cellFills(canvas, element);
     return {
@@ -301,7 +314,11 @@ const BUILDERS = {
       summary: fillSummary(fill!, others.length > 0, deck),
       render: (host) => {
         cellFillField(host, canvas, element);
-        verticalField(host, text?.format.body.vertical ?? "horz", text?.fields.mixed.has("vertical") === true, (vertical) =>
+        const fold = new PropertyFields(host).details(`余白と${VERTICAL_NAME}`, "cell-text");
+        const shown = new Set(canvas.text.targets().map(({ cellId }) => cellId));
+        const insets = element.cells.flatMap((cell) => (shown.has(cell.id) ? [cell.text.insets] : []));
+        if (insets.length) cellInsetFields(fold, insets, canvas, edit, eachSide);
+        verticalField(fold, text?.format.body.vertical ?? "horz", text?.fields.mixed.has("vertical") === true, (vertical) =>
           setVertical(canvas, edit, vertical),
         );
       },
@@ -353,6 +370,28 @@ const BUILDERS = {
 
 /** Whether the line of a shape has ends. A closed outline shows none, whatever the document says. */
 const showsEnds = (shape: ShapeElement): boolean => shapeOutline(shape).paths.some(({ stroke, d }) => stroke && !/[zZ]\s*$/u.test(d));
+
+/** The insets of the cells that formatting applies to, each of which keeps the sides that the person did not change. */
+function cellInsetFields(
+  parent: HTMLElement,
+  held: readonly TextBody["insets"][],
+  canvas: SlideCanvas,
+  edit: ApplyEdit,
+  eachSide: EachSide,
+): void {
+  const fields = new PropertyFields(parent);
+  const changedInsets = insetFields(fields, held, eachSide);
+  fields.onChange(() =>
+    edit(
+      (deck) =>
+        canvas.text.targets().flatMap(({ elementId, cellId }) => {
+          const insets = cellId && changedInsets(getTextBody(deck, elementId, cellId).insets);
+          return insets ? [{ type: "setTextBodyProps", elementId, cellId, props: { insets } }] : [];
+        }),
+      "余白の変更",
+    ),
+  );
+}
 
 function setVertical(canvas: SlideCanvas, edit: ApplyEdit, vertical: Parameters<Parameters<typeof verticalField>[3]>[0]): void {
   edit(

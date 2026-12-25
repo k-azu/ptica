@@ -2,10 +2,10 @@ import { EMU_PER_POINT, OperationError, resolveColor, type Theme } from "@ptica/
 import {
   CHART_STYLE,
   type ChartData,
-  chartAutoColor,
   chartLabelInside,
   chartLabelPosition,
   chartLabelText,
+  chartPointColor,
   chartSeriesKind,
   chartSeriesLabels,
   formatChartNumber,
@@ -15,7 +15,7 @@ import { cssColor, cssFontFamily } from "@ptica/renderer/adapter";
 import type { RenderExtension } from "@ptica/sdk/render";
 import { bubbleTexture } from "./bubble-shading.ts";
 import { chartExtension } from "./index.ts";
-import { CHART_ID, type ChartElement, isChartElement } from "./model.ts";
+import { CHART_DATA_VERSION, CHART_ID, type ChartElement, isChartElement } from "./model.ts";
 
 /**
  * グラフの割り付けの値（pt。グラフの枠の上端・左端から）。座標はグラフの枠と同じ大きさのptで、文字はptで固定し、
@@ -296,11 +296,11 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
   let right = width - LAYOUT.padding;
   /** 凡例と軸ラベルを除いた、左端からの内側の位置。 */
   let edge = 0;
-  const palette = (i: number) => cssColor(chartAutoColor(i), theme);
+  const pointColor = (i: number) => cssColor(chartPointColor(chart.series[0]!, i), theme);
   const circular = circularChart;
   const seriesKind = (s: ChartData["series"][number]) => chartSeriesKind(chart, s);
   const entries = circular
-    ? chart.categories.map((name, i) => ({ name, color: palette(i), line: false }))
+    ? chart.categories.map((name, i) => ({ name, color: pointColor(i), line: false }))
     : chart.series.map((s) => {
         const k = seriesKind(s);
         // 線で描く系列の凡例の見本は線とその中央のマーカー、それ以外は四角。
@@ -390,19 +390,19 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       if (value === total && inner)
         add("path", {
           d: `M ${cx - r} ${cy} A ${r} ${r} 0 1 1 ${cx + r} ${cy} A ${r} ${r} 0 1 1 ${cx - r} ${cy} Z M ${cx - inner} ${cy} A ${inner} ${inner} 0 1 0 ${cx + inner} ${cy} A ${inner} ${inner} 0 1 0 ${cx - inner} ${cy} Z`,
-          fill: palette(i),
+          fill: pointColor(i),
           "fill-rule": "evenodd",
         });
-      else if (value === total) add("circle", { cx, cy, r, fill: palette(i) });
+      else if (value === total) add("circle", { cx, cy, r, fill: pointColor(i) });
       else if (inner)
         add("path", {
           d: `M ${point(r, angle)} A ${r} ${r} 0 ${large} 1 ${point(r, end)} L ${point(inner, end)} A ${inner} ${inner} 0 ${large} 0 ${point(inner, angle)} Z`,
-          fill: palette(i),
+          fill: pointColor(i),
         });
       else
         add("path", {
           d: `M ${cx} ${cy} L ${point(r, angle)} A ${r} ${r} 0 ${large} 1 ${point(r, end)} Z`,
-          fill: palette(i),
+          fill: pointColor(i),
         });
       if (pieLabels && value) {
         const middle = (angle + end) / 2;
@@ -413,7 +413,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
           y = cy + distance * sin + LAYOUT.tickBaseline * textSize;
         const anchor = !outside || Math.abs(cos) < 0.1 ? "middle" : cos > 0 ? "start" : "end";
         const fill = chartLabelInside(chart.kind, pieLabelPosition) ? insideColor : textColor;
-        pendingLabels.push(() => dataLabel(pieSeries, x, y, labelTexts[i]!, anchor, textSize, fill, palette(i)));
+        pendingLabels.push(() => dataLabel(pieSeries, x, y, labelTexts[i]!, anchor, textSize, fill, pointColor(i)));
       }
       angle = end;
     });
@@ -958,7 +958,7 @@ function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
 
 const chartRenderer: CustomRenderer<ChartData> = {
   id: CHART_ID,
-  version: 1,
+  version: CHART_DATA_VERSION,
   create(element, context) {
     const host = context.document.createElement("div");
     Object.assign(host.style, { width: "100%", height: "100%" });

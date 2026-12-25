@@ -21,7 +21,7 @@ it("保存済みの拡張形式の複合グラフを開き、系列を書き換�
   const bytes = saveDocument(deck, {});
   const editor = new Editor(loadDocument(bytes).deck, { extensions: chartExtension.model });
   const changed = { ...chart, series: chart.series.map((s, i) => (i === 0 ? { ...s, values: [4, 7] } : s)) };
-  expect(editor.transact({ operations: [{ type: "setCustomData", elementId: "chart", dataVersion: 1, data: changed }] }).ok).toBe(true);
+  expect(editor.transact({ operations: [{ type: "setCustomData", elementId: "chart", dataVersion: 2, data: changed }] }).ok).toBe(true);
   expect(loadDocument(saveDocument(officeSdk.storeDocument(editor.deck), {})).deck.slides[0]!.elements[0]).toEqual({
     ...el,
     data: changed,

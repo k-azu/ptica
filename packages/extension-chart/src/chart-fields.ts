@@ -5,6 +5,7 @@ import {
   type ChartData,
   changeChartKind,
   chartLabelPositions,
+  chartPointColor,
   chartSeriesKind,
   chartSeriesLabels,
 } from "@ptica/drawingml/chart";
@@ -93,7 +94,7 @@ const applySettled =
       return changeChartKind(next, next.kind);
     });
 
-const isCircular = ({ kind }: ChartData) => kind === "pie" || kind === "doughnut";
+export const isCircular = ({ kind }: ChartData) => kind === "pie" || kind === "doughnut";
 const hasXValues = ({ kind }: ChartData) => kind === "scatter" || kind === "bubble";
 /** The chart without a setting, or with the value of one that differs from what holds without it. */
 function withSetting<K extends keyof ChartData>(chart: ChartData, key: K, value: ChartData[K] | undefined): ChartData {
@@ -351,9 +352,31 @@ export function chartElementFields(parent: HTMLElement, chart: ChartData, apply:
   );
 }
 
-/** The slices of a pie have colors of their own, and its one series has no other settings than the chart. */
-export const hasSeriesFields = (chart: ChartData): boolean => !isCircular(chart);
 export const seriesColors = (chart: ChartData, theme: Theme): string[] => chart.series.map(({ color }) => `#${resolveColor(color, theme)}`);
+
+export const pointColors = (chart: ChartData, theme: Theme): string[] =>
+  chart.categories.map((_, i) => `#${resolveColor(chartPointColor(chart.series[0]!, i), theme)}`);
+
+/** The color of each slice of a pie or doughnut chart, whose one series has no other settings than the chart. */
+export function chartPointFields(parent: HTMLElement, chart: ChartData, theme: Theme, apply: ApplyChart): void {
+  const fields = new PropertyFields(parent);
+  for (const [i, category] of chart.categories.entries()) {
+    const name = category || `項目${i + 1}`;
+    fields.color(`point${i}`, `${name}の色`, chartPointColor(chart.series[0]!, i), theme, { caption: name });
+  }
+  fields.onChange((event) =>
+    applySettled(apply)((chart) => ({
+      ...chart,
+      series: chart.series.map((series) => ({
+        ...series,
+        pointColors: chart.categories.map((_, i) => {
+          const own = chartPointColor(series, i);
+          return (fields.fields.has(`point${i}`) && fields.changedColor(`point${i}`, event, own)) || own;
+        }),
+      })),
+    })),
+  );
+}
 
 /** The color of each series, and in a fold its kind and its labels. */
 export function chartSeriesFields(parent: HTMLElement, chart: ChartData, theme: Theme, apply: ApplyChart): void {
@@ -526,6 +549,7 @@ export function chartWithData(chart: ChartData, data: ChartData): ChartData {
       return {
         ...s,
         color: previous?.color ?? s.color,
+        ...(previous?.pointColors ? { pointColors: data.categories.map((_, i) => chartPointColor(previous, i)) } : {}),
         ...(previous?.kind ? { kind: previous.kind } : {}),
         ...(previous?.secondaryAxis ? { secondaryAxis: true } : {}),
         ...(previous?.dataLabels !== undefined ? { dataLabels: previous.dataLabels } : {}),

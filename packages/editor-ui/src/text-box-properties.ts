@@ -87,25 +87,29 @@ const PAIRS = [
   ["top", "縦", ["top", "bottom"]],
 ] as const satisfies readonly (readonly [Side, string, readonly Side[]])[];
 
-/** eachSide: the person asked for a field for each side. */
-export function textBoxFields(
-  parent: HTMLElement,
-  shape: ShapeElement,
-  apply: ApplyEdit,
-  { eachSide, setEachSide }: { eachSide: boolean; setEachSide(on: boolean): void },
-): void {
-  const text = shape.text!;
-  const { autofit, insets } = text;
-  const fields = new PropertyFields(parent);
-  fields.select("autofit", "自動調整", AUTOFITS, autofit.kind);
-  if (autofit.kind === "shrinkText" && (autofit.fontScale ?? OPAQUE) < OPAQUE)
-    fields.note(`今は ${measure(autofit.fontScale!, "percent")}`);
-  fields.check("wrap", "枠の幅で折り返す", text.wrap);
-  const differ = PAIRS.some(([, , [one, other]]) => insets[one] !== insets[other]);
+type Insets = TextBody["insets"];
+export interface EachSide {
+  /** Whether the person asked for a field for each side. */
+  readonly eachSide: boolean;
+  setEachSide(on: boolean): void;
+}
+/** The insets of the texts. The returned function gives the insets of a text with what the person changed, if anything. */
+export function insetFields(
+  fields: PropertyFields,
+  held: readonly Insets[],
+  { eachSide, setEachSide }: EachSide,
+): (insets: Insets) => Insets | undefined {
+  const differ = held.some((insets) => PAIRS.some(([, , [one, other]]) => insets[one] !== insets[other]));
   const pairs: readonly (readonly [Side, string, readonly Side[]])[] =
     differ || eachSide ? SIDES.map(([side, caption]) => [side, caption, [side]]) : PAIRS;
   const row = fields.row("余白", () => {
-    for (const [side, caption] of pairs) fields.number(side, `${caption}の余白(cm)`, insets[side], { unit: "textCm", min: 0, caption });
+    for (const [side, caption] of pairs)
+      fields.number(side, `${caption}の余白(cm)`, held[0]![side], {
+        unit: "textCm",
+        min: 0,
+        caption,
+        mixed: held.some((insets) => insets[side] !== held[0]![side]),
+      });
   });
   row.classList.add("pg-row-pairs");
   const each = fields.check("eachSide", "辺ごとに変える", differ || eachSide, { rebuildOnChange: false });
@@ -115,6 +119,21 @@ export function textBoxFields(
     event.stopPropagation();
     setEachSide(each.checked);
   });
+  return (insets) => {
+    const changed = pairs.flatMap(([key, , sides]) => (fields.dirty.has(key) ? sides.map((side) => [side, fields.stored(key)]) : []));
+    return changed.length ? { ...insets, ...Object.fromEntries(changed) } : undefined;
+  };
+}
+
+export function textBoxFields(parent: HTMLElement, shape: ShapeElement, apply: ApplyEdit, eachSide: EachSide): void {
+  const text = shape.text!;
+  const { autofit } = text;
+  const fields = new PropertyFields(parent);
+  fields.select("autofit", "自動調整", AUTOFITS, autofit.kind);
+  if (autofit.kind === "shrinkText" && (autofit.fontScale ?? OPAQUE) < OPAQUE)
+    fields.note(`今は ${measure(autofit.fontScale!, "percent")}`);
+  fields.check("wrap", "枠の幅で折り返す", text.wrap);
+  const changedInsets = insetFields(fields, [text.insets], eachSide);
   fields.onChange(() =>
     apply(
       elementEdit(shape.id, "shape", ({ id, text }): Operation[] => {
@@ -123,8 +142,8 @@ export function textBoxFields(
         const kind = fields.value("autofit") as TextBody["autofit"]["kind"];
         if (fields.dirty.has("autofit") && kind !== text.autofit.kind) props.autofit = { kind };
         if (fields.dirty.has("wrap")) props.wrap = fields.checked("wrap");
-        const changed = pairs.flatMap(([key, , sides]) => (fields.dirty.has(key) ? sides.map((side) => [side, fields.stored(key)]) : []));
-        if (changed.length) props.insets = { ...text.insets, ...Object.fromEntries(changed) };
+        const insets = changedInsets(text.insets);
+        if (insets) props.insets = insets;
         return Object.keys(props).length ? [{ type: "setTextBodyProps", elementId: id, props }] : [];
       }),
       `${TEXT_BOX_TITLE}の変更`,

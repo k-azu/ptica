@@ -10,10 +10,10 @@ const INTERVAL_MS = 20;
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Wait until the check passes, and fail with the message when it does not pass in time. */
-export async function until(check: () => unknown, message: string): Promise<void> {
+export async function until(check: () => unknown, message: string | (() => string)): Promise<void> {
   const deadline = Date.now() + TIMEOUT_MS;
   while (!(await check())) {
-    if (Date.now() >= deadline) assert.fail(message);
+    if (Date.now() >= deadline) assert.fail(typeof message === "string" ? message : message());
     await sleep(INTERVAL_MS);
   }
 }
