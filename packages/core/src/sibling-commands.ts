@@ -3,6 +3,7 @@
 import { locateElement } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, SlideElement } from "./drawing-view.ts";
+import { surfaces } from "./surface.ts";
 
 /**
  * Whether an extension decides which children the group around one of the elements has, such as a SmartArt with its
@@ -27,7 +28,7 @@ export function deleteElements(deck: Deck, ids: readonly string[]): Operation[] 
       if (emptied(element)) operations.push({ type: "deleteElement", elementId: element.id });
       else if (element.type === "group") visit(element.children);
   };
-  for (const slide of deck.slides) visit(slide.elements);
+  for (const { elements } of surfaces(deck)) visit(elements);
   return operations;
 }
 
@@ -48,6 +49,6 @@ export function stepElements(deck: Deck, ids: readonly string[], direction: "for
     }
     for (const e of elements) if (e.type === "group") visit(slideId, e.children, e.id);
   };
-  for (const slide of deck.slides) visit(slide.id, slide.elements, null);
+  for (const { id, elements } of surfaces(deck)) visit(id, elements, null);
   return operations;
 }

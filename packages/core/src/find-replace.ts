@@ -1,9 +1,10 @@
 import { locateElement, OperationError } from "./apply.ts";
 import { deleteText, replaceTextRange } from "./commands.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck, Paragraph, TextBody } from "./drawing-view.ts";
+import type { Deck, TextBody } from "./drawing-view.ts";
 import { elementTextBodies, walkElements } from "./element-traits.ts";
 import type { ExtensionRegistry } from "./extensions.ts";
+import { paragraphText } from "./paragraphs.ts";
 
 export interface FindOptions {
   /** 大文字と小文字を区別する。 */
@@ -22,9 +23,6 @@ export type TextMatch = { slideId: string; from: number; to: number; text: strin
   | { elementId: string; dataText: number; cellId?: undefined; textSlot?: undefined; notes?: undefined }
   | { notes: true; elementId?: undefined; cellId?: undefined; textSlot?: undefined; dataText?: undefined }
 );
-
-/** 段落の文字列。改行は本文の位置で1文字なので、位置が揃うように1文字で表す。 */
-const paragraphText = (p: Paragraph) => p.inlines.map((inline) => (inline.type === "text" ? inline.text : "\n")).join("");
 
 /** 文字数を変えない小文字化。「İ」のように長さが変わる文字があると位置がずれるので、そのときは元の文字で比べる。 */
 function folded(text: string): string {

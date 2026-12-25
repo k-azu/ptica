@@ -110,7 +110,7 @@ export function updateContent(deck: Deck, edit: Static<typeof UpdateContent>): O
     if (edit.y !== undefined) frame.y = points(edit.y);
     if (edit.width !== undefined) frame.cx = points(edit.width);
     if (edit.height !== undefined) frame.cy = points(edit.height);
-    const slide = working.slides[loc.slideIndex]!;
+    const slide = working.slides.find(({ id }) => id === loc.surface.id)!;
     let managed = false;
     const patch = (node: FlowLayout): FlowLayout => {
       if (node.type !== "element") return { ...node, children: node.children.map(patch) };

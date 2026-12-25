@@ -447,7 +447,7 @@ export class TextEditing {
       "text/html",
       serializeClipboardHtml(
         paragraphs,
-        slideTheme(this.#editor.deck, this.#editor.deck.slides[locateElement(this.#editor.deck, this.elementId)!.slideIndex]!),
+        slideTheme(this.#editor.deck, locateElement(this.#editor.deck, this.elementId)!.surface),
         this.#options.documentKey,
       ),
     );

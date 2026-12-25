@@ -1,15 +1,14 @@
 // Slides of one document in another one: with their own masters, or in the design that they find there.
-import { applyOperation, OperationError } from "./apply.ts";
+import { OperationError } from "./apply.ts";
 import { mapElementAssets, mapFillAssets } from "./asset-references.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, ImageAsset, MasterLayout, SlideElement, SlideMaster } from "./drawing-view.ts";
 import { copier } from "./element-copy.ts";
 import { mapElementReferences, mapElements } from "./element-traits.ts";
-import { createSlide } from "./factory.ts";
+import { fitDocument } from "./fit-document.ts";
 import { mapFlowLayout } from "./flow-layout.ts";
 import { linkCopies } from "./links.ts";
 import { layoutContent, moveToLayout } from "./masters.ts";
-import { scaleElement } from "./selection-transform.ts";
 import { copyJson, sameJson } from "./snapshot.ts";
 import { resolveThemeReferences } from "./theme.ts";
 
@@ -55,7 +54,9 @@ export function importSlides(deck: Deck, original: Deck, ids: readonly string[],
   const slides = original.slides.filter((slide) => selected.has(slide.id));
   if (!slides.length || slides.length !== ids.length)
     throw new OperationError("invalid-target", `The slides to insert must be slides of the source, each once: ${ids.join(", ")}`);
-  const source = fitted({ ...original, slides }, deck.slideSize, fit);
+  const used = (original.masterLayouts ?? []).filter(({ id }) => slides.some(({ masterLayoutId }) => masterLayoutId === id));
+  const owners = (original.masters ?? []).filter(({ id }) => used.some(({ masterId }) => masterId === id));
+  const source = fitDocument({ ...original, slides, masters: owners, masterLayouts: used }, deck.slideSize, fit);
   const copy = copier(deck);
   const operations: Operation[] = [];
   const assetIds: Record<string, string> = {};
@@ -209,34 +210,6 @@ export function importSlides(deck: Deck, original: Deck, ids: readonly string[],
   const copies = new Map(source.slides.map((slide, i) => [slide.id, slideIds[i]!]));
   operations.push(...linkCopies(inserts, (id) => copies.get(id) ?? (options.sameDocument ? id : undefined)));
   return { operations, slideIds, assetIds, ownDesign };
-}
-
-/** The document with slides, layouts and masters of another size: all of them scaled alike, in the middle. */
-function fitted(source: Deck, size: Deck["slideSize"], fit: SlideFit): Deck {
-  const { cx, cy } = source.slideSize;
-  if (cx === size.cx && cy === size.cy) return source;
-  const factor = Math[fit === "contain" ? "min" : "max"](size.cx / cx, size.cy / cy);
-  const dx = Math.round((size.cx - cx * factor) / 2),
-    dy = Math.round((size.cy - cy * factor) / 2);
-  const scaled = <T extends { elements: SlideElement[] }>(surface: T): T => {
-    // The operations that scale an element work on slides.
-    let deck: Deck = { ...source, masters: [], masterLayouts: [], slides: [createSlide("scaled", surface.elements)] };
-    for (const element of surface.elements)
-      for (const operation of scaleElement(element, factor, { x: 0, y: 0 })) deck = applyOperation(deck, operation).deck;
-    const place = (el: SlideElement) => ({ ...el, frame: { ...el.frame, x: el.frame.x + dx, y: el.frame.y + dy } });
-    return { ...surface, elements: mapElements(deck.slides[0]!.elements, place) };
-  };
-  const used = new Set(source.slides.map((slide) => slide.masterLayoutId));
-  const layouts = (source.masterLayouts ?? []).filter((layout) => used.has(layout.id));
-  const owners = new Set(layouts.map((layout) => layout.masterId));
-  return {
-    ...source,
-    slideSize: size,
-    masters: (source.masters ?? []).filter((master) => owners.has(master.id)).map(scaled),
-    masterLayouts: layouts.map(scaled),
-    // A flow layout has no place for the margins, so the elements keep the places that it gave them.
-    slides: source.slides.map(({ layout: _, ...slide }) => scaled(slide)),
-  };
 }
 
 /** What a master or a layout is without its IDs, and the IDs in the order in which they come in it. */

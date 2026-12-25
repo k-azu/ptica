@@ -45,13 +45,13 @@ describe("ページ番号", () => {
       original = e.deck;
     run(e, setPageNumbering(e.deck, { enabled: true, hideFirst: true }));
     expect(values(e.deck)).toEqual(["1", "2", "3"]);
-    expect(e.deck.slides.map((s) => isElementVisible(e.deck, pageNumberElement(s)!))).toEqual([false, true, true]);
+    expect(e.deck.slides.map((s) => isElementVisible(e.deck, s, pageNumberElement(s)!))).toEqual([false, true, true]);
     run(e, setPageNumbering(e.deck, { enabled: true, start: 0 }));
     expect(values(e.deck)).toEqual(["0", "1", "2"]);
     const slot = pageNumberElement(e.deck.slides[1]!)!;
     run(e, [{ type: "setElementProps", elementId: slot.id, props: { frame: { ...slot.frame, x: 123456 } } }]);
     run(e, setPageNumbering(e.deck, { enabled: false }));
-    expect(isElementVisible(e.deck, pageNumberElement(e.deck.slides[1]!)!)).toBe(false);
+    expect(isElementVisible(e.deck, e.deck.slides[1]!, pageNumberElement(e.deck.slides[1]!)!)).toBe(false);
     run(e, setPageNumbering(e.deck, { enabled: true }));
     expect(pageNumberElement(e.deck.slides[1]!)!.frame.x).toBe(123456);
     const final = e.deck;
@@ -128,7 +128,7 @@ describe("ページ番号", () => {
     expect(values(e.deck)).toEqual(["0", "1", "2", "3"]);
     expect(pageNumberElement(e.deck.slides[3]!)!.frame).toEqual(pageNumberElement(set.deck.slides[0]!)!.frame);
     run(e, setSlideNumberVisibility(e.deck, "new", false));
-    expect(isElementVisible(e.deck, pageNumberElement(e.deck.slides[3]!)!)).toBe(false);
+    expect(isElementVisible(e.deck, e.deck.slides[3]!, pageNumberElement(e.deck.slides[3]!)!)).toBe(false);
   });
 
   it("長いIDの共通接頭辞があっても番号枠のIDが衝突しない", () => {

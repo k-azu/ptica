@@ -104,7 +104,6 @@ type PasteHost = Pick<
   | "doc"
   | "root"
   | "slideElement"
-  | "options"
   | "editor"
   | "model"
   | "editing"
@@ -223,7 +222,7 @@ export class CanvasPaste {
   /** The empty picture placeholder under the pointer, which takes an image. */
   #placeholderAt(event: DragEvent): string | undefined {
     const h = this.#h;
-    const id = h.options.designMode ? undefined : h.hit(event.target);
+    const id = h.model.design ? undefined : h.hit(event.target);
     const element = id === undefined ? undefined : locateElement(h.editor.deck, id)?.element;
     return element?.type === "shape" && element.placeholder?.kind === "picture" ? id : undefined;
   }
@@ -249,7 +248,7 @@ export class CanvasPaste {
       h.clipboard.pasteElements(content.elements);
       return;
     }
-    if (content.slides && !tableOnly && !h.options.designMode) {
+    if (content.slides && !tableOnly) {
       h.clipboard.pasteSlides(content.slides);
       return;
     }

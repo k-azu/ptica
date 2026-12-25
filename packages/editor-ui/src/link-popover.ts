@@ -44,13 +44,10 @@ interface LinkedText {
 
 export class LinkPopover {
   readonly #canvas: SlideCanvas;
-  readonly #slides: boolean;
   #open: { readonly popover: Popover; readonly subject: string; readonly text: LinkedText } | undefined;
 
-  /** slides: whether the text can lead to a slide, which a layout cannot. */
-  constructor(canvas: SlideCanvas, { slides }: { slides: boolean }) {
+  constructor(canvas: SlideCanvas) {
     this.#canvas = canvas;
-    this.#slides = slides;
   }
 
   /** Opens beside the control that asks for it, which closes it again, or below the words that are edited. */
@@ -166,7 +163,8 @@ export class LinkPopover {
       event.preventDefault();
       applyUrl();
     });
-    if (this.#slides && deck.slides.length) {
+    // What a layout shows is on several slides, so it leads to none of them.
+    if (!this.#canvas.state.design && deck.slides.length) {
       const items = slideItems(deck);
       const slideId = link && "slideId" in link ? link.slideId : undefined;
       if (slideId !== undefined && !items.some(({ value }) => value === slideId)) fields.note(`今の行き先は、${DELETED}です。`);

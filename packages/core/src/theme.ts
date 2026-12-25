@@ -1,21 +1,21 @@
 import { OperationError } from "./apply.ts";
 import { resolveColor } from "./color.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Color, Deck, Slide, Theme, ThemeColorName } from "./drawing-view.ts";
+import type { Color, Deck, Theme, ThemeColorName } from "./drawing-view.ts";
+import { findSurface, type Surface, surfaceMaster } from "./surface.ts";
 
-/** レイアウトが所属するマスターのテーマ。旧文書と原本を使わないスライドには文書の既定を使う。 */
-export function slideTheme(deck: Deck, slide: Slide): Theme {
-  const layout = deck.masterLayouts?.find((l) => l.id === slide.masterLayoutId);
-  return deck.masters?.find((m) => m.id === layout?.masterId)?.theme ?? deck.theme;
+/** The theme of the master that a slide or a layout belongs to, or of the document when that master has none. */
+export function slideTheme(deck: Deck, surface: Surface): Theme {
+  return surfaceMaster(deck, surface)?.theme ?? deck.theme;
 }
 
 /**
- * The document with the theme that a slide uses as its theme, so that theme colors and fonts resolve as on that
- * slide. Returns the document itself when the slide uses the document's theme or is not in it.
+ * The document with the theme that a slide, a layout or a master uses as its theme, so that theme colors and fonts
+ * resolve as there. Returns the document itself when that is the document's theme, or when the document has no such ID.
  */
 export function themedDeck(deck: Deck, slideId: string | null): Deck {
-  const slide = slideId === null ? undefined : deck.slides.find((s) => s.id === slideId);
-  const theme = slide ? slideTheme(deck, slide) : deck.theme;
+  const surface = slideId === null ? undefined : findSurface(deck, slideId);
+  const theme = surface ? slideTheme(deck, surface) : deck.theme;
   return theme === deck.theme ? deck : { ...deck, theme };
 }
 
@@ -53,10 +53,9 @@ export function setTheme(deck: Deck, theme: Theme, masterId?: string): Operation
   return [{ type: "setDeckProps", props: { masters: masters.map((m, i) => (i === index ? { ...m, theme } : m)) } }];
 }
 
-/** スライドに効いているテーマを持つマスターのID。文書のテーマならundefined。 */
-export function slideThemeOwner(deck: Deck, slide: Slide): string | undefined {
-  const layout = deck.masterLayouts?.find((l) => l.id === slide.masterLayoutId);
-  const master = deck.masters?.find((m) => m.id === layout?.masterId);
+/** The master whose theme a slide, a layout or a master uses. Undefined when that is the document's theme. */
+export function slideThemeOwner(deck: Deck, surface: Surface): string | undefined {
+  const master = surfaceMaster(deck, surface);
   return master?.theme ? master.id : undefined;
 }
 

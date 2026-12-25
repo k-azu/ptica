@@ -1,7 +1,7 @@
 // What a pointer gesture shows while it lasts, outside the state: slide elements moved by translate only, the slide
 // drawn from a preview document, the frames and handles of what is being changed, snap guides, connection sites, the number near
 // the pointer and the marquee. Clearing it removes all of that, so a cancelled or failed gesture leaves nothing behind.
-import type { Deck, Rect, Slide } from "@ptica/core/app-api";
+import type { Deck, Rect, Surface } from "@ptica/core/app-api";
 import { HANDLE_UNIT, MARKS } from "@ptica/interaction";
 import type { SlideView } from "@ptica/renderer/adapter";
 import { centimeters } from "./drag-value.ts";
@@ -72,7 +72,7 @@ export class CanvasPreview {
   }
 
   /** Draws the slide from a preview document, as when a move also changes connected lines. */
-  draw(deck: Deck, slide: Slide): void {
+  draw(deck: Deck, slide: Surface): void {
     this.#restore();
     this.#stage.update(deck, slide);
     this.#drawn = true;

@@ -61,8 +61,17 @@ export {
 } from "./header-footer.ts";
 export { cropImageEdge, fitImage, panImageCrop, resizeImage } from "./image.ts";
 export { deckJsonSchema, jsonSchemaOf, templateSetJsonSchema } from "./json-schema.ts";
+export {
+  duplicateMasterLayout,
+  followingSlides,
+  moveMasterLayout,
+  placeholderPrompt,
+  setPlaceholderKind,
+  setPlaceholderPrompt,
+} from "./layouts.ts";
 export * from "./master-import.ts";
 export {
+  addPlaceholder,
   addStandardMaster,
   applyMasterLayout,
   createMasterLayout,
@@ -70,6 +79,7 @@ export {
   deleteSlideMaster,
   detachMasterLayout,
   masterPlaceholder,
+  type PlaceholderKind,
   resetMasterLayout,
   setDefaultMasterLayout,
   slideMasterLayout,
@@ -91,6 +101,7 @@ export { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssu
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";
 export type { SnapGuide } from "./snapping.ts";
 export { isSnapshot, sameJson } from "./snapshot.ts";
+export { findSurface, isSlide, type Surface } from "./surface.ts";
 export {
   changeTableAxis,
   createTable,

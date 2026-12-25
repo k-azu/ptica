@@ -26,6 +26,20 @@ beforeEach(() => {
     notes: `Notes of ${id}`,
     ...(id === "skipped" && { hidden: true }),
   }));
+  const text = createTextBody([createParagraph([createTextRun("結論を書く")])]);
+  const background = { kind: "none" } as const;
+  const prompt = {
+    ...createShape("prompt", "rect", createFrame(0, 0, 1000000, 1000000), { text }),
+    placeholder: { kind: "title" as const },
+  };
+  deck.masters = [{ id: "master", name: "標準", background, theme: deck.theme, elements: [] }];
+  deck.masterLayouts = [{ id: "layout", masterId: "master", name: "表題", background, elements: [prompt] }];
+  const three = deck.slides[2]!;
+  three.masterLayoutId = "layout";
+  three.elements.push({
+    ...createShape("title", "rect", createFrame(0, 0, 1000000, 1000000), { text: createTextBody([createParagraph([])]) }),
+    placeholder: { kind: "title", sourceId: "prompt" },
+  });
   root = document.body.appendChild(document.createElement("div"));
   ui = new StandardEditor(root, { deck, log });
 });
@@ -229,4 +243,31 @@ it("ends when the person leaves the full screen, but only closes the list of key
   change(null);
   expect(show()).toBeNull();
   Reflect.deleteProperty(document, "fullscreenElement");
+});
+
+it("shows a layout that was open again after it, with its selection, and leads from there to the slide that showed last", () => {
+  const { canvas } = ui;
+  const list = () => root.querySelector<HTMLElement>(".pg-designs")!.hidden;
+  canvas.selectSlide(2);
+  expect(root.querySelector(".pg-canvas")!.textContent).toContain("結論を書く");
+  canvas.openDesign("layout");
+  canvas.select(["prompt"]);
+  let toggles = 0;
+  canvas.subscribe(() => (toggles += Number(canvas.state.design === null)));
+  // It starts at the slide from before, and shows no prompt of a layout.
+  present();
+  expect([drawn(".pg-presentation-slide"), show()!.textContent]).toEqual(["three", expect.not.stringContaining("結論を書く")]);
+  press("ArrowRight");
+  press("Escape");
+  expect(canvas.state).toMatchObject({ slideId: "layout", design: { backTo: "four" }, selection: ["prompt"] });
+  expect([list(), toggles]).toEqual([false, 0]);
+  button("編集に戻る").click();
+  expect([canvas.state.slideId, list()]).toEqual(["four", true]);
+  // The key starts at the first slide from there too, and the end on the slide from before changes nothing.
+  canvas.openDesign("layout");
+  press("F5", root.querySelector(".pg-canvas")!);
+  expect(drawn(".pg-presentation-slide")).toBe("one");
+  press("End");
+  press("Escape");
+  expect(canvas.state).toMatchObject({ slideId: "layout", design: { backTo: "four" } });
 });

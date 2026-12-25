@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { sampleVegaLiteSpec } from "@ptica/extension-vega-lite";
 import { strFromU8, unzipSync } from "fflate";
 import { PNG } from "pngjs";
-import { clickEditorButton, insertImageFile, openMasterEditor, panelToggle } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, editMaster, insertImageFile, leaveMasters, panelToggle } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1800, height: 1200 } });
@@ -363,36 +363,34 @@ test("llm-check", async ({ context }) => {
   );
 });
 
-test("an edit of the agent lands while the person edits masters in a dialog, and both stay", async ({ page }) => {
+test("an edit of the agent lands on a slide while the person edits a layout, and both stay", async ({ page }) => {
   await page.goto(serverURL("playground"));
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await openMasterEditor(page);
-  const editor = page.getByRole("dialog", { name: "マスター編集", exact: true });
-  await editor.waitFor();
-  await editor.locator(".pg-master-manage > summary").click();
-  await editor.getByRole("button", { name: "マスターを追加", exact: true }).click();
+  await editMaster(page);
+  await clickEditorButton(page, "レイアウトを追加");
   const state = () =>
     page.evaluate(() => {
       const { editor } = window.playground.canvas;
       return {
-        masters: editor.deck.masters?.length ?? 0,
+        shown: window.playground.canvas.state.slideId,
+        layouts: editor.deck.masterLayouts?.length ?? 0,
         text: editor.deck.slides.flatMap((slide) => slide.elements).some((element) => element.id === "by-agent"),
       };
     });
   const before = await state();
   const result = await page.evaluate(() => {
     const { canvas, callTool } = window.playground;
-    const slideId = canvas.editor.deck.slides[canvas.state.slideIndex]!.id;
+    const slideId = canvas.state.design!.backTo!;
     const rect = { x: 28, y: 28, width: 200, height: 40 };
     const edits = [{ type: "addTextBox", slideId, id: "by-agent", rect, text: "By the agent" }];
     return callTool("edit_deck", { baseVersion: canvas.editor.version, title: "Text", edits });
   });
   assert.equal(result.isError, false, result.content);
   assert.deepEqual(await state(), { ...before, text: true });
-  await editor.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
-  await editor.waitFor({ state: "hidden" });
-  assert.deepEqual(await state(), { masters: before.masters + 1, text: true });
+  await leaveMasters(page);
+  assert.deepEqual({ ...(await state()), shown: before.shown }, { ...before, text: true });
+  await page.locator('.pg-canvas [data-element-id="by-agent"]').waitFor();
   assert.deepEqual(errors, []);
 });
 

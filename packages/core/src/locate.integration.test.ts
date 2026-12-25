@@ -1,15 +1,16 @@
-// 要素の場所の索引（凍結済みスライドごと）が、文書を順に辿る探索と同じ結果を返すことを、
-// 入れ子のグループとランダムな編集の列で確かめる。
+// The index of where elements are, kept for each frozen slide, layout and master, gives what a search through the document
+// gives. Checked with nested groups and a series of random edits.
 import { describe, expect, it } from "vitest";
 import { applyOperation, type ElementLocation, locateElement } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, SlideElement } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
 import { createEmptyDeck, createFrame, createGroup, createShape, createSlide } from "./factory.ts";
+import { surfaces } from "./surface.ts";
 
-/** 比較用の素朴な探索。索引を使わずに文書順で最初の要素を返す。 */
+/** A plain search to compare with, which gives the first element in the order of the document. */
 function naive(deck: Deck, id: string): ElementLocation | undefined {
-  const visit = (list: SlideElement[], prefix: number[], parentId: string | null): Omit<ElementLocation, "slideIndex"> | undefined => {
+  const visit = (list: SlideElement[], prefix: number[], parentId: string | null): Omit<ElementLocation, "surface"> | undefined => {
     for (const [i, el] of list.entries()) {
       if (el.id === id) return { path: [...prefix, i], element: el, parentId };
       if (el.type === "group") {
@@ -19,9 +20,9 @@ function naive(deck: Deck, id: string): ElementLocation | undefined {
     }
     return undefined;
   };
-  for (const [slideIndex, slide] of deck.slides.entries()) {
-    const found = visit(slide.elements, [], null);
-    if (found) return { slideIndex, ...found };
+  for (const surface of surfaces(deck)) {
+    const found = visit(surface.elements, [], null);
+    if (found) return { surface, ...found };
   }
   return undefined;
 }
@@ -37,6 +38,9 @@ function sample(): Deck {
         shape(`e${s}`, 3000),
       ]),
     );
+  const background = { kind: "none" } as const;
+  deck.masters = [{ id: "m", name: "Master", background, elements: [shape("am"), createGroup("gm", [shape("bm")])] }];
+  deck.masterLayouts = [{ id: "l", masterId: "m", name: "Layout", background, elements: [createGroup("gl", [shape("bl")]), shape("al")] }];
   return deck;
 }
 

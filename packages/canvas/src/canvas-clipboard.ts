@@ -12,7 +12,7 @@ import {
 import { renderElementsPng, renderSlidePng } from "@ptica/renderer/adapter";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
-import { selectedSlideIds } from "./canvas-state.ts";
+import { currentSlide, selectedSlideIds, shownSurface } from "./canvas-state.ts";
 import {
   type ClipboardContent,
   type ClipboardRepresentation,
@@ -89,7 +89,7 @@ type ClipboardHost = Pick<
   | "editStructure"
   | "paste"
   | "select"
-  | "selectSlide"
+  | "show"
   | "selectSlides"
   | "showMessage"
   | "showFailure"
@@ -154,7 +154,7 @@ export class CanvasClipboard {
     return this._own?.text !== text || this._own.document !== this._h.documentKey;
   }
   copySlides(cut = false, event?: ClipboardEvent): void {
-    if (this._h.options.designMode || !this._h.editable()) return;
+    if (!this._h.editable()) return;
     const ids = selectedSlideIds(this._h.model, this._h.editor.deck);
     if (!ids.length) return;
     try {
@@ -179,7 +179,7 @@ export class CanvasClipboard {
     }
   }
   pasteSlides(text: string): void {
-    if (this._h.options.designMode || !this._h.editable()) return;
+    if (!this._h.editable()) return;
     const { editor, model } = this._h;
     const { deck } = editor;
     const last = deck.slides.findLastIndex((s) => model.slides.selected.has(s.id));
@@ -189,7 +189,7 @@ export class CanvasClipboard {
       try {
         const source = decodeSlides(text, this.documentCodec);
         const ids = source.deck.slides.map(({ id }) => id);
-        const index = Math.min((last >= 0 ? last : model.slideIndex) + 1, deck.slides.length);
+        const index = Math.min((last >= 0 ? last : currentSlide(model).slideIndex) + 1, deck.slides.length);
         const plan = (look: SlideLook, fit: SlideFit) =>
           planSlideImport(deck, this._h.images, source, ids, { index, prefix, look, fit, sameDocument });
         const first = plan("source", "contain");
@@ -247,7 +247,7 @@ export class CanvasClipboard {
         const done = this._insertPasted(next, pasted.prefix);
         if (!done) this._insertPasted(pasted.plan(pasted.look, pasted.fit), pasted.prefix);
         this._pasted = { ...pasted, ...(done && { look, fit }), version: pasted.editor.version };
-        this._h.selectSlide(this._h.editor.deck.slides.findIndex(({ id }) => id === slideId));
+        if (slideId) this._h.show(slideId);
         this._h.selectSlides([...slides.selected], slides.anchor);
       } catch (error) {
         this._h.showFailure(editFailed(SLIDE_PASTE), error);
@@ -260,7 +260,7 @@ export class CanvasClipboard {
    * event. Tells the person when it carries something else. Returns false when the document cannot change now.
    */
   pasteSlidesFrom(event: ClipboardEvent): boolean {
-    if (this._h.options.designMode || !this._h.editable()) return false;
+    if (!this._h.editable()) return false;
     const text = readInternalClipboard(event.clipboardData, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX);
     event.preventDefault();
     event.stopPropagation();
@@ -302,12 +302,12 @@ export class CanvasClipboard {
   }
   private _cells(table: TableElement, range: TableRange): ClipboardRepresentation {
     const { deck } = this._h.editor;
-    return tableClipboard(table, slideTheme(deck, deck.slides[this._h.model.slideIndex]!), range, this._h.documentKey);
+    return tableClipboard(table, slideTheme(deck, shownSurface(this._h.model, deck)!), range, this._h.documentKey);
   }
   private _elementClipboardContent(internal: string) {
     const ids = this._h.model.elements.ids,
       { deck } = slideSpace(this._h.editor.deck, ids),
-      slide = deck.slides[this._h.model.slideIndex]!;
+      slide = shownSurface(this._h.model, deck)!;
     return clipboardWithInternal(
       elementsClipboard(
         slide.elements.filter((el) => ids.includes(el.id)),
@@ -342,7 +342,7 @@ export class CanvasClipboard {
   /** 選択要素は透明背景で枠の範囲、スライドは背景を含めてPNGにする。ユーザー操作から呼ぶ。 */
   async copyAsImage(target: "selection" | "slide" = "selection"): Promise<void> {
     const deck = this._h.editor.drawingDeck();
-    const slide = deck.slides[this._h.model.slideIndex];
+    const slide = shownSurface(this._h.model, deck);
     if (!slide) throw new Refusal("no-slide-to-copy", "There is no shown slide to copy.");
     const images = { ...this._h.images };
     const options = {

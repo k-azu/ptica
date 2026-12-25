@@ -16,6 +16,8 @@ import {
 import { type ArrangeChoices, arrangeFields, arrangeSummary, placedElements } from "./arrange-properties.ts";
 import { chooseBulletImage } from "./bullet-image.ts";
 import { changeBulletLevel } from "./bullet-properties.ts";
+import type { Design } from "./design-commands.ts";
+import { PLACEHOLDER_KINDS, placeholderFields } from "./design-fields.ts";
 import { descriptionField } from "./element-info.ts";
 import type { ShowFailure } from "./failure.ts";
 import { elementFill, fillField, fillSummary } from "./fill-properties.ts";
@@ -68,7 +70,8 @@ export interface SectionsContext {
   readonly canvas: SlideCanvas;
   readonly edit: ApplyEdit;
   readonly failed: ShowFailure;
-  readonly designMode: boolean;
+  /** The master or the layout that shows, and none while a slide does. */
+  readonly design: Design | undefined;
   /** Whether the bubble offers what the panel then leaves out. */
   readonly bubble: boolean;
   readonly pen: TableBorderPen;
@@ -104,8 +107,8 @@ type ElementKind = "textBox" | "shape" | "line" | "image" | "table" | "cells" | 
 /** The sections of each kind in their order, and those that are open from the start. */
 const SECTIONS: Readonly<Record<ElementKind, { readonly order: readonly SectionName[]; readonly open: readonly SectionName[] }>> = {
   textBox: {
-    order: ["page-number", "text", "paragraph", "text-box", "fill", "line", "line-ends", "shape", "arrange", "description"],
-    open: ["page-number", "text", "paragraph"],
+    order: ["placeholder", "page-number", "text", "paragraph", "text-box", "fill", "line", "line-ends", "shape", "arrange", "description"],
+    open: ["placeholder", "page-number", "text", "paragraph"],
   },
   shape: {
     order: ["page-number", "fill", "line", "line-ends", "shape", "text", "paragraph", "text-box", "arrange", "description"],
@@ -216,8 +219,16 @@ function selectedText(
 }
 
 const BUILDERS = {
-  "page-number": ({ element, designMode, deck, canvas, edit, openDocument }) =>
-    element?.type === "shape" && element.pageNumber && !designMode
+  placeholder: ({ element, design, canvas, edit, redraw }) =>
+    design && element?.type === "shape" && element.placeholder
+      ? {
+          title: "入力枠",
+          summary: PLACEHOLDER_KINDS[element.placeholder.kind],
+          render: (host) => placeholderFields(host, element, { design, canvas, edit, redraw }),
+        }
+      : undefined,
+  "page-number": ({ element, design, deck, canvas, edit, openDocument }) =>
+    element?.type === "shape" && element.pageNumber && !design
       ? {
           title: "ページ番号",
           render: (host) => slidePageNumberFields(host, deck, canvas.state.slideId!, edit, openDocument),
@@ -259,19 +270,15 @@ const BUILDERS = {
     if (!adjustments?.length) return undefined;
     return { title: "形", summary: adjustmentSummary(adjustments), render: (host) => shapeFields(host, outline!, adjustments, edit) };
   },
-  text({ element, text, canvas, designMode, redraw }) {
+  text({ element, text }) {
     if (!text) return undefined;
     const { fields, format } = text;
-    const levels = designMode && element?.type === "shape" && element.placeholder && canvas.state.mode.kind !== "text";
     return {
       title: "文字",
       summary: characterSummary(format, fields.mixed, fields.theme),
       // A shape without text has the format of what the person will type.
       ...(element?.type === "shape" && !isTextBox(element) && !textLength(format.body) && { open: false }),
-      render: (host) => {
-        if (levels && format.body.paragraphs.length > 1) levelField(host, canvas, element.id, format.body.paragraphs, redraw);
-        characterFields(host, fields);
-      },
+      render: (host) => characterFields(host, fields),
     };
   },
   paragraph({ text, canvas, deck, edit, failed }) {
@@ -408,28 +415,6 @@ function setVertical(canvas: SlideCanvas, edit: ApplyEdit, vertical: Parameters<
       })),
     `${VERTICAL_NAME}の変更`,
   );
-}
-
-/** Which level of a placeholder the fields of a layout change. */
-function levelField(
-  host: HTMLElement,
-  canvas: SlideCanvas,
-  id: string,
-  paragraphs: readonly { level: number }[],
-  redraw: () => void,
-): void {
-  const level = new PropertyFields(host).select(
-    "styleLevel",
-    "書式を編集する階層",
-    paragraphs.map((p, i) => [String(i), `第${p.level + 1}レベル`] as const),
-    String(canvas.text.designLevel(id)),
-    { caption: "階層", rebuildOnChange: false },
-  );
-  level.addEventListener("change", () => {
-    canvas.text.setDesignLevel(id, Number(level.value));
-    level.blur();
-    redraw();
-  });
 }
 
 function childIcon(element: SlideElement): PropertyIconName {

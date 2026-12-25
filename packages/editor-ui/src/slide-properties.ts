@@ -1,6 +1,22 @@
 // The settings of the slide that shows, and of the whole document.
 import type { SlideCanvas } from "@ptica/canvas";
-import { type Deck, resetMasterLayout, type Slide, setTheme, slideTheme, slideThemeOwner, type Theme } from "@ptica/core/engine";
+import {
+  type Deck,
+  type Fill,
+  findSurface,
+  isSlide,
+  type Operation,
+  resetMasterLayout,
+  type Slide,
+  type Surface,
+  setTheme,
+  slideTheme,
+  slideThemeOwner,
+  surfaceMaster,
+  type Theme,
+  upsertMasterLayout,
+  upsertSlideMaster,
+} from "@ptica/core/engine";
 import { DEFAULT_BACKGROUND, type FillTarget, fillField, sampleFill } from "./fill-properties.ts";
 import type { GradientStopState } from "./gradient-fields.ts";
 import { slideHeaderFooterFields } from "./header-footer.ts";
@@ -12,7 +28,8 @@ import { PropertyFields } from "./property-fields.ts";
 interface LayoutActions {
   /** Opens the pictures of the layouts beside the control. */
   openLayouts(opener: HTMLElement): void;
-  openMasters(): void;
+  /** Edits a layout or a master in the place of the slide. */
+  editDesign(id: string): void;
 }
 
 export const layoutName = (deck: Deck, slide: Slide): string =>
@@ -35,16 +52,14 @@ export function layoutFields(parent: HTMLElement, deck: Deck, slide: Slide, edit
     note.textContent = name;
     fields.append(note);
   }
-  const used = deck.masterLayouts?.some((layout) => layout.id === slide.masterLayoutId);
+  const used = deck.masterLayouts?.find((layout) => layout.id === slide.masterLayoutId);
+  if (!used) return;
   const links = fields.row("", () => {
-    if (used) {
-      const reset = fields.link("レイアウトの形に戻す", () => edit((deck) => resetMasterLayout(deck, slide.id), "レイアウトをリセット"));
-      reset.title = "入力枠をレイアウトの位置・書式に戻す";
-    }
-    fields.link("マスターを編集", () => actions.openMasters());
+    const reset = fields.link("レイアウトの形に戻す", () => edit((deck) => resetMasterLayout(deck, slide.id), "レイアウトをリセット"));
+    reset.title = "入力枠をレイアウトの位置・書式に戻す";
+    fields.link("レイアウトを編集", () => actions.editDesign(used.id));
   });
   links.classList.add("pg-row-links");
-  if (!used) return;
   fields.check("hideMasterGraphics", "レイアウトの図形を隠す", !!slide.hideMasterGraphics);
   fields.onChange(() =>
     edit(
@@ -54,32 +69,41 @@ export function layoutFields(parent: HTMLElement, deck: Deck, slide: Slide, edit
   );
 }
 
+function setBackground(deck: Deck, id: string, background: Fill): Operation[] {
+  const surface = findSurface(deck, id);
+  if (!surface) return [];
+  if (isSlide(surface)) return [{ type: "setSlideProps", slideId: id, props: { background } }];
+  const next = { ...surface, background };
+  return "masterId" in next ? upsertMasterLayout(deck, next) : upsertSlideMaster(deck, next);
+}
+
+/** The background of a slide, a layout or a master. */
 export function backgroundFields(
   parent: HTMLElement,
   canvas: SlideCanvas,
   deck: Deck,
-  slide: Slide,
+  surface: Surface,
   stop: GradientStopState,
   edit: ApplyEdit,
 ): void {
   const target: FillTarget = {
-    fill: slide.background,
+    fill: surface.background,
     deck,
     gradients: canvas.editor.drawingCapabilities.gradients,
     // A slide always has a background.
     kinds: ["solid", "gradient", "pattern", "image"],
     initial: DEFAULT_BACKGROUND,
-    css: sampleFill(canvas, deck, slide.background),
+    css: sampleFill(canvas, deck, surface.background),
     stop,
     chooseImage: () =>
-      canvas.images.chooseFill({ cx: deck.slideSize.cx, cy: deck.slideSize.cy }, (background) => [
-        { type: "setSlideProps", slideId: slide.id, props: { background } },
-      ]),
+      canvas.images.chooseFill({ cx: deck.slideSize.cx, cy: deck.slideSize.cy }, (background) =>
+        setBackground(canvas.editor.deck, surface.id, background),
+      ),
     apply: (change) =>
       edit((deck) => {
-        const own = deck.slides.find(({ id }) => id === slide.id)?.background;
-        const next = own && change(own, slide.id);
-        return next && next !== own ? [{ type: "setSlideProps", slideId: slide.id, props: { background: next } }] : [];
+        const own = findSurface(deck, surface.id)?.background;
+        const next = own && change(own, surface.id);
+        return next && next !== own ? setBackground(deck, surface.id, next) : [];
       }, "背景の変更"),
   };
   fillField(new PropertyFields(parent), "背景の色", target, { caption: "色" });
@@ -102,20 +126,21 @@ export function visibilityFields(parent: HTMLElement, deck: Deck, slide: Slide, 
   );
 }
 
-/** The theme that the document scope edits: that of the master of the slide that shows, with the name of a master of its own. */
+/** The theme that what shows has: that of its master, with the name of a master that has one of its own, or the document's. */
 export function documentTheme(
   deck: Deck,
-  slide: Slide | undefined,
+  surface: Surface | undefined,
   edit: ApplyEdit,
 ): { theme: Theme; owner: string | undefined; apply(change: (theme: Theme) => Theme): void } {
-  const owner = slide && slideThemeOwner(deck, slide);
+  // A master that shows gets a theme of its own with its first change, so that the document and the other masters keep theirs.
+  const owner = surface && (isSlide(surface) ? slideThemeOwner(deck, surface) : surfaceMaster(deck, surface)?.id);
   return {
-    theme: slide ? slideTheme(deck, slide) : deck.theme,
+    theme: surface ? slideTheme(deck, surface) : deck.theme,
     owner: owner && deck.masters?.find(({ id }) => id === owner)?.name,
     apply: (change) =>
       edit((deck) => {
-        const theme = owner ? deck.masters?.find(({ id }) => id === owner)?.theme : deck.theme;
-        return theme ? setTheme(deck, change(theme), owner) : [];
+        const master = deck.masters?.find(({ id }) => id === owner);
+        return owner && !master ? [] : setTheme(deck, change(master?.theme ?? deck.theme), owner);
       }, "配色・フォントの変更"),
   };
 }

@@ -6,9 +6,12 @@ import {
   createShape,
   createSlide,
   type Deck,
+  deleteMasterLayout,
   Editor,
   type Operation,
   reorderElements,
+  upsertMasterLayout,
+  upsertSlideMaster,
 } from "@ptica/core/engine";
 import { describe, expect, it } from "vitest";
 import { changedPlace } from "./changed-place.ts";
@@ -19,7 +22,10 @@ const move = (elementId: string): Operation => ({
   elementId,
   props: { frame: createFrame(0, 3000000, 1000000, 1000000) },
 });
-/** Slide s1 holds the shapes a and b with a connector between them, and a group. s2 holds c, and s3 nothing. */
+/**
+ * Slide s1 holds the shapes a and b with a connector between them, and a group. s2 holds c, and s3 nothing. No slide
+ * follows the two layouts of the master.
+ */
 function sample(): Deck {
   const deck = createEmptyDeck();
   deck.slides.push(
@@ -27,6 +33,12 @@ function sample(): Deck {
     createSlide("s2", [shape("c")]),
     createSlide("s3"),
   );
+  const background = { kind: "none" } as const;
+  deck.masters = [{ id: "master", name: "M", background, elements: [shape("on-master")], theme: deck.theme }];
+  deck.masterLayouts = [
+    { id: "layout", masterId: "master", name: "A", background, elements: [shape("on-layout")] },
+    { id: "other", masterId: "master", name: "B", background, elements: [] },
+  ];
   const editor = new Editor(deck);
   editor.transact({ operations: addConnector(editor.deck, "line", "a", "b") });
   return editor.deck;
@@ -78,6 +90,37 @@ describe("the place that shows a change", () => {
     expect(undone("s1", () => [{ type: "insertSlide", index: 2, slide: createSlide("new") }])).toEqual({ slideId: "s3" });
     expect(undone("s1", () => [{ type: "insertSlide", index: 3, slide: createSlide("new") }])).toEqual({ slideId: "s3" });
     expect(undone("s1", () => [{ type: "moveSlide", slideId: "s3", index: 0 }])).toEqual({ slideId: "s3" });
+  });
+
+  it("is the shown layout or master when it changed, or else the first that did, while one is shown", () => {
+    const wider = (elementId: string): Operation => ({
+      type: "setElementProps",
+      elementId,
+      props: { frame: createFrame(0, 0, 2000000, 1000000) },
+    });
+    const both = (): Operation[] => [wider("on-master"), wider("on-layout")];
+    expect(undone("layout", both)).toEqual({ slideId: "layout", elementIds: ["on-layout"] });
+    expect(undone("master", both)).toEqual({ slideId: "master", elementIds: ["on-master"] });
+    expect(undone("other", both)).toEqual({ slideId: "master", elementIds: ["on-master"] });
+    expect(undone("other", (deck) => deleteMasterLayout(deck, "layout"))).toEqual({ slideId: "layout", elementIds: [] });
+    // The person stays on a slide that shows what follows, and on a layout for the colors of its master.
+    expect(undone("s1", both)).toBeUndefined();
+    const colors = (deck: Deck): Operation[] => {
+      const [master] = deck.masters!;
+      return upsertSlideMaster(deck, { ...master!, theme: { ...deck.theme, colors: { ...deck.theme.colors, accent1: "112233" } } });
+    };
+    expect(undone("layout", colors)).toBeUndefined();
+  });
+
+  it("is a slide for a change of slides while a layout or a master is shown", () => {
+    expect(undone("layout", () => [move("c")])).toEqual({ slideId: "s2", elementIds: ["c"] });
+    const slide = { ...createSlide("new"), masterLayoutId: "layout" };
+    expect(
+      undone("layout", (deck) => [
+        ...upsertMasterLayout(deck, { ...deck.masterLayouts![0]!, name: "名前" }),
+        { type: "insertSlide", index: 1, slide },
+      ]),
+    ).toEqual({ slideId: "s2" });
   });
 
   it("is nowhere for the notes, the theme and the settings of the document", () => {

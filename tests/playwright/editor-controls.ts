@@ -226,14 +226,36 @@ export async function closeSlideSidebar(page: Page): Promise<void> {
 /** The button of the right panel, which names what a press does. */
 export const panelToggle = (page: Page | Frame | FrameLocator) => page.locator(".pg-panel-toggle").first();
 
-/** Opens the editor of the masters, from the settings of the document in the right panel. */
-export async function openMasterEditor(page: Page): Promise<void> {
+/**
+ * Shows the master of the slide in its place, from the settings of the document in the right panel. A document without
+ * masters gets the standard one.
+ */
+export async function editMaster(page: Page): Promise<void> {
   const toggle = panelToggle(page);
   if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
   await page.getByRole("tab", { name: "デザイン", exact: true }).first().click();
   await page.locator('.pg-scope-bar [data-scope="document"]').first().click();
-  await page.getByRole("button", { name: "マスターを編集", exact: true }).click();
+  await page
+    .getByRole("button", { name: "マスターを編集", exact: true })
+    .or(page.getByRole("button", { name: "標準マスターを追加", exact: true }))
+    .click();
 }
+
+/** A master or a layout in the list that takes the place of the slide list, by its name. */
+export const designThumb = (page: Page, name: string) =>
+  page
+    .locator(".pg-design")
+    .filter({ has: page.locator(".pg-design-name").getByText(name, { exact: true }) })
+    .locator(".pg-thumb");
+
+/** Runs an item of the menu that adds masters, while a master or a layout shows. */
+export async function addMaster(page: Page, name: string): Promise<void> {
+  await clickEditorButton(page, "マスターを追加");
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+/** Shows the slide from before again. */
+export const leaveMasters = (page: Page) => page.getByRole("button", { name: "編集に戻る", exact: true }).click();
 
 /** Runs an item of the context menu of the current slide in the slide list, through its submenus. */
 export async function chooseSlideAction(page: Page, ...names: string[]): Promise<void> {

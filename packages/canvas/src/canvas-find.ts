@@ -35,13 +35,16 @@ type FindHost = Pick<
   | "notify"
   | "commit"
   | "showMessage"
-  | "selectSlide"
+  | "show"
+  | "closeDesign"
   | "select"
   | "exitMode"
   | "startEditing"
   | "selectText"
   | "focus"
 >;
+
+const SLIDES_ONLY = "検索できるのは、スライドの文字だけです";
 
 type TextMatchIn = Extract<TextMatch, { elementId: string }>;
 
@@ -85,9 +88,22 @@ export class CanvasFind {
     source: null,
   };
 
-  /** Opens the search box. Words selected in the text being edited, which goes on, are what it searches for. */
+  /**
+   * Opens the search box. Words selected in the text being edited, which goes on, are what it searches for. It looks
+   * through the text of slides only, so while a layout or a master shows it offers to go back to the slide first.
+   */
   open(replace = false): void {
     if (!this._h.editable()) return;
+    if (this._h.model.design) {
+      const goBack = () => {
+        // The person can take the offer later, when a host has locked the canvas and the search would not open.
+        if (!this._h.editable()) return;
+        this._h.closeDesign();
+        this.open(replace);
+      };
+      this._h.showMessage(SLIDES_ONLY, { label: this._h.translate("編集に戻って検索"), run: goBack });
+      return;
+    }
     const editing = this._h.editing;
     const body = editing && getTextBody(this._h.editor.deck, editing.elementId, editing.cellId, editing.textSlot);
     const { from, to } = editing?.range ?? { from: 0, to: 0 };
@@ -138,7 +154,7 @@ export class CanvasFind {
   }
 
   private _topLevel(match: TextMatchIn): string {
-    return topLevelId(this._h.shownDeck(), this._h.model.slideIndex, match.elementId);
+    return topLevelId(this._h.model, this._h.shownDeck(), match.elementId);
   }
 
   private _matches(source: Deck, query: string, options: FindOptions): TextMatch[] {
@@ -161,11 +177,12 @@ export class CanvasFind {
   search(query: string, options: FindOptions): void {
     const source = this._h.shownDeck();
     const matches = this._matches(source, query, options);
-    // Start at the selection of the text being edited, or else at the first match on the shown slide or after it.
+    // Start at the selection of the text being edited, or else at the first match on the shown slide or after it. While a
+    // layout or a master shows, that is the slide from before.
     const caret = this._h.editing?.range.from ?? 0;
-    const current = source.slides[this._h.model.slideIndex]?.id;
     const order = new Map(source.slides.map((s, i) => [s.id, i]));
-    const start = order.get(current ?? "") ?? 0;
+    const { slideId, design } = this._h.model;
+    const start = order.get((design ? design.back.slideId : slideId) ?? "") ?? 0;
     const edited = matches.findIndex((m) => this._isEdited(m) && m.from >= caret);
     const index = edited >= 0 ? edited : matches.findIndex((m) => order.get(m.slideId)! >= start);
     this._find = { query, options, matches, index: matches.length ? Math.max(0, index) : -1, source };
@@ -258,8 +275,7 @@ export class CanvasFind {
       return;
     }
     this._h.batch(() => {
-      const slide = this._h.shownDeck().slides.findIndex((s) => s.id === match.slideId);
-      if (slide !== this._h.model.slideIndex) this._h.selectSlide(slide);
+      if (match.slideId !== this._h.model.slideId) this._h.show(match.slideId);
       if (match.notes) {
         this._h.select([]);
         this._h.notify({ kind: "find-match", notes: { from: match.from, to: match.to } });

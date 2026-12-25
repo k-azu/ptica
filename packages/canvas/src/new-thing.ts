@@ -6,6 +6,7 @@ import {
   createLine,
   type Deck,
   type Frame,
+  findSurface,
   type ImageAsset,
   type Operation,
   type ShapeElement,
@@ -84,10 +85,10 @@ export const lineSize = ({ connector }: NewLine, slide: Size): Size => ({
   cy: connector === "straight" ? 0 : Math.round(slide.cy * 0.2),
 });
 
-/** Puts an element in front of the others on a slide, or on the first slide of a document without one. */
+/** Puts an element in front of the others on a slide, a layout or a master, or on the first slide of a document without one. */
 export function insertOperations(deck: Deck, slideId: string | null, element: SlideElement): Operation[] {
-  const added = deck.slides.length ? [] : addSlide(deck, `slide-${crypto.randomUUID()}`);
-  const { slides } = added.reduce((next, operation) => applyOperation(next, operation).deck, deck);
-  const slide = slides.find(({ id }) => id === slideId) ?? slides[0]!;
-  return [...added, { type: "insertElement", slideId: slide.id, parentId: null, index: slide.elements.length, element }];
+  const shown = slideId === null ? undefined : findSurface(deck, slideId);
+  const added = shown || deck.slides.length ? [] : addSlide(deck, `slide-${crypto.randomUUID()}`);
+  const surface = shown ?? added.reduce((next, operation) => applyOperation(next, operation).deck, deck).slides[0]!;
+  return [...added, { type: "insertElement", slideId: surface.id, parentId: null, index: surface.elements.length, element }];
 }

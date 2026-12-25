@@ -14,6 +14,9 @@ beforeEach(() => {
     ]),
     notes: `notes of ${id}`,
   }));
+  const background = { kind: "none" } as const;
+  deck.masters = [{ id: "master", name: "標準", background, theme: deck.theme, elements: [] }];
+  deck.masterLayouts = [{ id: "layout", masterId: "master", name: "白紙", background, elements: [] }];
   root = document.body.appendChild(document.createElement("div"));
   ui = new StandardEditor(root, { deck });
 });
@@ -98,4 +101,21 @@ it("closes a menu or a popover before the search, which stayed open meanwhile", 
   ui.canvas.focus();
   press("Escape");
   expect([open(), ui.canvas.state.selection]).toEqual([false, ["one-text"]]);
+});
+
+it("says on its button and in a notice why it does not open over a layout, and goes back to the slides for it", () => {
+  const button = () => field<HTMLButtonElement>("検索と置換");
+  const { title } = button();
+  ui.canvas.selectSlide(1);
+  ui.canvas.openDesign("layout");
+  expect([button().getAttribute("aria-disabled"), button().title]).toEqual([
+    "true",
+    expect.stringContaining("スライドの文字だけを探します"),
+  ]);
+  button().click();
+  const notice = root.querySelector(".pg-notice")!;
+  expect([open(), notice.textContent]).toEqual([false, expect.stringContaining("検索できるのは、スライドの文字だけです")]);
+  [...notice.querySelectorAll("button")].find(({ textContent }) => textContent === "編集に戻って検索")!.click();
+  expect([open(), document.activeElement, ui.canvas.state.slideId]).toEqual([true, query(), "two"]);
+  expect([button().getAttribute("aria-disabled"), button().title]).toEqual([null, title]);
 });

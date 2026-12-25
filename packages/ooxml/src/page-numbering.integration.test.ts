@@ -30,7 +30,7 @@ it("ネイティブの番号・開始値・非表示を決定的に出力し、�
   const imported = importPptx(result.data);
   expect(imported.diagnostics.filter((d) => ["unsupported-field", "unsupported-hidden-element"].includes(d.code))).toEqual([]);
   expect(imported.deck.pageNumbering).toEqual({ enabled: true, start: 0 });
-  expect(imported.deck.slides.map((s) => isElementVisible(imported.deck, pageNumberElement(s)!))).toEqual([false, true, true]);
+  expect(imported.deck.slides.map((s) => isElementVisible(imported.deck, s, pageNumberElement(s)!))).toEqual([false, true, true]);
   const copy = new Editor(imported.deck);
   const moved = copy.deck.slides[2]!.id;
   expect(copy.transact({ operations: [{ type: "moveSlide", slideId: moved, index: 0 }] }).ok).toBe(true);
@@ -43,7 +43,7 @@ it("全体を無効にしても個別の表示設定と枠を失わない", asyn
   const imported = importPptx((await exportPptx(e.deck)).data).deck;
   expect(imported.pageNumbering).toEqual({ enabled: false, start: 0 });
   expect(imported.slides.map((s) => pageNumberElement(s)!.pageNumber!.visible)).toEqual([false, true, true]);
-  expect(imported.slides.map((s) => isElementVisible(imported, pageNumberElement(s)!))).toEqual([false, false, false]);
+  expect(imported.slides.map((s) => isElementVisible(imported, s, pageNumberElement(s)!))).toEqual([false, false, false]);
   expect(pageNumberElement(imported.slides[1]!)!.frame).toEqual(pageNumberElement(e.deck.slides[1]!)!.frame);
 });
 
@@ -105,9 +105,9 @@ it.each([undefined, "0", "1"])("スライド自身の番号はマスターの非
       .replace("</p:sld>", `${hf === undefined ? "" : `<p:hf sldNum="${hf}"/>`}</p:sld>`),
   );
   const imported = importPptx(zipSync(parts));
-  expect(isElementVisible(imported.deck, pageNumberElement(imported.deck.slides[1]!)!)).toBe(hf !== "0");
+  expect(isElementVisible(imported.deck, imported.deck.slides[1]!, pageNumberElement(imported.deck.slides[1]!)!)).toBe(hf !== "0");
   const again = importPptx((await exportPptx(imported.deck)).data);
-  expect(isElementVisible(again.deck, pageNumberElement(again.deck.slides[1]!)!)).toBe(hf !== "0");
+  expect(isElementVisible(again.deck, again.deck.slides[1]!, pageNumberElement(again.deck.slides[1]!)!)).toBe(hf !== "0");
 });
 
 it("emits valid, non-colliding GUIDs across slides, masters, layouts, sections, and drawing groups", async () => {

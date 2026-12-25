@@ -3,9 +3,11 @@
 import { applyOperation, getTextBody, locateElement, OperationError } from "./apply.ts";
 import { moveBy } from "./commands.ts";
 import type { Operation } from "./drawing-operations.ts";
-import type { Deck, TableElement, TextBody } from "./drawing-view.ts";
+import type { Deck, SlideElement, TableElement, TextBody } from "./drawing-view.ts";
+import { createSlide } from "./factory.ts";
 import { inspectSlide, type SlideIssue } from "./quality.ts";
 import type { FlowLayout } from "./schema.ts";
+import { findSurface, isSlide, updateSurface } from "./surface.ts";
 import { tableCellFrame } from "./table.ts";
 import { autoFitTextBox, FIT_TOLERANCE, resolvedTextBody, type TextExtent, type TextMeasurer } from "./text-fit.ts";
 import { setParagraphStyle } from "./text-format.ts";
@@ -21,31 +23,21 @@ export function expandTextFrames(
   elementIds: readonly string[] | undefined,
   measure: TextMeasurer,
 ): Operation[] {
-  const slide = deck.slides.find((s) => s.id === slideId);
+  const slide = findSurface(deck, slideId);
   if (!slide) throw new OperationError("not-found", `Slide not found: ${slideId}`);
   const ids = elementIds ?? slide.elements.filter((el) => el.type === "shape" && el.text).map((el) => el.id);
   const operations: Operation[] = [];
-  let layout = slide.layout;
+  const own = "layout" in slide ? slide.layout : undefined;
+  let layout = own;
   for (const id of ids) {
     const loc = locateElement(deck, id);
-    if (!loc || loc.slideIndex !== deck.slides.indexOf(slide) || loc.parentId !== null)
+    if (!loc || loc.surface.id !== slide.id || loc.parentId !== null)
       throw new OperationError("invalid-target", `Specify a top-level slide element: ${id}`);
     const el = loc.element;
     if (el.type !== "shape" || !el.text) throw new OperationError("invalid-target", `Specify a shape containing text: ${id}`);
     // 自動拡張と同じ計算（図形の文字領域・縦揃えの基準点を保つ）で、収まる枠を求める。
-    const probe: Deck = {
-      ...deck,
-      slides: deck.slides.map((s) =>
-        s !== slide
-          ? s
-          : {
-              ...s,
-              elements: s.elements.map((e) =>
-                e.id === id ? { ...el, text: { ...el.text!, autofit: { kind: "resizeShape" as const } } } : e,
-              ),
-            },
-      ),
-    };
+    const growing = { ...el, text: { ...el.text, autofit: { kind: "resizeShape" as const } } };
+    const probe = updateSurface(deck, slide.id, (s) => ({ ...s, elements: s.elements.map((e) => (e.id === id ? growing : e)) }));
     const fitted = autoFitTextBox(probe, id, measure)[0];
     if (fitted?.type !== "setElementProps" || !fitted.props.frame) continue;
     const next = fitted.props.frame;
@@ -68,7 +60,7 @@ export function expandTextFrames(
     if (layout) layout = patch(layout);
     operations.push({ type: "setElementProps", elementId: id, props: { frame }, ...(managed ? { preserveLayout: true } : {}) });
   }
-  if (layout !== slide.layout && layout) operations.unshift({ type: "setSlideProps", slideId: slide.id, props: { layout } });
+  if (layout !== own && layout) operations.unshift({ type: "setSlideProps", slideId: slide.id, props: { layout } });
   return operations;
 }
 
@@ -125,22 +117,22 @@ interface SlideIssueGroups {
   cells: SlideIssue[];
 }
 
+/** The document with only some elements on a slide. A layout or a master is its only slide, which the check reads like one. */
+function withElements(deck: Deck, id: string, keep: (element: SlideElement) => boolean): Deck {
+  const surface = findSurface(deck, id)!;
+  const elements = surface.elements.filter(keep);
+  if (!isSlide(surface)) return { ...deck, slides: [createSlide(id, elements)] };
+  return { ...deck, slides: deck.slides.map((slide) => (slide === surface ? { ...slide, elements } : slide)) };
+}
+
 /** 指定した要素を検査する。ids を省くとスライドの全要素が対象になる。 */
 function inspectElements(deck: Deck, slideId: string, ids: ReadonlySet<string> | undefined, options: SlideIssueOptions): SlideIssueGroups {
-  const target = ids
-    ? {
-        ...deck,
-        slides: deck.slides.map((s) => (s.id === slideId ? { ...s, elements: s.elements.filter((el) => ids.has(el.id)) } : s)),
-      }
-    : deck;
+  const target = withElements(deck, slideId, (el) => !ids || ids.has(el.id));
   if (!options.tableHeights || !options.measure)
     return { outside: inspectSlide(target, slideId, options.measure).issues, text: [], cells: [] };
   // 位置は全要素で、文字は表以外を計測して検査する。表のセルは渡された必要高さで判定する。
   const outside = inspectSlide(target, slideId).issues;
-  const withoutTables = {
-    ...target,
-    slides: target.slides.map((s) => (s.id === slideId ? { ...s, elements: s.elements.filter((el) => el.type !== "table") } : s)),
-  };
+  const withoutTables = withElements(target, slideId, (el) => el.type !== "table");
   const text = inspectSlide(withoutTables, slideId, options.measure).issues.filter(
     (i) => i.code === "text-overflow" || i.code === "text-line-overlap",
   );
@@ -178,7 +170,7 @@ export function* scanSlideIssues(
   options: SlideIssueOptions = {},
   chunkSize = Number.POSITIVE_INFINITY,
 ): Generator<void, DescribedIssue[], void> {
-  const slide = deck.slides.find((s) => s.id === slideId);
+  const slide = findSurface(deck, slideId);
   if (!slide) return [];
   const ids = options.elementIds ? new Set(options.elementIds) : undefined;
   const elements = ids ? slide.elements.filter((el) => ids.has(el.id)) : slide.elements;

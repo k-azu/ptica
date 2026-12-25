@@ -1,10 +1,11 @@
-import { applyOperation, OperationError } from "./apply.ts";
+import { OperationError } from "./apply.ts";
 import type { Operation, SettableElementProps } from "./drawing-operations.ts";
-import type { Deck, MasterLayout, ShapeElement, Slide, SlideElement, SlideMaster, TextBody, TextStyle } from "./drawing-view.ts";
+import type { Deck, MasterLayout, Paragraph, ShapeElement, Slide, SlideElement, SlideMaster, TextBody, TextStyle } from "./drawing-view.ts";
 import { copier } from "./element-copy.ts";
 import { documentIds, uniqueId, walkElements } from "./element-traits.ts";
 import { createFrame, createParagraph, createSlide, createTextBody, createTextBox, createTextStyle, points } from "./factory.ts";
 import { sameJson } from "./snapshot.ts";
+import { findSurface, isSlide, type Surface, surfaceSource } from "./surface.ts";
 import { resolveThemeReferences, slideTheme } from "./theme.ts";
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -26,18 +27,20 @@ export function layoutContent(layout: MasterLayout): string {
   return kinds.toSorted().join();
 }
 
-/** 共通図形は文書の通常要素に複製せず、背面へ合成する。入力枠はスライド側の解決済み要素を使う。 */
-export function masterGraphics(deck: Deck, slide: Slide): SlideElement[] {
-  if (slide.hideMasterGraphics) return [];
-  const layout = slideMasterLayout(deck, slide);
-  if (!layout) return [];
-  const master = deck.masters?.find((master) => master.id === layout.masterId);
-  return [...(layout.hideMasterGraphics ? [] : (master?.elements ?? [])), ...layout.elements].filter((el) => !el.placeholder);
+/**
+ * What a slide shows of its layout and master, and a layout of its master, behind its own elements. The placeholders are
+ * not among them, since a slide and a layout have their own.
+ */
+export function masterGraphics(deck: Deck, surface: Surface): SlideElement[] {
+  const source = "hideMasterGraphics" in surface && surface.hideMasterGraphics ? undefined : surfaceSource(deck, surface);
+  return source ? [...masterGraphics(deck, source), ...source.elements.filter((element) => !element.placeholder)] : [];
 }
+
+export type PlaceholderKind = NonNullable<SlideElement["placeholder"]>["kind"];
 
 export function masterPlaceholder(
   id: string,
-  kind: NonNullable<SlideElement["placeholder"]>["kind"],
+  kind: PlaceholderKind,
   frame = kind === "slideNumber"
     ? createFrame(points(640), points(370), points(64), points(24))
     : kind === "footer"
@@ -83,35 +86,35 @@ function instance(source: SlideElement, owner: string, ids: Set<string>, definit
     throw new OperationError("master-placeholder", "Define master placeholders as shapes.");
   const id = uniqueId(ids, (n) => `${owner.slice(0, 45)}.${source.id.slice(0, 55)}.${n + 1}`);
   const next = clone(source);
-  if (next.text)
-    next.text.paragraphs = (definition ? next.text.paragraphs : next.text.paragraphs.slice(0, 1)).map((p) => ({
-      ...p,
-      endStyle: p.inlines[0]?.style ?? p.endStyle,
-      inlines: [],
-    }));
+  // The text is the prompt, which a layout takes over from its master. A slide only shows that of its layout.
+  if (next.text && !definition)
+    next.text.paragraphs = next.text.paragraphs
+      .slice(0, 1)
+      .map((p) => ({ ...p, endStyle: p.inlines[0]?.style ?? p.endStyle, inlines: [] }));
   return { ...next, id, placeholder: { kind: source.placeholder.kind, sourceId: source.id } };
+}
+
+/** Takes a value over from the source, also that the source has none. */
+function take<T extends object, K extends keyof T>(to: T, source: Pick<T, K>, key: K): void {
+  if (source[key] === undefined) Reflect.deleteProperty(to, key);
+  else to[key] = source[key];
 }
 
 function syncStyle(actual: TextStyle, old: TextStyle, source: TextStyle, reset: boolean): TextStyle {
   const out = { ...actual };
-  for (const key of ["kerning", "caps"] as const)
-    if (reset || sameJson(actual[key], old[key])) {
-      if (source[key] === undefined) delete out[key];
-      else Object.assign(out, { [key]: source[key] });
-    }
+  for (const key of ["kerning", "caps"] as const) if (reset || sameJson(actual[key], old[key])) take(out, source, key);
   for (const key of Object.keys(source) as (keyof TextStyle)[]) {
     if (reset || sameJson(actual[key], old[key])) Object.assign(out, { [key]: source[key] });
   }
   return out;
 }
 
+const words = ({ inlines }: Paragraph) => inlines.map((inline) => (inline.type === "text" ? inline.text : inline.type));
+
 function syncText(actual: TextBody, old: TextBody, source: TextBody, reset: boolean, definition: boolean): TextBody {
   const out = { ...actual };
   for (const key of ["anchor", "wrap", "insets", "autofit", "paragraphSpacingAtEdges", "vertical"] as const)
-    if (reset || sameJson(actual[key], old[key])) {
-      if (source[key] === undefined) Reflect.deleteProperty(out, key);
-      else Object.assign(out, { [key]: source[key] });
-    }
+    if (reset || sameJson(actual[key], old[key])) take(out, source, key);
   out.paragraphs = actual.paragraphs.map((p) => {
     const op = old.paragraphs.find((q) => q.level === p.level) ?? old.paragraphs[0]!,
       sp = source.paragraphs.find((q) => q.level === p.level) ?? source.paragraphs[0]!;
@@ -131,9 +134,13 @@ function syncText(actual: TextBody, old: TextBody, source: TextBody, reset: bool
       "defaultTabSize",
       "latinLineBreak",
     ] as const)
-      if (reset || sameJson(p[key], op[key])) Object.assign(next, { [key]: sp[key] });
+      if (reset || sameJson(p[key], op[key])) take(next, sp, key);
     next.endStyle = syncStyle(p.endStyle, os, ss, reset);
-    next.inlines = p.inlines.map((run) => ({ ...run, style: syncStyle(run.style, os, ss, reset) }));
+    // A layout has the prompt of its master until it gets one of its own.
+    const prompted = definition && p.level === op.level && !sameJson(words(op), words(sp)) && sameJson(words(p), words(op));
+    next.inlines = prompted
+      ? sp.inlines.map((run) => ({ ...run, style: next.endStyle }))
+      : p.inlines.map((run) => ({ ...run, style: syncStyle(run.style, os, ss, reset) }));
     return next;
   });
   if (definition)
@@ -215,48 +222,53 @@ export function createMasterLayout(deck: Deck, masterId: string, id: string, nam
   });
 }
 
-/** 本文の各階層は空段落の書式として保持し、案内文字は描画側だけで補う。 */
-function bodyLevels(element: SlideElement): SlideElement {
-  if (element.type !== "shape" || element.placeholder?.kind !== "body" || !element.text) return element;
+/**
+ * A body placeholder with a paragraph for each list level from 0 to `last`, which holds the format of the level. The new
+ * ones are empty.
+ */
+export function withBodyLevels(element: ShapeElement, last = 8): ShapeElement {
+  if (element.placeholder?.kind !== "body" || !element.text) return element;
   const first = element.text.paragraphs[0]!;
   const paragraphs = [...element.text.paragraphs];
-  for (let level = 0; level < 9; level++)
+  for (let level = 0; level <= last; level++)
     if (!paragraphs.some((p) => p.level === level))
       paragraphs.push({ ...clone(first), level, marginLeft: first.marginLeft + points(18 * level), inlines: [] });
-  return { ...element, text: { ...element.text, paragraphs } };
+  return paragraphs.length === element.text.paragraphs.length ? element : { ...element, text: { ...element.text, paragraphs } };
 }
 
-/** 既存文書のマスター編集を開始するときに使う。配置・個別書式は保持し、保存は利用側が確定する。 */
-export function prepareMasterStyles(deck: Deck): Operation[] {
-  const ids = documentIds(deck);
-  const make = (master: SlideMaster, kind: "title" | "body") => {
-    const base = `${master.id.slice(0, 70)}.${kind}`;
-    return masterPlaceholder(
-      uniqueId(ids, (n) => (n ? `${base}.${n}` : base)),
-      kind,
-    );
+/**
+ * Adds a placeholder to a layout or master, in its usual place. On a layout it follows the one of its kind on the master.
+ * On a master, the placeholders of its kind that follow nothing yet follow it, with the format that they have.
+ */
+export function addPlaceholder(deck: Deck, surfaceId: string, id: string, kind: PlaceholderKind): Operation[] {
+  const surface = findSurface(deck, surfaceId);
+  if (!surface || isSlide(surface)) throw new OperationError("not-found", "Layout or master not found.");
+  const source = surfaceSource(deck, surface)?.elements.find(({ placeholder }) => placeholder?.kind === kind);
+  const standard = masterPlaceholder(id, kind);
+  const { cx, cy } = deck.slideSize;
+  const [sx, sy] = [cx / points(720), cy / points(405)];
+  const frame = {
+    ...standard.frame,
+    x: Math.round(standard.frame.x * sx),
+    y: Math.round(standard.frame.y * sy),
+    cx: Math.round(standard.frame.cx * sx),
+    cy: Math.round(standard.frame.cy * sy),
   };
-  const masters = (deck.masters ?? []).map((master) => {
-    const elements = [...master.elements];
-    for (const kind of ["title", "body"] as const)
-      if (!elements.some((el) => el.placeholder?.kind === kind)) elements.push(make(master, kind));
-    return { ...master, elements: elements.map(bodyLevels) };
-  });
-  const masterLayouts = (deck.masterLayouts ?? []).map((layout) => {
-    const master = masters.find((m) => m.id === layout.masterId);
-    return {
-      ...layout,
-      elements: layout.elements.map((el) => {
-        if (!el.placeholder || el.placeholder.sourceId) return el;
-        const source = master?.elements.find((s) => s.placeholder?.kind === el.placeholder!.kind);
-        if (!source || !["title", "body"].includes(el.placeholder.kind)) return el;
-        return { ...bodyLevels(el), placeholder: { ...el.placeholder, sourceId: source.id } };
-      }),
-    };
-  });
-  return sameJson(masters, deck.masters ?? []) && sameJson(masterLayouts, deck.masterLayouts ?? [])
-    ? []
-    : [{ type: "setDeckProps", props: { masters, masterLayouts } }];
+  while (surface.elements.some((el) => el.frame.x === frame.x && el.frame.y === frame.y)) {
+    frame.x += points(12);
+    frame.y += points(12);
+  }
+  const element = { ...(source ? { ...instance(source, surfaceId, new Set(), true), id } : withBodyLevels(standard)), frame };
+  const followers =
+    "masterId" in surface || !["title", "body"].includes(kind)
+      ? []
+      : (deck.masterLayouts ?? [])
+          .filter(({ masterId }) => masterId === surfaceId)
+          .flatMap(({ elements }) => elements.filter(({ placeholder }) => placeholder?.kind === kind && !placeholder.sourceId));
+  return [
+    { type: "insertElement", slideId: surfaceId, parentId: null, index: surface.elements.length, element },
+    ...followers.map((el): Operation => ({ type: "setElementProps", elementId: el.id, props: { placeholder: { kind, sourceId: id } } })),
+  ];
 }
 
 /** 標準構成も通常の原本として保存し、その後の編集・適用に専用経路を持たせない。 */
@@ -278,7 +290,7 @@ export function addStandardMaster(deck: Deck, id: string, name = "標準マス�
     return element;
   };
   const parentTitle = slot("title", 0.06, 0.06, 0.88, 0.16);
-  const parentBody = bodyLevels(slot("body", 0.06, 0.27, 0.88, 0.65));
+  const parentBody = withBodyLevels(slot("body", 0.06, 0.27, 0.88, 0.65));
   const title = () => slot("title", 0.06, 0.06, 0.88, 0.16);
   const background = createSlide("blank").background;
   const layouts: MasterLayout[] = [
@@ -295,7 +307,7 @@ export function addStandardMaster(deck: Deck, id: string, name = "標準マス�
     background,
     elements: layout.elements.map((el) => {
       const parent = el.placeholder?.kind === "title" ? parentTitle : el.placeholder?.kind === "body" ? parentBody : undefined;
-      return parent ? { ...bodyLevels(el), placeholder: { ...el.placeholder!, sourceId: parent.id } } : el;
+      return parent ? { ...withBodyLevels(el), placeholder: { ...el.placeholder!, sourceId: parent.id } } : el;
     }),
   }));
   return [
@@ -398,8 +410,10 @@ export function resetMasterLayout(deck: Deck, slideId: string): Operation[] {
 }
 
 function elementPatch(before: SlideElement, after: SlideElement): SettableElementProps {
-  return Object.fromEntries(
-    Object.keys(after)
+  const removed = Object.keys(before).filter((key) => !(key in after));
+  return Object.fromEntries([
+    ...removed.map((key) => [key, null]),
+    ...Object.keys(after)
       .filter(
         (key) =>
           key !== "id" &&
@@ -407,19 +421,36 @@ function elementPatch(before: SlideElement, after: SlideElement): SettableElemen
           !sameJson((before as unknown as Record<string, unknown>)[key], (after as unknown as Record<string, unknown>)[key]),
       )
       .map((key) => [key, (after as unknown as Record<string, unknown>)[key]]),
-  ) as SettableElementProps;
+  ]) as SettableElementProps;
 }
 
-/** 原本の変更を明示的な更新へ変換する。手動変更と削除済みの枠は保持する。 */
+/**
+ * A placeholder whose source became another kind. It follows when nothing in it is lost by that. Otherwise it becomes an
+ * element like any other, so that what a person wrote or put into it stays.
+ */
+function followKind(element: SlideElement, { role, placeholder, ...source }: SlideElement): SlideElement {
+  const { placeholder: _, ...plain } = element;
+  if (element.type !== "shape" || source.type !== "shape") return plain;
+  // The document fills in the text of a page number itself.
+  const { pageNumber, dateField: __, ...shape } = element;
+  if (pageNumber && shape.text) shape.text = { ...shape.text, paragraphs: shape.text.paragraphs.map((p) => ({ ...p, inlines: [] })) };
+  const isText = (kind = "") => kind === "title" || kind === "body";
+  const written = shape.text?.paragraphs.some(({ inlines }) => inlines.length);
+  if (written && !(isText(placeholder?.kind) && isText(element.placeholder?.kind))) return plain;
+  return {
+    ...shape,
+    role,
+    placeholder: { kind: placeholder!.kind, sourceId: source.id },
+    ...(source.pageNumber && { pageNumber: source.pageNumber }),
+  };
+}
+
+/** Turns a change of masters and layouts into changes of what follows them. What a person changed or deleted there stays. */
 export function masterLayoutOperations(before: Deck, after: Deck): Operation[] {
   if (before.masters === after.masters && before.masterLayouts === after.masterLayouts) return [];
   let working = after;
   const operations: Operation[] = [],
     ids = documentIds(after);
-  const add = (op: Operation) => {
-    operations.push(op);
-    working = applyOperation(working, op).deck;
-  };
   const update = (
     elements: SlideElement[],
     oldSource: SlideElement[],
@@ -431,8 +462,9 @@ export function masterLayoutOperations(before: Deck, after: Deck): Operation[] {
       if (!el.placeholder?.sourceId) return el;
       const old = oldSource.find((s) => s.id === el.placeholder!.sourceId),
         source = newSource.find((s) => s.id === el.placeholder!.sourceId);
-      if (!source) return { ...el, placeholder: { kind: el.placeholder.kind } };
-      return old ? synchronized(el, old, source, false, definition) : el;
+      if (!source?.placeholder) return { ...el, placeholder: { kind: el.placeholder.kind } };
+      const own = source.placeholder.kind === el.placeholder.kind ? el : followKind(el, source);
+      return old && own.placeholder ? synchronized(own, old, source, false, definition) : own;
     });
     for (const source of definition ? [] : newSource)
       if (
@@ -456,22 +488,25 @@ export function masterLayoutOperations(before: Deck, after: Deck): Operation[] {
       };
       return sameJson(next, layout) ? layout : next;
     });
-    if (layouts.some((l, i) => l !== after.masterLayouts![i])) add({ type: "setDeckProps", props: { masterLayouts: layouts } });
+    if (layouts.some((l, i) => l !== after.masterLayouts![i])) {
+      operations.push({ type: "setDeckProps", props: { masterLayouts: layouts } });
+      working = { ...after, masterLayouts: layouts };
+    }
   }
   for (const slide of working.slides) {
     const old = before.masterLayouts?.find((l) => l.id === slide.masterLayoutId),
       source = slideMasterLayout(working, slide);
     if (!old || !source || sameJson(old, source)) continue;
     if (sameJson(slide.background, old.background) && !sameJson(old.background, source.background))
-      add({ type: "setSlideProps", slideId: slide.id, props: { background: source.background } });
+      operations.push({ type: "setSlideProps", slideId: slide.id, props: { background: source.background } });
     const result = update(slide.elements, old.elements, source.elements, slide.id);
     for (const [index, el] of result.entries()) {
       const previous = slide.elements.find((s) => s.id === el.id);
-      if (!previous) add({ type: "insertElement", slideId: slide.id, parentId: null, index, element: el });
+      if (!previous) operations.push({ type: "insertElement", slideId: slide.id, parentId: null, index, element: el });
       else if (el !== previous) {
         const props = elementPatch(previous, el);
         if (el.placeholder && !el.placeholder.sourceId) props.placeholder = null;
-        add({ type: "setElementProps", elementId: el.id, props, preserveLayout: true });
+        operations.push({ type: "setElementProps", elementId: el.id, props, preserveLayout: true });
       }
     }
   }

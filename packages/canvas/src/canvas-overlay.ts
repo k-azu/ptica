@@ -188,14 +188,14 @@ export class PointedOutline {
    * and one behind another element is not shown.
    */
   #starts(deck: Deck, id: string, scale: number, zoom: number): HTMLElement[] {
-    const { parentId, slideIndex, path, element } = locateElement(deck, id)!;
+    const { parentId, surface, path, element } = locateElement(deck, id)!;
     if (parentId !== null) return [];
     const sites = connectionSites(element);
     const [top, left, bottom, right] = sites;
     if (!top || !left || !bottom || !right) return [];
     const far = (a: ConnectionSite, b: ConnectionSite) => (Math.hypot(a.x - b.x, a.y - b.y) / scale) * zoom >= 2 * START_AREA + PRESS_ROOM;
     if (!far(top, bottom) || !far(left, right)) return [];
-    const front = deck.slides[slideIndex]!.elements.slice(path[0]! + 1).map(visualBounds);
+    const front = surface.elements.slice(path[0]! + 1).map(visualBounds);
     const free = ({ x, y }: ConnectionSite) => !front.some((b) => x > b.x && x < b.x + b.cx && y > b.y && y < b.y + b.cy);
     return sites.filter(free).map((site) => {
       const area = this.layer.ownerDocument.createElement("div");

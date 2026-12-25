@@ -8,6 +8,7 @@ import { createGroup } from "./factory.ts";
 import { childFrameToParent } from "./geometry.ts";
 import { slideSpace, withFrame } from "./slide-space.ts";
 import { copyJson, sameJson } from "./snapshot.ts";
+import { findSurface } from "./surface.ts";
 import { resolveThemeReferences, slideTheme } from "./theme.ts";
 
 /** Elements that share a parent, in drawing order, with the elements around them. */
@@ -17,9 +18,9 @@ function together(
 ): { slideId: string; parentId: string | null; siblings: SlideElement[]; elements: SlideElement[] } {
   const chosen = [...new Set(ids)].map((id) => locateElement(deck, id));
   const first = chosen[0];
-  if (!first || chosen.some((c) => !c || c.slideIndex !== first.slideIndex || c.parentId !== first.parentId))
+  if (!first || chosen.some((c) => !c || c.surface !== first.surface || c.parentId !== first.parentId))
     throw new OperationError("invalid-target", "Select elements on the same slide and in the same group.");
-  const slide = deck.slides[first.slideIndex]!;
+  const slide = first.surface;
   const parent = first.parentId === null ? undefined : locateElement(deck, first.parentId)!.element;
   const siblings = parent?.type === "group" ? parent.children : slide.elements;
   return { slideId: slide.id, parentId: first.parentId, siblings, elements: siblings.filter((e) => ids.includes(e.id)) };
@@ -73,10 +74,10 @@ export function pasteElements(
 ): { operations: Operation[]; assetIds: Record<string, string> } {
   const { deck: placed } = slideSpace(source, ids),
     { slideId: sourceSlideId, elements } = together(placed, ids),
-    target = deck.slides.find((s) => s.id === slideId);
+    target = findSurface(deck, slideId);
   if (!target) throw new OperationError("not-found", "Paste destination not found.");
   if (![dx, dy].every(Number.isFinite)) throw new OperationError("invalid-offset", "Invalid paste position.");
-  const sourceTheme = slideTheme(source, source.slides.find((s) => s.id === sourceSlideId)!);
+  const sourceTheme = slideTheme(source, findSurface(source, sourceSlideId)!);
   const copy = copier(deck),
     assetIds: Record<string, string> = {},
     mapped = new Map<string, string>();

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
+// A person edits masters and layouts in the place of the slides: the one document changes at once, with its one history.
 import {
   addSlide,
-  addStandardMaster,
   applyMasterLayout,
   createDeck,
   createEmptyDeck,
@@ -12,28 +12,35 @@ import {
   createSlide,
   type Deck,
   deleteMasterLayout,
-  deleteSlideMaster,
   Editor,
   masterPlaceholder,
   type Operation,
-  setDefaultMasterLayout,
   setPlainText,
   slideTheme,
   upsertSlideMaster,
 } from "@ptica/extension-office/model";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 
-// Every test builds the standard editor with master and layout previews in happy-dom, where style updates take
+// Every test builds the standard editor with the pictures of masters and layouts in happy-dom, where style updates take
 // most of the time. Tests take up to three seconds in a full run, so give them room under concurrent load.
 vi.setConfig({ testTimeout: 20_000 });
 
 let ui: StandardEditor;
+let root: HTMLElement;
 afterEach(() => {
   for (const d of document.querySelectorAll("dialog")) d.close();
   ui?.dispose();
   document.body.replaceChildren();
 });
+
+function start(deck: Deck, files?: StandardEditorOptions["files"]) {
+  root = document.createElement("div");
+  document.body.append(root);
+  ui = new StandardEditor(root, { deck, ...(files ? { files } : {}) });
+  return root;
+}
+/** One slide with the layout of one master, which has a graphic. */
 function setup(files?: StandardEditorOptions["files"]) {
   const deck = createEmptyDeck();
   deck.slides.push(createSlide("s"));
@@ -48,168 +55,157 @@ function setup(files?: StandardEditorOptions["files"]) {
   });
   e.transact({ operations: createMasterLayout(e.deck, "m", "l", "タイトル") });
   e.transact({ operations: applyMasterLayout(e.deck, "s", "l") });
-  const root = document.createElement("div");
-  document.body.append(root);
-  ui = new StandardEditor(root, { deck: e.deck, ...(files ? { files } : {}) });
-  return root;
+  return start(e.deck, files);
 }
-const button = (root: ParentNode, text: string) =>
-  [...root.querySelectorAll("button")].find((b) => b.textContent === text || b.getAttribute("aria-label") === text)!;
+/** A slide with the layout タイトルと本文 of the standard master, with its text written. */
+function setupStandard(files?: StandardEditorOptions["files"]) {
+  const e = new Editor(createDeck());
+  e.transact({ operations: addSlide(e.deck, "first") });
+  return start(e.deck, files);
+}
 
-function setupImport() {
-  const source = createDeck();
-  source.masters![0]!.name = "外部デザイン";
-  const root = setup({
-    owner: "application",
-    loadDocumentSource: async () => ({ deck: source, images: {} }),
+const deck = () => ui.canvas.editor.deck;
+const button = (parent: ParentNode, text: string) =>
+  [...parent.querySelectorAll("button")].find((b) => b.textContent === text || b.getAttribute("aria-label") === text)!;
+const choose = (label: string) => root.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click();
+const thumb = (label: string) => root.querySelector<HTMLButtonElement>(`.pg-designs [aria-label="${label}"]`)!;
+const scope = (name: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>(".pg-scope-bar button")].find(({ textContent }) => textContent === name)!.click();
+/** Opens the layout of the slide that shows. */
+const edit = () => button(root, "レイアウトを編集").click();
+const leave = () => button(root, "編集に戻る").click();
+const press = (target: Element, key: string, init: KeyboardEventInit = {}) =>
+  target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+const menu = (label: string) => {
+  thumb(label).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  return root.querySelector<HTMLElement>('[role="menu"]')!;
+};
+const item = (label: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((node) => node.textContent!.startsWith(label))!;
+const effect = () => root.querySelector(".pg-design-effect")!.textContent;
+function change(label: string, value: string) {
+  const field = root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+  field.value = value;
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+}
+const others = (run: (deck: Deck) => Operation[]) =>
+  expect(ui.canvas.editor.transact({ operations: run(deck()), origin: "external" }).ok).toBe(true);
+
+describe("the masters of another file", () => {
+  const files = (load: () => Promise<{ deck: Deck; images: Record<string, Uint8Array> } | undefined>) => ({
+    owner: "application" as const,
+    loadDocumentSource: load,
   });
-  const before = ui.canvas.editor.deck;
-  const importOnce = async () => {
-    button(root, "マスターを編集").click();
-    const dialog = root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
-    button(dialog, "別のファイルから取り込む").click();
-    button(dialog, "Pticaファイルを選ぶ").click();
-    await vi.waitFor(() => expect(dialog.querySelector('[aria-label="取り込む: 外部デザイン"]')).not.toBeNull());
-    expect(root.querySelectorAll("dialog[open]")).toHaveLength(1);
-    expect(button(dialog, "選択したマスターを取り込む").disabled).toBe(true);
-    dialog.querySelector<HTMLInputElement>('[aria-label="取り込む: 外部デザイン"]')!.click();
-    button(dialog, "選択したマスターを取り込む").click();
-    await vi.waitFor(() => expect(dialog.querySelector(".pg-master-import")).toBeNull());
-    expect(ui.canvas.editor.deck).toEqual(before);
-    expect(button(dialog, "マスター: 外部デザイン")).toBeDefined();
-    return dialog;
+  const named = () => {
+    const source = createDeck();
+    source.masters![0]!.name = "外部デザイン";
+    return source;
   };
-  return { before, importOnce };
-}
+  const dialog = () => root.querySelector<HTMLDialogElement>("dialog.pg-master-import")!;
+  const browse = () => button(dialog(), "Pticaファイルを選ぶ").click();
+  const openImport = () => {
+    edit();
+    button(root, "マスターを追加").click();
+    item("別のファイルから取り込む").click();
+  };
+  const take = async () => {
+    openImport();
+    expect(button(dialog(), "選んだマスターを取り込む").disabled).toBe(true);
+    browse();
+    await vi.waitFor(() => expect(dialog().querySelector('[aria-label="取り込む: 外部デザイン"]')).not.toBeNull());
+    choose("取り込む: 外部デザイン");
+    button(dialog(), "選んだマスターを取り込む").click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+  };
 
-it("別文書の原本を同じ編集画面で選び、破棄しても通常文書を変えない", async () => {
-  const { before, importOnce } = setupImport();
-  button(await importOnce(), "変更を破棄して終了").click();
-  expect(ui.canvas.editor.deck).toEqual(before);
-});
+  it("come into the document in one step, and the first of them shows", async () => {
+    setup(files(async () => ({ deck: named(), images: {} })));
+    const before = deck();
+    await take();
+    const after = deck();
+    expect(after.masters).toHaveLength(2);
+    expect(after.masterLayouts).toHaveLength(7);
+    expect(after.slides).toEqual(before.slides);
+    expect(after.defaultMasterLayoutId).toBe(before.defaultMasterLayoutId);
+    expect(ui.canvas.state.slideId).toBe(after.masters![1]!.id);
+    expect(thumb("マスター「外部デザイン」").getAttribute("aria-current")).toBe("true");
+    ui.canvas.undo();
+    expect(deck()).toEqual(before);
+    expect(root.querySelector('.pg-designs [aria-label="マスター「外部デザイン」"]')).toBeNull();
+    ui.canvas.redo();
+    expect(deck()).toEqual(after);
+  });
 
-it("別文書の原本の保存を1回のUndo/Redoで戻せる", async () => {
-  const { before, importOnce } = setupImport();
-  button(await importOnce(), "変更を保存して終了").click();
-  expect(ui.canvas.editor.deck.masters).toHaveLength(2);
-  expect(ui.canvas.editor.deck.masterLayouts).toHaveLength(7);
-  expect(ui.canvas.editor.deck.slides).toEqual(before.slides);
-  expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBe(before.defaultMasterLayoutId);
-  const after = ui.canvas.editor.deck;
-  expect(ui.canvas.editor.undo()?.ok).toBe(true);
-  expect(ui.canvas.editor.deck).toEqual(before);
-  expect(ui.canvas.editor.redo()?.ok).toBe(true);
-  expect(ui.canvas.editor.deck).toEqual(after);
-});
+  it("get IDs that the history does not hold after an undo", async () => {
+    setup(files(async () => ({ deck: named(), images: {} })));
+    await take();
+    const { id } = deck().masters![1]!;
+    ui.canvas.undo();
+    leave();
+    await take();
+    expect(deck().masters![1]!.id).not.toBe(id);
+  });
 
-it("Undo後の原本取り込みは履歴に残るIDを再利用しない", async () => {
-  const { before, importOnce } = setupImport();
-  button(await importOnce(), "変更を保存して終了").click();
-  const after = ui.canvas.editor.deck;
-  expect(ui.canvas.editor.undo()?.ok).toBe(true);
-  expect(ui.canvas.editor.deck).toEqual(before);
-  button(await importOnce(), "変更を保存して終了").click();
-  expect(ui.canvas.editor.deck.masters![1]!.id).not.toBe(after.masters![1]!.id);
-});
+  it("change nothing while one of their images is missing", async () => {
+    const source = createDeck();
+    source.assets = [{ id: "image", kind: "image", uri: "asset:image", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 }];
+    source.masters![0]!.elements.push(createImage("logo", "image", createFrame(0, 0, 100, 100)));
+    setup(files(async () => ({ deck: source, images: {} })));
+    const before = deck();
+    openImport();
+    browse();
+    await vi.waitFor(() => expect(dialog().querySelector('[aria-label="取り込む: 標準マスター"]')).not.toBeNull());
+    choose("取り込む: 標準マスター");
+    button(dialog(), "選んだマスターを取り込む").click();
+    await vi.waitFor(() => expect(ui.notice?.text).toContain("この文書のマスターは取り込めませんでした"));
+    // Only a child of the window itself lies above all of it.
+    expect(dialog().querySelector(":scope > .pg-notices > .pg-notice-error")).not.toBeNull();
+    dialog().close();
+    expect(deck()).toEqual(before);
+    expect(root.querySelector(".pg-workspace > .pg-notices > .pg-notice-error")).not.toBeNull();
+  });
 
-it("画像が欠落した原本は一部だけ取り込まず、原本編集にも追加しない", async () => {
-  const source = createDeck();
-  source.assets = [{ id: "image", kind: "image", uri: "asset:image", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 }];
-  source.masters![0]!.elements.push(createImage("logo", "image", createFrame(0, 0, 100, 100)));
-  const root = setup({ owner: "application" as const, loadDocumentSource: async () => ({ deck: source, images: {} }) });
-  const before = ui.canvas.editor.deck;
-  button(root, "マスターを編集").click();
-  button(root, "別のファイルから取り込む").click();
-  button(root, "Pticaファイルを選ぶ").click();
-  await vi.waitFor(() => expect(root.querySelector('[aria-label="取り込む: 標準マスター"]')).not.toBeNull());
-  root.querySelector<HTMLInputElement>('[aria-label="取り込む: 標準マスター"]')!.click();
-  button(root, "選択したマスターを取り込む").click();
-  await vi.waitFor(() => expect(ui.notice?.text).toContain("この文書のマスターは取り込めませんでした"));
-  button(root, "マスター編集に戻る").click();
-  button(root, "変更を保存して終了").click();
-  expect(ui.canvas.editor.deck).toEqual(before);
-});
+  it("fit the slides of the document, also from a file with slides of another size", async () => {
+    const source = named();
+    source.slideSize = { cx: source.slideSize.cx * 2, cy: source.slideSize.cy * 2 };
+    setup(files(async () => ({ deck: source, images: {} })));
+    await take();
+    const [x, original] = [deck().masters![1]!, source.masters![0]!].map((master) => master.elements[0]!.frame.x);
+    expect(x).toBe(original! / 2);
+  });
 
-it("adds no master from a document of another size, from one without masters, or after a cancel", async () => {
-  const data = { deck: createDeck(), images: {} };
-  data.deck.slideSize.cx++;
-  const load = vi.fn(async () => data);
-  const root = setup({ owner: "application" as const, loadDocumentSource: load });
-  const before = ui.canvas.editor.deck;
-  button(root, "マスターを編集").click();
-  button(root, "別のファイルから取り込む").click();
-  button(root, "Pticaファイルを選ぶ").click();
-  await vi.waitFor(() => expect(ui.notice?.text).toContain("スライドの大きさが同じ文書を選んでください"));
-  expect(button(root, "選択したマスターを取り込む").disabled).toBe(true);
-  load.mockResolvedValueOnce({ deck: createEmptyDeck(), images: {} });
-  button(root, "Pticaファイルを選ぶ").click();
-  await vi.waitFor(() => expect(ui.notice?.text).toContain("マスターのある文書を選んでください"));
-  let resolve!: (value: typeof data) => void;
-  load.mockImplementationOnce(
-    () =>
-      new Promise((done) => {
-        resolve = done;
+  it("need a file that has some, and none come in after the window was closed", async () => {
+    const load = vi.fn(
+      async (): Promise<{ deck: Deck; images: Record<string, Uint8Array> } | undefined> => ({
+        deck: createEmptyDeck(),
+        images: {},
       }),
-  );
-  button(root, "Pticaファイルを選ぶ").click();
-  button(root, "マスター編集に戻る").click();
-  resolve({ deck: createDeck(), images: {} });
-  await Promise.resolve();
-  expect(root.querySelector(".pg-master-import")).toBeNull();
-  button(root, "変更を保存して終了").click();
-  expect(ui.canvas.editor.deck).toEqual(before);
-});
-function originalAction(root: ParentNode, label: string) {
-  const item = root.querySelector<HTMLButtonElement>('.pg-master-item[aria-pressed="true"]')!;
-  item.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  button(root, label === "選択した原本を削除" ? "レイアウトを削除" : label).click();
-}
-
-it("未選択のサムネイルを右クリックして操作し、マスターと配下のレイアウトを一括削除できる", () => {
-  const root = setup();
-  ui.canvas.editor.transact({ operations: setDefaultMasterLayout(ui.canvas.editor.deck, "l") });
-  ui.canvas.editor.transact({ operations: addStandardMaster(ui.canvas.editor.deck, "spare", "予備") });
-  const before = ui.canvas.editor.deck,
-    dialog = open(root);
-  button(dialog, "マスター: 予備").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  expect(button(dialog, "マスター: 予備").getAttribute("aria-pressed")).toBe("true");
-  expect(dialog.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("マスターの操作");
-  button(dialog, "レイアウトを追加").click();
-  const added = button(dialog, "レイアウト: 新しいレイアウト");
-  added.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }));
-  expect(dialog.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("レイアウトの操作");
-  dialog.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-  expect(document.activeElement).toBe(added);
-  button(dialog, "レイアウトの操作").click();
-  button(dialog, "レイアウトを削除").click();
-  expect(dialog.querySelector('[aria-label="レイアウト: 新しいレイアウト"]')).toBeNull();
-  button(dialog, "マスターの操作").click();
-  button(dialog, "マスターを削除（配下のレイアウトを含む）").click();
-  expect(dialog.querySelector('[aria-label="マスター: 予備"]')).toBeNull();
-  expect(dialog.querySelectorAll(".pg-master-layout")).toHaveLength(1);
-  expect(ui.canvas.editor.deck).toEqual(before);
-  button(dialog, "変更を保存して終了").click();
-  expect(ui.canvas.editor.deck.masters).toHaveLength(1);
-  expect(ui.canvas.editor.deck.masterLayouts).toHaveLength(1);
-  expect(ui.canvas.editor.undo()?.ok).toBe(true);
-  expect(ui.canvas.editor.deck).toEqual(before);
+    );
+    setup(files(load));
+    const before = deck();
+    openImport();
+    browse();
+    await vi.waitFor(() => expect(ui.notice?.text).toContain("マスターのある文書を選んでください"));
+    load.mockResolvedValueOnce(undefined);
+    browse();
+    await vi.waitFor(() => expect(dialog().querySelector('[role="status"]')!.textContent).toBe("ファイルの選択をキャンセルしました。"));
+    let resolve!: (value: { deck: Deck; images: Record<string, Uint8Array> }) => void;
+    load.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    browse();
+    button(dialog(), "閉じる").click();
+    resolve({ deck: createDeck(), images: {} });
+    await Promise.resolve();
+    expect(dialog()).toBeNull();
+    expect(deck()).toEqual(before);
+  });
 });
 
-it("使用中・既定の原本は削除メニューを無効にし、理由を表示する", () => {
-  const root = setup();
-  ui.canvas.editor.transact({ operations: setDefaultMasterLayout(ui.canvas.editor.deck, "l") });
-  const dialog = open(root);
-  button(dialog, "マスターの操作").click();
-  expect(button(dialog, "マスターを削除（配下のレイアウトを含む）").disabled).toBe(true);
-  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain(
-    "このマスターは削除できません。追加時の既定のレイアウトです。",
-  );
-  button(dialog, "レイアウト: タイトル").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  expect(button(dialog, "追加時の既定に設定").disabled).toBe(true);
-  expect(button(dialog, "レイアウトを削除").disabled).toBe(true);
-});
-const layoutPopover = (root: HTMLElement) => root.querySelector<HTMLElement>(".pg-layout-popover")!;
-it("共通図形は通常編集で選択せず、空枠の案内は本文に書かない", () => {
+it("selects no graphics of a master on a slide, and does not write the prompt of an empty placeholder into the text", () => {
   const root = setup(),
     logo = root.querySelector<HTMLElement>('.pg-canvas [data-element-id="logo"]')!;
   expect(logo.dataset.masterGraphic).toBe("true");
@@ -217,7 +213,7 @@ it("共通図形は通常編集で選択せず、空枠の案内は本文に書�
   expect(ui.canvas.state.selection).toEqual([]);
   const slot = ui.canvas.editor.deck.slides[0]!.elements[0]!;
   expect(root.querySelector(".pg-canvas .cx-placeholder-prompt")?.textContent?.replace(/\u200b/g, "")).toBe("タイトルを入力");
-  ui.canvas.editor.transact({ operations: setPlainText(ui.canvas.editor.deck, { elementId: slot.id }, "本文") });
+  ui.canvas.editor.transact({ operations: setPlainText(ui.canvas.editor.deck, { elementId: slot.id }, "Body") });
   expect(root.querySelector(".pg-canvas .cx-placeholder-prompt")).toBeNull();
   expect(root.querySelector('.pg-canvas [data-element-id="logo"]')).toBe(logo);
 });
@@ -239,7 +235,7 @@ it("folds a section without a change of the document, and keeps its slides when 
   expect(ui.canvas.editor.deck.sections).toBeUndefined();
 });
 
-it("原本の画像や別ページを含む文書から、入力枠だけを独立してコピーできる", async () => {
+it("copies a placeholder of a slide to another one without its layout, in a document with sections", async () => {
   const { encodeElements, decodeElements } = await import("../../canvas/src/element-clipboard.ts");
   setup();
   ui.canvas.editor.transact({
@@ -256,357 +252,388 @@ it("原本の画像や別ページを含む文書から、入力枠だけを独�
   expect(ui.canvas.editor.deck.sections![0]!.slideIds).toEqual(["s", "second"]);
 });
 
-function open(root: HTMLElement) {
+it("shows a layout with its master in the list, the panel and the bar, and goes back to the slide from before", () => {
+  setupStandard();
+  ui.canvas.editor.transact({ operations: addSlide(deck(), "second", 1) });
+  ui.canvas.selectSlide(1);
+  const list = root.querySelector<HTMLElement>(".pg-slides")!;
+  edit();
+  const layout = deck().masterLayouts![0]!;
+  expect(ui.canvas.state).toMatchObject({ slideId: layout.id, design: { backTo: "second" } });
+  expect(list.hidden).toBe(true);
+  expect([...root.querySelectorAll(".pg-designs .pg-thumb")].map((node) => node.getAttribute("aria-label"))).toEqual([
+    "マスター「標準マスター」",
+    "レイアウト「タイトルと本文」（既定）",
+    "レイアウト「左右比較」",
+    "レイアウト「画像と説明」",
+    "レイアウト「セクション見出し」",
+    "レイアウト「タイトルのみ」",
+    "レイアウト「白紙」",
+  ]);
+  expect(thumb("レイアウト「タイトルと本文」（既定）").getAttribute("aria-current")).toBe("true");
+  expect(root.querySelector(".pg-way-back")!.textContent).toContain("マスター編集タイトルと本文");
+  expect(root.querySelector(".pg-slide-position")!.textContent).toBe("レイアウト 1 / 6");
+  expect(effect()).toBe("ここで変えると、このレイアウトの2枚が変わる");
+  leave();
+  expect(ui.canvas.state).toMatchObject({ slideId: "second", design: null });
+  expect(list.hidden).toBe(false);
+  expect(root.querySelector(".pg-designs")!.childElementCount).toBe(0);
+  expect(root.querySelector(".pg-slide-position")!.textContent).toBe("2 / 2");
+});
+
+it("opens from a placeholder of a slide at the one of its layout, and from the settings of the document at a master", () => {
+  setupStandard();
+  const [title] = deck().slides[0]!.elements;
+  ui.canvas.select([title!.id]);
+  press(root.querySelector(".pg-canvas")!, "F10", { shiftKey: true });
+  item("レイアウトを編集").click();
+  expect(ui.canvas.state).toMatchObject({ slideId: deck().masterLayouts![0]!.id, selection: [title!.placeholder!.sourceId] });
+  leave();
+  scope("文書");
   button(root, "マスターを編集").click();
-  return root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
-}
-function choose(dialog: HTMLElement, label: string) {
-  dialog.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click();
-}
-/** 原本編集の配色は「テーマ」の範囲にある。 */
-function themeScope(dialog: HTMLElement) {
-  dialog.querySelector<HTMLButtonElement>('.pg-scope-bar button[data-scope="document"]')?.click();
-}
-function color(dialog: HTMLElement, value: string) {
-  themeScope(dialog);
-  const field = dialog.querySelector<HTMLInputElement>('[aria-label="アクセント 1"]')!;
-  field.value = value;
-  field.dispatchEvent(new Event("change", { bubbles: true }));
-}
-it("1つの編集画面でマスターとレイアウトを切り替え、まとめて保存・Undoできる", () => {
-  const root = setup(),
-    before = ui.canvas.editor.deck,
-    dialog = open(root);
-  expect(root.querySelectorAll("dialog[open]")).toHaveLength(1);
-  const kind = dialog.querySelector<HTMLSelectElement>('[aria-label="追加する入力枠の種類"]')!;
-  choose(dialog, "レイアウト: タイトル");
-  kind.value = "body";
-  button(dialog, "入力枠を追加").click();
-  expect(dialog.querySelectorAll(".pg-canvas [data-element-id]")).toHaveLength(3);
-  kind.value = "picture";
-  button(dialog, "入力枠を追加").click();
-  choose(dialog, "マスター: 標準");
-  choose(dialog, "レイアウト: タイトル");
-  expect(dialog.querySelectorAll(".pg-canvas [data-element-id]")).toHaveLength(4);
-  expect(ui.canvas.editor.deck).toBe(before);
-  button(dialog, "変更を保存して終了").click();
-  expect(ui.canvas.editor.deck.masters![0]!.elements).toHaveLength(3);
-  expect(ui.canvas.editor.deck.masterLayouts![0]!.elements).toHaveLength(3);
-  expect(ui.canvas.editor.deck.slides[0]!.elements).toHaveLength(3);
-  expect(ui.canvas.editor.undo()?.ok).toBe(true);
-  expect(ui.canvas.editor.deck).toEqual(before);
-  expect(ui.canvas.editor.redo()?.ok).toBe(true);
-  expect(ui.canvas.editor.deck.slides[0]!.elements).toHaveLength(3);
+  expect(ui.canvas.state).toMatchObject({ slideId: deck().masters![0]!.id, selection: [] });
 });
-it("選択の変更では原本のサムネイルを描き直さず、内容が変わった原本とテーマの影響を受ける原本だけを更新する", () => {
-  const root = setup();
+
+it("leaves with the last Escape, after the selection", () => {
+  setup();
+  edit();
+  const canvas = root.querySelector<HTMLElement>(".pg-canvas")!;
+  ui.canvas.select([deck().masterLayouts![0]!.elements[0]!.id]);
+  canvas.focus();
+  press(canvas, "Escape");
+  expect(ui.canvas.state.selection).toEqual([]);
+  expect(ui.canvas.state.design).not.toBeNull();
+  press(canvas, "Escape");
+  expect(ui.canvas.state.design).toBeNull();
+});
+
+it("changes the slides of a layout at once, and takes each change back with the ordinary undo", () => {
+  setup();
+  const before = deck();
+  edit();
+  const add = (label: string) => {
+    button(root, "入力枠").click();
+    item(label).click();
+  };
+  add("本文");
+  const placeholder = deck().masterLayouts![0]!.elements.at(-1)!;
+  expect(placeholder.placeholder?.kind).toBe("body");
+  expect(ui.canvas.state.selection).toEqual([placeholder.id]);
+  expect(deck().slides[0]!.elements).toHaveLength(2);
+  add("画像");
+  expect(deck().slides[0]!.elements).toHaveLength(3);
+  button(root, "入力枠").click();
+  expect(item("タイトル").disabled).toBe(true);
+  expect(item("タイトル").title).toBe("このレイアウトにはもうあります");
+  press(item("本文"), "Escape");
+  ui.canvas.undo();
+  ui.canvas.undo();
+  expect(deck()).toEqual(before);
+  expect(ui.canvas.state.slideId).toBe("l");
+  ui.canvas.redo();
+  expect(deck().slides[0]!.elements).toHaveLength(2);
+});
+
+it("counts the slides that a change of the selected placeholder reaches", () => {
+  setupStandard();
+  ui.canvas.editor.transact({ operations: addSlide(deck(), "second", 1) });
+  const [, body] = deck().slides[0]!.elements;
+  ui.canvas.editor.transact({ operations: [{ type: "deleteElement", elementId: body!.id }] });
+  edit();
+  expect(effect()).toBe("ここで変えると、このレイアウトの2枚が変わる");
+  ui.canvas.select([deck().masterLayouts![0]!.elements[1]!.id]);
+  expect(effect()).toBe("ここで変えると、このレイアウトの2枚のうち1枚が変わる");
+  choose("レイアウト「白紙」");
+  expect(effect()).toBe("このレイアウトのスライドはない");
+  choose("マスター「標準マスター」");
+  expect(effect()).toBe("ここで変えると、このマスターの2枚が変わる");
+});
+
+it("draws the pictures of a master and its layouts again when its theme changes, and those of another master stay", async () => {
+  setup();
+  const mark = (id: string) => ({
+    ...createShape(id, "rect", createFrame(0, 0, 100000, 100000)),
+    fill: { kind: "solid" as const, color: { kind: "theme" as const, value: "accent1" as const } },
+  });
+  const [master] = deck().masters!;
+  ui.canvas.editor.transact({ operations: upsertSlideMaster(deck(), { ...master!, elements: [mark("mark"), ...master!.elements] }) });
+  const other = { id: "other", name: "別マスター", theme: deck().theme, background: master!.background, elements: [mark("other-mark")] };
+  ui.canvas.editor.transact({ operations: upsertSlideMaster(deck(), other) });
+  edit();
+  const drawn = (id: string) => root.querySelector(`[data-design-id="${id}"] [data-element-id$="mark"]`);
+  await vi.waitFor(() => expect(["m", "l", "other"].map(drawn)).not.toContain(null));
+  const first = drawn("other")!;
+  const { outerHTML } = first;
+  choose("マスター「標準」");
+  change("アクセント 1", "#123456");
+  await vi.waitFor(() => {
+    expect(drawn("m")!.outerHTML).toContain("rgb(18 52 86)");
+    expect(drawn("l")!.outerHTML).toContain("rgb(18 52 86)");
+  });
+  expect(drawn("other")).toBe(first);
+  expect(first.outerHTML).toBe(outerHTML);
+});
+
+it("changes the colors and the fonts of one master only", async () => {
+  setup();
   ui.canvas.editor.transact({
-    operations: upsertSlideMaster(ui.canvas.editor.deck, {
+    operations: upsertSlideMaster(deck(), {
       id: "other",
       name: "別マスター",
-      theme: ui.canvas.editor.deck.theme,
       background: createSlide("blank").background,
       elements: [],
     }),
   });
-  const dialog = open(root);
-  const thumbnails = () =>
-    Object.fromEntries(
-      [...dialog.querySelectorAll<HTMLElement>("[data-source-id]")].map((item) => [item.dataset.sourceId, item.querySelector(".cx-slide")]),
-    );
-  const first = thumbnails();
-  expect(Object.values(first).every(Boolean)).toBe(true);
-  choose(dialog, "レイアウト: タイトル");
-  expect(Object.entries(thumbnails()).every(([id, node]) => node === first[id])).toBe(true);
-  choose(dialog, "マスター: 標準");
-  color(dialog, "#123456");
-  choose(dialog, "マスター: 別マスター");
-  const changed = thumbnails();
-  expect(changed.m).not.toBe(first.m);
-  expect(changed.l).not.toBe(first.l);
-  expect(changed.other).toBe(first.other);
-});
-it("原本の切替・追加・名前変更・テーマ変更を破棄しても通常文書を変えない", () => {
-  const root = setup(),
-    before = ui.canvas.editor.deck,
-    dialog = open(root);
-  color(dialog, "#123456");
-  originalAction(dialog, "レイアウトを追加");
-  originalAction(dialog, "名前を変更");
-  const name = dialog.querySelector<HTMLInputElement>("form input")!;
-  name.value = "本文用";
-  button(dialog, "名前を保存").click();
-  expect(dialog.querySelector('[aria-label="レイアウト: 本文用"]')).not.toBeNull();
-  button(dialog, "変更を破棄して終了").click();
-  expect(ui.canvas.editor.deck).toBe(before);
-});
-it("テーマとフォントの変更は所属マスターだけに保存し、親文書のショートカットを遮断する", async () => {
-  const root = setup();
-  ui.canvas.editor.transact({
-    operations: upsertSlideMaster(ui.canvas.editor.deck, {
-      id: "other",
-      name: "別マスター",
-      background: createSlide("blank").background,
-      elements: [],
-    }),
-  });
-  const before = ui.canvas.editor.deck,
-    dialog = open(root);
-  button(dialog, "入力枠を追加").dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
-  expect(ui.canvas.editor.deck).toBe(before);
-  color(dialog, "#123456");
-  themeScope(dialog);
-  const font = dialog.querySelector<HTMLSelectElement>('[aria-label="本文 日本語フォント"]')!;
+  const before = deck();
+  edit();
+  scope("マスター");
+  expect(ui.canvas.state.slideId).toBe("m");
+  change("アクセント 1", "#123456");
+  const font = root.querySelector<HTMLSelectElement>('[aria-label="本文 日本語フォント"]')!;
   await vi.waitFor(() => expect(font.getAttribute("aria-busy")).toBe("false"));
   const value = [...font.options].find((o) => o.value && o.value !== before.theme.fonts.minor.eastAsian)!.value;
-  font.value = value;
-  font.dispatchEvent(new Event("change", { bubbles: true }));
-  choose(dialog, "レイアウト: タイトル");
-  themeScope(dialog);
-  expect(dialog.querySelector<HTMLInputElement>('[aria-label="アクセント 1"]')!.value).toBe("#123456");
-  choose(dialog, "マスター: 別マスター");
-  themeScope(dialog);
-  expect(dialog.querySelector<HTMLInputElement>('[aria-label="アクセント 1"]')!.value.toUpperCase()).toBe(
-    `#${before.theme.colors.accent1}`,
+  change("本文 日本語フォント", value);
+  choose("マスター「別マスター」");
+  await vi.waitFor(() =>
+    expect(root.querySelector<HTMLInputElement>('[aria-label="アクセント 1"]')!.value.toUpperCase()).toBe(
+      `#${before.theme.colors.accent1}`,
+    ),
   );
-  button(dialog, "変更を保存して終了").click();
-  expect(ui.canvas.editor.deck.theme).toEqual(before.theme);
-  expect(ui.canvas.editor.deck.masters![1]).toEqual(before.masters![1]);
-  const theme = slideTheme(ui.canvas.editor.deck, ui.canvas.editor.deck.slides[0]!);
+  expect(deck().theme).toEqual(before.theme);
+  expect(deck().masters![1]).toEqual(before.masters![1]);
+  const theme = slideTheme(deck(), deck().slides[0]!);
   expect(theme.colors.accent1).toBe("123456");
   expect(theme.fonts.minor.eastAsian).toBe(value);
-  expect(ui.canvas.editor.undo()?.ok).toBe(true);
-  expect(ui.canvas.editor.deck).toEqual(before);
+  ui.canvas.undo();
+  ui.canvas.undo();
+  expect(deck()).toEqual(before);
 });
-it("空の文書でもマスターとレイアウトを作成でき、適用は別の導線で行う", () => {
-  const root = document.createElement("div");
-  document.body.append(root);
-  const deck = createEmptyDeck();
-  deck.slides.push(createSlide("s"));
-  ui = new StandardEditor(root, { deck });
-  const dialog = open(root);
-  button(dialog, "マスターを追加").click();
-  originalAction(dialog, "レイアウトを追加");
-  button(dialog, "変更を保存して終了").click();
-  expect(ui.canvas.editor.deck.slides[0]!.masterLayoutId).toBeUndefined();
+
+describe("the menu of the list", () => {
+  it("opens for the one under the pointer or the focus, and gives the focus back", () => {
+    setupStandard();
+    edit();
+    expect(menu("レイアウト「左右比較」").getAttribute("aria-label")).toBe("レイアウトの操作");
+    expect(thumb("レイアウト「左右比較」").getAttribute("aria-current")).toBe("true");
+    press(root.querySelector('[role="menu"]')!, "Escape");
+    choose("マスター「標準マスター」");
+    thumb("マスター「標準マスター」").focus();
+    press(thumb("マスター「標準マスター」"), "F10", { shiftKey: true });
+    expect(root.querySelector('[role="menu"]')!.getAttribute("aria-label")).toBe("マスターの操作");
+    press(root.querySelector('[role="menu"]')!, "Escape");
+    expect(document.activeElement).toBe(thumb("マスター「標準マスター」"));
+  });
+
+  it("duplicates, reorders, renames and deletes layouts, each in one step", () => {
+    setupStandard();
+    const before = deck();
+    const names = () => deck().masterLayouts!.map(({ name }) => name);
+    edit();
+    menu("レイアウト「左右比較」");
+    item("複製").click();
+    expect(names().slice(0, 4)).toEqual(["タイトルと本文", "左右比較", "左右比較のコピー", "画像と説明"]);
+    const copy = thumb("レイアウト「左右比較のコピー」");
+    expect(copy.getAttribute("aria-current")).toBe("true");
+    press(copy, "ArrowUp", { altKey: true });
+    expect(names().slice(0, 3)).toEqual(["タイトルと本文", "左右比較のコピー", "左右比較"]);
+    menu("レイアウト「左右比較のコピー」");
+    item("名前を変更").click();
+    const field = root.querySelector<HTMLInputElement>('.pg-designs [aria-label="レイアウト名"]')!;
+    field.value = "二つの列";
+    press(field, "Enter");
+    expect(names()[1]).toBe("二つの列");
+    expect(document.activeElement).toBe(thumb("レイアウト「二つの列」"));
+    menu("レイアウト「二つの列」");
+    item("削除").click();
+    expect(names()).toEqual(before.masterLayouts!.map(({ name }) => name));
+    for (let i = 0; i < 4; i++) ui.canvas.undo();
+    expect(deck()).toEqual(before);
+  });
+
+  it("deletes a master with its layouts, and shows the master before it", () => {
+    setupStandard();
+    edit();
+    button(root, "マスターを追加").click();
+    item("標準マスターを追加").click();
+    expect(deck().masters).toHaveLength(2);
+    expect(deck().masterLayouts).toHaveLength(12);
+    const id = ui.canvas.state.slideId;
+    expect(id).toBe(deck().masters![1]!.id);
+    root
+      .querySelector(`[data-design-id="${id}"] .pg-thumb`)!
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    item("マスターとレイアウト6個を削除").click();
+    expect(deck().masters).toHaveLength(1);
+    expect(deck().masterLayouts).toHaveLength(6);
+    expect(ui.canvas.state.slideId).toBe(deck().masters![0]!.id);
+  });
+
+  it("says why it does not delete what slides use, or the default layout", () => {
+    setupStandard();
+    ui.canvas.editor.transact({ operations: addSlide(deck(), "second", 1, deck().masterLayouts![1]!.id) });
+    edit();
+    const reason = (label: string) => {
+      expect(item(label).disabled).toBe(true);
+      return item(label).title;
+    };
+    menu("レイアウト「左右比較」");
+    expect(reason("削除")).toContain("スライド1枚が使っています");
+    press(root.querySelector('[role="menu"]')!, "Escape");
+    ui.canvas.editor.transact({ operations: [{ type: "deleteSlide", slideId: "first" }] });
+    menu("レイアウト「タイトルと本文」（既定）");
+    expect(reason("既定にする")).toBe("既定のレイアウトです");
+    expect(reason("削除")).toContain("ほかのレイアウトを既定にすると消せます");
+    press(root.querySelector('[role="menu"]')!, "Escape");
+    menu("マスター「標準マスター」");
+    expect(reason("マスターとレイアウト6個を削除")).toContain("スライド1枚が使っています");
+  });
+
+  it("sets the layout of new slides, which no other choice of a layout changes", () => {
+    setupStandard();
+    const { slides } = deck();
+    edit();
+    menu("レイアウト「左右比較」");
+    item("既定にする").click();
+    expect(deck().slides).toEqual(slides);
+    const id = deck().defaultMasterLayoutId;
+    expect(id).toBe(deck().masterLayouts![1]!.id);
+    leave();
+    button(root, "レイアウトから追加").click();
+    root.querySelector<HTMLElement>('.pg-layout-popover [aria-label="白紙"]')!.click();
+    expect(deck().slides[1]!.elements).toEqual([]);
+    expect(deck().defaultMasterLayoutId).toBe(id);
+  });
+});
+
+it("makes a master and a layout in a document without any, and leaves the slides as they are", () => {
+  const empty = createEmptyDeck();
+  empty.slides.push(createSlide("s"));
+  start(empty);
+  scope("文書");
+  button(root, "標準マスターを追加").click();
+  expect(ui.canvas.state.slideId).toBe(deck().masters![0]!.id);
+  button(root, "マスターを追加").click();
+  item("マスターを追加").click();
+  expect(ui.canvas.state.slideId).toBe(deck().masters![1]!.id);
+  button(root, "レイアウトを追加").click();
+  const layout = deck().masterLayouts!.at(-1)!;
+  expect(ui.canvas.state.slideId).toBe(layout.id);
+  leave();
+  expect(deck().slides).toEqual(empty.slides);
+  scope("スライド1");
   button(root, "レイアウトを変更").click();
-  choose(layoutPopover(root), "新しいレイアウト");
-  expect(ui.canvas.editor.deck.slides[0]!.masterLayoutId).toBe(ui.canvas.editor.deck.masterLayouts![0]!.id);
-});
-it("名前変更は必要時だけ表示し、Escapeで複数原本の編集を失わない", () => {
-  const root = setup(),
-    dialog = open(root);
-  const form = dialog.querySelector<HTMLFormElement>("form")!;
-  expect(form.hidden).toBe(true);
-  originalAction(dialog, "名前を変更");
-  expect(form.hidden).toBe(false);
-  button(dialog, "名前変更をキャンセル").click();
-  expect(form.hidden).toBe(true);
-  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
-  expect(dialog.open).toBe(true);
-});
-it("refuses to delete a layout in use, and saves the masters on what others changed while the dialog was open", () => {
-  const root = setup(),
-    dialog = open(root);
-  choose(dialog, "レイアウト: タイトル");
-  originalAction(dialog, "選択した原本を削除");
-  expect(dialog.querySelector(':scope > [role="status"]')!.textContent).toContain(
-    "このレイアウトは削除できません。使っているスライドがあります。",
-  );
-  color(dialog, "#123456");
-  const { masters, masterLayouts } = ui.canvas.editor.deck;
-  const rename = <T extends { id: string }>(items: T[] = []) => items.map((item) => ({ ...item, name: "By others" }));
-  const added = { ...masterLayouts![0]!, id: "added", name: "Added", elements: [] };
-  ui.canvas.editor.transact({
-    operations: [
-      { type: "setSlideProps", slideId: "s", props: { notes: "By others" } },
-      { type: "setDeckProps", props: { masters: rename(masters), masterLayouts: [...rename(masterLayouts), added] } },
-    ],
-  });
-  button(dialog, "変更を保存して終了").click();
-  expect(dialog.open).toBe(false);
-  const { deck } = ui.canvas.editor;
-  expect(deck.slides[0]!.notes).toBe("By others");
-  // The person changed this master, so their version stays. What only others changed is as they left it.
-  expect(deck.masters!.find((item) => item.id === "m")).toMatchObject({ name: "標準", theme: { colors: { accent1: "123456" } } });
-  expect(deck.masterLayouts!.find((item) => item.id === "l")).toMatchObject({ name: "By others" });
-  expect(deck.masterLayouts!.find((item) => item.id === "added")).toMatchObject({ name: "Added" });
+  root.querySelector<HTMLElement>('.pg-layout-popover [aria-label="新しいレイアウト"]')!.click();
+  expect(deck().slides[0]!.masterLayoutId).toBe(layout.id);
 });
 
-it("sets the default layout in the editor of the masters, without changing slides, and no other choice of a layout changes it", () => {
-  const root = document.createElement("div");
-  document.body.append(root);
-  const e = new Editor(createDeck());
-  e.transact({ operations: addSlide(e.deck, "first") });
-  ui = new StandardEditor(root, { deck: e.deck });
-  const original = ui.canvas.editor.deck.slides;
-  const edit = open(root);
-  choose(edit, "レイアウト: 左右比較");
-  originalAction(edit, "追加時の既定に設定");
-  button(edit, "変更を保存して終了").click();
-  expect(ui.canvas.editor.deck.slides).toEqual(original);
-  const id = ui.canvas.editor.deck.defaultMasterLayoutId;
-  expect(id).toBe(ui.canvas.editor.deck.masterLayouts![1]!.id);
+it("opens the masters of a document without slides, and adds its first slide after that", () => {
+  start(createDeck());
+  button(root, "マスターを編集").click();
+  expect(ui.canvas.state).toMatchObject({ slideId: deck().masters![0]!.id, design: { backTo: null } });
+  leave();
+  expect(ui.canvas.state.slideId).toBeNull();
   button(root, "レイアウトから追加").click();
-  choose(layoutPopover(root), "白紙");
-  expect(ui.canvas.editor.deck.slides[1]!.elements).toEqual([]);
-  expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBe(id);
+  root.querySelector<HTMLElement>('.pg-layout-popover [aria-label="白紙"]')!.click();
+  expect(deck().slides).toHaveLength(1);
+  expect(ui.canvas.state.slideId).toBe(deck().slides[0]!.id);
+  ui.canvas.undo();
+  expect(deck().slides).toEqual([]);
 });
 
-it("opens the masters and adds the first slide in a document without slides", () => {
-  const root = document.createElement("div");
-  document.body.append(root);
-  ui = new StandardEditor(root, { deck: createDeck() });
-  expect(ui.canvas.editor.deck.slides).toEqual([]);
-  const edit = open(root);
-  expect(edit.open).toBe(true);
-  button(edit, "変更を保存して終了").click();
-  button(root, "レイアウトから追加").click();
-  choose(layoutPopover(root), "白紙");
-  expect(ui.canvas.editor.deck.slides).toHaveLength(1);
-  expect(ui.canvas.state.slideId).toBe(ui.canvas.editor.deck.slides[0]!.id);
-  expect(ui.canvas.editor.undo()?.ok).toBe(true);
-  expect(ui.canvas.editor.deck.slides).toEqual([]);
-  button(root, "スライドを追加").click();
-  expect(ui.canvas.editor.deck.slides).toHaveLength(1);
-});
-
-it("マスター編集の既定設定は保存・破棄・Undoを原本の変更と共有する", () => {
-  const root = setup();
-  let dialog = open(root);
-  choose(dialog, "レイアウト: タイトル");
-  originalAction(dialog, "追加時の既定に設定");
-  expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBeUndefined();
-  button(dialog, "変更を破棄して終了").click();
-  expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBeUndefined();
-  dialog = open(root);
-  choose(dialog, "レイアウト: タイトル");
-  originalAction(dialog, "追加時の既定に設定");
-  button(dialog, "変更を保存して終了").click();
-  expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBe("l");
-  expect(ui.canvas.editor.undo()?.ok).toBe(true);
-  expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBeUndefined();
-  expect(ui.canvas.editor.redo()?.ok).toBe(true);
-  expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBe("l");
-});
-
-it("親マスターの階層指定で選んだ階層だけを書式変更し、見本を本文に保存しない", () => {
-  const deck = createDeck();
-  const master = deck.masters![0]!;
-  const body = master.elements.find((el) => el.placeholder?.kind === "body")!;
-  const source = createEmptyDeck();
-  source.slides.push(createSlide("s", [body]));
-  const root = document.createElement("div");
-  document.body.append(root);
-  ui = new StandardEditor(root, { deck: source, designMode: true });
-  ui.canvas.select([body.id]);
-  const level = root.querySelector<HTMLSelectElement>('[aria-label="書式を編集する階層"]')!;
-  expect(level.options).toHaveLength(9);
-  level.value = "2";
-  level.dispatchEvent(new Event("change", { bubbles: true }));
+it("changes the format and the prompt of one level of the text, and stores no sample text", () => {
+  setupStandard();
+  edit();
+  const layout = deck().masterLayouts![0]!;
+  const id = layout.elements.find(({ placeholder }) => placeholder?.kind === "body")!.id;
+  const text = () => {
+    const found = deck().masterLayouts![0]!.elements.find((el) => el.id === id);
+    if (found?.type !== "shape") throw new Error("The layout has no body.");
+    return found.text!;
+  };
+  ui.canvas.select([id]);
+  const level = () => root.querySelector<HTMLSelectElement>('[aria-label="書式と案内の文を編集する段"]')!;
+  expect(level().options).toHaveLength(9);
+  change("書式と案内の文を編集する段", "2");
+  expect(level().value).toBe("2");
   ui.canvas.text.format({ size: 2500 });
-  const changed = ui.canvas.editor.deck.slides[0]!.elements[0]!;
-  if (changed.type !== "shape") throw new Error("本文枠がありません");
-  expect(changed.text!.paragraphs.map((p) => p.endStyle.size)).toEqual([1800, 1800, 2500, 1800, 1800, 1800, 1800, 1800, 1800]);
-  expect(changed.text!.paragraphs.every((p) => p.inlines.length === 0)).toBe(true);
+  expect(text().paragraphs.map((p) => p.endStyle.size)).toEqual([1800, 1800, 2500, 1800, 1800, 1800, 1800, 1800, 1800]);
+  expect(text().paragraphs.every((p) => p.inlines.length === 0)).toBe(true);
   ui.canvas.text.format({}, { bullet: { kind: "char", char: "•", size: 100000 } });
-  const beforeRemoval = ui.canvas.editor.deck;
+  const beforeRemoval = deck();
   ui.canvas.text.format({}, { bullet: { kind: "none" } });
-  const cleared = ui.canvas.editor.deck.slides[0]!.elements[0]!;
-  if (cleared.type !== "shape") throw new Error("本文枠がありません");
-  expect(cleared.text!.paragraphs.map((p) => p.level)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
-  // 解除後も選んだ階層を保持し、本文を元の記号位置へ戻す。
-  expect(cleared.text!.paragraphs[2]).toMatchObject({ bullet: { kind: "none" }, marginLeft: 457200, indent: 0 });
-  ui.canvas.editor.undo();
-  expect(ui.canvas.editor.deck).toEqual(beforeRemoval);
+  expect(text().paragraphs.map((p) => p.level)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  // The level stays the chosen one, and its text goes back to where the mark was.
+  expect(text().paragraphs[2]).toMatchObject({ bullet: { kind: "none" }, marginLeft: 457200, indent: 0 });
+  ui.canvas.undo();
+  expect(deck()).toEqual(beforeRemoval);
+  change("案内の文", "補足");
+  expect(text().paragraphs[2]!.inlines).toMatchObject([{ text: "補足" }]);
+  expect(text().paragraphs[0]!.inlines).toEqual([]);
 });
 
-it("leaves every dialog when another document opens, so that nothing goes into that document", () => {
-  const root = setup();
-  const other = () => {
-    const deck = createDeck();
-    deck.masters![0]!.name = "Other";
-    return deck;
-  };
+it("leaves the state when another document opens, and keeps it for an update of the same document", () => {
+  setup();
+  edit();
+  const other = createDeck();
+  other.masters![0]!.name = "Other";
+  ui.replaceDocument(other, {});
+  expect(ui.canvas.state.design).toBeNull();
+  expect(root.querySelector<HTMLElement>(".pg-way-back")!.hidden).toBe(true);
+  expect(root.querySelector<HTMLElement>(".pg-designs")!.hidden).toBe(true);
+  scope("文書");
   button(root, "マスターを編集").click();
-  button(root.querySelector("dialog[open]")!, "マスターを追加").click();
-  ui.replaceDocument(other(), {});
-  expect(root.querySelector("dialog[open]")).toBeNull();
-  expect(ui.canvas.editor.deck.masters!.map((master) => master.name)).toEqual(["Other"]);
-
-  // An update of the same document leaves the person's work in the dialog.
-  button(root, "マスターを編集").click();
-  const dialog = root.querySelector<HTMLDialogElement>('dialog[open][aria-label="マスター編集"]')!;
-  button(dialog, "マスターを追加").click();
-  ui.replaceDocument(ui.canvas.editor.deck, {}, { preserveView: true });
-  button(dialog, "変更を保存して終了").click();
-  expect(ui.canvas.editor.deck.masters!.map((master) => master.name)).toEqual(["Other", "新しいマスター"]);
+  button(root, "マスターを追加").click();
+  item("マスターを追加").click();
+  const { slideId } = ui.canvas.state;
+  ui.replaceDocument(deck(), {}, { preserveView: true });
+  expect(ui.canvas.state.slideId).toBe(slideId);
+  expect(deck().masters!.map((master) => master.name)).toEqual(["Other", "新しいマスター"]);
 });
 
-describe("saves the masters when others changed what the person's work refers to", () => {
-  let root: HTMLElement, dialog: HTMLDialogElement;
-  const second = "レイアウト: 二つ目のレイアウト";
-  beforeEach(() => {
-    root = setup();
-    const { editor } = ui.canvas;
-    const master = { ...editor.deck.masters![0]!, id: "m2", name: "二つ目", elements: [masterPlaceholder("t2", "title")] };
-    editor.transact({ operations: upsertSlideMaster(editor.deck, master) });
-    editor.transact({ operations: createMasterLayout(editor.deck, "m2", "l2", "二つ目のレイアウト") });
-    // Saving once stores the master with its text styles, so that opening it again changes nothing in it.
-    const first = open(root);
-    choose(first, "マスター: 二つ目");
-    color(first, "#123456");
-    button(first, "変更を保存して終了").click();
-    dialog = open(root);
+describe("while a layout is open", () => {
+  it("shows what others change on it and on its slides, beside the work of the person", () => {
+    setup();
+    edit();
+    choose("レイアウト「タイトル」");
+    const title = deck().masterLayouts![0]!.elements[0]!;
+    ui.canvas.execute(
+      [{ type: "setElementProps", elementId: title.id, props: { frame: { ...title.frame, x: title.frame.x + 1000 } } }],
+      "Move",
+    );
+    others((deck) => [
+      { type: "setSlideProps", slideId: "s", props: { notes: "By others" } },
+      { type: "setDeckProps", props: { masterLayouts: deck.masterLayouts!.map((layout) => ({ ...layout, name: "By others" })) } },
+    ]);
+    expect(ui.canvas.state.slideId).toBe("l");
+    expect(root.querySelector(".pg-design-title")!.textContent).toBe("By others");
+    expect(thumb("レイアウト「By others」")).not.toBeNull();
+    expect(deck().masterLayouts![0]!.elements[0]!.frame.x).toBe(title.frame.x + 1000);
+    expect(deck().slides[0]!.notes).toBe("By others");
   });
-  const others = (run: (deck: Deck) => Operation[]) => {
-    const { editor } = ui.canvas;
-    expect(editor.transact({ operations: run(editor.deck), origin: "external" }).ok).toBe(true);
-  };
-  const save = () => {
-    button(dialog, "変更を保存して終了").click();
-    expect(dialog.open).toBe(false);
-    const { masters, masterLayouts, defaultMasterLayoutId } = ui.canvas.editor.deck;
-    return [masters!.map(({ id }) => id), masterLayouts!.map(({ id }) => id), defaultMasterLayoutId];
-  };
 
-  it("keeps the master of a layout that the person changed", () => {
-    choose(dialog, second);
-    button(dialog, "入力枠を追加").click();
-    others((deck) => deleteSlideMaster(deck, "m2"));
-    expect(save()).toEqual([["m", "m2"], ["l", "l2"], undefined]);
+  it("shows its master when others delete it, and the next undo of the person still works", () => {
+    setupStandard();
+    edit();
+    choose("レイアウト「左右比較」");
+    const { id, elements } = deck().masterLayouts![1]!;
+    ui.canvas.execute([{ type: "deleteElement", elementId: elements[0]!.id }], "Delete");
+    others((deck) => deleteMasterLayout(deck, id));
+    expect(ui.canvas.state).toMatchObject({ slideId: deck().masters![0]!.id, design: { backTo: "first" } });
+    expect(root.querySelector(".pg-slide-position")!.textContent).toBe("マスター 1 / 1");
+    ui.canvas.undo();
+    expect(deck().masterLayouts!.find((layout) => layout.id === id)).toBeDefined();
+    leave();
+    expect(ui.canvas.state.slideId).toBe("first");
   });
-  it("keeps the layout that the person made the default", () => {
-    choose(dialog, second);
-    originalAction(dialog, "追加時の既定に設定");
-    others((deck) => deleteMasterLayout(deck, "l2"));
-    expect(save()).toEqual([["m", "m2"], ["l", "l2"], "l2"]);
-  });
-  it("keeps a layout that the person deleted and others use", () => {
-    choose(dialog, second);
-    originalAction(dialog, "レイアウトを削除");
-    others((deck) => addSlide(deck, "by-the-agent", 1, "l2"));
-    expect(save()).toEqual([["m", "m2"], ["l", "l2"], undefined]);
-  });
-  it("keeps a master that the person deleted and others use", () => {
-    choose(dialog, "マスター: 二つ目");
-    originalAction(dialog, "マスターを削除（配下のレイアウトを含む）");
-    others((deck) => setDefaultMasterLayout(deck, "l2"));
-    expect(save()).toEqual([["m", "m2"], ["l", "l2"], "l2"]);
-  });
-});
 
-it("tells of a failure in the editor of the masters above its dialog, and keeps it when the dialog closes", async () => {
-  const root = setup();
-  button(root, "マスターを編集").click();
-  const dialog = root.querySelector<HTMLDialogElement>('dialog[aria-label="マスター編集"]')!;
-  const data = new DataTransfer();
-  data.items.add(new File(["broken"], "clipboard.png", { type: "image/png" }));
-  dialog.querySelector(".pg-canvas")!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
-  await vi.waitFor(() => expect(ui.notice?.text).toContain("画像を入れられませんでした"));
-  expect(dialog.querySelectorAll(".pg-notice")).toHaveLength(1);
-  // Only a child of the dialog itself lies above all of it.
-  expect(dialog.querySelector(":scope > .pg-notices > .pg-notice-error")).not.toBeNull();
-  dialog.close();
-  expect(root.querySelector(".pg-workspace > .pg-notices > .pg-notice-error")).not.toBeNull();
+  it("shows the slide that an undo changes", () => {
+    setup();
+    ui.canvas.execute([{ type: "setSlideProps", slideId: "s", props: { hidden: true } }], "Hide");
+    edit();
+    ui.canvas.undo();
+    expect(ui.canvas.state).toMatchObject({ slideId: "s", design: null });
+    expect(root.querySelector<HTMLElement>(".pg-way-back")!.hidden).toBe(true);
+    ui.canvas.redo();
+    expect(deck().slides[0]!.hidden).toBe(true);
+  });
 });

@@ -5,6 +5,7 @@ import { createFrame, EMU_PER_POINT } from "./factory.ts";
 import { hasImageCrop, imagePlacement, imageSource, visibleImageSize } from "./image.ts";
 import { pageNumberElement } from "./page-numbering.ts";
 import { sameJson } from "./snapshot.ts";
+import { findSurface, isSlide, surfaces } from "./surface.ts";
 import { autoFitTextBox, minimumTextHeight, type TextMeasurer } from "./text-fit.ts";
 
 /** 初回と再配置で同じ整数丸め・行高の計算を使う。 */
@@ -132,7 +133,10 @@ export function reflowSlide(deck: Deck, slideId: string, measure?: TextMeasurer)
   return operations;
 }
 
-/** 配置構造と自由配置の文字枠を共通の計測で更新し、元の編集と同じUndoへ含める。 */
+/**
+ * Settles the flow layouts and the text boxes that a change reaches, with the same measures and in the same step of
+ * undo. The boxes on a layout or a master keep their size until they change themselves.
+ */
 export function deriveTextBoxLayout(deck: Deck, changes: Changes, measure: TextMeasurer): Operation[] {
   if (changes.scope === "order") return [];
   const allSlides = changes.scope === "all";
@@ -141,16 +145,17 @@ export function deriveTextBoxLayout(deck: Deck, changes: Changes, measure: TextM
   const numberIds = new Set(deck.slides.map((slide) => pageNumberElement(slide)?.id).filter((id) => id !== undefined));
   if (!allSlides && changes.elements.length && changes.elements.every((id) => numberIds.has(id))) return [];
   let working = deck;
-  for (const slide of deck.slides) {
-    if (!allSlides && !changes.slides.includes(slide.id)) continue;
+  for (const surface of surfaces(deck)) {
+    const all = allSlides && isSlide(surface);
+    if (!all && !changes.slides.includes(surface.id)) continue;
     const managed = new Set<string>();
-    if (slide.layout)
-      mapFlowLayout(slide.layout, (id) => {
+    if (isSlide(surface) && surface.layout)
+      mapFlowLayout(surface.layout, (id) => {
         managed.add(id);
         return id;
       });
-    const measureSlide: TextMeasurer = (body, width) => measure(body, width, slide.id);
-    const flow = reflowSlide(working, slide.id, measureSlide);
+    const measureSlide: TextMeasurer = (body, width) => measure(body, width, surface.id);
+    const flow = isSlide(surface) ? reflowSlide(working, surface.id, measureSlide) : [];
     for (const op of flow) {
       working = applyOperation(working, op).deck;
       if ("elementId" in op) changed.add(op.elementId);
@@ -170,7 +175,7 @@ export function deriveTextBoxLayout(deck: Deck, changes: Changes, measure: TextM
           operations.push(...autoFitTextBox(working, el.id, measureSlide));
       }
     };
-    visit(working.slides.find((s) => s.id === slide.id)!.elements, allSlides);
+    visit(findSurface(working, surface.id)!.elements, all);
   }
   return operations;
 }

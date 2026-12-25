@@ -5,6 +5,7 @@ import type { Operation } from "./drawing-operations.ts";
 import type { Deck, Frame, ImageElement, ShapeElement, SlideElement } from "./drawing-view.ts";
 import type { ImageAttachment } from "./schema.ts";
 import { sameJson } from "./snapshot.ts";
+import { surfaces } from "./surface.ts";
 
 const SCALE = 100000;
 type Region = ImageAttachment["region"];
@@ -45,7 +46,7 @@ function attachedRegion(image: ImageElement, frame: Frame): Region {
 const transformed = (f: Frame) => f.rot !== 0 || f.flipH || f.flipV;
 
 /** 編集の後に、結び付けた図形の枠または範囲を更新する。移動・削除と同じUndoに含める。 */
-export function attachmentOperations(before: Deck, deck: Deck, slideIds: readonly string[]): Operation[] {
+export function attachmentOperations(before: Deck, deck: Deck, surfaceIds: readonly string[]): Operation[] {
   const result: Operation[] = [];
   const visit = (elements: SlideElement[]) => {
     const siblings = new Map(elements.map((el) => [el.id, el]));
@@ -81,6 +82,6 @@ export function attachmentOperations(before: Deck, deck: Deck, slideIds: readonl
       if (!sameJson(frame, el.frame)) result.push({ type: "setElementProps", elementId: el.id, props: { frame } });
     }
   };
-  for (const slide of deck.slides) if (slideIds.includes(slide.id)) visit(slide.elements);
+  for (const surface of surfaces(deck)) if (surfaceIds.includes(surface.id)) visit(surface.elements);
   return result;
 }
