@@ -352,11 +352,13 @@ export const seriesColors = (chart: ChartData, theme: Theme): string[] => chart.
 export const pointColors = (chart: ChartData, theme: Theme): string[] =>
   chart.categories.map((_, i) => `#${resolveColor(chartPointColor(chart.series[0]!, i), theme)}`);
 
+const seriesName = (chart: ChartData, i: number): string => chart.series[i]!.name || `系列${i + 1}`;
+const pointName = (chart: ChartData, i: number): string => chart.categories[i] || `項目${i + 1}`;
 /** The color of each slice of a pie or doughnut chart, which draws its first series alone. */
 export function chartPointFields(parent: HTMLElement, chart: ChartData, theme: Theme, apply: ApplyChart): void {
   const fields = new PropertyFields(parent);
-  for (const [i, category] of chart.categories.entries()) {
-    const name = category || `項目${i + 1}`;
+  for (const i of chart.categories.keys()) {
+    const name = pointName(chart, i);
     fields.color(`point${i}`, `${name}の色`, chartPointColor(chart.series[0]!, i), theme, { caption: name });
   }
   fields.onChange((event) =>
@@ -380,7 +382,7 @@ export function chartPointFields(parent: HTMLElement, chart: ChartData, theme: T
 /** The color of each series, and in a fold its kind and its labels. */
 export function chartSeriesFields(parent: HTMLElement, chart: ChartData, theme: Theme, apply: ApplyChart): void {
   for (const [i, series] of chart.series.entries()) {
-    const name = series.name || `系列${i + 1}`;
+    const name = seriesName(chart, i);
     const fields = new PropertyFields(parent);
     const change = (edit: (series: ChartData["series"][number], chart: ChartData) => ChartData["series"][number]) =>
       apply((chart) => {
@@ -540,27 +542,4 @@ export function chartAxisFields(
       return withAxis(chart, key, next);
     }),
   );
-}
-
-/** The chart with other data, which keeps its kind, its direction and the settings of each series. */
-export function chartWithData(chart: ChartData, data: ChartData): ChartData {
-  const { xValues: _, ...rest } = chart;
-  return {
-    ...rest,
-    ...(data.xValues ? { xValues: data.xValues } : {}),
-    categories: data.categories,
-    series: data.series.map((s, i) => {
-      const previous = chart.series[i];
-      return {
-        ...s,
-        color: previous?.color ?? s.color,
-        ...(previous?.pointColors ? { pointColors: data.categories.map((_, i) => chartPointColor(previous, i)) } : {}),
-        ...(previous?.kind ? { kind: previous.kind } : {}),
-        ...(previous?.secondaryAxis ? { secondaryAxis: true } : {}),
-        ...(previous?.dataLabels !== undefined ? { dataLabels: previous.dataLabels } : {}),
-        ...(previous?.bubble3D ? { bubble3D: true } : {}),
-        ...(previous?.bubbleInvertIfNegative !== undefined ? { bubbleInvertIfNegative: previous.bubbleInvertIfNegative } : {}),
-      };
-    }),
-  };
 }

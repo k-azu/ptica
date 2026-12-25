@@ -34,21 +34,21 @@ it.each(KINDS)("draws a %s chart with empty cells", (kind) => {
 
 it("draws nothing at an empty cell, and stops a line there", () => {
   const labels = (svg: Element, series: number) =>
-    all(svg, `[data-chart-series="${series}"]`)
+    all(svg, `[data-part="series:${series}"]`)
       .filter((node) => node.localName === "text")
       .map((node) => node.textContent)
       .filter((text) => /^\d+$/.test(text));
   const bars = drawn(chart("bar", { legend: "none" }));
-  expect(all(bars, 'rect[data-chart-series="0"]')).toHaveLength(3);
+  expect(all(bars, 'rect[data-part="series:0"]')).toHaveLength(3);
   expect(labels(bars, 0)).toEqual(["1", "3", "4"]);
   const line = drawn(chart("line", { legend: "none" }));
-  expect(all(line, 'polyline[data-chart-series="0"]').map((node) => node.getAttribute("points")!.split(" ").length)).toEqual([1, 2]);
-  expect(all(line, 'circle[data-chart-series="0"]')).toHaveLength(3);
+  expect(all(line, 'polyline[data-part="series:0"]').map((node) => node.getAttribute("points")!.split(" ").length)).toEqual([1, 2]);
+  expect(all(line, 'circle[data-part="series:0"]')).toHaveLength(3);
   const bubbles = drawn(chart("bubble", { legend: "none" }));
   // One has no value and another has no size.
-  expect(all(bubbles, 'circle[data-chart-series="0"]')).toHaveLength(2);
+  expect(all(bubbles, 'circle[data-part="series:0"]')).toHaveLength(2);
   const slices = drawn(chart("pie", { legend: "none" }));
-  expect(all(slices, "path").map((node) => node.getAttribute("data-chart-point"))).toEqual(["0", "2", "3"]);
+  expect(all(slices, "path").map((node) => node.getAttribute("data-part"))).toEqual(["point:0", "point:2", "point:3"]);
 });
 
 it("draws a negative value of a pie as a slice of its size", () => {

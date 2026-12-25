@@ -1,5 +1,5 @@
 import { type Color, sameJson } from "@ptica/core/app-api";
-import { AXIS_CHART_KINDS, ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
+import { AXIS_CHART_KINDS, CHART_LIMITS, ChartData, chartAutoColor, chartLabelPositions, chartSeriesKind } from "@ptica/drawingml/chart";
 import { CHART_LABEL_POSITION, isOneOf, LEGEND_POSITION, literals } from "../enums.ts";
 import { CHART_MODERN_NS, styleNumber } from "./chart-style.ts";
 import type { ImportCode } from "./diagnostics.ts";
@@ -34,7 +34,7 @@ const KINDS: Record<string, { kind: ChartData["kind"]; approximated?: string }> 
 };
 const SERIES_KINDS = literals(ChartData.properties.series.items.properties.kind);
 const UNSUPPORTED_GROUPS = new Set(["stockChart", "surfaceChart", "surface3DChart"]);
-const LIMITS = { categories: 100, series: 10, label: 256, value: 1e12 };
+const LIMITS = { ...CHART_LIMITS, label: 256, value: 1e12 };
 
 /** キャッシュの点を位置の順に並べる。抜けた位置は undefined。 */
 function points(source: XmlNode | undefined): { values: (string | undefined)[]; count: number } | undefined {

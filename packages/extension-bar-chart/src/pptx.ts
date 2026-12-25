@@ -3,7 +3,7 @@ import type { ImportCode, PptxGraphicFrameReader, PptxGraphicFrameWriter, PptxXm
 import { child, expandedName, nodes, xmlNamespaces as ns } from "@ptica/ooxml/adapter";
 import { CHART_CONTENT_TYPE, CHART_NS, chartGraphicFrame, chartWorkbook, readChartData, updateChartWorkbook } from "@ptica/ooxml/chart";
 import { strFromU8, strToU8 } from "fflate";
-import { BAR_CHART_ID, type BarChartData, barChartData, barChartErrors, toNativeChart } from "./model.ts";
+import { BAR_CHART_ID, type BarChartData, barChartData, barChartErrors, MAX_BARS, toNativeChart } from "./model.ts";
 
 const rid = expandedName(ns.relationships, "id");
 const workbookType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -60,8 +60,9 @@ export const barChartReader: PptxGraphicFrameReader = {
     if (
       Object.keys(chart).some((key) => !["kind", "title", "categories", "series", "direction", "legend", "style"].includes(key)) ||
       Object.keys(first).some((key) => !["name", "values", "color"].includes(key)) ||
-      // The element has a value for each bar.
-      first.values.includes(null)
+      // The element has a value for each bar, and fewer bars.
+      first.values.includes(null) ||
+      chart.categories.length > MAX_BARS
     )
       return undefined;
     const count = chart.categories.length + 1;

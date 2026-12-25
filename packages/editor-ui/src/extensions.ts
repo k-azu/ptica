@@ -1,6 +1,7 @@
 import type { SlideCanvas } from "@ptica/canvas";
 import type { Deck, Operation, PresetGeometry, SlideElement } from "@ptica/core/app-api";
 import type { IconName } from "./editor-shell.ts";
+import type { PropertyIconName } from "./icon-controls.ts";
 import type { KeyListGroup } from "./key-list.ts";
 import type { PanelSection } from "./panel-section.ts";
 
@@ -10,11 +11,44 @@ export interface EditorUiContext {
   /**
    * Store operations made against the drawing form and apply them as one undo step. Make them from the document that run
    * receives, which is the current one: the element that a panel was drawn from can be older, since the panel does not draw
-   * itself again while the person types in it.
+   * itself again while the person types in it. Edits in a row with the same mergeKey are one step.
    */
-  edit(run: (deck: Deck) => Operation[], label: string): void;
+  edit(run: (deck: Deck) => Operation[], label: string, mergeKey?: string): void;
   /** Selects an element and opens a section of its format panel, where the keyboard goes. */
   showSection(elementId: string, sectionId: string): void;
+  /** Selects an element and opens its data under the canvas, where the keyboard goes (see EditorUiExtension.data). */
+  openData(elementId: string): void;
+}
+
+/** What the area of the data gives to what an extension puts into it. */
+export interface EditorUiDataContext extends EditorUiContext {
+  /** Says something about the data in a line above it, such as what could not be read. undefined takes it away. */
+  say(text: string | undefined): void;
+}
+
+/** An action on the data of an element. */
+export interface EditorUiDataAction {
+  label: string;
+  /** Why it cannot be used now, in the words of the person. */
+  reason?: string | undefined;
+  run(): void;
+}
+
+export interface EditorUiDataMenuItem extends EditorUiDataAction {
+  icon: PropertyIconName;
+}
+
+/** The data of an element while the person edits it. */
+export interface EditorUiDataView {
+  /** Shows the element as it is now. The editor calls it after each change of the document. */
+  update(element: SlideElement): void;
+  /** Gives the focus to the place in the data where the person is. */
+  focus(): void;
+  /** Buttons above the data, beside 完了. The editor asks for them again after each change of the document. */
+  buttons?(): readonly EditorUiDataAction[];
+  /** A menu beside the buttons, which a right click on the data opens too. null separates the items around it. */
+  menu?: { readonly label: string; items(): readonly (EditorUiDataMenuItem | null)[] };
+  dispose?(): void;
 }
 
 /** An action in a menu of the toolbar. */
@@ -105,6 +139,12 @@ export interface EditorUiExtension {
    * for one that is not of the extension.
    */
   bubble?(element: SlideElement, ui: EditorUiContext): readonly EditorUiBubbleControl[] | undefined;
+  /**
+   * The data of an element, such as the values of a chart, which the person edits in an area under the canvas while the slide
+   * above shows the result. It opens with a double click on the element and with openData, and ends with Escape, 完了 or a
+   * press outside the element. Only for custom elements that are not interactive.
+   */
+  data?: { open(host: HTMLElement, element: SlideElement, ui: EditorUiDataContext): EditorUiDataView };
   /** The name of an element in the path at the top of the panel, such as SmartArt, or undefined. A custom element uses label. */
   elementLabel?(element: SlideElement): string | undefined;
   /** Drawing tools below the shapes of the shape menu. */

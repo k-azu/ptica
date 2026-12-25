@@ -762,8 +762,10 @@ export class CanvasPointer {
       return;
     }
     const textSlot = drawnTextSlotAt(e.target);
-    if (!textSlot && this._h.startCustomInteraction(id)) {
+    if (!textSlot && (this._h.startCustomInteraction(id) || this._h.options.openElement?.(id))) {
       e.preventDefault();
+      // The slide can move under the pointer, which would drag the element.
+      this.cancel();
       return;
     }
     // 既定の動作（押した場所へのフォーカスの移動）が、編集を始めたテキストのフォーカスを外さないようにする。

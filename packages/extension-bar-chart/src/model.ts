@@ -16,7 +16,8 @@ import Value from "typebox/value";
 export const BAR_CHART_ID = "ptica:bar-chart";
 const label = ChartLabel;
 export const value = ChartValue;
-const points = Type.Array(Type.Object({ label, value }, { additionalProperties: false }), { minItems: 1, maxItems: 100 });
+export const MAX_BARS = 100;
+const points = Type.Array(Type.Object({ label, value }, { additionalProperties: false }), { minItems: 1, maxItems: MAX_BARS });
 const fields = { title: label, seriesName: label, points, direction: Type.Optional(ChartDirection), color: Type.Optional(Color) };
 export const inputSchema = Type.Object(fields, { additionalProperties: false });
 export const BarChartData = Type.Object(

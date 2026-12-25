@@ -66,7 +66,7 @@ it("inserts a chart of the chosen kind through create at its size, adding the fi
   });
   expect(ui.canvas.state.selection).toEqual([chart!.id]);
   await frame();
-  expect(root.querySelector('[data-section="chart-data"]')!.contains(document.activeElement)).toBe(true);
+  expect(root.querySelector(".pg-data-area")!.contains(document.activeElement)).toBe(true);
 });
 
 it("gives one series labels of its own, hides them, and goes back to those of the chart", async () => {
@@ -122,7 +122,7 @@ it("offers the settings that the kind of the chart has", async () => {
     return [names, position && [...position.options].map((option) => option.textContent)];
   };
   const sections = () => [...root.querySelectorAll<HTMLElement>(".pg-inspector [data-section^=chart]")].map((node) => node.dataset.section);
-  const all = ["chart", "chart-elements", "chart-series", "chart-axes", "chart-data"];
+  const all = ["chart", "chart-elements", "chart-series", "chart-axes"];
   const names = ["値", "項目名", "系列名", "凡例の色の印"];
   const points = ["自動", "右", "上", "下", "左", "中央"];
   // A label outside the end of a bar would lie on the bar that is stacked on it.
@@ -135,7 +135,7 @@ it("offers the settings that the kind of the chart has", async () => {
         ["値", "項目名", "割合", "系列名", "凡例の色の印"],
         ["自動", "内側の端", "中央", "外側の端"],
       ],
-      ["chart", "chart-elements", "chart-points", "chart-data"],
+      ["chart", "chart-elements", "chart-points"],
     ],
     radar: [[names, null], all],
     scatter: [[["Y の値", "X の値", "系列名", "凡例の色の印"], points], all],

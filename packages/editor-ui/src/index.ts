@@ -16,6 +16,10 @@ export type { ExportedFile, PptxExport } from "./export-report.ts";
 export type {
   EditorUiBubbleControl,
   EditorUiContext,
+  EditorUiDataAction,
+  EditorUiDataContext,
+  EditorUiDataMenuItem,
+  EditorUiDataView,
   EditorUiExtension,
   EditorUiMenuItem,
   EditorUiToolbarMenu,

@@ -6,8 +6,10 @@ import { xmlText } from "./xml-text.ts";
 /** One line of chart text: no control characters, and no lone surrogates, which UTF-8 cannot encode. */
 export const ChartLabel = Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001F\\uD800-\\uDFFF\\uFFFE\\uFFFF]*$" });
 export const ChartValue = Type.Number({ minimum: -1e12, maximum: 1e12 });
+/** How many categories and series a chart can have. A sheet of two years of days, or one with a column for each month, fits. */
+export const CHART_LIMITS = { categories: 1000, series: 100 } as const;
 /** One value of each category. An empty cell of the data is null, and the chart draws nothing there. */
-const ChartValues = Type.Array(Type.Union([ChartValue, Type.Null()]), { minItems: 1, maxItems: 100 });
+const ChartValues = Type.Array(Type.Union([ChartValue, Type.Null()]), { minItems: 1, maxItems: CHART_LIMITS.categories });
 /** 系列ごとに選べる種類（複合グラフ）。 */
 const ChartSeriesKind = Type.Union([Type.Literal("bar"), Type.Literal("line"), Type.Literal("area")]);
 /** 表示形式。Officeの書式コードのうち、描画でも解釈できる形だけを許す。 */
@@ -89,7 +91,7 @@ export const ChartData = object({
   title: ChartLabel,
   /** PowerPointのスタイル番号。番号による外観はプレビューに反映しない。省略と明示した既定値を区別する。 */
   style: Type.Optional(ChartStyle),
-  categories: Type.Array(ChartLabel, { minItems: 1, maxItems: 100 }),
+  categories: Type.Array(ChartLabel, { minItems: 1, maxItems: CHART_LIMITS.categories }),
   series: Type.Array(
     object({
       name: ChartLabel,
@@ -106,7 +108,7 @@ export const ChartData = object({
       pointColors: Type.Optional(
         Type.Array(Color, {
           minItems: 1,
-          maxItems: 100,
+          maxItems: CHART_LIMITS.categories,
           description: "Colors of the slices of a pie or doughnut chart, one per category. Omit for the automatic theme colors.",
         }),
       ),
@@ -117,7 +119,7 @@ export const ChartData = object({
       /** 省略時は全体の設定を継承し、nullはこの系列だけ非表示にする。 */
       dataLabels: Type.Optional(Type.Union([ChartDataLabels, Type.Null()])),
     }),
-    { minItems: 1, maxItems: 10 },
+    { minItems: 1, maxItems: CHART_LIMITS.series },
   ),
   /** 棒の向き。省略時は縦棒。 */
   direction: Type.Optional(ChartDirection),

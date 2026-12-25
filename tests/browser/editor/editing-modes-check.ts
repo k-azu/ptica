@@ -1,5 +1,6 @@
 // How a person starts and ends each kind of editing on the slide, and what is selected afterwards.
 import { customGeometrySegments, locateElement } from "@ptica/core/app-api";
+import { type ChartElement, chartFromTsv, createChart } from "@ptica/extension-chart";
 import {
   createEmptyDeck,
   createFrame,
@@ -24,6 +25,7 @@ import { serverURL, test } from "../../playwright/fixtures.ts";
 test.use({ viewport: { width: 1280, height: 800 } });
 
 const at = (x: number, y: number, w: number, h: number) => createFrame(points(x), points(y), points(w), points(h));
+const OTHER = createShape("other", "rect", at(700, 400, 60, 60), { text: createTextBody([createParagraph([createTextRun("図形")])]) });
 const CROP = { left: 20000, right: 20000, top: 20000, bottom: 20000 };
 
 /** Opens a document with these elements on its slide. Its asset "picture" is a dark square. */
@@ -69,10 +71,7 @@ async function pressBeside(page: Page): Promise<void> {
 
 // Cropping starts with a double click or in the bubble, and ends with Enter, 完了, a press outside, Escape or やめる.
 test("editing-modes-check", async ({ page }) => {
-  await open(page, [
-    createImage("image", "picture", at(300, 150, 240, 180), { crop: CROP }),
-    createShape("other", "rect", at(700, 400, 60, 60), { text: createTextBody([createParagraph([createTextRun("図形")])]) }),
-  ]);
+  await open(page, [createImage("image", "picture", at(300, 150, 240, 180), { crop: CROP }), OTHER]);
   const image = async () => (await element(page, "image")) as ImageElement;
   const starts = {
     "a double click": () => drawn(page, "image").dblclick(),
@@ -173,6 +172,50 @@ test("the points of a freeform are edited from the bubble, and Enter, Escape or 
     for (let step = 0; step < 4; step++) await page.keyboard.press("Control+z");
     expect(await drawing(), `${end}, then undo`).toEqual(before);
   }
+});
+
+test("the data of a chart opens under the canvas, and Escape, 完了 or a press outside ends with the chart selected", async ({ page }) => {
+  await open(page, [createChart("chart", at(300, 100, 360, 240), chartFromTsv("項目\t売上\tA\n1月\t10\t4\n2月\t20\t8", "bar")), OTHER]);
+  const values = async () => ((await element(page, "chart")) as ChartElement).data.series[0]!.values;
+  const area = page.getByRole("region", { name: "グラフのデータ", exact: true });
+  const starts = {
+    "a double click": () => drawn(page, "chart").dblclick(),
+    "the bubble": async () => {
+      await drawn(page, "chart").click();
+      await bubble(page, "データを編集").click();
+    },
+  };
+  const ends = {
+    Escape: () => page.keyboard.press("Escape"),
+    "Escape on the slide": async () => {
+      await drawn(page, "chart").click();
+      await page.keyboard.press("Escape");
+    },
+    完了: () => area.getByRole("button", { name: "完了", exact: true }).click(),
+    "a press outside": () => pressBeside(page),
+  };
+  for (const [start, begin] of Object.entries(starts)) {
+    for (const [end, finish] of Object.entries(ends)) {
+      const way = `${start}, ${end}`;
+      await pressBeside(page);
+      expect((await state(page)).selection, way).toEqual([]);
+      await begin();
+      await expect(area, way).toBeVisible();
+      await page.keyboard.type("35");
+      expect(await values(), way).toEqual([35, 20]);
+      await finish();
+      await expect(area, way).toHaveCount(0);
+      expect(await state(page), way).toEqual({ mode: "select", selection: ["chart"] });
+      expect(await values(), way).toEqual([35, 20]);
+      await page.keyboard.press("Control+z");
+      expect(await values(), `${way}, then one undo`).toEqual([10, 20]);
+    }
+  }
+  // A press on another element ends it too, and selects that one.
+  await bubble(page, "データを編集").click();
+  await drawn(page, "other").click();
+  await expect(area).toHaveCount(0);
+  expect((await state(page)).selection).toEqual(["other"]);
 });
 
 test("a double click goes into a group, and Escape or a press beside the group goes back to it", async ({ page }) => {

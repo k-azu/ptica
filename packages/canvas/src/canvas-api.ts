@@ -339,6 +339,11 @@ export interface SlideCanvasOptions {
   translate?: (text: string) => string;
   /** The default context menu: false shows none, and a function changes its items. */
   contextMenu?: false | ((items: (MenuItem | null)[]) => (MenuItem | null)[]);
+  /**
+   * Opens what the host has for the content of an element, on a double click. Returns whether it did. Otherwise the double
+   * click edits the text of the element, as without this.
+   */
+  openElement?: (id: string) => boolean;
   /** Shows a message to the person. Without it, the status line of the canvas shows the message until the next change. */
   onMessage?: (message: CanvasMessage) => void;
   /** false turns off the default find panel and Ctrl/⌘+F and H. A host can build its own with findText and the like. */

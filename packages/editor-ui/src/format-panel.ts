@@ -643,6 +643,10 @@ export class FormatPanel {
     return extension ? [extension] : [];
   }
 
+  /** The extension of a custom element that the person edits. */
+  extensionOf(element: SlideElement): EditorUiExtension | undefined {
+    return element.type === "custom" ? this._customExtension(element) : undefined;
+  }
   /** The controls that an extension declares for the bubble of an element, or undefined when it is of no extension. */
   bubbleControls(element: SlideElement): readonly EditorUiBubbleControl[] | undefined {
     for (const extension of this.#extensionsOf(element)) {

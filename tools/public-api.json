@@ -357,6 +357,10 @@
     "EditorSdk",
     "EditorUiBubbleControl",
     "EditorUiContext",
+    "EditorUiDataAction",
+    "EditorUiDataContext",
+    "EditorUiDataMenuItem",
+    "EditorUiDataView",
     "EditorUiExtension",
     "EditorUiMenuItem",
     "EditorUiToolbarMenu",
@@ -1422,6 +1426,7 @@
   "@ptica/drawingml/chart": [
     "AXIS_CHART_KINDS",
     "CHART_LABEL_SEPARATOR",
+    "CHART_LIMITS",
     "CHART_STYLE",
     "ChartAxis",
     "ChartData",

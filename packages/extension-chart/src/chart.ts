@@ -76,11 +76,22 @@ export const LAYOUT = {
 } as const;
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
+/** What a mark of the chart stands for, in its data-part. The editor selects such a part. */
+const seriesPart = (index: number) => `series:${index}`;
+const pointPart = (index: number) => `point:${index}`;
 /** The values without the empty cells, for the range of an axis, which needs at least one. */
 const numbers = (values: readonly (number | null)[]): number[] => {
   const present = values.filter((value) => value !== null);
   return present.length ? present : [0];
 };
+/** Math.min and Math.max, for more values than a call takes. */
+const lowest = (values: readonly number[]) => values.reduce((a, b) => Math.min(a, b));
+const highest = (values: readonly number[]) => values.reduce((a, b) => Math.max(a, b));
+/**
+ * Every how many categories get their name, where the names would lie on each other. How PowerPoint thins them out was not
+ * compared yet, so the charts that documents could hold before keep their look.
+ */
+const labelStep = (count: number, spacing: number, needed: number) => (count > 100 ? Math.max(1, Math.ceil(needed / spacing)) : 1);
 /** The runs of points between empty cells, since a line stops at one and goes on after it. */
 function runs<T>(points: readonly (T | null)[]): T[][] {
   const all: T[][] = [[]];
@@ -112,8 +123,8 @@ export function valueAxis(
   minSpacing = LAYOUT.minTickSpacing * textSize,
   headroom: number = LAYOUT.headroom,
 ): { min: number; max: number; step: number } {
-  const lo = Math.min(0, ...values) * (1 + headroom);
-  let hi = Math.max(0, ...values) * (1 + headroom);
+  const lo = Math.min(0, lowest(values)) * (1 + headroom);
+  let hi = Math.max(0, highest(values)) * (1 + headroom);
   if (lo === 0 && hi === 0) hi = 1;
   return axisRange(lo, hi, length, minSpacing);
 }
@@ -134,8 +145,8 @@ function axisRange(lo: number, hi: number, length: number, minSpacing: number): 
 
 /** 散布図の値軸。正負・狭い値域と大小2サイズのPowerPoint出力で確認した自動範囲。 */
 function scatterAxis(values: number[], intervals: number): Axis {
-  let lo = Math.min(...values),
-    hi = Math.max(...values);
+  let lo = lowest(values),
+    hi = highest(values);
   if (lo >= 0 && lo <= (hi * 5) / 6) lo = 0;
   if (hi <= 0 && hi >= (lo * 5) / 6) hi = 0;
   if (lo === hi) {
@@ -205,12 +216,12 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     // 数値は小数3桁にそろえる。PNG出力の従来の方式は計算値（小数3桁のpx）を書き込むので、同じ値で描かせる。
     for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, typeof v === "number" ? String(Math.round(v * 1000) / 1000) : v);
     if (text !== undefined) node.textContent = text;
-    for (const [k, v] of Object.entries(part)) node.setAttribute(`data-chart-${k}`, String(v));
+    if (part) node.setAttribute("data-part", part);
     svg.append(node);
     return node;
   };
   /** What the shapes to come stand for, so that an editor can tell which series or slice a person pressed. */
-  let part: { series?: number; point?: number } = {};
+  let part: string | undefined;
   const textSize = CHART_STYLE.textSize / 100,
     titleSize = CHART_STYLE.titleSize / 100;
   // 欧文の書体がなければ和文の書体より先に Calibri で描く（数字・欧文の幅をPowerPointに合わせる）。
@@ -243,7 +254,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     pendingLabels.push(() => {
       part = of;
       draw();
-      part = {};
+      part = undefined;
     });
   };
   const dataLabel = (
@@ -362,7 +373,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     if (entry.name) label(x + keyWidth(entry) + LAYOUT.legendGap, baseline, entry.name, "start");
   };
 
-  const entryPart = (i: number) => (circular ? { series: 0, point: i } : { series: i });
+  const entryPart = (i: number) => (circular ? pointPart(i) : seriesPart(i));
   const legendRow = (baseline: number) => {
     const total = entries.reduce((n, e) => n + entryWidth(e), 0) + LAYOUT.legendItemGap * (entries.length - 1);
     let x = width / 2 - total / 2;
@@ -371,7 +382,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       legendEntry(x, baseline, entry);
       x += entryWidth(entry) + LAYOUT.legendItemGap;
     }
-    part = {};
+    part = undefined;
   };
   /** 左右の凡例は縦に並べ、描画領域を狭めて帯を取る（overlay="0"）。 */
   const legendColumn = (side: "left" | "right", bottom: number) => {
@@ -382,7 +393,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       part = entryPart(i);
       legendEntry(legendLeft, center + (i - (entries.length - 1) / 2) * LAYOUT.pieLegendRow, entry);
     });
-    part = {};
+    part = undefined;
     if (side === "right") right = legendLeft - LAYOUT.pieLegendGap;
     else edge = legendLeft + legendWidth + LAYOUT.pieLegendGap - LAYOUT.tickLabelLeft;
   };
@@ -417,7 +428,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     let angle = -Math.PI / 2;
     values.forEach((value, i) => {
       if (!value) return;
-      part = { series: 0, point: i };
+      part = pointPart(i);
       const end = angle + (value / total) * Math.PI * 2;
       const large = end - angle > Math.PI ? 1 : 0;
       if (value === total && inner)
@@ -450,7 +461,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       }
       angle = end;
     });
-    part = {};
+    part = undefined;
     flushLabels();
     return svg;
   }
@@ -480,7 +491,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     return renderRadar(chart, {
       dataLabel,
       mark: (series) => {
-        part = series === undefined ? {} : { series };
+        part = series === undefined ? undefined : seriesPart(series);
       },
       svg,
       add,
@@ -517,14 +528,14 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     const bubbleScale = (chart.bubbleScale ?? 100) / 100;
     // バブルの自動軸は中心だけでなく直径を収める。50〜300%のPowerPoint出力で範囲を確認。
     const bubbleExtent = (values: number[]) => {
-      const min = Math.min(...values),
-        max = Math.max(...values);
+      const min = lowest(values),
+        max = highest(values);
       const padding = ((Math.max(0, max) - Math.min(0, min)) * bubbleScale) / 6;
       return [min - padding, max + padding];
     };
     const xValues = bubble ? bubbleExtent(xs) : xs;
     const yValues = bubble ? bubbleExtent(ys) : ys;
-    const crossesInside = Math.min(...yValues) < 0;
+    const crossesInside = lowest(yValues) < 0;
     if (!chart.title) top = textSize;
     const bottom =
       legend === "none" && !bottomTitle
@@ -583,7 +594,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
           )
         : 0;
     for (const [si, series] of chart.series.entries()) {
-      part = { series: si };
+      part = seriesPart(si);
       const color = cssColor(series.color, theme);
       const xs = xsOf(series);
       const points = series.values.map((value, i) => (value === null || xs[i] === null ? null : { x: px(xs[i]!), y: y(value), i, value }));
@@ -630,7 +641,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
         if (chartSeriesLabels(chart, series)) pointLabel(x, y, chartLabelText(chart, value, i, undefined, series), chart.kind, series);
       }
     }
-    part = {};
+    part = undefined;
     flushLabels();
     return svg;
   }
@@ -726,12 +737,14 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     const zero = px(Math.min(Math.max(0, axis.min), axis.max));
     add("line", { x1: zero, y1: top, x2: zero, y2: bottom, stroke: gridColor, "stroke-width": gridWidth });
     const category = Math.max(1, bottom - top) / chart.categories.length;
+    const step = labelStep(chart.categories.length, category, textSize);
     chart.categories.forEach((name, i) => {
       if (categoryAxis?.gridlines) {
         const at = bottom - category * i;
         add("line", { x1: left, y1: at, x2: right, y2: at, stroke: gridColor, "stroke-width": gridWidth });
       }
-      if (!categoryAxis?.hidden) label(categoryRight, bottom - category * (i + 0.5) + LAYOUT.tickBaseline * textSize, name, "end");
+      if (!categoryAxis?.hidden && i % step === 0)
+        label(categoryRight, bottom - category * (i + 0.5) + LAYOUT.tickBaseline * textSize, name, "end");
     });
     axisTitles(top, bottom, left, plotRight);
     const gap = CHART_STYLE.gapWidth / 100;
@@ -742,7 +755,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       group.series.forEach((series, si) => {
         const fill = cssColor(series.color, theme);
         const range = group.ranges.get(series)!;
-        part = { series: chart.series.indexOf(series) };
+        part = seriesPart(chart.series.indexOf(series));
         series.values.forEach((value, i) => {
           if (value === null) return;
           const a = xx(range.low[i]!),
@@ -755,13 +768,13 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
         });
       });
     }
-    part = {};
+    part = undefined;
     flushLabels();
     return svg;
   }
 
   // 値がすべて0以上なら分類の軸の線は描画領域の下端にあり、その下に分類の文字の帯を取る。
-  const band = Math.min(0, ...primaryValues) >= 0 && !categoryAxis?.hidden;
+  const band = Math.min(0, lowest(primaryValues)) >= 0 && !categoryAxis?.hidden;
   const bottom = band
     ? legendBaseline - LAYOUT.categoryToLegend[script] - LAYOUT.categoryBaseline[script]
     : legendBaseline - LAYOUT.plotToLegend;
@@ -807,12 +820,13 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
   // 分類の軸の線は値0の位置（書き出しの crosses="autoZero"）。目盛り線と同じく系列の下に描く。
   add("line", { x1: left, y1: y(0), x2: right, y2: y(0), stroke: gridColor, "stroke-width": gridWidth });
   const category = plotWidth / chart.categories.length;
+  const step = labelStep(chart.categories.length, category, widest(chart.categories) + textSize);
   chart.categories.forEach((name, i) => {
     if (categoryAxis?.gridlines) {
       const at = left + category * i;
       add("line", { x1: at, y1: top, x2: at, y2: bottom, stroke: gridColor, "stroke-width": gridWidth });
     }
-    if (!categoryAxis?.hidden) label(left + category * (i + 0.5), y(0) + LAYOUT.categoryBaseline[script], name);
+    if (!categoryAxis?.hidden && i % step === 0) label(left + category * (i + 0.5), y(0) + LAYOUT.categoryBaseline[script], name);
   });
   axisTitles(top, bottom, left, right);
   const cx = (i: number) => left + category * (i + 0.5);
@@ -821,7 +835,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     const yy = index ? y2 : y;
     for (const series of group.series.filter((s) => seriesKind(s) === "area")) {
       const range = group.ranges.get(series)!;
-      part = { series: chart.series.indexOf(series) };
+      part = seriesPart(chart.series.indexOf(series));
       const top_ = range.high.map((v, i) => `${round(cx(i))},${round(yy(v!))}`);
       const bottom_ = range.low.map((v, i) => `${round(cx(i))},${round(yy(v))}`).reverse();
       add("polygon", { points: [...top_, ...bottom_].join(" "), fill: cssColor(series.color, theme) });
@@ -848,7 +862,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     bars.forEach((series, si) => {
       const fill = cssColor(series.color, theme);
       const range = group.ranges.get(series)!;
-      part = { series: chart.series.indexOf(series) };
+      part = seriesPart(chart.series.indexOf(series));
       series.values.forEach((value, i) => {
         if (value === null) return;
         const a = yy(range.low[i]!),
@@ -865,7 +879,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     for (const series of group.series.filter((s) => seriesKind(s) === "line")) {
       const stroke = cssColor(series.color, theme);
       const range = group.ranges.get(series)!;
-      part = { series: chart.series.indexOf(series) };
+      part = seriesPart(chart.series.indexOf(series));
       for (const run of runs(range.high.map((v, i) => (v === null ? null : `${round(cx(i))},${round(yy(v))}`))))
         add("polyline", {
           points: run.join(" "),
@@ -883,7 +897,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       });
     }
   }
-  part = {};
+  part = undefined;
   flushLabels();
   return svg;
 }
@@ -895,7 +909,9 @@ type Axis = { min: number; max: number; step: number };
  * PowerPointの横の値の軸とは比べていない近似。
  */
 function horizontalSpacing(values: number[], textSize: number): number {
-  const widest = Math.max(...[Math.min(0, ...values), Math.max(0, ...values)].map((v) => textWidth(`${Math.trunc(v)}.0`, textSize)));
+  const widest = Math.max(
+    ...[Math.min(0, lowest(values)), Math.max(0, highest(values))].map((v) => textWidth(`${Math.trunc(v)}.0`, textSize)),
+  );
   return Math.max(LAYOUT.minTickSpacing * textSize, widest * 2 + textSize);
 }
 
@@ -906,7 +922,7 @@ function fitRight(right: number, width: number, lastLabel: string, textSize: num
 
 /** 100%積み上げの値の軸。範囲は0〜100%（負の値があれば−100%から）に固定し、刻みだけを選ぶ。 */
 function percentAxis(values: number[], length: number, textSize: number, horizontal = false): Axis {
-  const min = Math.min(0, ...values) < 0 ? -1 : 0;
+  const min = Math.min(0, lowest(values)) < 0 ? -1 : 0;
   const spacing = horizontal
     ? Math.max(LAYOUT.minTickSpacing * textSize, textWidth("100%", textSize) + textSize)
     : LAYOUT.minTickSpacing * textSize;
@@ -965,9 +981,11 @@ function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
     const text = valueOptions?.numberFormat ? formatChartNumber(v, valueOptions.numberFormat) : axisLabel(v, axis.step);
     if (!valueOptions?.hidden) label(cx - textSize * 0.4, at(v, 0)[1] + LAYOUT.tickBaseline * textSize, text, "end");
   }
+  const step = labelStep(n, (Math.PI * 2 * r) / n, textSize);
   chart.categories.forEach((name, i) => {
     const [x1, y1] = at(axis.max, i);
     add("line", { x1: cx, y1: cy, x2: x1, y2: y1, stroke: gridColor, "stroke-width": gridWidth });
+    if (i % step) return;
     const cos = Math.cos(angle(i)),
       sin = Math.sin(angle(i));
     const anchor = Math.abs(cos) < 0.1 ? "middle" : cos > 0 ? "start" : "end";

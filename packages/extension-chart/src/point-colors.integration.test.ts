@@ -1,22 +1,14 @@
 // @vitest-environment happy-dom
 // The colors of the slices of a pie or doughnut chart, and charts of the older versions of the data.
 
-import {
-  type ChartData,
-  changeChartKind,
-  chartAutoColor,
-  chartDataErrors,
-  chartFromTsv,
-  chartKindErrors,
-  drawnChart,
-} from "@ptica/drawingml/chart";
+import { type ChartData, changeChartKind, chartAutoColor, chartDataErrors, chartKindErrors, drawnChart } from "@ptica/drawingml/chart";
 import { createEditorSdk, StandardEditor } from "@ptica/editor-ui";
 import { createEmptyDeck, createFrame, createSlide, Editor } from "@ptica/extension-office/model";
 import { officeEditorExtension } from "@ptica/extension-office/ui";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { afterEach, expect, it } from "vitest";
 import { nextFrame, setField } from "../../../tests/fixtures/panel.ts";
-import { chartWithData } from "./chart-fields.ts";
+import { pasteRange, readRange } from "./chart-data.ts";
 import { type ChartElement, createChart } from "./index.ts";
 
 const sdk = createEditorSdk(officeEditorExtension);
@@ -68,10 +60,10 @@ it("keeps the colors in a kind without slices, which does not draw them", () => 
 });
 
 it("keeps the colors by position when the data changes, and gives a new category its automatic color", () => {
-  const data = chartFromTsv("項目\tx\nA\t1\nD\t2\nC\t3\nE\t4", "pie");
-  expect(chartWithData(pie(colors), data).series[0]!.pointColors).toEqual([...colors, chartAutoColor(3)]);
-  expect(chartWithData(pie(colors), chartFromTsv("項目\tx\nA\t1", "pie")).series[0]!.pointColors).toEqual([colors[0]]);
-  expect(chartWithData(pie(), data).series[0]).not.toHaveProperty("pointColors");
+  const paste = (chart: ChartData, text: string) => pasteRange(chart, readRange(text), { row: 1, column: 1 }).chart.series[0]!;
+  expect(paste(pie(colors), "項目\tx\nA\t1\nD\t2\nC\t3\nE\t4").pointColors).toEqual([...colors, chartAutoColor(3)]);
+  expect(paste(pie(colors), "項目\tx\nA\t1").pointColors).toEqual([colors[0]]);
+  expect(paste(pie(), "項目\tx\nA\t1")).not.toHaveProperty("pointColors");
 });
 
 it("draws the slices and their entries in the legend in the colors", () => {

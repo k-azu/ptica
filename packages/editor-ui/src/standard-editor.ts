@@ -11,6 +11,7 @@ import {
   type CanvasChange,
   type CanvasFit,
   type CanvasKeyName,
+  canvasKeys,
   createDocumentEditor,
   type DocumentEditorOptions,
   editFailed,
@@ -43,6 +44,7 @@ import { AiChanges } from "./changes/ai-changes.ts";
 import type { EditorChangeSource } from "./changes/change-source.ts";
 import { CompareView } from "./changes/compare-view.ts";
 import { ColorPicker } from "./color-picker.ts";
+import { DataArea } from "./data-area.ts";
 import type { DocumentData } from "./document-data.ts";
 import { DocumentFile, type StandardEditorFiles } from "./document-file.ts";
 import { createEditorSdk, type EditorSdk } from "./editor-sdk.ts";
@@ -70,7 +72,7 @@ import { clampZoom, ZoomControl, zoomForKey, zoomKeys } from "./zoom-control.ts"
 export interface StandardEditorOptions
   extends Omit<
     SlideCanvasOptions,
-    "editor" | "images" | "customRenderers" | "configureRendering" | "documentCodec" | "plugins" | "onMessage"
+    "editor" | "images" | "customRenderers" | "configureRendering" | "documentCodec" | "plugins" | "openElement" | "onMessage"
   > {
   /** 描画用・保存用のどちらの形でもよい。sdk の storeDocument で保存用の文書にしてから編集する。 */
   deck: Deck;
@@ -223,6 +225,8 @@ export class StandardEditor {
   private _openMasters?: () => void;
   private _notices!: Notices;
   private _bubble: SelectionBubble | undefined;
+  /** The data of an element, open under the canvas. */
+  private _data: DataArea | undefined;
   /** Stands in place of the slide while the document has none. */
   private _noSlides: HTMLElement | undefined;
   /** The editor whose dialog holds this one, which shows the notices of both. */
@@ -270,6 +274,7 @@ export class StandardEditor {
       }
       this._format?.releaseExtension();
       for (const teardown of [
+        () => this._data?.dispose(),
         () => this._bubble?.dispose(),
         () => this._insertBar?.dispose(),
         () => this._notices?.dispose(),
@@ -385,6 +390,11 @@ export class StandardEditor {
       }
       return;
     }
+    if (this._stepBack(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (this.canvas.handleStateKey(event)) return;
     if (this._list?.handleKey(event)) {
       this._zoomByKey(event);
@@ -392,6 +402,16 @@ export class StandardEditor {
     }
     if (!this.canvas.handleShortcut(event)) this._zoomByKey(event);
   };
+
+  /** Escape closes the data of an element before the canvas has the key. */
+  private _stepBack(event: KeyboardEvent): boolean {
+    if (canvasKeys.find(event) !== "escape" || event.isComposing || event.defaultPrevented) return false;
+    const { mode, brush, gesture } = this.canvas.state;
+    if (mode.kind !== "select" || brush || gesture || openPopovers(this._root).length) return false;
+    if (this._data?.elementId === undefined) return false;
+    this._data.close(true);
+    return true;
+  }
 
   /** Anywhere in the editor, also in a field and in the master editor, whose own editor leaves the key to this one. */
   private _opensKeyList(event: KeyboardEvent): boolean {
@@ -555,11 +575,20 @@ export class StandardEditor {
     if (options.designMode) root.dataset.designMode = "true";
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
+    const canvasOptions = this._sdk.canvasOptions();
     this.canvas = new SlideCanvas(this._canvasArea, {
       // The editor offers PDF and PPTX exports, which draw only the charts changed since the user paused.
       drawStaticImagesAhead: true,
-      ...this._sdk.canvasOptions(),
+      ...canvasOptions,
       ...options,
+      plugins: [
+        ...(canvasOptions.plugins ?? []),
+        {
+          id: "ptica.editor",
+          create: () => ({ handleKeyDown: (event) => this._stepBack(event), dispose: () => {} }),
+        },
+      ],
+      openElement: (id) => this._data?.open(id) ?? false,
       editor: this._createDocumentEditor(options.deck),
       onMessage: ({ kind, text, failure, action }) => {
         if (failure) this.showFailure(failure.what, failure.error, { ...(action && { actions: [action] }) });
@@ -576,10 +605,14 @@ export class StandardEditor {
     });
     this._ui = {
       canvas: this.canvas,
-      edit: (run, label) => applyEdit(this.canvas, run, label),
+      edit: (run, label, mergeKey) => applyEdit(this.canvas, run, label, mergeKey),
       showSection: (id, section) => {
         this.canvas.select([id]);
         this.showSection(section);
+      },
+      openData: (id) => {
+        this.canvas.select([id]);
+        this._data?.open(id);
       },
     };
     this.canvas.subscribe((change) => this._canvasChanged(change));
@@ -818,6 +851,12 @@ export class StandardEditor {
         covers: () => [this.canvas.find.panel, ...this._notices.element.children],
       });
     }
+    this._data = new DataArea({
+      canvas: this.canvas,
+      workspace: shell.workspace,
+      ui: this._ui,
+      extension: (element) => this._format.extensionOf(element),
+    });
     shell.workspace.append(this._notices.element);
     const overflowLabel = this._el("span", "pg-overflow-label");
     overflowLabel.textContent = "はみ出し";
@@ -1135,6 +1174,7 @@ export class StandardEditor {
   private _comparisonChanged(): void {
     if (this._disposed) return;
     const comparing = this._compare?.showing === true;
+    if (comparing) this._data?.close();
     // Its panel hides, and Escape is for the comparison.
     if (comparing) for (const popover of [...openPopovers(this._root)]) if (this._shell.design.contains(popover.opener)) popover.close();
     if (comparing && !this.canvas.state.busy) this.canvas.exitMode("text");
@@ -1207,6 +1247,7 @@ export class StandardEditor {
       case "view": {
         this._colorPicker?.update();
         const deck = this.canvas.shownDeck();
+        this._data?.update();
         this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
         this._changes?.seen();
         this._conflict?.documentChanged();
@@ -1236,6 +1277,7 @@ export class StandardEditor {
           this._composing = undefined;
           for (const dialog of this._root.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
           this._colorPicker?.close();
+          this._data?.close();
           this._compare?.close();
           this._export?.closeReport();
           this._format?.resetTransientState();
