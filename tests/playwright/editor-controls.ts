@@ -131,6 +131,18 @@ export async function setEditorProperty(page: Page, label: string, value: string
   await settled(page);
 }
 
+/** Chooses a font that this computer has, since a field does not offer the others. Another one than now, if there is one. */
+export async function chooseOfferedFont(field: Locator): Promise<void> {
+  await field.and(field.page().locator('[aria-busy="false"]')).waitFor({ state: "attached" });
+  const { value, offered } = await field.evaluate((node) => {
+    const select = node as HTMLSelectElement;
+    return { value: select.value, offered: [...select.options].filter((option) => !option.disabled).map((option) => option.value) };
+  });
+  const named = offered.filter((other) => other && !other.startsWith("+"));
+  await field.selectOption(named.find((other) => other !== value) ?? value);
+  await settled(field.page());
+}
+
 /** A field of the format panel, in its open section and fold. The bubble and a menu can have a field of the same name. */
 export async function panelField(page: Page, label: string): Promise<Locator> {
   return revealProperty(page.getByLabel(label, { exact: true }).and(page.locator(":not(.pg-bubble *, .pg-bubble-popover *, .pg-menu *)")));
