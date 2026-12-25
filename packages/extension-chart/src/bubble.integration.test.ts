@@ -18,7 +18,7 @@ it("バブルのデータと設定を変える操作を移動と混ぜてUndo/Re
     const operations =
       i % 3 === 0
         ? moveBy(editor.deck, ["c"], 100, -100)
-        : [{ type: "setCustomData" as const, elementId: "c", dataVersion: 1, data: chart }];
+        : [{ type: "setCustomData" as const, elementId: "c", dataVersion: 2, data: chart }];
     expect(editor.transact({ operations }).ok).toBe(true);
   }
   const after = editor.deck;

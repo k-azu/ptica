@@ -133,7 +133,7 @@ it("offers the settings that the kind of the chart has", async () => {
         ["値", "項目名", "割合", "系列名", "凡例の色の印"],
         ["自動", "内側の端", "中央", "外側の端"],
       ],
-      ["chart", "chart-elements", "chart-data"],
+      ["chart", "chart-elements", "chart-points", "chart-data"],
     ],
     radar: [[names, null], all],
     scatter: [[["Y の値", "X の値", "系列名", "凡例の色の印"], points], all],
@@ -281,7 +281,7 @@ it("changes only the settings that the person touched when an agent changed the 
     const node = field(root, label);
     node.focus();
     node.dispatchEvent(new Event("input", { bubbles: true }));
-    const operations = [{ type: "setCustomData" as const, elementId: "c", dataVersion: 1, data }];
+    const operations = [{ type: "setCustomData" as const, elementId: "c", dataVersion: 2, data }];
     expect(ui.canvas.editor.transact({ operations, origin: "external" })).toMatchObject({ ok: true });
     await change(root, label, value);
   };
