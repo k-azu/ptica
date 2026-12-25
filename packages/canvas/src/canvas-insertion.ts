@@ -16,9 +16,10 @@ import {
   textLength,
   themedDeck,
 } from "@ptica/core/app-api";
-import { isElementVisible, isLineGeometry, visualBounds } from "@ptica/core/engine";
+import { isLineGeometry, shownElements, visualBounds } from "@ptica/core/engine";
 import { measureTableCellHeights } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
+import { shownSurface } from "./canvas-state.ts";
 import { CONNECTOR_NAMES } from "./command-names.ts";
 import { SHIFT } from "./element-clipboard.ts";
 import { freePlace } from "./free-place.ts";
@@ -143,29 +144,28 @@ export class CanvasInsertion {
    * Where a thing of its standard size goes on a slide: from a point on, moved back onto the slide when it does not fit
    * there and away from another that begins there, or else in a free place near the middle.
    */
-  standardPlace(thing: NewThing, slideIndex: number, at?: Point): Rect {
+  standardPlace(thing: NewThing, slideId: string | null, at?: Point): Rect {
     const { deck } = this.#h.editor;
     const { slideSize } = deck;
+    const surface = shownSurface({ slideId }, deck);
     const line = "connector" in thing;
     if (at) {
       const { cx, cy } = line ? lineSize(thing, slideSize) : thing.size({ cx: slideSize.cx - at.x, cy: slideSize.cy - at.y });
       const inside = (from: number, size: number, slide: number) => Math.round(Math.max(0, Math.min(from, slide - size)));
       const x = inside(at.x, cx, slideSize.cx),
         y = inside(at.y, cy, slideSize.cy);
-      const taken = new Set(deck.slides[slideIndex]?.elements.map(({ frame }) => `${frame.x} ${frame.y}`));
+      const taken = new Set(surface?.elements.map(({ frame }) => `${frame.x} ${frame.y}`));
       let by = 0;
       while (taken.has(`${x + by} ${y + by}`)) by += SHIFT;
       return { x: x + by, y: y + by, cx, cy };
     }
-    const others = (deck.slides[slideIndex]?.elements ?? [])
-      .filter((element) => isElementVisible(deck, element) && !isEmptyPlaceholder(element))
-      .map(visualBounds);
+    const others = (surface ? shownElements(deck, surface) : []).filter((element) => !isEmptyPlaceholder(element)).map(visualBounds);
     return freePlace(line ? lineSize(thing, slideSize) : thing.size(slideSize), others, slideSize, !line && thing.shrinks);
   }
 
   /** Puts a thing of its standard size on the shown slide: see standardPlace. */
   addThing(thing: NewThing, at?: Point): void {
-    const { x, y, cx, cy } = this.standardPlace(thing, this.#h.model.slideIndex, at);
+    const { x, y, cx, cy } = this.standardPlace(thing, this.#h.model.slideId, at);
     this.#add(thing, (id) =>
       "connector" in thing ? buildLine(id, thing, { x, y }, { x: x + cx, y: y + cy }) : thing.build(id, createFrame(x, y, cx, cy), false),
     );

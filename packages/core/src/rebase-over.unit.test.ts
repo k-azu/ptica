@@ -267,5 +267,5 @@ it("inserts an element into a group that moved to another slide", () => {
   expect([dropped, refused]).toEqual([[], []]);
   const found = locateElement(deck, "g2");
   expect(found?.parentId).toBe("g");
-  expect(deck.slides[found!.slideIndex]!.id).toBe("s2");
+  expect(found?.surface.id).toBe("s2");
 });

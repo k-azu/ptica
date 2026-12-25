@@ -1,4 +1,4 @@
-import { isElementVisible, tableCellFrame } from "@ptica/core/engine";
+import { shownElements, tableCellFrame } from "@ptica/core/engine";
 import { isChartElement } from "@ptica/extension-chart";
 import type { Deck, Frame, SlideElement, TextBody } from "@ptica/extension-office/model";
 import type { MeasuredTextBox } from "@ptica/renderer/engine";
@@ -175,14 +175,12 @@ function invalidLine(line: PdfTextItem): boolean {
 }
 
 function textBoxes(
-  deck: Deck,
   elements: SlideElement[],
   transformed = false,
 ): { element: { id: string; frame: Frame; text: TextBody }; supported: boolean }[] {
   return elements.flatMap((el) => {
-    if (!isElementVisible(deck, el)) return [];
     const moved = transformed || el.frame.rot !== 0 || el.frame.flipH || el.frame.flipV;
-    if (el.type === "group") return textBoxes(deck, el.children, moved);
+    if (el.type === "group") return textBoxes(el.children, moved);
     if (el.type === "table")
       return el.cells.map((cell) => {
         const bounds = tableCellFrame(el, cell);
@@ -196,10 +194,9 @@ function textBoxes(
 }
 
 /** グラフの枠。グラフの中の文字（目盛り・凡例・題名）はテキストボックスではなく、要素の領域の画素で比べる。 */
-function chartFrames(deck: Deck, elements: SlideElement[]): Frame[] {
+function chartFrames(elements: SlideElement[]): Frame[] {
   return elements.flatMap((el) => {
-    if (!isElementVisible(deck, el)) return [];
-    if (el.type === "group") return chartFrames(deck, el.children);
+    if (el.type === "group") return chartFrames(el.children);
     return isChartElement(el) ? [el.frame] : [];
   });
 }
@@ -207,8 +204,8 @@ function chartFrames(deck: Deck, elements: SlideElement[]): Frame[] {
 /** 変形していないグループの子もスライド座標を持つ。曖昧な対応は合格にしない。 */
 export function referenceLines(deck: Deck, slideIndex: number, items: PdfTextItem[], width: number) {
   const scale = width / deck.slideSize.cx;
-  const boxes = textBoxes(deck, deck.slides[slideIndex]!.elements).filter((b) => b.supported);
-  const charts = chartFrames(deck, deck.slides[slideIndex]!.elements);
+  const boxes = textBoxes(shownElements(deck, deck.slides[slideIndex]!)).filter((b) => b.supported);
+  const charts = chartFrames(shownElements(deck, deck.slides[slideIndex]!));
   const inChart = (item: PdfTextItem) => {
     const centerX = item.x + item.width / 2,
       centerY = item.y - item.height / 2;
@@ -294,7 +291,7 @@ export function compareBoxes(
   const a = referenceLines(deck, slideIndex, ours, width);
   const b = referenceLines(deck, slideIndex, reference, width);
   const measured = new Map(layout.map((box) => [box.cellId ?? box.elementId, box]));
-  const boxes = textBoxes(deck, deck.slides[slideIndex]!.elements).map(({ element, supported }) => {
+  const boxes = textBoxes(shownElements(deck, deck.slides[slideIndex]!)).map(({ element, supported }) => {
     const report = compareLines(a.lines.get(element.id) ?? [], b.lines.get(element.id) ?? [], limits);
     const points = anchors
       .filter((p) => p.elementId === element.id)

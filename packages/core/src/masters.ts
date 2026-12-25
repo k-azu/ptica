@@ -5,6 +5,7 @@ import { copier } from "./element-copy.ts";
 import { documentIds, uniqueId, walkElements } from "./element-traits.ts";
 import { createFrame, createParagraph, createSlide, createTextBody, createTextBox, createTextStyle, points } from "./factory.ts";
 import { sameJson } from "./snapshot.ts";
+import { type Surface, surfaceSource } from "./surface.ts";
 import { resolveThemeReferences, slideTheme } from "./theme.ts";
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -26,13 +27,13 @@ export function layoutContent(layout: MasterLayout): string {
   return kinds.toSorted().join();
 }
 
-/** 共通図形は文書の通常要素に複製せず、背面へ合成する。入力枠はスライド側の解決済み要素を使う。 */
-export function masterGraphics(deck: Deck, slide: Slide): SlideElement[] {
-  if (slide.hideMasterGraphics) return [];
-  const layout = slideMasterLayout(deck, slide);
-  if (!layout) return [];
-  const master = deck.masters?.find((master) => master.id === layout.masterId);
-  return [...(layout.hideMasterGraphics ? [] : (master?.elements ?? [])), ...layout.elements].filter((el) => !el.placeholder);
+/**
+ * What a slide shows of its layout and master, and a layout of its master, behind its own elements. The placeholders are
+ * not among them, since a slide and a layout have their own.
+ */
+export function masterGraphics(deck: Deck, surface: Surface): SlideElement[] {
+  const source = "hideMasterGraphics" in surface && surface.hideMasterGraphics ? undefined : surfaceSource(deck, surface);
+  return source ? [...masterGraphics(deck, source), ...source.elements.filter((element) => !element.placeholder)] : [];
 }
 
 export function masterPlaceholder(

@@ -131,19 +131,13 @@ it("マスターの文字方向を同期し、個別変更を保ってリセッ�
   expect(vertical()).toBeUndefined();
 });
 
-it("共通図形は通常操作で変更できず、入力枠だけをスライドに置く", () => {
+it("puts only the placeholders on a slide, and shows the graphics of the master behind them", () => {
   const e = setup();
   expect(e.deck.slides[0]!.elements).toHaveLength(1);
   expect(masterGraphics(e.deck, e.deck.slides[0]!).map((e) => e.id)).toEqual(["logo"]);
-  expect(e.transact({ operations: [{ type: "deleteElement", elementId: "logo" }] })).toMatchObject({
-    ok: false,
-    errors: [{ code: "not-found" }],
-  });
-  expect(e.transact({ operations: [{ type: "setElementProps", elementId: "logo", props: { name: "変更" } }] })).toMatchObject({
-    ok: false,
-    errors: [{ code: "not-found" }],
-  });
   run(e, setPlainText(e.deck, { elementId: e.deck.slides[0]!.elements[0]!.id }, "実際のタイトル"));
+  run(e, [{ type: "deleteElement", elementId: "logo" }]);
+  expect(masterGraphics(e.deck, e.deck.slides[0]!)).toEqual([]);
 });
 
 it("原本の移動は未変更の枠へ届き、本文と個別位置を保持し、リセットで復元する", () => {

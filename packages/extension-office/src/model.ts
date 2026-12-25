@@ -186,6 +186,7 @@ export {
   type SlideIssueOptions,
   SlideMaster,
   Spacing,
+  type Surface,
   scanSlideIssues,
   setDefaultMasterLayout,
   setHeaderFooter,

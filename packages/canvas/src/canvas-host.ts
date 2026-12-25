@@ -132,6 +132,8 @@ export interface CanvasHost {
   select(ids: readonly string[]): void;
   selectCells(range: CellRange | null): void;
   selectSlide(index: number): void;
+  /** Shows the slide with this ID. */
+  show(slideId: string): void;
   /** Replaces the selection of the slide list. The shown slide stays. */
   selectSlides(ids: readonly string[], anchor?: string): void;
   /** Takes the one step back that Escape takes. */

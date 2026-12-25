@@ -8,12 +8,12 @@ import {
   OperationError,
   type Placeholder,
   resolveColor,
+  type Surface,
   sameJson,
-  slideMasterLayout,
   slideTheme,
   type TextBody,
 } from "@ptica/core/app-api";
-import type { Deck, ImageElement, MasterLayout, ShapeElement, Slide, SlideElement, SlideMaster } from "@ptica/core/drawing";
+import type { Deck, ImageElement, ShapeElement, SlideElement, SlideMaster } from "@ptica/core/drawing";
 import {
   dateFieldText,
   isElementVisible,
@@ -23,6 +23,9 @@ import {
   presetOutline,
   shapeOutline,
   shapeTextRect,
+  shownElements,
+  surfaceMaster,
+  surfaceSource,
   tableCellFrame,
 } from "@ptica/core/engine";
 import { alignParagraphs } from "./alignment.ts";
@@ -111,10 +114,11 @@ interface Context extends TextContext {
 }
 
 /**
- * Draw a slide and return its view. Each drawn element carries data-element-id, and a later element in the array lies in
- * front. Call dispose when the slide leaves the page, which releases what the renderers of custom elements hold.
+ * Draw a slide, or a layout or a master by itself, and return its view. Each drawn element carries data-element-id, and a
+ * later element in the array lies in front. Call dispose when the slide leaves the page, which releases what the
+ * renderers of custom elements hold.
  */
-export function renderSlide(deck: Deck, slide: Slide, options: RenderOptions = {}): SlideView {
+export function renderSlide(deck: Deck, slide: Surface, options: RenderOptions = {}): SlideView {
   const view = createSlideView(options);
   view.update(deck, slide);
   return view;
@@ -128,7 +132,7 @@ export interface SlideView {
    * スライドを描き直す。Editor の文書は変わっていない部分を同じオブジェクトのまま共有するので、
    * 前回と同じオブジェクトの要素は DOM をそのまま使い、変わった要素だけを描く。
    */
-  update(deck: Deck, slide: Slide): void;
+  update(deck: Deck, slide: Surface): void;
   /** 要素の DOM を利用側が書き換えたとき（テキストの編集の後など）に、次の update で描き直させる。省くと全部。 */
   invalidate(elementId?: string): void;
   /** 仮想化で非表示にするときに内容と拡張リソースを解放する。再びupdateできる。 */
@@ -168,7 +172,8 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
   root.style.textAlign = "left";
   // 通信で参照が失われても同じ内容のDOMを保持する。通常の編集では参照一致で比較を省く。
   let nodes = new Map<string, { element: SlideElement; node: HTMLElement }>();
-  let previousSlide: Slide | undefined;
+  let previousSlide: Surface | undefined;
+  let previousElements: readonly SlideElement[] = [];
   let previousCommon: SlideElement[] | undefined;
   let previousDeck: Deck | undefined;
   let condition:
@@ -179,7 +184,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         numbering: boolean;
         strictFirstAndLastChars: boolean;
         master?: SlideMaster;
-        layout?: MasterLayout;
+        source?: Surface;
       }
     | undefined;
   const clear = () => {
@@ -241,8 +246,8 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         },
         alignmentQueue: [],
       };
-      const design = slideMasterLayout(deck, slide);
-      const master = design && deck.masters?.find((m) => m.id === design.masterId);
+      const source = surfaceSource(deck, slide);
+      const master = surfaceMaster(deck, slide);
       const unchangedCondition =
         condition &&
         sameJson(condition.theme, theme) &&
@@ -253,14 +258,15 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         unchangedCondition &&
         condition?.numbering === !!deck.pageNumbering?.enabled &&
         condition?.master === master &&
-        condition?.layout === design &&
+        condition?.source === source &&
         previousSlide === slide &&
         (!refreshCustom || customInstances.size === 0)
       )
         return;
-      const slideBefore = previousSlide,
-        numberingBefore = condition?.numbering;
+      const elementsBefore = previousSlide && previousElements;
+      const shown = shownElements(deck, slide);
       previousSlide = slide;
+      previousElements = shown;
       previousDeck = deck;
       // テーマ・寸法・アセット・禁則が変わると全要素の見た目が変わりうるので、描いた要素を使い回さない。
       if (!unchangedCondition) nodes = new Map();
@@ -271,7 +277,7 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
         numbering: !!deck.pageNumbering?.enabled,
         strictFirstAndLastChars: deck.strictFirstAndLastChars ?? true,
         ...(master ? { master } : {}),
-        ...(design ? { layout: design } : {}),
+        ...(source ? { source } : {}),
       };
       if (root.dataset.slideId !== slide.id) root.dataset.slideId = slide.id;
       Object.assign(root.style, {
@@ -283,12 +289,12 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
           deck.assets.find((asset) => asset.id === id),
         ),
       } satisfies Partial<CSSStyleDeclaration>);
-      const common = masterGraphics(deck, slide);
+      const common = masterGraphics(deck, slide).filter((el) => isElementVisible(deck, slide, el));
       const commonIds = new Set(common.map((el) => el.id));
       // Typing changes one element on a large slide. When the slide keeps the same elements in the same order, draw
       // only the elements whose objects changed. Otherwise compare every element and restore the order below.
       const changed = (() => {
-        if (!unchangedCondition || !slideBefore || numberingBefore !== !!deck.pageNumbering?.enabled) return undefined;
+        if (!unchangedCondition || !elementsBefore) return undefined;
         const commonBefore = previousCommon;
         if (
           !commonBefore ||
@@ -296,24 +302,23 @@ export function createSlideView(options: RenderOptions = {}): SlideView {
           common.some((el, i) => el !== commonBefore[i] || (refreshCustom && containsCustom(el)))
         )
           return undefined;
-        const before = slideBefore.elements,
-          after = slide.elements;
-        if (before.length !== after.length) return undefined;
+        if (elementsBefore.length !== shown.length) return undefined;
         const out: SlideElement[] = [];
-        for (let i = 0; i < after.length; i++) {
-          const el = after[i]!;
-          if (el === before[i] && !(refreshCustom && containsCustom(el))) continue;
-          if (el.id !== before[i]!.id || !nodes.has(el.id) || !isElementVisible(deck, el)) return undefined;
+        for (const [i, el] of shown.entries()) {
+          if (el === elementsBefore[i] && !(refreshCustom && containsCustom(el))) continue;
+          if (el.id !== elementsBefore[i]!.id || !nodes.has(el.id)) return undefined;
           out.push(el);
         }
         return out;
       })();
       previousCommon = common;
-      const elements = changed ?? [...common, ...slide.elements].filter((el) => isElementVisible(deck, el));
+      const elements = changed ?? [...common, ...shown];
       const next = new Map<string, { element: SlideElement; node: HTMLElement }>();
       const rendered: { el: SlideElement; previous: { element: SlideElement; node: HTMLElement } | undefined }[] = [];
       for (const el of elements) {
-        const previous = nodes.get(el.id);
+        const drawn = nodes.get(el.id);
+        // A graphic of a master takes no pointer on a slide, but does on the master itself.
+        const previous = drawn && commonIds.has(el.id) === "masterGraphic" in drawn.node.dataset ? drawn : undefined;
         let node: HTMLElement;
         if (previous && !(refreshCustom && containsCustom(el)) && sameJson(previous.element, el)) node = previous.node;
         else if (previous && !containsCustom(el) && positionOnly(previous.element, el)) {

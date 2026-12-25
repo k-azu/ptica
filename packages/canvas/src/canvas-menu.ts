@@ -33,6 +33,7 @@ import {
 } from "@ptica/core/engine";
 import { measureTableCellHeights } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
+import { shownSurface } from "./canvas-state.ts";
 import { COMMAND_NAMES } from "./command-names.ts";
 import type { MenuItem, MenuPlace } from "./context-menu.ts";
 import { editFailed, REFUSALS } from "./failure.ts";
@@ -227,7 +228,7 @@ export class CanvasMenu {
     const { deck } = h.editor;
     const ids = [...h.model.elements.ids];
     const elements = ids.flatMap((id) => locateElement(deck, id)?.element ?? []);
-    const slide = deck.slides[h.model.slideIndex];
+    const slide = shownSurface(h.model, deck);
     const single = elements.length === 1 ? elements[0] : undefined;
     const bound = inBoundGroup(deck, ids) && REFUSALS["bound-group"];
     const none = !ids.length && "先に選んでください";

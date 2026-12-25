@@ -12,7 +12,7 @@ import {
 import { renderElementsPng, renderSlidePng } from "@ptica/renderer/adapter";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import type { CanvasHost } from "./canvas-host.ts";
-import { selectedSlideIds } from "./canvas-state.ts";
+import { selectedSlideIds, shownSurface } from "./canvas-state.ts";
 import {
   type ClipboardContent,
   type ClipboardRepresentation,
@@ -89,7 +89,7 @@ type ClipboardHost = Pick<
   | "editStructure"
   | "paste"
   | "select"
-  | "selectSlide"
+  | "show"
   | "selectSlides"
   | "showMessage"
   | "showFailure"
@@ -247,7 +247,7 @@ export class CanvasClipboard {
         const done = this._insertPasted(next, pasted.prefix);
         if (!done) this._insertPasted(pasted.plan(pasted.look, pasted.fit), pasted.prefix);
         this._pasted = { ...pasted, ...(done && { look, fit }), version: pasted.editor.version };
-        this._h.selectSlide(this._h.editor.deck.slides.findIndex(({ id }) => id === slideId));
+        if (slideId) this._h.show(slideId);
         this._h.selectSlides([...slides.selected], slides.anchor);
       } catch (error) {
         this._h.showFailure(editFailed(SLIDE_PASTE), error);
@@ -302,12 +302,12 @@ export class CanvasClipboard {
   }
   private _cells(table: TableElement, range: TableRange): ClipboardRepresentation {
     const { deck } = this._h.editor;
-    return tableClipboard(table, slideTheme(deck, deck.slides[this._h.model.slideIndex]!), range, this._h.documentKey);
+    return tableClipboard(table, slideTheme(deck, shownSurface(this._h.model, deck)!), range, this._h.documentKey);
   }
   private _elementClipboardContent(internal: string) {
     const ids = this._h.model.elements.ids,
       { deck } = slideSpace(this._h.editor.deck, ids),
-      slide = deck.slides[this._h.model.slideIndex]!;
+      slide = shownSurface(this._h.model, deck)!;
     return clipboardWithInternal(
       elementsClipboard(
         slide.elements.filter((el) => ids.includes(el.id)),
@@ -342,7 +342,7 @@ export class CanvasClipboard {
   /** 選択要素は透明背景で枠の範囲、スライドは背景を含めてPNGにする。ユーザー操作から呼ぶ。 */
   async copyAsImage(target: "selection" | "slide" = "selection"): Promise<void> {
     const deck = this._h.editor.drawingDeck();
-    const slide = deck.slides[this._h.model.slideIndex];
+    const slide = shownSurface(this._h.model, deck);
     if (!slide) throw new Refusal("no-slide-to-copy", "There is no shown slide to copy.");
     const images = { ...this._h.images };
     const options = {

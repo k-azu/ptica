@@ -2,7 +2,9 @@
 import {
   applyMasterLayout,
   createEmptyDeck,
+  createFrame,
   createMasterLayout,
+  createShape,
   createSlide,
   Editor,
   masterPlaceholder,
@@ -58,4 +60,34 @@ it("マスターのテーマ変更で色とフォントを再描画し、別マ�
   expect(a.element.style.background).toBe("rgb(0 255 0)");
   expect(a.element.innerHTML).toContain("Calibri");
   expect(b.element.firstChild).toBe(node);
+});
+
+it("draws a layout and a master by themselves, with the graphics behind them that take no pointer", () => {
+  const e = new Editor(createEmptyDeck());
+  const graphic = (id: string) => createShape(id, "rect", createFrame(0, 0, 1000, 1000));
+  const theme = { ...e.deck.theme, colors: { ...e.deck.theme.colors, accent1: "00FF00" } };
+  const background = { kind: "solid", color: { kind: "theme", value: "accent1" } } as const;
+  const number = masterPlaceholder("number", "slideNumber");
+  const elements = [masterPlaceholder("title", "title"), number, graphic("logo")];
+  e.transact({ operations: upsertSlideMaster(e.deck, { id: "m", name: "M", theme, background, elements }) });
+  e.transact({ operations: createMasterLayout(e.deck, "m", "l", "L") });
+  const view = createSlideView({ showPlaceholders: true });
+  const drawn = () =>
+    [...view.element.querySelectorAll<HTMLElement>(":scope > [data-element-id]")].map((node) => [
+      node.dataset.elementId,
+      node.style.pointerEvents,
+    ]);
+  const layout = e.deck.masterLayouts![0]!;
+  view.update(e.deck, layout);
+  // The document shows no page numbers, but the place of one is there to be moved.
+  expect(drawn()).toEqual([["logo", "none"], ...layout.elements.map(({ id }) => [id, ""])]);
+  expect(view.element.dataset.slideId).toBe("l");
+  expect(view.element.style.background).toBe("rgb(0 255 0)");
+  expect(view.element.textContent).toContain("‹#›");
+  expect(view.element.textContent).toContain("タイトルを入力");
+  // The same graphic is one of the master's own elements there.
+  view.update(e.deck, e.deck.masters![0]!);
+  expect(drawn()).toEqual(elements.map(({ id }) => [id, ""]));
+  view.update(e.deck, layout);
+  expect(drawn()[0]).toEqual(["logo", "none"]);
 });

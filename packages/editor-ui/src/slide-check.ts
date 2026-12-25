@@ -52,10 +52,9 @@ export function issueText({ issue }: DescribedIssue): string {
 
 /** The element on the shown slide that can be selected and that is or holds the element, such as its group. */
 export function selectableId(canvas: SlideCanvas, id: string): string | undefined {
-  const deck = canvas.shownDeck();
-  const location = locateElement(deck, id);
-  if (location?.slideIndex !== canvas.state.slideIndex) return undefined;
-  return deck.slides[location.slideIndex]!.elements[location.path[0]!]!.id;
+  const location = locateElement(canvas.shownDeck(), id);
+  if (location?.surface.id !== canvas.state.slideId) return undefined;
+  return location.surface.elements[location.path[0]!]!.id;
 }
 
 interface Overflow {

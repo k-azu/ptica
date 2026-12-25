@@ -1,8 +1,9 @@
 // Keyboard shortcuts of the slide editing area: starting to type, formats, selection, undo and redo, delete and moves.
 // The keys handle the state first, such as a drag or an adjustment handle.
-import { getTextBody, isElementVisible, locateElement, styleAt } from "@ptica/core/engine";
+import { getTextBody, locateElement, styleAt } from "@ptica/core/engine";
 import { neighborCell } from "@ptica/interaction";
 import type { CanvasHost } from "./canvas-host.ts";
+import { shownSurface } from "./canvas-state.ts";
 import type { Insertion } from "./insertion.ts";
 import { type CanvasKeyName, canvasKeys } from "./key-table.ts";
 
@@ -81,7 +82,7 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
     !(e.target as Element | null)?.closest?.("button, summary, a")
   ) {
     const element = locateElement(canvas.editor.deck, selection[0]!)?.element;
-    const first = element?.type === "group" && element.children.find((child) => isElementVisible(canvas.editor.deck, child));
+    const first = element?.type === "group" && element.children[0];
     if (!first) return false;
     canvas.select([first.id]);
     return true;
@@ -112,7 +113,7 @@ export function handleCanvasShortcut(canvas: ShortcutHost, e: KeyboardEvent): bo
           ? { italic: !style.italic }
           : { underline: style.underline === "none" ? "single" : "none" },
     );
-  } else if (shortcut === "selectAll") canvas.select(canvas.editor.deck.slides[slideIndex]?.elements.map((el) => el.id) ?? []);
+  } else if (shortcut === "selectAll") canvas.select(shownSurface(canvas.model, canvas.editor.deck)?.elements.map((el) => el.id) ?? []);
   // A command that cannot be used now tells the person why.
   else if (shortcut === "duplicate" || shortcut === "group" || shortcut === "ungroup") canvas.command(shortcut)?.run?.();
   else if (shortcut === "undo") canvas.undo();

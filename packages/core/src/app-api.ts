@@ -91,6 +91,7 @@ export { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssu
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";
 export type { SnapGuide } from "./snapping.ts";
 export { isSnapshot, sameJson } from "./snapshot.ts";
+export { findSurface, isSlide, type Surface } from "./surface.ts";
 export {
   changeTableAxis,
   createTable,

@@ -56,7 +56,7 @@ export class DataArea {
   #element(id: string): SlideElement | undefined {
     const { canvas } = this.#h;
     const found = locateElement(canvas.editor.drawingDeck(), id);
-    return found?.slideIndex === canvas.state.slideIndex ? found.element : undefined;
+    return found?.surface.id === canvas.state.slideId ? found.element : undefined;
   }
 
   /** Opens the data of a selected element, and gives it the focus. Returns whether the element has data. */

@@ -73,6 +73,7 @@ export * from "./slide-list.ts";
 export { slideSpace } from "./slide-space.ts";
 export * from "./snapping.ts";
 export { freezeSnapshot, memoizeOnSnapshot, sameJson } from "./snapshot.ts";
+export { findSurface, isSlide, type Surface, surfaceMaster, surfaceSource, surfaces } from "./surface.ts";
 export {
   changeTableAxis,
   createTable,

@@ -9,6 +9,7 @@ import { createShape } from "./factory.ts";
 import { parentVectorToFrame, type Rect, visualBounds } from "./geometry.ts";
 import { isCurvedConnector, isLineGeometry, isRoutedConnector, shapeGeometry } from "./preset-geometry.ts";
 import { sameJson } from "./snapshot.ts";
+import { surfaces } from "./surface.ts";
 
 export interface LinePoint {
   x: number;
@@ -141,7 +142,7 @@ export function addConnector(
   if (
     !start ||
     !end ||
-    start.slideIndex !== end.slideIndex ||
+    start.surface !== end.surface ||
     start.parentId !== end.parentId ||
     startId === endId ||
     !isConnectionTarget(start.element) ||
@@ -181,7 +182,7 @@ export function addConnector(
   return [
     {
       type: "insertElement",
-      slideId: deck.slides[start.slideIndex]!.id,
+      slideId: start.surface.id,
       parentId: start.parentId,
       index: Number.MAX_SAFE_INTEGER,
       element,
@@ -206,7 +207,7 @@ export function lineConnectionSites(deck: Deck, id: string): (Connection & LineP
   if (!loc) throw new OperationError("not-found", "Line not found.");
   const siblings = loc.parentId
     ? (locateElement(deck, loc.parentId)!.element as Extract<SlideElement, { type: "group" }>).children
-    : deck.slides[loc.slideIndex]!.elements;
+    : loc.surface.elements;
   return siblings.filter((el) => el.id !== id).flatMap(connectionSites);
 }
 /** 端点を移動し、近い図形の接続点へ接続する。0は完全一致のみ、nullは接続しない。 */
@@ -253,7 +254,7 @@ export function moveLineEnd(deck: Deck, id: string, end: "start" | "end", point:
   ];
 }
 /** 解決済みの線の枠を接続先へ追従させる。移動・削除と同じUndoに含める。 */
-export function connectionOperations(before: Deck, deck: Deck, slideIds: readonly string[]): Operation[] {
+export function connectionOperations(before: Deck, deck: Deck, surfaceIds: readonly string[]): Operation[] {
   const result: Operation[] = [];
   const visit = (elements: SlideElement[]) => {
     const siblings = new Map(elements.map((el) => [el.id, el]));
@@ -336,6 +337,6 @@ export function connectionOperations(before: Deck, deck: Deck, slideIds: readonl
         result.push({ type: "setElementProps", elementId: el.id, props: { frame, connections: next } });
     }
   };
-  for (const slide of deck.slides) if (slideIds.includes(slide.id)) visit(slide.elements);
+  for (const surface of surfaces(deck)) if (surfaceIds.includes(surface.id)) visit(surface.elements);
   return result;
 }

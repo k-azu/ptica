@@ -26,7 +26,7 @@ type FindHost = Pick<
   | "notify"
   | "commit"
   | "showMessage"
-  | "selectSlide"
+  | "show"
   | "select"
   | "exitMode"
   | "selectText"
@@ -118,9 +118,8 @@ export class CanvasFind {
     const matches = findText(source, query, options);
     // Start at the selection of the text being edited, or else at the first match on the shown slide or after it.
     const caret = this._h.editing?.range.from ?? 0;
-    const current = source.slides[this._h.model.slideIndex]?.id;
     const order = new Map(source.slides.map((s, i) => [s.id, i]));
-    const start = order.get(current ?? "") ?? 0;
+    const start = order.get(this._h.model.slideId ?? "") ?? 0;
     const edited = matches.findIndex((m) => this._isEdited(m) && m.from >= caret);
     const index = edited >= 0 ? edited : matches.findIndex((m) => order.get(m.slideId)! >= start);
     this._find = { query, options, matches, index: matches.length ? Math.max(0, index) : -1, source };
@@ -209,8 +208,7 @@ export class CanvasFind {
       return;
     }
     this._h.batch(() => {
-      const slide = this._h.shownDeck().slides.findIndex((s) => s.id === match.slideId);
-      if (slide !== this._h.model.slideIndex) this._h.selectSlide(slide);
+      if (match.slideId !== this._h.model.slideId) this._h.show(match.slideId);
       if (match.notes) {
         this._h.select([]);
         this._h.notify({ kind: "find-match", notes: { from: match.from, to: match.to } });
@@ -218,7 +216,7 @@ export class CanvasFind {
       }
       if (!this._isEdited(match)) {
         this._h.exitMode("text");
-        this._h.select([topLevelId(this._h.shownDeck(), this._h.model.slideIndex, match.elementId)]);
+        this._h.select([topLevelId(this._h.model, this._h.shownDeck(), match.elementId)]);
       }
       this._h.afterCommit(() => {
         // Another match may have been shown in the meantime.

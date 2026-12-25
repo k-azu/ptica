@@ -22,6 +22,7 @@ import {
   OperationError,
   type Paragraph,
   type SlideElement,
+  type Surface,
   setParagraphStyle,
   setTextStyle,
   type TableBorder,
@@ -124,6 +125,7 @@ import {
   type ModeState,
   normalize,
   selectedSlideIds,
+  shownSurface,
   slideElements,
 } from "./canvas-state.ts";
 import { CanvasStore } from "./canvas-store.ts";
@@ -386,6 +388,11 @@ export class SlideCanvas {
   private get _model(): CanvasModel {
     return this._store.model;
   }
+  /** The slide that shows, as a document has it. */
+  private _shownSurface(deck: Deck): Surface | undefined {
+    return shownSurface(this._model, deck);
+  }
+
   private get _slideIndex(): number {
     return this._model.slideIndex;
   }
@@ -580,6 +587,7 @@ export class SlideCanvas {
       select: (ids) => this.select([...ids]),
       selectCells: (range) => this._update((model, deck) => canvasState.selectCells(model, deck, range)),
       selectSlide: (index) => this.selectSlide(index),
+      show: (slideId) => this._show(slideId),
       selectSlides: (ids, anchor) => this.selectSlides(ids, anchor),
       stepOut: () => (this._cropping ? this.cancelCropping() : this._update(canvasState.stepOut)),
       takesText: (id, cellId) => this._takesText(id, cellId),
@@ -1164,6 +1172,10 @@ export class SlideCanvas {
     this.editStructure(() => this.editor.storeDrawingOperations(insertOperations(this.editor.deck, slideId, element)), { label });
   }
 
+  private _show(slideId: string): void {
+    this.selectSlide(this.editor.deck.slides.findIndex(({ id }) => id === slideId));
+  }
+
   /**
    * Shows the slide at index and selects it in the slide list, as a click in the list does: toggle and range change the
    * selection as Ctrl and Shift do, and preserve keeps it. Showing another slide clears the element selection and ends
@@ -1196,7 +1208,7 @@ export class SlideCanvas {
     if (!this._editable()) return false;
     const element = locateElement(this.editor.deck, id)?.element;
     if (element?.type !== "custom" || !this._options.customRenderers?.get(element.extension)?.interactive) return false;
-    if (!slideElements(this.editor.deck, this.editor.deck.slides[this._slideIndex]).visible.has(id)) return false;
+    if (!slideElements(this.editor.deck, this._shownSurface(this.editor.deck)).visible.has(id)) return false;
     const mode = this._model.mode;
     if (mode.kind === "custom" && mode.elementId === id) return true;
     this._batch(() => {
@@ -1499,15 +1511,15 @@ export class SlideCanvas {
   showChange(before: Deck): void {
     const { deck } = this.editor;
     const { slideId } = this._model;
-    const selectedNow = () => new Set(this._selection.map((id) => canvasState.topLevelId(this.shownDeck(), this._slideIndex, id)));
+    const selectedNow = () => new Set(this._selection.map((id) => canvasState.topLevelId(this._model, this.shownDeck(), id)));
     const place = changedPlace(before, deck, slideId, selectedNow());
     if (!place || !this._movable()) return;
     this._batch(() => {
-      if (place.slideId !== slideId) this.selectSlide(deck.slides.findIndex(({ id }) => id === place.slideId));
+      if (place.slideId !== slideId) this._show(place.slideId);
       else if (this._model.mode.kind === "text") return;
       if (!place.elementIds) return;
       const shown = this.shownDeck();
-      const { visible } = slideElements(shown, shown.slides[this._slideIndex]);
+      const { visible } = slideElements(shown, this._shownSurface(shown));
       const changed = place.elementIds.filter((id) => visible.has(id));
       const selected = selectedNow();
       // What is selected inside a group or a table stays selected when it is what changed.
@@ -1711,7 +1723,7 @@ export class SlideCanvas {
         for (const id of Object.keys(plan.images)) delete this._images[id];
         return false;
       }
-      this.selectSlide(this.editor.deck.slides.findIndex((s) => s.id === plan.slideIds[0]));
+      this._show(plan.slideIds[0]!);
       return true;
     });
   }
@@ -1864,7 +1876,7 @@ export class SlideCanvas {
 
   /** Size the space around the slide so that every element, and the text being edited, can be scrolled into view. */
   private _updateCanvasSpace(deck: Deck): void {
-    this._space.collect(deck, deck.slides[this._slideIndex]);
+    this._space.collect(deck, this._shownSurface(deck));
     this._applyCanvasSpace(deck);
   }
 
@@ -2150,7 +2162,7 @@ export class SlideCanvas {
     this._heldByText = undefined;
     if (this._pointer.gesture !== "marquee") this._gesture.removeMarquee();
     const deck = this.shownDeck();
-    const slide = deck.slides[this._slideIndex];
+    const slide = this._shownSurface(deck);
     let textShown = true;
     // Drawing the state replaces what a gesture showed. Put back what it moved without drawing.
     this._gesture.reset();
@@ -2193,7 +2205,7 @@ export class SlideCanvas {
 
   /** The frames and handles of the selection in a document. */
   private _overlayNodes(deck: Deck, frame?: Frame): HTMLElement[] {
-    const { visible } = slideElements(deck, deck.slides[this._slideIndex]);
+    const { visible } = slideElements(deck, this._shownSurface(deck));
     return overlayNodes({
       doc: this._doc,
       deck,

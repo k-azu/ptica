@@ -28,7 +28,7 @@ export function expandTextFrames(
   let layout = slide.layout;
   for (const id of ids) {
     const loc = locateElement(deck, id);
-    if (!loc || loc.slideIndex !== deck.slides.indexOf(slide) || loc.parentId !== null)
+    if (!loc || loc.surface.id !== slide.id || loc.parentId !== null)
       throw new OperationError("invalid-target", `Specify a top-level slide element: ${id}`);
     const el = loc.element;
     if (el.type !== "shape" || !el.text) throw new OperationError("invalid-target", `Specify a shape containing text: ${id}`);

@@ -144,6 +144,7 @@ export { addSection, deleteSection, moveSection, removeSection, renameSection } 
 export { resizeGroup } from "./selection-transform.ts";
 export { type DescribedIssue, describeSlideIssues, type IssueFix, type SlideIssueOptions, scanSlideIssues } from "./slide-issues.ts";
 export { duplicateSlides, moveSlides, resetSlideLayouts, toggleSlidesHidden } from "./slide-list.ts";
+export type { Surface } from "./surface.ts";
 export {
   changeTableAxis,
   deleteTableAxis,
