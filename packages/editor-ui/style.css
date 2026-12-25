@@ -47,6 +47,11 @@ body {
 .ptica-editor :is(.pg-control, .pg-toggle) > :is(input, select):focus-visible {
   outline: none;
 }
+/* These fill their frame, which clips what lies outside them. */
+.ptica-editor :is(.pg-key-groups, .pg-compare-viewport, .pg-compare-details):focus-visible {
+  outline: 2px solid var(--pg-focus);
+  outline-offset: -2px;
+}
 
 .pg-presentation {
   /* It is dark whatever the theme is, so the colors of the theme must not reach its tokens. */
@@ -1211,6 +1216,7 @@ body {
 .pg-key-groups {
   min-height: 0;
   padding: var(--pg-space-16);
+  border-radius: 0 0 var(--pg-radius-float) var(--pg-radius-float);
   overflow-y: auto;
   columns: 2 280px;
   column-gap: var(--pg-space-24);
@@ -2140,10 +2146,6 @@ body {
   cursor: grab;
   touch-action: none;
   user-select: none;
-}
-:is(.pg-compare-viewport, .pg-compare-details):focus-visible {
-  outline: 2px solid var(--pg-accent-text);
-  outline-offset: -2px;
 }
 .pg-compare-viewport[data-fit="fit"] {
   overflow: hidden;
