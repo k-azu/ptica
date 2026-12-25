@@ -15,8 +15,8 @@ export interface FingerContent {
   press(event: PointerEvent): void;
   /** The second of two presses in one place, after press. */
   pressTwice(event: PointerEvent): void;
-  /** The finger stays where it is. Returns false when that means nothing here, and the finger can still press or drag. */
-  hold?(event: PointerEvent): boolean;
+  /** Whether a finger that stays here opens a menu. Otherwise it can still press or drag, however long it waits. */
+  holds(event: PointerEvent): boolean;
 }
 
 interface Start extends Point {
@@ -112,7 +112,7 @@ export class Fingers {
       this.#state = "waiting";
       // What notices each press on the surface goes on to do so, and the default action stays, as the focus.
       event.stopPropagation();
-      if (this.#content?.hold) this.#timer = this.#view.setTimeout(this.#hold, HOLD_MS);
+      if (this.#content?.holds(event)) this.#timer = this.#view.setTimeout(this.#hold, HOLD_MS);
       return;
     }
     stop(event);
@@ -127,12 +127,7 @@ export class Fingers {
     this.#view.clearTimeout(this.#timer);
     if (this.#state === "waiting" || this.#state === "given") {
       const { target, pointerId, pointerType, clientX, clientY } = this.#first!;
-      this.#telling = true;
-      // The canvas can have drawn what was under the finger again.
-      (this.#surface.contains(target as Node) ? target! : this.#surface).dispatchEvent(
-        new PointerEvent("pointercancel", { bubbles: true, pointerId, pointerType, clientX, clientY }),
-      );
-      this.#telling = false;
+      this.#tell(target!, new PointerEvent("pointercancel", { bubbles: true, pointerId, pointerType, clientX, clientY }));
     }
     this.#state = state;
     this.#quiet = ECHOES;
@@ -217,17 +212,29 @@ export class Fingers {
     return { span: distance(a, b), middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
   }
 
+  /** Asks for a menu as a right click does. Where nothing opens one, the finger can still press or drag. */
   readonly #hold = (): void => {
     this.#view.clearTimeout(this.#timer);
-    if (this.#content!.hold!(this.#first!)) this.#take("over");
+    const { target, clientX, clientY } = this.#first!;
+    const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX, clientY });
+    this.#tell(target!, menu);
+    if (menu.defaultPrevented) this.#take("over");
   };
 
+  #tell(target: EventTarget, event: Event): void {
+    this.#telling = true;
+    // The canvas can have drawn what was under the finger again.
+    (this.#surface.contains(target as Node) ? target : this.#surface).dispatchEvent(event);
+    this.#telling = false;
+  }
+
   readonly #echo = (event: MouseEvent): void => {
+    if (this.#telling) return;
     if (this.#quiet.includes(event.type)) stop(event);
     // The browser can tell of a long press before the timer here does.
-    else if (event.type === "contextmenu" && this.#state === "waiting" && this.#content?.hold) {
+    else if (event.type === "contextmenu" && this.#state === "waiting" && this.#content) {
       stop(event);
-      this.#hold();
+      if (this.#content.holds(this.#first!)) this.#hold();
     }
   };
 

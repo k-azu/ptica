@@ -664,13 +664,7 @@ export class SlideCanvas {
         drags: (event) => this._pointer.drags(event),
         press: (event) => this._batch(() => this._pointer.onPointerDown(event)),
         pressTwice: (event) => this._batch(() => this._pointer.onPressTwice(event)),
-        ...(options.contextMenu !== false && {
-          hold: (event) => {
-            if (this._pointer.grips(event)) return false;
-            this._batch(() => this._onContextMenu(event));
-            return true;
-          },
-        }),
+        holds: (event) => !this._pointer.grips(event),
       },
     );
     this._canvasScroll = new CanvasScroll(
