@@ -421,7 +421,7 @@ export class StandardEditor {
   private _stepBack(event: KeyboardEvent): boolean {
     if (canvasKeys.find(event) !== "escape" || event.isComposing || event.defaultPrevented) return false;
     const { mode, brush, gesture } = this.canvas.state;
-    if (mode.kind !== "select" || brush || gesture || openPopovers(this._root).length) return false;
+    if (mode.kind !== "select" || brush || gesture || openPopovers(this._root).length || !this.canvas.find.panel.hidden) return false;
     if (this._data?.elementId === undefined) return this._part?.clear() ?? false;
     this._data.close(true);
     return true;
@@ -708,7 +708,7 @@ export class StandardEditor {
     if (options.designMode || options.files?.owner !== "application") this._addHistoryButtons();
     if (options.designMode) shell.header.prepend(shell.history);
     if (options.findPanel !== false) {
-      this._findButton = iconButton(this._doc, "検索と置換", [icon(this._doc, "search")], () => this.canvas.find.open(true), "find");
+      this._findButton = iconButton(this._doc, "検索と置換", [icon(this._doc, "search")], () => this.canvas.find.open(), "find");
       this._findButton.classList.add("pg-icon-button");
       shell.actions.append(this._findButton);
     }
@@ -896,11 +896,18 @@ export class StandardEditor {
       this._bubble = new SelectionBubble({
         canvas: this.canvas,
         workspace: shell.workspace,
-        contents: () => (this._compare?.showing ? undefined : bubbleContents(context)),
+        // While the person searches, the bubble would lie over the search box and the next match.
+        contents: () =>
+          this._compare?.showing || this.canvas.find.panel.contains(this._doc.activeElement) ? undefined : bubbleContents(context),
         colorPicker: () => this._colorPicker,
         propertyEditing: () => propertyEditing(root),
         dockHeight: () => (options.designMode ? 0 : shell.dockHeight),
         covers: () => [this.canvas.find.panel, ...this._notices.element.children],
+      });
+      const { panel } = this.canvas.find;
+      panel.addEventListener("focusin", () => this._bubble?.update());
+      panel.addEventListener("focusout", ({ relatedTarget }) => {
+        if (!panel.contains(relatedTarget as Node | null)) this._bubble?.update();
       });
     }
     this._data = new DataArea({
@@ -1369,7 +1376,12 @@ export class StandardEditor {
         this._list?.reset(change);
         return;
       case "find-match":
-        if (change.notes) this._shell.showTab("notes");
+        if (change.closed && change.notes) {
+          this._shell.showTab("notes");
+          this._format.notes.select(change.notes);
+          return;
+        }
+        this._shell.borrowTab(change.notes && "notes");
         this._format.notes.showMatch(change.state.slideId, change.notes);
         return;
       case "state":

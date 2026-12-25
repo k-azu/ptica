@@ -598,6 +598,7 @@ export class SlideCanvas {
       setFormatBrush: (brush) => this.setFormatBrush(brush),
       copyFormat: () => this.copyFormat(),
       openFind: (replace) => this._finder.open(replace),
+      dismissFind: () => this._finder.dismiss(),
       command: (id) => this._menu.command(id),
       openObjectMenu: () => this._openObjectMenu(this._besideSelection()),
       keyDownPlugins: (event) => this._plugins?.keyDown(event) ?? false,

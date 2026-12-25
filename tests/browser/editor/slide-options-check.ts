@@ -383,7 +383,7 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
   await query.press("Shift+Enter");
   await query.press("Shift+Enter");
   await page.evaluate(() => window.playground.canvas.find.open(true));
-  await page.getByLabel("置換後の文字", { exact: true }).fill("収益");
+  await page.getByLabel("置き換える文字", { exact: true }).fill("収益");
   await page.getByRole("button", { name: "置換", exact: true }).click();
   assert.equal(await text("a"), "収益の報告", "現在の一致だけを置き換える");
   assert.equal(await text("b"), "売上の予測");

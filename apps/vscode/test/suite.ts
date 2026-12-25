@@ -43,6 +43,7 @@ import { checkPresenting } from "./presenting.ts";
 import { checkRelease } from "./release.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
+import { checkSearching } from "./searching.ts";
 import { checkSideBySide } from "./side-by-side.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
 import {
@@ -608,6 +609,10 @@ export async function run(): Promise<void> {
     }
     if (process.env.PTICA_TEST_ONLY === "presenting") {
       await checkPresenting(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "searching") {
+      await checkSearching(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "concurrent-edits") {
@@ -1786,6 +1791,7 @@ export async function run(): Promise<void> {
     await checkRelease(root, browser);
     await checkCommands(root, browser);
     await checkPresenting(root, browser);
+    await checkSearching(root, browser);
   } finally {
     await browser.close();
   }

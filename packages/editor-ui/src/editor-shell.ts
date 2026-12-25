@@ -101,6 +101,8 @@ export class EditorShell {
   #lockReason = "";
   /** The tab and whether the inspector was closed when a lock took it, which releasing the lock gives back. */
   #beforeLock: { tab: string; collapsed: boolean } | undefined;
+  /** borrowTab opened the inspector, so that ending it closes the inspector again. */
+  #borrowed = false;
   /** An agent's change waits for the person to look at it, which the button of a closed panel says. */
   #unseen = false;
   readonly #designOnly: boolean;
@@ -147,6 +149,7 @@ export class EditorShell {
     });
     this.#panelToggle = this.#toggle("panel", () => {
       const open = root.dataset.inspectorCollapsed === "true";
+      this.#borrowed = false;
       this.#setInspectorCollapsed(!open);
       if (!this.#small) this.#keep({ panel: open });
     });
@@ -606,8 +609,23 @@ export class EditorShell {
       else button.removeAttribute("title");
     }
   }
+  /**
+   * Shows a tab for as long as something in it is shown, such as a found word, and null ends that. In a small window the
+   * inspector covers the slide, so one that this opened closes again.
+   */
+  borrowTab(key: string | null): void {
+    if (key === null) {
+      if (this.#borrowed && this.#small) this.#setInspectorCollapsed(true);
+      this.#borrowed = false;
+      return;
+    }
+    const borrowed = this.#borrowed || this.#root.dataset.inspectorCollapsed === "true";
+    this.showTab(key);
+    this.#borrowed = borrowed;
+  }
   showTab(key: string): void {
     if (this.#lockedTab !== undefined && key !== this.#lockedTab) return;
+    this.#borrowed = false;
     this.#setInspectorCollapsed(false);
     if (!this.#small && this.#lockedTab === undefined) this.#keep({ panel: true });
     this.#selectTab(key);

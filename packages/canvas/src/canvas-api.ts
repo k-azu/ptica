@@ -389,7 +389,8 @@ export interface SlideCanvasOptions {
  * - replace: the canvas opened another document with setDocument. preserveView means that it kept the slide and the
  *   selection; imagesChanged means that image bytes changed. A view change follows.
  * - find-match: the search moved to a match, found none or closed. notes is the place of the match in the text of the
- *   speaker notes of the current slide, which the canvas does not show, or null for anything else.
+ *   speaker notes of the current slide, which the canvas does not show, or null for anything else. closed with notes means
+ *   that the person closed the search there: the host gives the keyboard to the notes and selects that place in them.
  */
 export type CanvasChange = CanvasChangeKind & { readonly state: CanvasState };
 
@@ -400,4 +401,4 @@ export type CanvasChangeKind =
   | { kind: "state" }
   | { kind: "layout" }
   | { kind: "replace"; preserveView: boolean; imagesChanged: boolean }
-  | { kind: "find-match"; notes: { readonly from: number; readonly to: number } | null };
+  | { kind: "find-match"; notes: { readonly from: number; readonly to: number } | null; closed?: true };

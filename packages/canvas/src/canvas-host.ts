@@ -155,6 +155,8 @@ export interface CanvasHost {
   setFormatBrush(brush: FormatBrush | null): void;
   copyFormat(): boolean;
   openFind(replace: boolean): void;
+  /** Closes the search box and leaves the rest as it is. Returns false when it was not open. */
+  dismissFind(): boolean;
   /** A command of the menu for what is selected, or undefined when it does not apply. */
   command(id: string): MenuItem | undefined;
   /** Opens the menu of what is selected, beside it. */

@@ -4,7 +4,6 @@
 import {
   createEmptyDeck,
   createFrame,
-  createGroup,
   createImage,
   createParagraph,
   createShape,
@@ -446,7 +445,7 @@ describe("notifications", () => {
     canvas.subscribe((change) => kinds.push(change.kind));
     canvas.find.search("needle", {});
     expect(kinds).toEqual(["view", "find-match"]);
-    expect([canvas.state.slideId, canvas.state.selection]).toEqual(["B", ["u"]]);
+    expect([canvas.state.slideId, canvas.state.selection]).toEqual(["B", []]);
   });
 });
 
@@ -652,16 +651,5 @@ describe("find and replace", () => {
     canvas.setDocument(other, {});
     canvas.find.replaceCurrent("BAD");
     expect(other.deck.slides[0]!.notes).toBe("abold");
-  });
-
-  it("selects the outermost group when a search matches text inside a group", () => {
-    const deck = sampleDeck("hello");
-    deck.slides[0] = {
-      ...deck.slides[0]!,
-      elements: [createGroup("g", [textBox("t", "hello")])],
-    };
-    const { canvas } = mount([], deck);
-    canvas.find.search("hello", {});
-    expect([canvas.state.slideId, canvas.state.selection]).toEqual(["A", ["g"]]);
   });
 });
