@@ -525,7 +525,7 @@ test("slide-options-check: 検索・書式のコピー・ルーラー・発表�
     .evaluate((node) => getComputedStyle(node).backgroundColor.match(/\d+/g)!.map(Number));
   assert.ok(Math.max(...presenterGround.slice(0, 3)) < 64, `the presenter's controls stay dark in every theme: ${presenterGround}`);
   const popup = page.waitForEvent("popup");
-  await page.getByRole("button", { name: "聴衆用ウィンドウ", exact: true }).click();
+  await page.getByRole("button", { name: "聞く人の画面を開く", exact: true }).click();
   const audience = await popup;
   await audience.locator('.cx-slide[data-slide-id="one"]').waitFor();
   await page.keyboard.press("ArrowRight");

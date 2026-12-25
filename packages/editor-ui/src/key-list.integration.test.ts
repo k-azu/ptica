@@ -20,7 +20,15 @@ import { type EditedByAi, editedByAi } from "../../../tests/fixtures/edited-by-a
 import { compareSlideKeys } from "./changes/compare-slide.ts";
 import { compareKeys } from "./changes/compare-view.ts";
 import { createEditorSdk } from "./editor-sdk.ts";
-import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, type KeyListGroup, type KeyListRow, PRESENTATION_KEYS } from "./key-list.ts";
+import {
+  COMPARISON_KEYS,
+  EDITING_KEYS,
+  editorKeys,
+  type KeyListGroup,
+  type KeyListRow,
+  PRESENT_KEYS,
+  PRESENTATION_KEYS,
+} from "./key-list.ts";
 import { presentationKeys } from "./presentation.ts";
 import { slideListKeys } from "./slide-list-panel.ts";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
@@ -66,7 +74,7 @@ function press(target: Element, { key, mod, shift, alt }: KeyPress): boolean {
 }
 const button = (label: string) =>
   [...root.querySelectorAll<HTMLButtonElement>("button")].find((node) => (node.getAttribute("aria-label") ?? node.textContent) === label)!;
-const dialog = () => root.querySelector<HTMLDialogElement>(".pg-key-list");
+const dialog = () => document.querySelector<HTMLDialogElement>(".pg-key-list");
 const lines = () =>
   [...dialog()!.querySelectorAll("section")].map((group) => ({
     title: group.querySelector("h3")!.textContent!,
@@ -137,11 +145,16 @@ const PLACES: Record<string, () => Element> = {
     button("発表").click();
     return document.querySelector(".pg-presentation")!;
   },
+  発表者の画面: () => {
+    button("発表者の画面").click();
+    return document.querySelector(".pg-presentation")!;
+  },
 };
 /** The browser runs these, as clipboard events or as its own paste. */
 const BROWSER = new Set([...canvasKeys.presses("copy", "cut", "paste"), ...textKeys.presses("pastePlain")]);
 
-const ROWS = [...EDITING_KEYS, PRESENTATION_KEYS].flatMap(({ title, rows }) =>
+const START = { ...PRESENT_KEYS, title: "文書" };
+const ROWS = [...EDITING_KEYS, START, PRESENTATION_KEYS].flatMap(({ title, rows }) =>
   rows.map(({ action, keys, when }) => ({ title, action, place: when ?? title, keys: keys.filter((key) => !BROWSER.has(key)) })),
 );
 it.each(ROWS.filter(({ keys }) => keys.length))("takes every key that the list shows: $title, $action", ({ place, keys }) => {
@@ -165,7 +178,9 @@ it("takes the keys that an extension adds for its tool", () => {
 });
 
 it("shows every key of the tables that the handlers match", () => {
-  const shown = new Set([...EDITING_KEYS, PRESENTATION_KEYS, ...COMPARISON_KEYS].flatMap(({ rows }) => rows.flatMap(({ keys }) => keys)));
+  const shown = new Set(
+    [...EDITING_KEYS, PRESENT_KEYS, PRESENTATION_KEYS, ...COMPARISON_KEYS].flatMap(({ rows }) => rows.flatMap(({ keys }) => keys)),
+  );
   for (const table of [
     canvasKeys,
     textKeys,
@@ -188,7 +203,7 @@ it("shows only the keys of a comparison while it takes the place of the canvas",
   await app.settle();
   const pane = root.querySelector(".pg-compare-pane")!;
   expect(press(pane, { key: "/", mod: true })).toBe(true);
-  expect(lines().map(({ title }) => title)).toEqual(COMPARISON_KEYS.map(({ title }) => title));
+  expect(lines().map(({ title }) => title)).toEqual([...COMPARISON_KEYS, PRESENT_KEYS].map(({ title }) => title));
   press(dialog()!, { key: "/", mod: true });
   expect(dialog()).toBeNull();
   const taken = (rows: readonly KeyListRow[]) =>
@@ -223,8 +238,24 @@ it("opens from the footer and with Ctrl+/ also from a field, keeps the keys to i
 it("shows only the keys of a presentation while one runs", () => {
   open();
   button("発表").click();
+  const show = document.querySelector(".pg-presentation")!;
+  expect(press(show, { key: "/", mod: true })).toBe(true);
+  expect(lines()).toEqual([{ title: "発表", rows: expect.any(Array) }]);
+  expect(lines()[0]!.rows.map(({ text }) => text)).toEqual(
+    PRESENTATION_KEYS.rows.map(({ action, when }) => action + (when ? `（${when}）` : "")),
+  );
+  // The list lies over the slides and keeps the keys to itself.
+  expect(show.contains(dialog())).toBe(true);
+  press(dialog()!, { key: "Escape" });
+  expect(show.isConnected).toBe(true);
+  press(dialog()!, { key: "/", mod: true });
+  expect(dialog()).toBeNull();
+  // It ends with the presentation, and the next press opens the list of the editor.
   ui!.toggleKeyList();
-  expect(lines().map(({ title }) => title)).toEqual(["発表"]);
+  press(show, { key: "Escape" });
+  expect(dialog()).toBeNull();
+  ui!.toggleKeyList();
+  expect(lines()[0]!.title).toBe("文書");
 });
 
 it("names the keys as a Mac does", () => {

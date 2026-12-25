@@ -181,12 +181,16 @@ it("follows links in a presentation: a slide, or a page beside it", () => {
     [...root.querySelectorAll("button")].find((node) => node.textContent === "発表")!.click();
     return document.querySelector<HTMLElement>(".pg-presentation")!;
   };
-  const counter = () => document.querySelector(".pg-presentation-controls output, .pg-presentation-controls span")!.textContent!.trim();
+  const counter = () => document.querySelector(".pg-presentation-place")!.textContent;
   const first = present();
   expect(counter()).toBe("1 / 3");
   first.querySelector<HTMLElement>("[data-slide-link]")!.click();
   expect(counter()).toBe("3 / 3");
   press(first, "Escape");
+  // The editor goes on at the slide that showed last.
+  expect(ui.canvas.state.slideIndex).toBe(2);
+  ui.canvas.selectSlide(0);
+  ui.canvas.select(["text"]);
   ui.canvas.text.format({ link: { url: "javascript:alert(1)" } });
   present().querySelector<HTMLElement>("[data-href]")!.click();
   expect(openWindow).not.toHaveBeenCalled();

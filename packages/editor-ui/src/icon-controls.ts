@@ -61,6 +61,8 @@ const paths = {
   rotate: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
   lineStyle: "M4 6h16M4 12h3M10 12h4M17 12h3M4 18h1M8 18h1M12 18h1M16 18h1M19 18h1",
   chevron: "m7 10 5 5 5-5",
+  previous: "m15 5-7 7 7 7",
+  next: "m9 5 7 7-7 7",
   check: "M5 12.5 9.5 17 19 7.5",
   pickColor: "M13 7l4 4M15 5l4 4-9 9-5 1 1-5zM4 20h.01",
   search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20",

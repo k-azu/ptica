@@ -58,13 +58,13 @@ import { type FileConflict, FileConflictBar } from "./file-conflict.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
 import { InsertBar } from "./insert-bar.ts";
-import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENTATION_KEYS } from "./key-list.ts";
+import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENT_KEYS, PRESENTATION_KEYS } from "./key-list.ts";
 import { LinkPopover } from "./link-popover.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { OverflowMarks } from "./overflow-marks.ts";
 import { pageMessage } from "./page-message.ts";
 import { PartSelection } from "./part-selection.ts";
-import { present } from "./presentation.ts";
+import { type Presentation, present } from "./presentation.ts";
 import { SelectionBubble } from "./selection-bubble.ts";
 import { SlideCheck } from "./slide-check.ts";
 import { SlideImport } from "./slide-import.ts";
@@ -216,7 +216,7 @@ export class StandardEditor {
   private readonly _placeChoices: ViewChoices;
   /** What was kept last. Undefined until the place from before is back, so that opening the document does not change it. */
   private _keptPlace: string | undefined;
-  private _closePresentation: (() => void) | undefined;
+  private _presentation: Presentation | undefined;
   private _colorPicker!: ColorPicker;
   private _link!: LinkPopover;
   private _textFocus: TextFocus | undefined;
@@ -303,7 +303,7 @@ export class StandardEditor {
       this._check?.dispose();
       // Canvasの破棄の途中で予約された処理も残さない。
       this._format?.stopTimers();
-      this._closePresentation?.();
+      this._presentation?.close();
       this._list?.dispose();
       this._slideImport?.dispose();
       this._textFocus?.dispose();
@@ -372,6 +372,11 @@ export class StandardEditor {
       return;
     }
     if (this._keyList.contains(event.target as Node)) return;
+    if (this._presentsByKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (this.canvas.state.mode.kind === "text" && this._canvasArea.contains(event.target as Node) && textKeys.find(event) === "link") {
       event.preventDefault();
       // Ctrl+K also begins the chords of VS Code.
@@ -425,7 +430,22 @@ export class StandardEditor {
   /** Anywhere in the editor, also in a field and in the master editor, whose own editor leaves the key to this one. */
   private _opensKeyList(event: KeyboardEvent): boolean {
     if (this._options.keys?.opensKeyList || this._options.designMode || event.isComposing) return false;
-    return editorKeys.find(event) === "keyList" && this._root.contains(event.target as Node);
+    return editorKeys.find(event) === "keyList" && this._holds(event);
+  }
+
+  /** Whether the key was pressed in the editor or in its presentation, which lies beside it. */
+  private _holds(event: KeyboardEvent): boolean {
+    const target = event.target as Node;
+    return this._root.contains(target) || this._presentation?.element.contains(target) === true;
+  }
+
+  /** The keys that start a presentation do nothing more while one runs, or in a dialog. */
+  private _presentsByKey(event: KeyboardEvent): boolean {
+    const key = editorKeys.find(event);
+    if (key !== "presentFromStart" && key !== "present" && key !== "presenter") return false;
+    if (this._options.designMode || event.isComposing || !this._holds(event)) return false;
+    if (!this._cover()) this._present({ first: key === "presentFromStart", presenter: key === "presenter" });
+    return true;
   }
 
   /** Opens the list of the keys that work now, or closes it when it is open. */
@@ -446,13 +466,13 @@ export class StandardEditor {
   }
 
   private _keyGroups(): KeyListGroup[] {
-    if (this._doc.querySelector(".pg-presentation")) return [PRESENTATION_KEYS];
-    if (this._compare?.showing) return [...COMPARISON_KEYS];
+    if (this._presentation) return [PRESENTATION_KEYS];
+    if (this._compare?.showing) return [...COMPARISON_KEYS, PRESENT_KEYS];
     return [
       ...EDITING_KEYS,
       ...(this._options.keys?.groups ?? []),
       ...this._sdk.ui.flatMap((extension) => extension.keys?.(this._ui) ?? []),
-      ...(this._options.designMode ? [] : [PRESENTATION_KEYS]),
+      ...(this._options.designMode ? [] : [PRESENT_KEYS, PRESENTATION_KEYS]),
     ];
   }
 
@@ -735,7 +755,10 @@ export class StandardEditor {
       },
       { selected: () => this.canvas.state.selection.length > 0, zoomTo: () => this.canvas.view.zoomToSelection() },
     );
-    this._keyList = new KeyList(root, () => this._keyGroups());
+    this._keyList = new KeyList(
+      () => this._presentation?.element ?? root,
+      () => this._keyGroups(),
+    );
     footerEnd.append(this._zoom.element, this._keyListButton());
     const guideButton = (label: string, key: "rulers" | "grid" | "snapToGrid") => {
       const node = this._button(viewMenu, label, "", () => {
@@ -798,35 +821,30 @@ export class StandardEditor {
     });
     if (!options.designMode) {
       shell.actions.append(this._el("span", "pg-header-separator"));
-      this._button(shell.actions, "発表", "", () => {
-        if (this.canvas.state.busy) return;
-        this.canvas.exitMode("text");
-        this._present();
-      });
-      this._button(
-        shell.menu(shell.actions, "発表の始め方", "chevronDown", { iconOnly: true }),
-        "発表者の画面",
-        "ノート・次のスライド・タイマー",
-        () => {
-          if (this.canvas.state.busy) return;
-          this.canvas.exitMode("text");
-          this._present(true);
-        },
-      );
+      const start = this._button(shell.actions, "発表", "", () => this._present());
+      decorateButton(start, "play", "発表", editorKeys.presses("present")[0]);
+      start.classList.add("pg-primary");
+      const starts = shell.menu(shell.actions, "発表の始め方", "chevronDown", { iconOnly: true });
+      for (const [label, key, how] of [
+        ["最初から", "presentFromStart", { first: true }],
+        ["このスライドから", "present", {}],
+        ["発表者の画面", "presenter", { presenter: true }],
+      ] as const) {
+        const item = this._button(starts, label, "", () => this._present(how));
+        item.setAttribute("aria-label", label);
+        const hint = this._el("span", "pg-menu-hint");
+        hint.textContent = editorKeys.label(key, this._doc.defaultView!.navigator.platform);
+        item.append(hint);
+      }
     }
 
-    for (const [label, iconName, short] of [
-      ["スライドを追加", "plus", undefined],
-      ["レイアウトから追加", "chevronDown", undefined],
-      ["発表", "play", "発表"],
+    for (const [label, iconName] of [
+      ["スライドを追加", "plus"],
+      ["レイアウトから追加", "chevronDown"],
     ] as const) {
-      const button = [...shell.header.querySelectorAll("button"), ...shell.slideActions.querySelectorAll("button")].find(
-        (b) => b.textContent === label,
-      );
-      if (button) decorateButton(button, iconName, short);
+      const button = [...shell.slideActions.querySelectorAll("button")].find((b) => b.textContent === label);
+      if (button) decorateButton(button, iconName);
     }
-    const presentButton = [...shell.actions.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "発表");
-    presentButton?.classList.add("pg-primary");
     this._list = new SlideListPanel({
       canvas: this.canvas,
       options,
@@ -852,7 +870,8 @@ export class StandardEditor {
       this._doc,
       () => {
         const cover = this._cover();
-        if (cover) (cover.querySelector<HTMLElement>("button:not(:disabled)") ?? cover).focus();
+        if (this._presentation) this._presentation.element.focus();
+        else if (cover) (cover.querySelector<HTMLElement>("button:not(:disabled)") ?? cover).focus();
         else if (this._compare?.showing) this._compare.focus();
         else this.canvas.focus();
       },
@@ -1173,7 +1192,7 @@ export class StandardEditor {
 
   /** What lies over the whole editor, so that the person reaches nothing outside of it. */
   private _cover(): HTMLElement | undefined {
-    return this._doc.querySelector<HTMLElement>(".pg-presentation") ?? [...this._root.querySelectorAll<HTMLElement>("dialog[open]")].at(-1);
+    return this._presentation?.element ?? [...this._root.querySelectorAll<HTMLElement>("dialog[open]")].at(-1);
   }
 
   /** Puts the notices into what covers the editor, and back once it is gone. */
@@ -1188,17 +1207,39 @@ export class StandardEditor {
     cover?.addEventListener("close", this._placeNotices, { once: true });
   };
 
-  private _present(presenter = false): void {
-    this._closePresentation?.();
-    this._closePresentation = present(this.canvas.editor.drawingDeck(), this.canvas.state.slideIndex, this.canvas.view.renderOptions(), {
-      presenter,
-      windowBlocked: () =>
-        this.showFailure(
-          "聴衆用のウィンドウを開けませんでした",
-          new OperationError("popup-blocked", "The page may not open another window."),
-        ),
-      closed: this._placeNotices,
-    });
+  /** Shows the slides from this one, or from the first, and comes back at the end to the slide that showed last. */
+  private _present({ first = false, presenter = false }: { first?: boolean; presenter?: boolean } = {}): void {
+    if (this.canvas.state.busy) return;
+    this.canvas.exitMode("text");
+    this._presentation?.close();
+    let refused: EditorNotice | undefined;
+    this._presentation = present(
+      this.canvas.editor.drawingDeck(),
+      first ? "first" : this.canvas.state.slideIndex,
+      this.canvas.view.renderOptions(),
+      {
+        presenter,
+        windowRefused: (error) => this.showFailure("聞く人の画面を開けませんでした", error),
+        // The slides show all the same, so this leaves by itself.
+        fullscreenRefused: (error) => {
+          const what = "全画面にできませんでした";
+          this._log(what, error);
+          if (refused) this._notices.dismiss(refused);
+          refused = { text: failureText(what, error, ...this._advice) };
+          this.notify(refused);
+        },
+        closed: (slideId) => {
+          this._presentation = undefined;
+          if (this._disposed) return;
+          this._keyList.close();
+          if (refused) this._notices.dismiss(refused);
+          this._placeNotices();
+          const index = this.canvas.editor.deck.slides.findIndex(({ id }) => id === slideId);
+          if (index >= 0 && index !== this.canvas.state.slideIndex) this.canvas.selectSlide(index);
+          if (this._doc.activeElement === this._doc.body) this.canvas.focus();
+        },
+      },
+    );
   }
 
   /** The notice on screen, or undefined when there is none. */

@@ -62,6 +62,9 @@ body {
   --vscode-dropdown-border: initial;
   --vscode-contrastBorder: initial;
   --vscode-focusBorder: initial;
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
   background: var(--pg-canvas);
   color: var(--pg-text);
   font: var(--pg-font-body);
@@ -78,20 +81,62 @@ body {
   align-items: center;
   gap: var(--pg-space-8);
 }
-.pg-presentation-bar {
+.pg-presentation:not(.pg-presenter) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* It is the whole screen, whose edge the audience would see. */
+.pg-presentation:focus-visible {
+  outline: none;
+}
+.pg-presentation[data-idle] {
+  cursor: none;
+}
+.pg-presentation > .pg-presentation-controls {
   position: absolute;
-  bottom: 8px;
-  padding: var(--pg-space-4);
+  bottom: 16px;
+  padding: var(--pg-space-4) var(--pg-space-8);
   border: 1px solid var(--pg-border-control);
   border-radius: var(--pg-radius-float);
   background: var(--pg-raised);
   box-shadow: var(--pg-shadow-float);
   transition: opacity var(--pg-motion);
 }
+/* The bar can be reached with Tab, which shows it again, but not pressed where nobody sees it. */
+.pg-presentation[data-idle] > .pg-presentation-controls {
+  opacity: 0;
+  pointer-events: none;
+}
+.pg-presentation-place {
+  font-variant-numeric: tabular-nums;
+}
+.pg-presentation-slide > p {
+  margin: 0;
+  color: var(--pg-muted);
+  text-align: center;
+}
+.pg-presentation-slide > .pg-presentation-end {
+  margin-bottom: var(--pg-space-16);
+  color: var(--pg-text);
+  font: var(--pg-font-timer);
+}
+.pg-presentation-shade {
+  position: absolute;
+  inset: 0;
+  background: black;
+  pointer-events: none;
+}
+.pg-presentation-shade[hidden] {
+  display: none;
+}
 .pg-menu-panel > button {
   width: 100%;
   justify-content: flex-start;
   text-align: left;
+}
+.pg-menu-panel > button > .pg-menu-hint {
+  margin-left: auto;
 }
 /* These have the frame of a pg-outline button without its class. */
 .ptica-editor
@@ -1598,16 +1643,17 @@ body {
   text-decoration: underline;
 }
 
-/* 発表者ビュー */
+/* The view for the presenter */
 .pg-presenter {
   display: grid;
-  grid-template: auto 1fr / 3fr 2fr;
-  gap: var(--pg-space-12);
-  padding: var(--pg-space-12);
+  grid-template: auto minmax(0, 1fr) / minmax(0, 8fr) minmax(0, 5fr);
+  gap: var(--pg-space-12) var(--pg-space-16);
+  padding: var(--pg-space-12) var(--pg-space-16);
 }
 .pg-presenter-bar {
   grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--pg-space-8);
 }
@@ -1615,39 +1661,64 @@ body {
   font: var(--pg-font-timer);
   font-variant-numeric: tabular-nums;
 }
-.pg-presenter-current {
-  position: relative;
+.pg-presenter-space {
+  flex: 1;
+}
+.pg-presenter-clock {
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+  font-variant-numeric: tabular-nums;
+}
+:is(.pg-presenter-current, .pg-presenter-side) {
   display: flex;
   flex-direction: column;
-  gap: var(--pg-space-8);
-  min-height: 0;
+  gap: var(--pg-space-12);
   min-width: 0;
-}
-.pg-presenter-slide {
-  flex: 1;
   min-height: 0;
+}
+.pg-presenter-side {
+  gap: var(--pg-space-8);
+}
+/* As high as the slide at the full width, or as there is room for. */
+.pg-presenter-stage {
+  position: relative;
+  min-height: 0;
+}
+.pg-presenter-stage > .pg-presentation-slide {
+  position: absolute;
+  inset: 0;
+}
+:is(.pg-presenter-stage > .pg-presentation-slide, .pg-presenter-next) {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
 }
-.pg-presenter-side {
+/* The presenter goes on seeing the slide under it. */
+.pg-presenter-stage > .pg-presentation-shade:not([hidden]) {
   display: flex;
-  flex-direction: column;
-  gap: var(--pg-space-8);
-  min-height: 0;
-  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, black 75%, transparent);
+  font: var(--pg-font-title);
 }
 .pg-presenter-side h2 {
+  flex: 1;
   margin: 0;
   color: var(--pg-muted);
   font: var(--pg-font-label);
 }
+.pg-presenter-side > h2 {
+  flex: none;
+}
 .pg-presenter-next {
-  flex: 0 0 34%;
-  min-height: 0;
+  max-height: 40%;
+  color: var(--pg-muted);
+}
+.pg-presenter-notes-heading {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: var(--pg-space-4);
 }
 .pg-presenter-notes {
   flex: 1;
@@ -1658,11 +1729,17 @@ body {
   border-radius: var(--pg-radius-card);
   background: var(--pg-surface);
   font-size: 18px;
-  line-height: 1.5;
+  line-height: 1.6;
 }
-.pg-presenter-sizes {
-  display: flex;
-  gap: var(--pg-space-8);
+.pg-presenter[data-small] {
+  grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+  padding: var(--pg-space-12);
+}
+.pg-presenter[data-small] .pg-presentation-controls {
+  flex-wrap: wrap;
+}
+.pg-presenter[data-small] .pg-presenter-next {
+  max-height: 25%;
 }
 .pg-menu-panel > button[aria-pressed="true"]::after {
   /* 状態は aria-pressed が伝えるので、印は読み上げの名前に含めない。 */
@@ -2278,6 +2355,10 @@ body {
   width: max-content;
   margin-bottom: 16px;
   transform: translateX(-50%);
+}
+/* Above the bar of the presentation. */
+.pg-presentation > .pg-notices {
+  margin-bottom: 72px;
 }
 
 /* The file has other content than the unsaved edits know of. */

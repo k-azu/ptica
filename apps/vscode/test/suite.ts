@@ -39,6 +39,7 @@ import { checkImages } from "./images.ts";
 import { checkKeyboard } from "./keyboard.ts";
 import { checkMoves } from "./moves.ts";
 import { checkOpening, checkPlace } from "./opening.ts";
+import { checkPresenting } from "./presenting.ts";
 import { checkRelease } from "./release.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
@@ -603,6 +604,10 @@ export async function run(): Promise<void> {
     }
     if (process.env.PTICA_TEST_ONLY === "commands") {
       await checkCommands(root, browser);
+      return;
+    }
+    if (process.env.PTICA_TEST_ONLY === "presenting") {
+      await checkPresenting(root, browser);
       return;
     }
     if (process.env.PTICA_TEST_ONLY === "concurrent-edits") {
@@ -1780,6 +1785,7 @@ export async function run(): Promise<void> {
     await checkOpening(root, browser);
     await checkRelease(root, browser);
     await checkCommands(root, browser);
+    await checkPresenting(root, browser);
   } finally {
     await browser.close();
   }

@@ -243,6 +243,7 @@ export const checks: Record<string, BrowserCheck> = {
   "footer-check": { file: "tests/browser/editor/footer-check.ts", place: "A", servers: ["playground"] },
   "link-popover-check": { file: "tests/browser/editor/link-popover-check.ts", place: "A", servers: ["playground"] },
   "overflow-marks-check": { file: "tests/browser/editor/overflow-marks-check.ts", place: "A", servers: ["playground"] },
+  "present-check": { file: "tests/browser/editor/present-check.ts", place: "A", servers: ["playground"] },
   "export-check": { file: "tests/browser/editor/export-check.ts", place: "A", servers: ["playground"] },
   "sdk-canvas-check": {
     file: "tests/browser/sdk/sdk-canvas-check.ts",

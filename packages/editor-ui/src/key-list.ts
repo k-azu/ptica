@@ -25,6 +25,9 @@ export interface KeyListGroup {
 export const editorKeys = new KeyTable({
   keyList: [{ key: "/", mod: true, shift: "any" }],
   bubble: [{ key: "F10", alt: true }],
+  presentFromStart: [{ key: "F5" }],
+  present: [{ key: "F5", shift: true }],
+  presenter: [{ key: "F5", alt: true }],
 });
 
 const row = (keys: readonly KeyPress[], action: string, when?: string): KeyListRow => ({ keys, action, ...(when && { when }) });
@@ -112,13 +115,25 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
   },
 ];
 
+/** The keys that start a presentation. */
+export const PRESENT_KEYS: KeyListGroup = {
+  title: "発表",
+  rows: [
+    row(editorKeys.presses("presentFromStart", "present"), "最初から、このスライドから始める"),
+    row(editorKeys.presses("presenter"), "発表者の画面で始める"),
+  ],
+};
+
+/** The keys in a presentation. */
 export const PRESENTATION_KEYS: KeyListGroup = {
   title: "発表",
   rows: [
     row(presentationKeys.presses("next"), "次のスライド"),
     row(presentationKeys.presses("previous"), "前のスライド"),
     row(presentationKeys.presses("first", "last"), "最初、最後のスライド"),
-    row(presentationKeys.presses("blank"), "画面を黒くする、戻す"),
+    row(presentationKeys.presses("digit", "go"), "番号を打って、そのスライドへ"),
+    row(presentationKeys.presses("black"), "画面を黒くする、戻す"),
+    row(presentationKeys.presses("notesUp", "notesDown"), "ノートを送る", "発表者の画面"),
     row(presentationKeys.presses("end"), "発表を終える"),
   ],
 };
@@ -146,17 +161,24 @@ export const COMPARISON_KEYS: readonly KeyListGroup[] = [
 ];
 
 export class KeyList {
-  readonly #root: HTMLElement;
+  readonly #place: () => HTMLElement;
   readonly #groups: () => readonly KeyListGroup[];
   #dialog: HTMLDialogElement | undefined;
 
-  constructor(root: HTMLElement, groups: () => readonly KeyListGroup[]) {
-    this.#root = root;
+  /** place gives the element that holds the list, which must not lie behind another one. */
+  constructor(place: () => HTMLElement, groups: () => readonly KeyListGroup[]) {
+    this.#place = place;
     this.#groups = groups;
   }
 
   contains(node: Node): boolean {
     return this.#dialog?.contains(node) === true;
+  }
+
+  close(): void {
+    // A dialog that left the page with what held it sends no event.
+    this.#dialog?.remove();
+    this.#dialog = undefined;
   }
 
   /** Opens the list, or closes it when it is open. */
@@ -165,7 +187,8 @@ export class KeyList {
       this.#dialog.close();
       return;
     }
-    const doc = this.#root.ownerDocument;
+    const place = this.#place();
+    const doc = place.ownerDocument;
     const { platform } = doc.defaultView!.navigator;
     const dialog = doc.createElement("dialog");
     dialog.className = "pg-key-list";
@@ -191,7 +214,7 @@ export class KeyList {
       dialog.remove();
     });
     this.#dialog = dialog;
-    this.#root.append(dialog);
+    place.append(dialog);
     dialog.showModal();
   }
 }
