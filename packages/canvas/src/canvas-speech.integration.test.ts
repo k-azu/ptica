@@ -2,6 +2,8 @@
 import {
   createEmptyDeck,
   createFrame,
+  createGroup,
+  createImage,
   createParagraph,
   createShape,
   createSlide,
@@ -11,6 +13,8 @@ import {
   createTextRun,
   Editor,
   groupElements,
+  moveBy,
+  type Operation,
   type SlideElement,
 } from "@ptica/core/engine";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -93,6 +97,112 @@ it("reads each element with its kind, its content and its place", () => {
   canvas.startEditing("title");
   expect(name("title")).toMatch(/^group /);
   expect(slide.querySelector('[role="textbox"]')!.getAttribute("contenteditable")).toBe("true");
+});
+
+/** Runs steps on a canvas. After each one the names are those that another canvas gives when it names all for the first time. */
+function keepsNames(
+  steps: (canvas: SlideCanvas, edit: (operations: Operation[]) => void, names: () => string[]) => Record<string, () => void>,
+) {
+  const { canvas, slide } = mount();
+  const other = document.createElement("div");
+  const beside = new SlideCanvas(other, { editor: new Editor(createEmptyDeck()) });
+  canvases.push(beside);
+  const namesIn = (host: Element) =>
+    [...host.querySelectorAll<HTMLElement>(".cx-element")].map(
+      (node) => `${node.dataset.elementId} ${node.getAttribute("role")} ${node.getAttribute("aria-label")}`,
+    );
+  const run = steps(
+    canvas,
+    (operations) => void canvas.execute(operations, "編集"),
+    () => namesIn(slide),
+  );
+  for (const [step, act] of Object.entries(run)) {
+    act();
+    beside.setDocument(new Editor(structuredClone(canvas.editor.deck)), {});
+    beside.selectSlide(canvas.state.slideIndex);
+    expect(namesIn(slide), step).toEqual(namesIn(other.querySelector(".pg-canvas")!));
+  }
+}
+
+it("keeps every name right as the elements of a slide change", () =>
+  keepsNames((canvas, edit) => ({
+    "a change of order": () => edit([{ type: "moveElement", elementId: "a", slideId: "s", parentId: null, index: 3 }]),
+    "an added element": () =>
+      edit([
+        { type: "insertElement", slideId: "s", parentId: null, index: 1, element: createShape("new", "rect", createFrame(0, 0, CM, CM)) },
+      ]),
+    "a deleted element": () => edit([{ type: "deleteElement", elementId: "title" }]),
+    "a move, which keeps the node": () => edit(moveBy(canvas.editor.deck, ["b"], CM, 0)),
+    "another content, which draws a new node": () => edit([{ type: "setElementProps", elementId: "a", props: { text: text("今期") } }]),
+    "a new alternative text": () => edit([{ type: "setElementProps", elementId: "line", props: { description: "矢印" } }]),
+    undo: () => canvas.undo(),
+  })));
+
+it("keeps every name right in groups, on another slide and in another document", () =>
+  keepsNames((canvas, edit, names) => ({
+    "a group": () => edit(groupElements(canvas.editor.deck, ["a", "b", "line"], "g")),
+    "an opened group": () => canvas.select(["b"]),
+    "a deleted child": () => edit([{ type: "deleteElement", elementId: "a" }]),
+    "a group in a group": () => edit(groupElements(canvas.editor.deck, ["g", "title"], "outer")),
+    "a change deep in the groups": () => edit([{ type: "setElementProps", elementId: "line", props: { description: "矢印" } }]),
+    "a text that was edited in a group": () => {
+      canvas.startEditing("b");
+      expect(names()).toContain("b group 図形、丸い印、1個目、全部で2個");
+      canvas.exitMode("text");
+    },
+    "another slide": () => canvas.selectSlide(1),
+    "the slide again": () => canvas.selectSlide(0),
+    "another document": () => canvas.setDocument(new Editor(structuredClone(canvas.editor.deck)), {}),
+  })));
+
+it("says that a mode works in an element of a group, which keeps its node", () => {
+  const deck = createEmptyDeck();
+  deck.assets.push({ id: "a", kind: "image", uri: "asset:a", mimeType: "image/png", pixelWidth: 1, pixelHeight: 1 });
+  deck.slides = [createSlide("s", [createGroup("g", [createImage("image", "a", createFrame(0, 0, CM, CM))])])];
+  const root = document.body.appendChild(document.createElement("div"));
+  const canvas = new SlideCanvas(root, { editor: new Editor(deck) });
+  canvases.push(canvas);
+  const role = () => root.querySelector('.cx-element[data-element-id="image"]')!.getAttribute("role");
+  const seen = [role()];
+  canvas.startCropping("image");
+  seen.push(role());
+  canvas.exitMode("crop");
+  expect([...seen, role()]).toEqual(["img", "group", "img"]);
+});
+
+it.each(["a shape", "a cell", "a group"])("asks for no more words when more elements stay as they are: a letter in %s", (place) => {
+  const frame = createFrame(CM, CM, 5 * CM, 2 * CM);
+  const asked = (count: number) => {
+    const deck = createEmptyDeck();
+    const table = createTable("table", frame, 2, 2);
+    deck.slides = [
+      createSlide("s", [
+        ...Array.from({ length: count }, (_, i) => createTextBox(`e${i}`, frame, text("文"))),
+        createTextBox("shape", frame, text("文")),
+        table,
+        createGroup("group", [createTextBox("child", frame, text("文")), createTextBox("beside", frame, text("文"))]),
+      ]),
+    ];
+    const describeElement = vi.fn(() => ({}));
+    const translate = vi.fn((words: string) => words);
+    const root = document.body.appendChild(document.createElement("div"));
+    const canvas = new SlideCanvas(root, { editor: new Editor(deck), describeElement, translate });
+    canvases.push(canvas);
+    if (place === "a cell") canvas.startEditing("table", { cellId: table.cells[0]!.id });
+    else canvas.startEditing(place === "a shape" ? "shape" : "child");
+    const type = () =>
+      root
+        .querySelector('[contenteditable="true"]')!
+        .dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "字", bubbles: true, cancelable: true }));
+    type();
+    describeElement.mockClear();
+    translate.mockClear();
+    type();
+    return { described: describeElement.mock.calls.length, translated: translate.mock.calls.length };
+  };
+  const few = asked(1);
+  expect(few.described).toBeGreaterThan(0);
+  expect(asked(20)).toEqual(few);
 });
 
 it("reads what the host knows of an element, after its alternative text", () => {

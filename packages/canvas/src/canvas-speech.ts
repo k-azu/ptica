@@ -20,6 +20,19 @@ import { placeholderPrompt } from "./labels.ts";
 
 type SpeechHost = Pick<CanvasHost, "doc" | "surface" | "options" | "model" | "shownDeck" | "selectedTable" | "translate" | "el">;
 
+interface Words {
+  readonly kind: string;
+  readonly content: string;
+}
+
+interface Named {
+  readonly element: SlideElement;
+  readonly index: number;
+  readonly count: number;
+  /** A mode works inside it, such as the editing of its text. */
+  readonly inside: boolean;
+}
+
 /** What the person knows of the canvas. */
 interface Heard {
   readonly deck: Deck;
@@ -83,8 +96,12 @@ export class CanvasSpeech {
   readonly element: HTMLElement;
   readonly #h: SpeechHost;
   readonly #listeners = new AbortController();
-  /** The content of the elements, so that typing in one of them does not read the text of all. */
-  readonly #contents = new WeakMap<SlideElement, string>();
+  /** The words for the elements, which stay the same while an element does. */
+  readonly #described = new WeakMap<SlideElement, Words>();
+  /** What the drawn nodes are named after. */
+  readonly #named = new WeakMap<HTMLElement, Named>();
+  /** The element that a mode worked in when the nodes got their names. */
+  #edited: string | undefined;
   #heard: Heard | undefined;
   /** What the canvas said in the status line since. */
   #notes: string[] = [];
@@ -142,26 +159,37 @@ export class CanvasSpeech {
     this.#wait();
   }
 
-  /** Names the elements of the drawn slide in the order they are drawn. */
+  /**
+   * Names the elements of the drawn slide in the order they are drawn. A letter that the person types changes one of many
+   * elements, so a node keeps its name until its element or its place is another one.
+   */
   name(slide: HTMLElement, deck: Deck): void {
+    const { mode } = this.#h.model;
     const { visible, parents } = slideElements(deck, shownSurface(this.#h.model, deck));
-    const places = new Map<string | undefined, string[]>();
-    for (const id of visible.keys()) {
-      const parent = parents.get(id);
-      places.set(parent, [...(places.get(parent) ?? []), id]);
-    }
-    const taken = this.#h.model.mode;
-    for (const node of slide.querySelectorAll<HTMLElement>(".cx-element")) {
-      const id = node.dataset.elementId!;
-      const element = visible.get(id);
-      if (!element) continue;
-      const beside = places.get(parents.get(id))!;
-      const inside = "elementId" in taken && taken.elementId === id;
-      const { kind, content } = this.#name(element);
-      // An image has no content of its own for a screen reader, so its name says all.
-      setAttribute(node, "role", inside || element.type === "table" || element.type === "group" ? "group" : "img");
-      setAttribute(node, "aria-label", this.#h.translate(joined(kind, content, placeOf(beside.indexOf(id), beside.length))));
-    }
+    const edited = "elementId" in mode ? mode.elementId : undefined;
+    const everywhere = edited !== this.#edited;
+    this.#edited = edited;
+    const nameIn = (host: Element, count: number) => {
+      let index = 0;
+      for (let node = host.firstElementChild as HTMLElement | null; node; node = node.nextElementSibling as HTMLElement | null) {
+        const known = this.#named.get(node);
+        const element = visible.get(known?.element.id ?? node.dataset.elementId!);
+        // The slide also draws the graphics of its master.
+        if (!element) continue;
+        const same = known?.element === element;
+        const inside = element.id === edited;
+        if (!same || known.index !== index || known.count !== count || known.inside !== inside) {
+          this.#named.set(node, { element, index, count, inside });
+          const { kind, content } = this.#name(element);
+          // An image has no content of its own for a screen reader, so its name says all.
+          setAttribute(node, "role", inside || element.type === "table" || element.type === "group" ? "group" : "img");
+          setAttribute(node, "aria-label", this.#h.translate(joined(kind, content, placeOf(index, count))));
+        }
+        if (element.type === "group" && (everywhere || !same)) nameIn(node, element.children.filter(({ id }) => visible.has(id)).length);
+        index++;
+      }
+    };
+    nameIn(slide, visible.size - parents.size);
   }
 
   /** The kind of an element beside the selected ones and what it holds, or else its place, short enough for a list. */
@@ -171,14 +199,14 @@ export class CanvasSpeech {
     return joined(kind, shorten(content, BRIEF) || `${siblingIds(this.#h.model, deck).indexOf(id) + 1}個目`);
   }
 
-  #name(element: SlideElement): { kind: string; content: string } {
-    let content = this.#contents.get(element);
-    if (content === undefined) {
-      content = contentOf(element);
-      this.#contents.set(element, content);
+  #name(element: SlideElement): Words {
+    let words = this.#described.get(element);
+    if (!words) {
+      const { kind = kindOf(element), content } = this.#h.options.describeElement?.(element) ?? {};
+      words = { kind, content: (!element.description && content) || contentOf(element) };
+      this.#described.set(element, words);
     }
-    const { kind = kindOf(element), content: told } = this.#h.options.describeElement?.(element) ?? {};
-    return { kind, content: (!element.description && told) || content };
+    return words;
   }
 
   #wait(): void {

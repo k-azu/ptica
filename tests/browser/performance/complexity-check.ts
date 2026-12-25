@@ -16,12 +16,13 @@ import { serverURL, test } from "../../playwright/fixtures.ts";
 test.use({ viewport: { width: 1600, height: 1000 } });
 
 test("complexity-check", async ({ context, browser }) => {
-  // 入力1回・ドラッグ1回の仕事が文書の大きさに左右されないことを、時間ではなく回数で確かめる。
-  // 回数はマシンの速さに依存しないので、CIの合否に使える。2枚×20要素と2枚×1000要素で同じ操作をして、
-  // 強制レイアウトの回数、レイアウトをやり直した数（Chromeのトレースの dirtyObjects）、スタイルを再計算した要素数、
-  // キャンバスのDOMの変更数を比べる。変わっていない要素の描き直しや、レイアウト・スタイルの無効化がスライド全体へ
-  // 広がる劣化を捕まえる。JSの側でDOMや文書を走査する仕事（querySelectorAll・文書全体の検証など）は、これらの
-  // 数に表れないので捕まえられない。それは基準マシンの scale-check の時間で測る。
+  // The work of one letter and of one step of a drag must not depend on the size of the document. This counts it instead of
+  // timing it, so that the result does not depend on the machine and can decide in CI. The same operations run on 2 slides
+  // with 20 elements and on 2 slides with 1000. It compares the forced layouts, the objects laid out again (dirtyObjects in
+  // the trace of Chrome), the elements whose style was computed again, the changes of the DOM of the canvas, and what the
+  // scripts read of the page. That catches redrawing of elements that did not change, layout or style invalidated for the
+  // whole slide, and a walk over every element with queries or attributes. Work that stays in JS, such as validating the
+  // whole document, does not show in these counts. scale-check times it on the reference machine.
 
   interface Work {
     /** 強制レイアウトの回数。 */
@@ -32,6 +33,8 @@ test("complexity-check", async ({ context, browser }) => {
     styled: number;
     /** キャンバスのDOMの変更（追加・削除したノードと、属性・文字の変更）の数。 */
     mutations: number;
+    /** What the scripts read of the page: the attributes, and the elements that a query found. */
+    reads: number;
     /**
      * Forced layouts inside the action that started at the document root. A layout from the root revisits every
      * element on the slide when the edited text box is also waiting for layout, even when few objects changed, so
@@ -82,7 +85,7 @@ test("complexity-check", async ({ context, browser }) => {
         ),
     );
     await browser.startTracing(page, { categories: ["devtools.timeline", "blink.user_timing"] });
-    const mutations = await page.evaluate(
+    const { mutations, reads } = await page.evaluate(
       ({ action, target }) => {
         const canvas = document.querySelector(".pg-canvas")!;
         const count = (records: MutationRecord[]) =>
@@ -95,15 +98,27 @@ test("complexity-check", async ({ context, browser }) => {
         // A deferred task, such as the format panel redrawn after typing pauses, can change the DOM just before the action.
         // Lay out those changes first so that only the action's own work is counted.
         canvas.getBoundingClientRect();
+        let reads = 0;
+        const { getAttribute, querySelectorAll } = Element.prototype;
+        Element.prototype.getAttribute = function (name) {
+          reads++;
+          return getAttribute.call(this, name);
+        };
+        Element.prototype.querySelectorAll = function (selector: string) {
+          const found = querySelectorAll.call(this, selector);
+          reads += found.length;
+          return found;
+        };
         performance.mark("ptica-work-start");
         (window as unknown as Record<string, () => void>)[action]!();
         performance.mark("ptica-action-end");
+        Object.assign(Element.prototype, { getAttribute, querySelectorAll });
         // 利用者が見るまでに必ず起きるレイアウトも数に含める。
         canvas.getBoundingClientRect();
         performance.mark("ptica-work-end");
         total += count(observer.takeRecords());
         observer.disconnect();
-        return total;
+        return { mutations: total, reads };
       },
       { action, target },
     );
@@ -128,6 +143,7 @@ test("complexity-check", async ({ context, browser }) => {
       dirty: layouts.reduce((n, e) => n + (e.args?.beginData?.dirtyObjects ?? 0), 0),
       styled: inside.filter((e) => e.name === "UpdateLayoutTree").reduce((n, e) => n + (e.args?.elementCount ?? 0), 0),
       mutations,
+      reads,
       rootLayouts,
     };
   }
@@ -217,6 +233,7 @@ test("complexity-check", async ({ context, browser }) => {
       dirty: median("dirty"),
       styled: median("styled"),
       mutations: median("mutations"),
+      reads: median("reads"),
       // Every keystroke must stay off the document root, not only the typical one.
       rootLayouts: Math.max(...rest.map((w) => w.rootLayouts)),
     };
@@ -262,6 +279,7 @@ test("complexity-check", async ({ context, browser }) => {
     console.log(JSON.stringify({ ...report, pages: { pinned, few, many } }));
     assert.equal(many.layouts, few.layouts, "文字入力1回の強制レイアウトの回数が枚数で増えました");
     assert.equal(many.mutations, few.mutations, "文字入力1回のサムネイルの一覧のDOMの変更数が枚数で増えました");
+    assert.equal(many.reads, few.reads, "A letter made the scripts read more of the page with more slides");
     assert.ok(many.dirty <= few.dirty + SLACK, `文字入力1回のレイアウトの範囲が枚数で広がりました: ${JSON.stringify({ few, many })}`);
     assert.ok(many.styled <= few.styled + SLACK, `文字入力1回のスタイル再計算の範囲が枚数で広がりました: ${JSON.stringify({ few, many })}`);
   }
@@ -271,6 +289,7 @@ test("complexity-check", async ({ context, browser }) => {
     assert.ok(small.mutations >= 1, `${label}の仕事を数えられていません: ${JSON.stringify(small)}`);
     assert.equal(large.layouts, small.layouts, `${label}の強制レイアウトの回数が要素数で増えました`);
     assert.equal(large.mutations, small.mutations, `${label}のキャンバスのDOMの変更数が要素数で増えました`);
+    assert.equal(large.reads, small.reads, `${label}: the scripts read more of the page with more elements`);
     // 範囲はスライド外の部品（サムネイルの番号など）で数個揺れる。要素数に比例する劣化は数百以上増える。
     assert.ok(large.dirty <= small.dirty + SLACK, `${label}のレイアウトの範囲が要素数で広がりました`);
     assert.ok(large.styled <= small.styled + SLACK, `${label}のスタイル再計算の範囲が要素数で広がりました`);

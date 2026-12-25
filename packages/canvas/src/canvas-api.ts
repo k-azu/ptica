@@ -359,7 +359,7 @@ export interface SlideCanvasOptions {
   /**
    * What a screen reader reads of an element that the canvas cannot read itself: its kind, such as グラフ, and what it
    * shows, such as the title of the chart. The canvas has words of its own for what is left out, and the alternative text
-   * of the element comes before its content.
+   * of the element comes before its content. The canvas asks again only when the element changes.
    */
   describeElement?: (element: SlideElement) => { readonly kind?: string | undefined; readonly content?: string | undefined };
   /** Shows a message to the person. Without it, the status line of the canvas shows the message until the next change. */
