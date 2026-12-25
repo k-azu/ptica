@@ -1,6 +1,17 @@
 // @vitest-environment happy-dom
 // A finger is a press, a drag, a long press or half of a pinch, and what is under it hears of it only once that is clear.
-import { createEmptyDeck, createFrame, createShape, createSlide, Editor } from "@ptica/core/engine";
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createShape,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  Editor,
+  type SlideElement,
+} from "@ptica/core/engine";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { type CanvasPlugin, SlideCanvas } from "./index.ts";
 
@@ -12,14 +23,9 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function mount(plugins: CanvasPlugin[] = []) {
+function mount(first: SlideElement = createShape("a", "rect", createFrame(0, 0, 1000000, 1000000)), plugins: CanvasPlugin[] = []) {
   const deck = createEmptyDeck();
-  deck.slides.push(
-    createSlide(
-      "s",
-      ["a", "b"].map((id, i) => createShape(id, "rect", createFrame(i * 2000000, 0, 1000000, 1000000))),
-    ),
-  );
+  deck.slides.push(createSlide("s", [first, createShape("b", "rect", createFrame(2000000, 0, 1000000, 1000000))]));
   const root = document.createElement("div");
   document.body.append(root);
   const canvas = new SlideCanvas(root, { editor: new Editor(deck), plugins });
@@ -53,6 +59,26 @@ describe("one finger", () => {
     expect(canvas.editor.version).toBe(0);
   });
 
+  it("edits the text of what is pressed twice, wherever the browser sends its mouse events", () => {
+    const { canvas, element, surface } = mount(
+      createTextBox("a", createFrame(0, 0, 1000000, 1000000), createTextBody([createParagraph([createTextRun("abc")])])),
+    );
+    const press = () => {
+      send(element("a"), "pointerdown", 10, 10);
+      send(element("a"), "pointerup", 10, 10);
+    };
+    press();
+    vi.advanceTimersByTime(1000);
+    press();
+    expect(canvas.state.mode.kind).toBe("select");
+    vi.advanceTimersByTime(100);
+    press();
+    expect(canvas.state.mode.kind).toBe("text");
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 2 });
+    surface.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+  });
+
   it("scrolls from what is not selected, also over other things, and leaves the selection", () => {
     const { canvas, element, surface } = mount();
     canvas.select(["b"]);
@@ -82,7 +108,7 @@ describe("one finger", () => {
 
   it("leaves the events of what a plugin draws to the plugin", () => {
     const down = vi.fn();
-    const { surface } = mount([
+    const { surface } = mount(undefined, [
       {
         id: "marks",
         create: ({ layer }) => {
@@ -96,6 +122,18 @@ describe("one finger", () => {
     send(surface.querySelector(".cx-plugin-layer button")!, "pointerdown", 10, 10);
     expect(down).toHaveBeenCalledOnce();
   });
+});
+
+it("draws the handles again for a pointer that is less precise", () => {
+  const query = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", () => query);
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const { canvas, root } = mount();
+  canvas.select(["a"]);
+  expect(root.querySelector(".cx-handles[data-coarse]")).toBeNull();
+  query.matches = true;
+  query.dispatchEvent(new Event("change"));
+  expect(root.querySelector(".cx-handles[data-coarse]")).not.toBeNull();
 });
 
 describe("a long press", () => {

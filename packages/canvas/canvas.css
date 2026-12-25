@@ -476,6 +476,23 @@ body.vscode-reduce-motion .pg-theme {
 .pg-table-band[data-axis]:hover {
   background: var(--pg-accent);
 }
+/* A finger needs more than what shows, away from the table. The signs show only under a mouse. */
+@media (pointer: coarse) {
+  .pg-table-band::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .pg-table-band[data-axis="column"]::after {
+    top: calc(-34 * var(--line));
+  }
+  .pg-table-band[data-axis="row"]::after {
+    left: calc(-34 * var(--line));
+  }
+  .pg-table-add {
+    display: none;
+  }
+}
 .pg-table-add {
   --reach: min(6 * var(--line), var(--room));
 }

@@ -87,6 +87,42 @@ it("keeps the size of the marks and of what a press can hit at every zoom", () =
   }
 });
 
+it("gives a finger 44 px to press, and shows the same marks", () => {
+  const shape = createShape("s", "roundRect", createFrame(0, 0, 3000, 2000));
+  const adjustments = { handles: shapeAdjustmentHandles, move: moveShapeAdjustment };
+  const options = { labels, scale: 10, adjustments, coarse: true };
+  const shown = areas(createHandles(document, shape, options), 1);
+  expect(shown.get("shape:nw")).toEqual({ left: -22, top: -22, width: 44, height: 44, size: 10, x: 0, y: 0 });
+  // Its area still ends where that of the handle on the edge starts.
+  expect(shown.get("rotate")).toEqual({ left: 128, top: -66, width: 44, height: 44, size: 16, x: 150, y: -30 });
+  // The adjustment is 33 px from the corner, and they share the way between them.
+  expect(shown.get("adjust:0")!.width).toBeCloseTo(33, 0);
+  expect([...fittingDirections(88, 87, true)]).toEqual(["nw", "n", "ne", "sw", "s", "se"]);
+  const small = createHandles(document, createShape("s", "rect", createFrame(0, 0, 600, 600)), options);
+  expect(areas(small, 1).get("shape:nw")).toMatchObject({ left: -24, width: 44 });
+  expect(areas(small, 1).has("shape:n")).toBe(false);
+  fitHandles(small, 2);
+  expect(areas(small, 2).has("shape:n")).toBe(true);
+});
+
+it("lets the borders of a table reach into the cells for a finger, and leaves the middle of the cells", () => {
+  const table = createTable("t", createFrame(0, 0, 3000, 1000), 2, 2);
+  const border = (index: number, coarse: boolean) => {
+    const node = createHandles(document, table, { labels, scale: 10, coarse }).querySelector<HTMLElement>(
+      `[data-handle="column:${index}"]`,
+    )!;
+    return [pixels(node.style.left), pixels(node.style.width)];
+  };
+  expect([border(0, false), border(1, false)]).toEqual([
+    [147, 6],
+    [294, 6],
+  ]);
+  expect([border(0, true), border(1, true)]).toEqual([
+    [128, 44],
+    [278, 22],
+  ]);
+});
+
 it("leaves the middle of a small element free, and drops the edges before the corners", () => {
   expect([...fittingDirections(48, 48)]).toHaveLength(8);
   expect([...fittingDirections(47, 48)]).toEqual(["nw", "ne", "w", "e", "sw", "se"]);

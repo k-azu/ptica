@@ -13,6 +13,8 @@ export interface FingerContent {
   drags(event: PointerEvent): boolean;
   /** A press, or the start of a drag that changes something. */
   press(event: PointerEvent): void;
+  /** The second of two presses in one place, after press. */
+  pressTwice(event: PointerEvent): void;
   /** The finger stays where it is. Returns false when that means nothing here, and the finger can still press or drag. */
   hold?(event: PointerEvent): boolean;
 }
@@ -33,6 +35,9 @@ interface FingerHost {
 /** How far a finger may slip while it presses, in CSS px. */
 const SLIP = 8;
 const HOLD_MS = 500;
+/** How soon and how near a second press follows the first. */
+const TWICE_MS = 350;
+const TWICE_NEAR = 24;
 /** For how long after a finger the browser can send mouse events that stand for it. */
 const ECHO_MS = 700;
 const ECHOES = ["mousedown", "mouseup", "click", "dblclick", "contextmenu"] as const;
@@ -71,6 +76,7 @@ export class Fingers {
   /** The mouse events that the browser sends for this finger, and that are not meant for the content. */
   #quiet: readonly string[] = [];
   #telling = false;
+  #pressed: { readonly at: Point; readonly time: number } | undefined;
 
   constructor(surface: HTMLElement, host: FingerHost, content?: FingerContent) {
     this.#surface = surface;
@@ -95,6 +101,9 @@ export class Fingers {
     if (event.pointerType !== "touch" || inInteractiveCustom(event.target)) return;
     this.#points.set(event.pointerId, point(event));
     if (this.#points.size === 1) {
+      // Chromium gives the press to a button up to 16 px away, as to a handle beside a small text.
+      const under = this.#surface.ownerDocument.elementFromPoint?.(event.clientX, event.clientY);
+      if (under && this.#surface.contains(under)) Object.defineProperty(event, "target", { value: under });
       this.#first = event;
       if (this.#content?.owns(event)) {
         this.#state = "given";
@@ -187,9 +196,15 @@ export class Fingers {
     }
     // The end of the press goes on to the content after its start.
     const first = this.#first!;
-    this.#content?.press(first);
-    // The browser sends no such events for a press whose start was canceled, but this one was canceled too late for it.
-    if (first.defaultPrevented) this.#quiet = ["mousedown", "mouseup"];
+    if (!this.#content) return;
+    // The browser sends these to something else near the finger when it takes that for the better target, such as a handle.
+    this.#quiet = ["mousedown", "mouseup", "dblclick"];
+    this.#content.press(first);
+    const before = this.#pressed;
+    const at = point(first);
+    const twice = before && first.timeStamp - before.time < TWICE_MS && distance(before.at, at) < TWICE_NEAR;
+    this.#pressed = twice ? undefined : { at, time: event.timeStamp };
+    if (twice) this.#content.pressTwice(first);
   };
 
   #place({ x, y }: Point): Start {

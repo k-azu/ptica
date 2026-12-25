@@ -757,8 +757,13 @@ export class CanvasPointer {
       const drag = gesture;
       this.#setGesture(null);
       if (drag.press) {
-        // クリック時はボタンを描き直さず、ブラウザのダブルクリック判定へ渡す。
+        // A click does not draw the button again, so that the browser can tell a double click.
         drag.session.cancel();
+        // For a finger the border of a table reaches into the cells, and a press without a drag is meant for the cell.
+        const cell =
+          e.pointerType === "touch" &&
+          this._h.surface.ownerDocument.elementsFromPoint(e.clientX, e.clientY).flatMap((node) => drawnCellAt(node) ?? [])[0];
+        if (cell) this._h.selectCells({ tableId: cell.tableId, anchor: cell.cellId, focus: cell.cellId });
         return;
       }
       if (this._h.slideElement.hasPointerCapture?.(e.pointerId)) this._h.slideElement.releasePointerCapture(e.pointerId);
@@ -854,7 +859,17 @@ export class CanvasPointer {
    * fourth is the second double click, which edits the child.
    */
   readonly onMouseDown = (e: MouseEvent): void => {
-    if (e.detail < 2 || e.detail % 2 || e.button !== 0 || this._h.editing) return;
+    if (e.detail >= 2 && e.detail % 2 === 0 && e.button === 0) this._openPressed(e);
+  };
+
+  /** Two presses of a finger do what a double click does. */
+  onPressTwice(e: PointerEvent): void {
+    this.onHandleDoubleClick(e);
+    this._openPressed(e);
+  }
+
+  private _openPressed(e: MouseEvent): void {
+    if (this._h.editing) return;
     const { kind } = this._h.model.mode;
     if (kind === "draw" || kind === "place" || kind === "vertices") return;
     const id = this._h.hit(e.target);
@@ -889,7 +904,7 @@ export class CanvasPointer {
     const cell = drawnCellAt(e.target);
     const cellId = cell && cell.tableId === id ? cell.cellId : undefined;
     this._h.startEditing(id, { point: { x: e.clientX, y: e.clientY }, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) });
-  };
+  }
 
   /**
    * Ends a gesture without its change and removes what it showed, so that nothing of it stays on the slide. Drawing is

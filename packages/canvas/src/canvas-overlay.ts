@@ -43,6 +43,8 @@ interface OverlayInput {
   /** EMU per CSS px of the slide. */
   readonly scale: number;
   readonly zoom: number;
+  /** Whether fingers press the handles. */
+  readonly coarse: boolean;
   /** What the canvas is doing. A custom element that takes input shows no handles, and no element does while a tool draws. */
   readonly mode: ModeState;
   readonly adjustments: ShapeAdjustments | undefined;
@@ -68,7 +70,7 @@ export function overlayNodes(input: OverlayInput): HTMLElement[] {
   return [...groupFrames(doc, input.deck, groups, scale), marks];
 }
 
-function selectionMarks({ doc, deck: document, selection, scale, zoom, mode, labels, ...input }: OverlayInput): HTMLElement[] {
+function selectionMarks({ doc, deck: document, selection, scale, zoom, coarse, mode, labels, ...input }: OverlayInput): HTMLElement[] {
   const { deck } = slideSpace(document, selection);
   const elements = selection.map((id) => locateElement(deck, id)!.element);
   const [single] = elements;
@@ -83,7 +85,7 @@ function selectionMarks({ doc, deck: document, selection, scale, zoom, mode, lab
     return [
       ...picture,
       ...frame,
-      createHandles(doc, single, { scale, zoom, mode: handles, chosen, adjustments: input.adjustments, labels }),
+      createHandles(doc, single, { scale, zoom, coarse, mode: handles, chosen, adjustments: input.adjustments, labels }),
       ...(single.type === "table" ? [tableBands(doc, single, { range: input.cells, scale, labels })] : []),
     ];
   }
@@ -96,7 +98,7 @@ function selectionMarks({ doc, deck: document, selection, scale, zoom, mode, lab
   const frame = input.frame ?? selectionFrame(deck, selection);
   const marks = [...parts, frameNode(doc, frame, scale)];
   if (mode.kind === "draw") return marks;
-  return [...marks, createSelectionHandles(doc, frame, { scale, zoom, turns: elements.every(supportsTransform), labels })];
+  return [...marks, createSelectionHandles(doc, frame, { scale, zoom, coarse, turns: elements.every(supportsTransform), labels })];
 }
 
 /** The dashed frames of the groups that the person is in. */

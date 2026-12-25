@@ -427,6 +427,7 @@ export class SlideCanvas {
   private _canvasZoom: CanvasZoom;
   private _canvasScroll: CanvasScroll;
   private _canvasPan: CanvasPan;
+  private readonly _coarse: MediaQueryList | undefined;
   /** 本体の表示。文書の変わったところだけを描き直す。 */
   private _stage: SlideView;
   private readonly _cellHighlight = new CellHighlight();
@@ -643,6 +644,7 @@ export class SlideCanvas {
     this._surface.addEventListener("scroll", () => this._updateRulers(), { passive: true });
     root.replaceChildren(this._surface, this._marqueeLayer, this._status);
     this._contextMenu = new ContextMenu(root, this._translate);
+    this._coarse = this._doc.defaultView?.matchMedia?.("(pointer: coarse)");
     this._canvasPan = new CanvasPan(this._surface);
     this._canvasZoom = new CanvasZoom(
       this._surface,
@@ -661,6 +663,7 @@ export class SlideCanvas {
           this._model.mode.kind === "draw" || (target as Element).closest('[contenteditable="true"], .cx-plugin-layer') !== null,
         drags: (event) => this._pointer.drags(event),
         press: (event) => this._batch(() => this._pointer.onPointerDown(event)),
+        pressTwice: (event) => this._batch(() => this._pointer.onPressTwice(event)),
         ...(options.contextMenu !== false && {
           hold: (event) => {
             if (this._pointer.grips(event)) return false;
@@ -729,6 +732,7 @@ export class SlideCanvas {
     this._listen(this._doc, "copy", this._clipboard.onCopy);
     this._listen(this._doc, "cut", this._clipboard.onCopy);
     this._listen(this._doc, "paste", this._paste.onPaste);
+    if (this._coarse) this._listen(this._coarse, "change", () => this._render());
     // Text drawn before a web font loaded keeps the widths of the fallback font until it is drawn again.
     this._removeListeners.push(
       onFontsChange(this._doc, () =>
@@ -2226,6 +2230,7 @@ export class SlideCanvas {
       frame,
       scale: this._emuPerPx(),
       zoom: this._zoom,
+      coarse: this._coarse?.matches ?? false,
       mode: this._model.mode,
       adjustments: this._options.adjustments,
       cells: this._selectedTable()?.range,

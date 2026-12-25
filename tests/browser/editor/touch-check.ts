@@ -5,6 +5,7 @@ import {
   createParagraph,
   createShape,
   createSlide,
+  createTable,
   createTextBody,
   createTextBox,
   createTextRun,
@@ -121,6 +122,14 @@ test("touch-check", async ({ page }) => {
   assert.equal(await version(page), start + 1);
   assert.ok((await state(page)).zoom > 3, "the two fingers zoom");
 
+  // The areas of the handles are large enough for a finger, and the marks look as they do for a mouse.
+  for (const side of ["nw", "e", "s"]) {
+    const box = (await page.locator(`[data-handle="shape:${side}"]`).boundingBox())!;
+    assert.ok(Math.min(box.width, box.height) > 43.9, `${side}: ${JSON.stringify(box)}`);
+    const mark = (await page.locator(`[data-handle="shape:${side}"] .cx-mark`).boundingBox())!;
+    assert.ok(Math.abs(mark.width - 10) < 0.1);
+  }
+
   // A press on an empty place selects nothing.
   await page.evaluate(() => window.playground.canvas.view.setZoom("fit"));
   await settled(page);
@@ -148,7 +157,7 @@ test("touch-check", async ({ page }) => {
   assert.equal(await version(page), start + 2, "the menu duplicated the shape");
   await page.evaluate(() => window.playground.canvas.undo());
 
-  // Two presses edit the text. Fingers that zoom do not end that, wherever they go down.
+  // Two presses edit the text, also in the middle of a low box whose handles are near. Fingers that zoom do not end that, wherever they go down.
   const text = await middle(page, element("text"));
   await touch.tap(text);
   await touch.tap(text);
@@ -207,4 +216,45 @@ test("touch-check", async ({ page }) => {
   await touch.up();
   const off = { x: (after.x - held.x) * after.width, y: (after.y - held.y) * after.height };
   assert.ok(Math.abs(off.x) < 3 && Math.abs(off.y) < 3, `the view went ${JSON.stringify(off)} px away from the fingers`);
+});
+
+test("touch-check: a table", async ({ page }) => {
+  await page.goto(serverURL("playground"));
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("s", [createTable("table", createFrame(3000000, 2000000, 6000000, 3000000), 3, 3)])];
+  await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
+  await panelToggle(page).click();
+  const touch = await fingers(page);
+  const range = () =>
+    page.evaluate(() => {
+      const { canvas } = window.playground;
+      const [table] = canvas.editor.deck.slides[0]!.elements;
+      return table?.type === "table" ? canvas.tables.range(table) : undefined;
+    });
+  await settled(page);
+  const box = (await page.locator(element("table")).boundingBox())!;
+  const cell = { x: box.width / 3, y: box.height / 3 };
+  const at = (x: number, y: number): Point => ({ x: box.x + x, y: box.y + y });
+  const covered = { row: 0, column: 0, rowSpan: 1, columnSpan: 1 };
+
+  await touch.tap(at(cell.x * 1.5, cell.y * 1.5));
+  assert.deepEqual(await range(), { ...covered, row: 1, column: 1 });
+  // Beside the border the finger means the cell, and a drag there moves the border.
+  await touch.tap(at(cell.x + 12, cell.y * 2.5));
+  assert.deepEqual(await range(), { ...covered, row: 2, column: 1 });
+  const start = await version(page);
+  await touch.drag(at(cell.x + 12, cell.y * 2.5), 30, 0);
+  assert.equal(await version(page), start + 1);
+  assert.equal((await range())?.columnSpan, 1, "the drag selects no cells");
+  await page.evaluate(() => window.playground.canvas.undo());
+
+  // The band of a column, well above what shows of it.
+  await touch.tap(at(cell.x * 2.5, -40));
+  assert.deepEqual(await range(), { ...covered, column: 2, rowSpan: 3 });
+  // The lower edge moves the table, also a little away from it.
+  const before = await frameOf(page, "table");
+  await touch.drag(at(cell.x * 0.7, box.height + 30), 40, 20);
+  const moved = await frameOf(page, "table");
+  assert.ok(moved.x > before.x && moved.y > before.y, "the table follows the finger");
+  assert.equal(moved.cx, before.cx);
 });

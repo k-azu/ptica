@@ -35,12 +35,15 @@ export interface BubbleSurroundings {
   readonly covers: readonly Box[];
   /** The part of the canvas that shows, down to the toolbar at its foot. */
   readonly area: Box;
+  /** Whether fingers press the handles, which have larger areas around the same marks. */
+  readonly coarse?: boolean;
 }
 
-/** Between the frame and the bubble. The areas that a press on a handle can hit end within it. */
-const FRAME_GAP = 12;
-/** Between a handle outside the frame and the bubble. The rotate handle ends 28px above the frame, so this makes 36px. */
-const HANDLE_GAP = 8;
+/**
+ * Between the frame and the bubble, and between a handle outside the frame and the bubble. The areas that a press on a
+ * handle can hit end within them, and for a finger also those of the bands of a table.
+ */
+const gaps = (coarse = false) => (coarse ? { frame: 34, handle: 28 } : { frame: 12, handle: 8 });
 /** To the edges of the canvas, the toolbar, the search box and a notice. */
 export const EDGE_GAP = 8;
 /** How far the bubble may be from the selection after a change of format before it follows. */
@@ -68,13 +71,14 @@ function clearLeft(wanted: number, top: number, size: Size, area: Box, blockers:
  * the side it had so far, which it keeps while there is room.
  */
 export function placeBubble(size: Size, around: BubbleSurroundings, side?: BubbleSide): BubblePlace {
-  const { frame, shown, rotateHandle, moveHandle, handles, covers, area } = around;
+  const { frame, shown, rotateHandle, moveHandle, handles, covers, area, coarse } = around;
+  const gap = gaps(coarse);
   const tops = {
-    above: Math.min(shown.top - FRAME_GAP, (rotateHandle?.top ?? Infinity) - HANDLE_GAP) - size.height,
+    above: Math.min(shown.top - gap.frame, (rotateHandle?.top ?? Infinity) - gap.handle) - size.height,
     below: Math.max(
-      shown.bottom + FRAME_GAP,
-      (rotateHandle?.bottom ?? -Infinity) + HANDLE_GAP,
-      (moveHandle?.bottom ?? -Infinity) + HANDLE_GAP,
+      shown.bottom + gap.frame,
+      (rotateHandle?.bottom ?? -Infinity) + gap.handle,
+      (moveHandle?.bottom ?? -Infinity) + gap.handle,
     ),
   };
   const below = around.turns && !(rotateHandle && rotateHandle.bottom > frame.bottom);
