@@ -9,12 +9,15 @@ export { connectorPathProps, insertConnectorDetour, insertConnectorSegmentDetour
 export { connectorLocalPoints, connectorPathPoints } from "./connector-path.ts";
 export {
   addConnector,
+  type ConnectorKind,
   connectionPoint,
+  connectorKind,
   type LinePoint,
   lineConnectionSites,
   lineEndpoints,
   moveLineEnd,
   resetConnectorRoute,
+  setConnectorKind,
 } from "./connectors.ts";
 export * from "./custom-render-source.ts";
 export * from "./deck.ts";

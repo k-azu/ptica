@@ -23,7 +23,7 @@ import {
 import { connectorPathProps, headerFooterElement, normalizeAngle, resolvePageNumbers } from "@ptica/core/engine";
 import { MAX_LENGTH_EMU } from "@ptica/drawingml";
 import { isLineGeometry, isPresetGeometry } from "@ptica/drawingml/geometry";
-import { isElbowPreset } from "../connector-preset.ts";
+import { isElbowPreset, isRoutePreset } from "../connector-preset.ts";
 import { readCustomGeometry } from "../custom-geometry.ts";
 import { elementPaths } from "../element-paths.ts";
 import { PAGE_NUMBER_NS } from "../page-numbering.ts";
@@ -603,7 +603,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
           if (
             auto ||
             (attached && (connectorPath || isLineGeometry(properties.geometry))) ||
-            (hasPreset && isElbowPreset(properties.geometry) && marker)
+            (hasPreset && isRoutePreset(properties.geometry) && marker)
           )
             connectorLinks.set(id, { references, marker });
         }

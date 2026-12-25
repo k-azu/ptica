@@ -28,7 +28,7 @@ import {
 import { childrenBounds, contentFrame, isLineGeometry, presetConnection, shapeAdjustmentValues, shapeGeometry } from "@ptica/core/engine";
 import { colorXml } from "./color.ts";
 import { connectorGeometryXml } from "./connector-geometry.ts";
-import { connectorExtension, isElbowPreset, nativeConnector, splitConnector } from "./connector-preset.ts";
+import { connectorExtension, isElbowPreset, isRoutePreset, nativeConnector, splitConnector } from "./connector-preset.ts";
 import { customGeometryXml } from "./custom-geometry.ts";
 import { PARAGRAPH_ALIGN, strikeXml, TAB_ALIGN, TEXT_ANCHOR, themeTypeface, UNDERLINE } from "./enums.ts";
 import type { GraphicFrameWriters, PptxGraphicData } from "./graphic-frames.ts";
@@ -255,7 +255,7 @@ function connectorXml(
   let mode: string | undefined;
   if (preset) mode = el.routing === "auto" ? "auto" : "manual";
   else if (el.geometry === "line" && el.routing === "elbow") mode = "fixed";
-  else if (isElbowPreset(el.geometry)) mode = "preset";
+  else if (isRoutePreset(el.geometry)) mode = "preset";
   const original = sequence?.index === 0 && isElbowPreset(el.geometry) ? { base: el.geometry, axis: el.connectorPath!.axis } : {};
   const extension = mode ? connectorExtension({ mode, exact: preset?.exact, ...sequence, ...original }) : "";
   return `<p:cxnSp><p:nvCxnSpPr>${cNvPr(id, el, true, extension)}<p:cNvCxnSpPr>${connections}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr><p:spPr>${xfrmXml(frame)}${routeXml}${fillXml(el.fill, ctx)}${lineXml(el.line)}${shadowXml(el.shadow)}</p:spPr></p:cxnSp>`;

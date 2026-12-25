@@ -45,12 +45,14 @@ import {
   reflowSlide,
   reorderElements,
   replaceTextRange,
+  resetConnectorRoute,
   resizeShape,
   resizeTable,
   resizeTableAxis,
   rotateElement,
   type ShapeElement,
   type SlideElement,
+  setConnectorKind,
   setDefaultMasterLayout,
   setPlainText,
   setTableBorders,
@@ -1029,8 +1031,8 @@ it("変更通知は導出操作を含み、別のEditorに同期できる", () =
   expect(mirror.deck).toEqual(source.deck);
 });
 
-it("接続・グループ変形・複製を混ぜても全Undo/Redoで一致する", () => {
-  for (let seed = 1; seed <= 8; seed++) {
+it("undoes and redoes connections, their kinds, changes of groups and copies in any order", () => {
+  for (let seed = 1; seed <= 10; seed++) {
     const deck = deckOf(
       createShape("a", "rect", createFrame(0, 0, 1000000, 1000000)),
       createShape("b", "ellipse", createFrame(2000000, 0, 1000000, 1000000)),
@@ -1044,27 +1046,30 @@ it("接続・グループ変形・複製を混ぜても全Undo/Redoで一致す�
           {
             type: "setElementProps",
             elementId: "connector",
-            props: seed > 6 ? { routing: "auto" } : { geometry: seed % 2 ? "bentConnector3" : "curvedConnector3", routing: null },
+            props: {
+              geometry: seed % 2 ? (seed > 6 ? "line" : "bentConnector3") : "curvedConnector3",
+              routing: seed > 6 ? "auto" : null,
+            },
           },
         ],
       }).ok,
     ).toBe(true);
     let random = seed;
-    for (let i = 0; i < 24; i++) {
+    const connector = () => locateElement(editor.deck, "connector")!.element as ShapeElement;
+    const steps: (() => Operation[])[] = [
+      () => groupElements(editor.deck, ["a", "b", "connector"], "group"),
+      () => rotateElement(editor.deck, "group", random % 21600000),
+      () => ungroupElements(editor.deck, ["group"]),
+      () => moveBy(editor.deck, ["a"], random % 100000, random % 200000),
+      () => setConnectorKind(editor.deck, connector(), (["straight", "elbow", "curved"] as const)[random % 3]!),
+      () => duplicateSlide(editor.deck, editor.deck.slides[0]!.id),
+      () => moveLineEnd(editor.deck, "connector", "end", { x: random % 3000000, y: random % 2000000 }),
+      () => resetConnectorRoute(connector(), editor.deck),
+    ];
+    for (let i = 0; i < 4 * steps.length; i++) {
       random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
-      const ops =
-        i % 6 === 0
-          ? groupElements(editor.deck, ["a", "b", "connector"], "group")
-          : i % 6 === 1
-            ? rotateElement(editor.deck, "group", random % 21600000)
-            : i % 6 === 2
-              ? ungroupElements(editor.deck, ["group"])
-              : i % 6 === 3
-                ? moveBy(editor.deck, ["a"], random % 100000, random % 200000)
-                : i % 6 === 4
-                  ? duplicateSlide(editor.deck, editor.deck.slides[0]!.id)
-                  : moveLineEnd(editor.deck, "connector", "end", { x: random % 3000000, y: random % 2000000 });
-      expect(editor.transact({ operations: ops }).ok).toBe(true);
+      const operations = steps[i % steps.length]!();
+      if (operations.length) expect(editor.transact({ operations }).ok).toBe(true);
     }
     const after = editor.deck;
     while (editor.canUndo) expect(editor.undo()?.ok).toBe(true);

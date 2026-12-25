@@ -3,6 +3,7 @@ import {
   type Deck,
   type Frame,
   framePointToParent,
+  isRoutedConnector,
   lineEndpoints,
   locateElement,
   normalizeAngle,
@@ -10,7 +11,6 @@ import {
   type ShapeElement,
   type SlideElement,
   type SnapGuide,
-  shapeGeometry,
   snapToGrid,
   transposeConnectorPath,
   visualBounds,
@@ -18,7 +18,7 @@ import {
 import { elementParentSpace, groupToSlide } from "./group-space.ts";
 import type { ShapeHandle } from "./shape-adjustments.ts";
 
-/** 黄色いハンドルは矩形でなく、動かす辺と平行な実線分へ寄せる。 */
+/** The handle of a bend snaps to the segments of other routes that run along the one that it moves, not to their boxes. */
 export function snapConnectorAdjustment(
   deck: Deck,
   shape: ShapeElement,
@@ -29,7 +29,7 @@ export function snapConnectorAdjustment(
   grid?: number,
 ): { point: { x: number; y: number }; guides: SnapGuide[] } {
   const axis = handle?.controls[0]?.axis;
-  if (!shapeGeometry(shape).startsWith("bentConnector") || (axis !== "x" && axis !== "y")) return { point, guides: [] };
+  if (!isRoutedConnector(shape) || (axis !== "x" && axis !== "y")) return { point, guides: [] };
   const parentSpace = elementParentSpace(deck, shape.id);
   const toWorld = (p: { x: number; y: number }) => parentSpace.toSlide(framePointToParent(shape.frame, p));
   const toLocal = (world: { x: number; y: number }) => parentPointToFrame(shape.frame, parentSpace.fromSlide(world));

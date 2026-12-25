@@ -22,6 +22,8 @@ import {
   type EqualGap,
   insertConnectorDetour,
   insertConnectorSegmentDetour,
+  isCurvedConnector,
+  isRoutedConnector,
   normalizeAngle,
   parentVectorToFrame,
   type ResizeDirection,
@@ -30,7 +32,6 @@ import {
   resizeSelection,
   rotateSelection,
   selectionFrame,
-  shapeGeometry,
   slideSpace,
   snapMove,
   snapResize,
@@ -356,7 +357,7 @@ export class DragSession {
     const h = adjustments?.handles(el)[index];
     if (!h || !adjustments) throw new OperationError("invalid-drag", "The shape adjustment handle does not exist.");
     const axis = h.controls[0]?.axis;
-    const bent = shapeGeometry(el).startsWith("bentConnector");
+    const bent = isRoutedConnector(el) && !isCurvedConnector(el);
     if (bent && !keys.constrain && this.#transposeConnector === undefined && Math.hypot(dx, dy) >= 8 * scale) {
       const normal = Math.abs(axis === "x" ? dx : dy);
       const parallel = Math.abs(axis === "x" ? dy : dx);

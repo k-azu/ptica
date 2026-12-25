@@ -10,8 +10,9 @@ export { PRESET_NAMES, type PresetGeometry } from "./preset-names.ts";
 export function connectionDefinition(name: PresetGeometry) {
   return CONNECTIONS[name];
 }
+/** The corners of the route of a connector. A curve has those of the elbow with the same adjustments, and rounds them. */
 export function connectorPoints(name: PresetGeometry, width: number, height: number, adjustments: Readonly<Record<string, number>>) {
-  const def = CONNECTORS[name];
+  const def = CONNECTORS[name.replace("curved", "bent") as PresetGeometry];
   if (!def) return [];
   const value = geometryGuideValues(def, width, height, adjustments, name);
   return def.paths.flatMap((p) =>
@@ -54,6 +55,27 @@ const num = (v: number) => {
   if (!Number.isFinite(v)) throw new OperationError("invalid-geometry", "Nonfinite shape coordinates.");
   return String(Math.round(v * 1e6) / 1e6);
 };
+
+/**
+ * The SVG path of a route through its corners. A curve passes the middle of each inner segment along that segment, as
+ * the curved presets do.
+ */
+export function routePath(corners: readonly { x: number; y: number }[], curved: boolean): string {
+  type Point = (typeof corners)[number];
+  const at = (...points: Point[]) => points.map(({ x, y }) => `${num(x)} ${num(y)}`).join(" ");
+  const middle = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const [start, ...others] = corners;
+  const last = others.length - 1;
+  if (!curved || last < 1) return [`M ${at(start!)}`, ...others.map((point) => `L ${at(point)}`)].join(" ");
+  let from = start!;
+  const parts = [`M ${at(from)}`];
+  for (const [index, corner] of others.slice(0, last).entries()) {
+    const to = index === last - 1 ? others[last]! : middle(corner, others[index + 1]!);
+    parts.push(`C ${at(middle(from, corner), middle(corner, to), to)}`);
+    from = to;
+  }
+  return parts.join(" ");
+}
 
 /** DrawingML のガイド式とパスを評価する。寸法は呼出側の座標単位のまま返す。 */
 export function presetOutline(

@@ -15,7 +15,6 @@ import {
 } from "@ptica/core/app-api";
 import type { Deck, ImageElement, MasterLayout, ShapeElement, Slide, SlideElement, SlideMaster } from "@ptica/core/drawing";
 import {
-  connectorLocalPoints,
   dateFieldText,
   isElementVisible,
   isLineGeometry,
@@ -723,19 +722,7 @@ function renderGeometry(el: ShapeElement, units: Units, ctx: Context): SVGSVGEle
   const w = units.px(el.frame.cx);
   const h = units.px(el.frame.cy);
   const svg = createSvg(doc, w, h);
-  const outline = el.connectorPath
-    ? {
-        paths: [
-          {
-            d: connectorLocalPoints(el)
-              .map((p, i) => `${i ? "L" : "M"} ${units.px(p.x)} ${units.px(p.y)}`)
-              .join(" "),
-            fill: "none" as const,
-            stroke: true,
-          },
-        ],
-      }
-    : shapeOutline(el, w, h);
+  const outline = shapeOutline(el, w, h);
   const singleFillPath = outline.paths.filter((path) => path.fill !== "none").length === 1;
   for (const [index, path] of outline.paths.entries()) {
     if (path.fill === "none" && (!path.stroke || el.line.kind === "none")) continue;

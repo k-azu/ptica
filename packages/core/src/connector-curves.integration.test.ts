@@ -1,22 +1,33 @@
 import {
+  addConnector,
   type Connection,
+  type ConnectorKind,
   connectionPoint,
+  connectorKind,
+  connectorPathPoints,
   createEmptyDeck,
   createFrame,
+  createLine,
   createShape,
   createSlide,
   type Deck,
   Editor,
   type Frame,
   framePointToParent,
+  insertConnectorSegmentDetour,
   lineEndpoints,
+  moveBy,
   moveLineEnd,
+  type Operation,
   type PresetGeometry,
+  resetConnectorRoute,
   type ShapeElement,
+  setConnectorKind,
   shapeOutline,
   validateDeck,
 } from "@ptica/core/engine";
 import { describe, expect, it } from "vitest";
+import { moveShapeAdjustment, shapeAdjustmentHandles } from "./shape-adjustments.ts";
 
 type Side = Connection["side"];
 const OUTWARD = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] } as const;
@@ -138,6 +149,178 @@ describe("a connected curve while its shapes move", () => {
       expect(editor.transact({ operations: moveLineEnd(editor.deck, "curve", "end", point, null) }).ok).toBe(true);
       expect(directions(line(editor.deck))).toEqual(before);
       expect(lineEndpoints(line(editor.deck)).end).toEqual(point);
+    }
+  });
+});
+
+/** Two shapes and a line from the right side of one to the left side of the other. */
+function joined(kind: ConnectorKind, at = { x: 3000000, y: 2000000 }) {
+  const deck = createEmptyDeck();
+  deck.slides.push(
+    createSlide("s", [
+      createShape("a", "rect", createFrame(0, 0, 1000000, 1000000)),
+      createShape("b", "rect", createFrame(at.x, at.y, 1000000, 1000000)),
+    ]),
+  );
+  const editor = new Editor(deck);
+  const run = (operations: Operation[]) => {
+    expect(editor.transact({ operations })).toMatchObject({ ok: true });
+    expect(validateDeck(editor.deck)).toEqual([]);
+  };
+  run(addConnector(deck, "c", "a", "b"));
+  const current = () => line(editor.deck);
+  run(setConnectorKind(editor.deck, current(), kind));
+  const corners = () => connectorPathPoints(current());
+  return { editor, run, current, corners };
+}
+
+describe("choosing between straight, elbow and curve", () => {
+  it.each(["elbow", "curved"] as const)("gives a connected line an automatic %s that follows its shapes", (kind) => {
+    const { editor, run, current, corners } = joined(kind);
+    expect(connectorKind(current())).toBe(kind);
+    expect(current().routing).toBe("auto");
+    expect(corners()).toEqual([
+      { x: 1000000, y: 500000 },
+      { x: 2000000, y: 500000 },
+      { x: 2000000, y: 2500000 },
+      { x: 3000000, y: 2500000 },
+    ]);
+    // Behind the other shape the line needs five segments to leave to the right and arrive from the left.
+    run(moveBy(editor.deck, ["b"], -5000000, 0));
+    expect(corners()).toHaveLength(6);
+    expect(directions(current())).toEqual({ leaves: [1, 0], arrives: [1, 0] });
+  });
+
+  it("draws a curve through the middle of the segments of its route", () => {
+    const { current } = joined("curved");
+    expect(shapeOutline(current()).paths[0]!.d).toBe(
+      "M 0 0 C 500000 0 1000000 500000 1000000 1000000 C 1000000 1500000 1500000 2000000 2000000 2000000",
+    );
+  });
+
+  it("changes from one to the other and back without changing the ends", () => {
+    const { run, editor, current } = joined("elbow");
+    const elbow = current(),
+      ends = lineEndpoints(elbow);
+    for (const kind of ["curved", "straight", "curved", "elbow"] as const) {
+      run(setConnectorKind(editor.deck, current(), kind));
+      expect(connectorKind(current())).toBe(kind);
+      expect(lineEndpoints(current())).toEqual(ends);
+    }
+    expect(current()).toEqual(elbow);
+    expect(setConnectorKind(editor.deck, current(), "elbow")).toEqual([]);
+  });
+
+  it.each([["elbow", "curved"] as const, ["curved", "elbow"] as const])(
+    "keeps the bend of a line that was %s and becomes %s",
+    (from, to) => {
+      const { editor, run, current, corners } = joined(from);
+      const [handle] = shapeAdjustmentHandles(current());
+      run(moveShapeAdjustment(current(), 0, { ...handle!, x: handle!.x + 400000 }));
+      const bent = corners();
+      expect(bent[1]!.x).toBe(2400000);
+      expect(current().routing).not.toBe("auto");
+      run(setConnectorKind(editor.deck, current(), to));
+      expect(connectorKind(current())).toBe(to);
+      expect(corners()).toEqual(bent);
+      // The form stays while the shapes move, and one command brings the automatic route back.
+      run(moveBy(editor.deck, ["b"], 500000, 300000));
+      expect(corners()[1]!.x).toBe(2400000);
+      run(resetConnectorRoute(current(), editor.deck));
+      expect(current().routing).toBe("auto");
+      expect(connectorKind(current())).toBe(to);
+      expect(corners()[1]!.x).toBe(2250000);
+      expect(resetConnectorRoute(current(), editor.deck)).toEqual([]);
+    },
+  );
+
+  it("gives an elbow with six segments or more an automatic route when it becomes a curve", () => {
+    const { editor, run, current, corners } = joined("elbow");
+    const automatic = corners();
+    run(insertConnectorSegmentDetour(current(), 0, { x: 0, y: -400000 }));
+    expect(corners()).toHaveLength(8);
+    run(setConnectorKind(editor.deck, current(), "curved"));
+    expect(current().routing).toBe("auto");
+    expect(corners()).toEqual(automatic);
+  });
+
+  it.each(["curvedConnector2", "curvedConnector3", "curvedConnector4", "curvedConnector5"] as const)(
+    "takes the form of an imported %s over into an elbow and back",
+    (geometry) => {
+      const adjustments = Object.fromEntries(
+        [20000, 30000, 40000].slice(0, Number(geometry.at(-1)) - 2).map((value, i) => [`adj${i + 1}`, value]),
+      );
+      const deck = createEmptyDeck();
+      const curve = createShape(
+        "c",
+        geometry,
+        { ...createFrame(0, 0, 2000000, 1000000), rot: 5400000, flipV: true },
+        { fill: { kind: "none" }, adjustments },
+      );
+      deck.slides.push(createSlide("s", [curve]));
+      const editor = new Editor(deck);
+      const corners = connectorPathPoints(curve);
+      expect(editor.transact({ operations: setConnectorKind(editor.deck, curve, "elbow") }).ok).toBe(true);
+      expect(connectorKind(line(editor.deck))).toBe("elbow");
+      expect(connectorPathPoints(line(editor.deck))).toEqual(corners);
+      expect(editor.transact({ operations: setConnectorKind(editor.deck, line(editor.deck), "curved") }).ok).toBe(true);
+      expect(line(editor.deck)).toEqual(curve);
+    },
+  );
+
+  it("draws a free curve as an S whose bend can be moved, and an aligned one straight", () => {
+    const deck = createEmptyDeck();
+    deck.slides.push(
+      createSlide("s", [
+        createLine("c", { x: 1000000, y: 1000000 }, { x: 5000000, y: 3000000 }),
+        createLine("flat", { x: 1000000, y: 5000000 }, { x: 5000000, y: 5000000 }),
+      ]),
+    );
+    const editor = new Editor(deck);
+    const [c, flat] = deck.slides[0]!.elements as ShapeElement[];
+    expect(editor.transact({ operations: [c!, flat!].flatMap((el) => setConnectorKind(deck, el, "curved")) }).ok).toBe(true);
+    const [curve, straight] = editor.deck.slides[0]!.elements as ShapeElement[];
+    expect(connectorPathPoints(curve!).map(({ x, y }) => [x / 1e6, y / 1e6])).toEqual([
+      [1, 1],
+      [3, 1],
+      [3, 3],
+      [5, 3],
+    ]);
+    expect(shapeAdjustmentHandles(curve!)).toHaveLength(1);
+    expect(shapeOutline(straight!).paths[0]!.d).toBe("M 0 0 L 4000000 0");
+  });
+
+  it.each(["start", "end"] as const)("leaves the side of the one shape that holds the %s of a curve", (end) => {
+    const deck = createEmptyDeck();
+    const at = { x: 1000000, y: 1500000 },
+      free = { x: 4000000, y: 4000000 };
+    deck.slides.push(
+      createSlide("s", [
+        createShape("a", "rect", createFrame(500000, 500000, 1000000, 1000000)),
+        createLine("c", end === "start" ? at : free, end === "start" ? free : at, {
+          connections: { [end]: { elementId: "a", side: "bottom" } },
+        }),
+      ]),
+    );
+    const editor = new Editor(deck);
+    expect(editor.transact({ operations: setConnectorKind(deck, line(deck), "curved") }).ok).toBe(true);
+    const corners = connectorPathPoints(line(editor.deck));
+    expect(corners).toHaveLength(4);
+    const [first, second] = end === "start" ? corners : corners.toReversed();
+    expect([first, second]).toEqual([at, { x: 1000000, y: 2750000 }]);
+  });
+
+  it("refuses a curve with more bends than a preset has, or with the routing of an elbow", () => {
+    const { editor, run, current } = joined("elbow");
+    run(insertConnectorSegmentDetour(current(), 0, { x: 0, y: -400000 }));
+    const { frame, connectorPath } = current();
+    for (const props of [
+      { geometry: "curvedConnector3", routing: null, frame, connectorPath },
+      { geometry: "curvedConnector3", routing: "elbow" },
+    ] as const) {
+      const before = editor.deck;
+      expect(editor.transact({ operations: [{ type: "setElementProps", elementId: "c", props: { ...props } as never }] }).ok).toBe(false);
+      expect(editor.deck).toBe(before);
     }
   });
 });

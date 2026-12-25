@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { isPresetGeometry, PRESET_NAMES, presetOutline } from "./geometry.ts";
+import { connectorPoints, isPresetGeometry, PRESET_NAMES, presetOutline, routePath } from "./geometry.ts";
 
 it("accepts only the 187 preset geometries", () => {
   expect(PRESET_NAMES).toHaveLength(187);
@@ -46,4 +46,15 @@ it("draws the lines of a chart shape after its fill, so that the fill does not h
   expect(paths[0]).toMatchObject({ fill: "norm", stroke: false });
   expect(paths[1]).toMatchObject({ fill: "none", stroke: true });
   expect(paths[1]!.d).toBe("M 100 0 L 100 100 M 0 50 L 200 50");
+});
+it.each([2, 3, 4, 5])("draws a curve through the corners of a route as curvedConnector%i does", (segments) => {
+  const curve = `curvedConnector${segments}` as "curvedConnector3";
+  for (const adjustments of [{}, { adj1: 25000, adj2: -40000, adj3: 130000 }]) {
+    const corners = connectorPoints(curve, 2000, 1000, adjustments);
+    expect(corners).toHaveLength(segments + 1);
+    expect(routePath(corners, true)).toBe(presetOutline(curve, 2000, 1000, adjustments).paths[0]!.d);
+    expect(routePath(corners, false)).toBe(
+      presetOutline(curve.replace("curved", "bent") as typeof curve, 2000, 1000, adjustments).paths[0]!.d,
+    );
+  }
 });

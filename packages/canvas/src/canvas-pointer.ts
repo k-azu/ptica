@@ -628,7 +628,7 @@ export class CanvasPointer {
         const el = locateElement(deck, handle.dataset.elementId!)?.element;
         return el?.type === "shape" ? this._h.editor.storeDrawingOperations(resetConnectorRoute(el, deck)) : [];
       },
-      { label: "コネクタの経路を初期化" },
+      { label: "自動の通り道に戻す" },
     );
   };
 

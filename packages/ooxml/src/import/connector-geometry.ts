@@ -7,6 +7,7 @@ import {
   createFrame,
   type Frame,
   isConnectionTarget,
+  isCurvedConnector,
   type LinePoint,
   lineEndpoints,
   normalizeAngle,
@@ -17,7 +18,7 @@ import {
   sameJson,
 } from "@ptica/core/engine";
 import { MAX_LENGTH_EMU } from "@ptica/drawingml";
-import { CONNECTOR_NS, isElbowPreset, presetAdjustments, presetDimensions } from "../connector-preset.ts";
+import { CONNECTOR_NS, isElbowPreset, isRoutePreset, presetAdjustments, presetDimensions } from "../connector-preset.ts";
 import type { ImportCode } from "./diagnostics.ts";
 import { a, child, integerOf, nodes } from "./helpers.ts";
 import { NS, type XmlNode } from "./xml.ts";
@@ -120,7 +121,10 @@ function restorePreset(shape: ShapeElement, marker: XmlNode | undefined, sites: 
     Math.abs(route.frame.y) > MAX_LENGTH_EMU * 4
   )
     return false;
-  Object.assign(shape, route, { geometry: "line", routing, adjustments: {} });
+  const curved = isCurvedConnector(shape);
+  Object.assign(shape, route, { geometry: curved ? "curvedConnector3" : "line", adjustments: {} });
+  // The geometry of a curve says what it is, so routing is only for one with an automatic route.
+  if (!curved || !manual) shape.routing = routing;
   return true;
 }
 
@@ -137,7 +141,7 @@ export function restoreConnectorRoutes(
     const link = links.get(el.id);
     if (el.type !== "shape" || !link) continue;
     const warn = warnFor.get(el.id)!;
-    const native = !el.connectorPath && isElbowPreset(el.geometry);
+    const native = !el.connectorPath && isRoutePreset(el.geometry);
     const ends = lineEndpoints(el);
     const sites: Partial<Record<"start" | "end", LinePoint>> = {};
     for (const [end, name] of [

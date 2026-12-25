@@ -143,7 +143,8 @@ export async function checkConnectors(root: vscode.Uri, browser: Browser): Promi
   const detour = await elbow();
   assert.deepEqual(lineEndpoints(detour), lineEndpoints(original));
   await edge.dblclick();
-  await untilEqual(elbow, original, "A double-click returns to the original elbow");
+  await until(async () => (await elbow()).routing === "auto", "A double-click returns to the automatic route");
+  assert.deepEqual(connectorPathPoints(await elbow()), connectorPathPoints(original));
   await vscode.commands.executeCommand("undo");
   await untilEqual(elbow, detour, "Undoing the reset restores the detour");
   await vscode.commands.executeCommand("workbench.action.files.save");

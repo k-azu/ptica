@@ -21,6 +21,7 @@ import {
 } from "@ptica/extension-office/model";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { curvesDeck } from "../../../tests/fixtures/curves-deck.ts";
 import { groupEditsDeck } from "../../../tests/fixtures/group-edits-deck.ts";
 import { exportPptx } from "../../../tests/fixtures/office-sdk.ts";
 import { authoringDeck, authoringImages } from "../examples/authoring-deck.ts";
@@ -217,6 +218,7 @@ describe("Open XML SDK validation", () => {
     ["編集ハンドルのある迂回経路", detourEditor.deck],
     ["両端が同じ高さの自動コネクタ", autoEditor.deck],
     ["標準カギ線と継ぎ目の接続点で表した迂回経路", attachedDetour.deck],
+    ["automatic curves and curves bent by hand", curvesDeck()],
   ] as const;
   const validations = new Map<string, FileResult>();
   // SDKの起動・スキーマ初期化をバージョン単位で共有し、ケースごとの判定は残す。

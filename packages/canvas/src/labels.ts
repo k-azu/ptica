@@ -45,11 +45,14 @@ export function handleLabels(translate: (text: string) => string): HandleLabels 
   return {
     handle: (handle, several) => translate(handleName(handle, several)),
     adjustment: (index, vertex) => translate(`${vertex ? "頂点・制御点" : "図形の調整"} ${index + 1}`),
-    get connectorAdjustment() {
-      return translate("ドラッグで辺を移動・向きを変更。Shift+ドラッグで迂回を追加。ダブルクリックで経路を初期化");
-    },
+    connectorAdjustment: (curved) =>
+      translate(
+        curved
+          ? "ドラッグで曲がり具合を変更。ダブルクリックで自動の通り道に戻す"
+          : "ドラッグで辺を移動・向きを変更。Shift+ドラッグで迂回を追加。ダブルクリックで自動の通り道に戻す",
+      ),
     get connectorSegment() {
-      return translate("ドラッグで迂回を追加・ダブルクリックで経路を初期化");
+      return translate("ドラッグで迂回を追加・ダブルクリックで自動の通り道に戻す");
     },
     tableBorder(axis, index) {
       const column = axis === "column";

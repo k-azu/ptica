@@ -1,5 +1,6 @@
 import { elementAssetIds, fillAssetIds } from "./asset-references.ts";
 import type { ModelValidation } from "./check-schemas.ts";
+import { MAX_CURVE_CORNERS } from "./connector-path.ts";
 import { connectionPoint, lineEndpoints } from "./connectors.ts";
 import type { Deck, Fill, FlowLayout, SlideElement } from "./drawing-view.ts";
 import {
@@ -11,7 +12,7 @@ import {
   referenceResolves,
   supportsFlowLayout,
 } from "./element-traits.ts";
-import { isLineGeometry, shapeGeometry } from "./preset-geometry.ts";
+import { isCurvedConnector, isLineGeometry, isRoutedConnector } from "./preset-geometry.ts";
 import { memoizeOnSnapshot } from "./snapshot.ts";
 import type { Diagnostic } from "./validate.ts";
 
@@ -104,8 +105,10 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
           const route = el.connectorPath;
           if (route.points.length < 4 && el.routing !== "auto")
             report("error", "invalid-connector-path", "A manual path requires at least four vertices.", path);
-          if (!shapeGeometry(el).startsWith("bentConnector") || el.text)
-            report("error", "invalid-connector-path", "Set a vertex path on a polyline without text.", path);
+          if (!isRoutedConnector(el) || el.text)
+            report("error", "invalid-connector-path", "Set a vertex path on an elbow or a curve without text.", path);
+          if (isCurvedConnector(el) && route.points.length > MAX_CURVE_CORNERS)
+            report("error", "invalid-connector-path", `A curve has at most ${MAX_CURVE_CORNERS} vertices.`, path);
           for (let i = 0; i < route.points.length; i++) {
             const p = route.points[i]!;
             if (p.x < 0 || p.y < 0 || p.x > route.width || p.y > route.height)
@@ -122,8 +125,9 @@ export function* semanticChecks(deck: Deck, onlySlides?: ReadonlySet<string>, mo
         if (el.fill.kind === "gradient") checkFill(el.fill, [...path, "fill"]);
         if (el.pageNumber && (path.length !== 4 || !el.text || !el.textBox || el.geometry !== "rect"))
           report("error", "page-number-slot", "Set the page number on a top-level slide text box.", path);
-        if (el.routing && (el.geometry !== "line" || el.text))
-          report("error", "invalid-routing", "Set a path on a line without text.", path);
+        // A curve is its geometry, and routing only says that the editor chooses its route.
+        if (el.routing && ((el.geometry !== "line" && !(isCurvedConnector(el) && el.routing === "auto")) || el.text))
+          report("error", "invalid-routing", "Set routing on a line without text. A curved connector allows only auto.", path);
         if (el.connections) {
           if (!isLineGeometry(el.geometry) || el.text)
             report("error", "invalid-connection", "Set a connection on a line or connector without text.", path);

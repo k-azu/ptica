@@ -4,7 +4,7 @@ import type { LinePoint } from "./connectors.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { ConnectorPath, ShapeElement } from "./drawing-view.ts";
 import { parentPointToFrame } from "./geometry.ts";
-import { shapeGeometry } from "./preset-geometry.ts";
+import { isCurvedConnector, isRoutedConnector, shapeGeometry } from "./preset-geometry.ts";
 
 function connectorAxis(shape: ShapeElement): "x" | "y" {
   return shape.connectorPath?.axis ?? "x";
@@ -54,10 +54,15 @@ export function connectorPathProps(
     }
   return { frame: best, connectorPath: path };
 }
+/** A route that a person bends is no longer automatic, so it keeps its form while its shapes move. */
+export function bentByHand(shape: ShapeElement): { routing?: "elbow" | null } {
+  if (shape.routing !== "auto") return {};
+  return { routing: isCurvedConnector(shape) ? null : "elbow" };
+}
 function check(shape: ShapeElement, index: number, point: LinePoint): LinePoint[] {
   const points = connectorLocalPoints(shape);
   if (
-    !shapeGeometry(shape).startsWith("bentConnector") ||
+    !isRoutedConnector(shape) ||
     !Number.isInteger(index) ||
     index < 0 ||
     index >= points.length - 3 ||
@@ -76,7 +81,7 @@ export function moveConnectorBend(shape: ShapeElement, index: number, point: Lin
     {
       type: "setElementProps",
       elementId: shape.id,
-      props: { ...connectorPathProps(shape, points), ...(shape.routing === "auto" && { routing: "elbow" }) },
+      props: { ...connectorPathProps(shape, points), ...bentByHand(shape) },
     },
   ];
 }
@@ -112,7 +117,7 @@ export function insertConnectorSegmentDetour(shape: ShapeElement, segment: numbe
     {
       type: "setElementProps",
       elementId: shape.id,
-      props: { ...connectorPathProps(shape, points), ...(shape.routing === "auto" && { routing: "elbow" }) },
+      props: { ...connectorPathProps(shape, points), ...bentByHand(shape) },
     },
   ];
 }

@@ -1020,7 +1020,8 @@
     "export declare function presetGuideValues(name: PresetGeometry, width: number, height: number, adjustments?: Readonly<Record<string, number>>): (token: string | undefined)=> number",
     "export declare function presetOutline(name: PresetGeometry, width: number, height: number, adjustments?: Readonly<Record<string, number>>): PresetOutline",
     "export interface PresetOutline { paths: PresetPath[]; textRect: { x: number; y: number; cx: number; cy: number }; connections: { x: number; y: number }[] }",
-    "export interface PresetPath { d: string; fill: \"norm\" | \"none\" | \"lighten\" | \"lightenLess\" | \"darken\" | \"darkenLess\"; stroke: boolean }"
+    "export interface PresetPath { d: string; fill: \"norm\" | \"none\" | \"lighten\" | \"lightenLess\" | \"darken\" | \"darkenLess\"; stroke: boolean }",
+    "export declare function routePath(corners: readonly { x: number; y: number }[], curved: boolean): string"
   ],
   "@ptica/drawingml/paint": [
     "export declare function basicGradient(value: GradientFill): GradientFill",
