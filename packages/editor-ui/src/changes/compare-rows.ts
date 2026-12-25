@@ -102,11 +102,14 @@ function slideNumber(deck: Deck, slideId: string): number {
 }
 
 /** The text of the slide's title, or of its first element with text. */
-export function slideTitle(slide: Slide | undefined): string {
+export function slideTitle(slide: Slide | undefined, limit = 24): string {
   if (!slide) return "";
   const elements = elementsOf(slide);
   const title = elements.find((element) => element.role === "title");
-  return shorten(elementText(title ?? elements.find((element) => elementText(element)) ?? elements[0] ?? ({} as SlideElement)) || "", 24);
+  return shorten(
+    elementText(title ?? elements.find((element) => elementText(element)) ?? elements[0] ?? ({} as SlideElement)) || "",
+    limit,
+  );
 }
 
 /** How many slides the name of a part lists. */

@@ -37,6 +37,7 @@ export type CanvasClipboardApi = Pick<
   | "copySlides"
   | "pasteSlides"
   | "pasteSlidesFrom"
+  | "pasteCopiedSlides"
   | "copySelection"
   | "copyImage"
   | "copyAsImage"
@@ -60,6 +61,7 @@ type ClipboardHost = Pick<
   | "selectedTable"
   | "commit"
   | "editStructure"
+  | "paste"
   | "select"
   | "showMessage"
   | "showFailure"
@@ -181,16 +183,20 @@ export class CanvasClipboard {
 
   /**
    * Paste the slides that a paste event carries after the selected slides, for a host whose slide list received the
-   * event. Returns false, and leaves the event alone, when it carries no slides or the document cannot change now.
+   * event. Tells the person when it carries something else. Returns false when the document cannot change now.
    */
   pasteSlidesFrom(event: ClipboardEvent): boolean {
     if (this._h.options.designMode || !this._h.editable()) return false;
     const text = readInternalClipboard(event.clipboardData, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX);
-    if (!text.startsWith(SLIDE_CLIPBOARD_PREFIX)) return false;
     event.preventDefault();
     event.stopPropagation();
-    this.pasteSlides(text);
+    if (text.startsWith(SLIDE_CLIPBOARD_PREFIX)) this.pasteSlides(text);
+    else this._h.showFailure(editFailed(COMMAND_NAMES.paste), new Refusal("no-slides-to-paste", "The clipboard holds no slides."));
     return true;
+  }
+  /** Paste the slides on the clipboard after the selected slides, as a menu does, which has no event to read them from. */
+  pasteCopiedSlides(): Promise<void> {
+    return this._h.paste({ slides: true });
   }
   copySelection(cut = false): void {
     if (!this._h.editable()) return;

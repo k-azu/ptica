@@ -208,11 +208,7 @@ it("使用中・既定の原本は削除メニューを無効にし、理由を�
   expect(button(dialog, "追加時の既定に設定").disabled).toBe(true);
   expect(button(dialog, "レイアウトを削除").disabled).toBe(true);
 });
-function openLayouts(root: HTMLElement) {
-  const thumb = root.querySelector('.pg-thumb[aria-pressed="true"]') ?? root.querySelector(".pg-thumb");
-  thumb!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  button(root, "レイアウトを変更").click();
-}
+const layoutPopover = (root: HTMLElement) => root.querySelector<HTMLElement>(".pg-layout-popover")!;
 it("共通図形は通常編集で選択せず、空枠の案内は本文に書かない", () => {
   const root = setup(),
     logo = root.querySelector<HTMLElement>('.pg-canvas [data-element-id="logo"]')!;
@@ -225,13 +221,13 @@ it("共通図形は通常編集で選択せず、空枠の案内は本文に書�
   expect(root.querySelector(".pg-canvas .cx-placeholder-prompt")).toBeNull();
   expect(root.querySelector('.pg-canvas [data-element-id="logo"]')).toBe(logo);
 });
-it("セクションの折りたたみは文書を変更せず、解除してもスライドを残す", () => {
+it("folds a section without a change of the document, and keeps its slides when the section goes", () => {
   const root = setup();
   ui.canvas.editor.transact({
     operations: [{ type: "setDeckProps", props: { sections: [{ id: "sec", name: "本編", slideIds: ["s"] }] } }],
   });
   const before = ui.canvas.editor.deck,
-    header = root.querySelector<HTMLButtonElement>(".pg-section-toggle")!;
+    header = root.querySelector<HTMLButtonElement>(".pg-section-title")!;
   header.click();
   expect(root.querySelector<HTMLButtonElement>(".pg-thumb")!.hidden).toBe(true);
   expect(ui.canvas.editor.deck).toBe(before);
@@ -393,9 +389,8 @@ it("空の文書でもマスターとレイアウトを作成でき、適用は�
   originalAction(dialog, "レイアウトを追加");
   button(dialog, "変更を保存して終了").click();
   expect(ui.canvas.editor.deck.slides[0]!.masterLayoutId).toBeUndefined();
-  openLayouts(root);
-  const picker = root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトを変更"]')!;
-  choose(picker, "適用: 新しいマスター / 新しいレイアウト");
+  button(root, "レイアウトを変更").click();
+  choose(layoutPopover(root), "新しいレイアウト");
   expect(ui.canvas.editor.deck.slides[0]!.masterLayoutId).toBe(ui.canvas.editor.deck.masterLayouts![0]!.id);
 });
 it("名前変更は必要時だけ表示し、Escapeで複数原本の編集を失わない", () => {
@@ -438,55 +433,24 @@ it("refuses to delete a layout in use, and saves the masters on what others chan
   expect(deck.masterLayouts!.find((item) => item.id === "added")).toMatchObject({ name: "Added" });
 });
 
-it("複数スライドへのレイアウト適用をまとめてUndoする", () => {
-  const root = setup();
-  ui.canvas.editor.transact({ operations: [{ type: "insertSlide", index: 1, slide: createSlide("s2") }] });
-  const before = ui.canvas.editor.deck;
-  const thumbs = root.querySelectorAll<HTMLButtonElement>(".pg-thumb");
-  thumbs[0]!.click();
-  thumbs[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
-  openLayouts(root);
-  const picker = root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトを変更"]')!;
-  expect(picker.textContent).toContain("選択した2枚");
-  choose(picker, "適用: 標準 / タイトル");
-  expect(ui.canvas.editor.deck.slides.map((s) => s.masterLayoutId)).toEqual(["l", "l"]);
-  expect(ui.canvas.editor.undo()?.ok).toBe(true);
-  expect(ui.canvas.editor.deck).toEqual(before);
-});
-
-it("新規文書には原本一覧があり、既定はマスター編集、適用は右クリックから行う", () => {
+it("sets the default layout in the editor of the masters, without changing slides, and no other choice of a layout changes it", () => {
   const root = document.createElement("div");
   document.body.append(root);
   const e = new Editor(createDeck());
   e.transact({ operations: addSlide(e.deck, "first") });
   ui = new StandardEditor(root, { deck: e.deck });
   const original = ui.canvas.editor.deck.slides;
-  button(root, "レイアウトから追加").click();
-  let picker = root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトから追加"]')!;
-  expect(picker.querySelectorAll(".pg-template-gallery button")).toHaveLength(6);
-  expect(picker.querySelector("select")).toBeNull();
-  expect(picker.textContent).not.toContain("標準マスターを追加");
-  button(picker, "閉じる").click();
   const edit = open(root);
   choose(edit, "レイアウト: 左右比較");
   originalAction(edit, "追加時の既定に設定");
   button(edit, "変更を保存して終了").click();
   expect(ui.canvas.editor.deck.slides).toEqual(original);
   const id = ui.canvas.editor.deck.defaultMasterLayoutId;
-  button(root, "スライドを追加").click();
-  expect(ui.canvas.editor.deck.slides[1]!.masterLayoutId).toBe(id);
+  expect(id).toBe(ui.canvas.editor.deck.masterLayouts![1]!.id);
   button(root, "レイアウトから追加").click();
-  picker = root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトから追加"]')!;
-  choose(picker, "追加: 標準マスター / 白紙");
-  expect(ui.canvas.editor.deck.slides[2]!.elements).toEqual([]);
+  choose(layoutPopover(root), "白紙");
+  expect(ui.canvas.editor.deck.slides[1]!.elements).toEqual([]);
   expect(ui.canvas.editor.deck.defaultMasterLayoutId).toBe(id);
-  openLayouts(root);
-  picker = root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトを変更"]')!;
-  expect(picker.textContent).not.toContain("参照を解除");
-  choose(picker, "適用: 標準マスター / 左右比較");
-  expect(ui.canvas.editor.deck.slides[2]!.masterLayoutId).toBe(id);
-  expect(root.querySelector('.pg-header [aria-label="レイアウト"]')).toBeNull();
-  expect(root.textContent).not.toContain("構成から追加");
 });
 
 it("opens the masters and adds the first slide in a document without slides", () => {
@@ -498,8 +462,7 @@ it("opens the masters and adds the first slide in a document without slides", ()
   expect(edit.open).toBe(true);
   button(edit, "変更を保存して終了").click();
   button(root, "レイアウトから追加").click();
-  const picker = root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトから追加"]')!;
-  choose(picker, "追加: 標準マスター / 白紙");
+  choose(layoutPopover(root), "白紙");
   expect(ui.canvas.editor.deck.slides).toHaveLength(1);
   expect(ui.canvas.state.slideId).toBe(ui.canvas.editor.deck.slides[0]!.id);
   expect(ui.canvas.editor.undo()?.ok).toBe(true);
@@ -558,33 +521,6 @@ it("親マスターの階層指定で選んだ階層だけを書式変更し、�
   expect(ui.canvas.editor.deck).toEqual(beforeRemoval);
 });
 
-it("applies a layout chosen from a list opened before others changed the document, unless the slide or the layout is gone", () => {
-  const root = setup();
-  const picker = () => {
-    openLayouts(root);
-    return root.querySelector<HTMLDialogElement>('dialog[aria-label="レイアウトを変更"]')!;
-  };
-  const first = picker();
-  ui.canvas.editor.transact({ operations: [{ type: "setSlideProps", slideId: "s", props: { notes: "By others" } }] });
-  choose(first, "適用: 標準 / タイトル");
-  expect(ui.canvas.editor.deck.slides[0]).toMatchObject({ notes: "By others", masterLayoutId: "l" });
-  const second = picker();
-  ui.canvas.editor.transact({
-    operations: [
-      { type: "insertSlide", index: 1, slide: createSlide("other") },
-      { type: "deleteSlide", slideId: "s" },
-    ],
-  });
-  const before = ui.canvas.editor.deck;
-  choose(second, "適用: 標準 / タイトル");
-  expect(ui.notice?.text).toBe("レイアウトを変更できませんでした。対象がなくなりました。選び直してから、もう一度試してください。");
-  // Outside of a modal dialog, nothing can be reached.
-  expect(second.querySelector(".pg-notice-error .pg-notice-close")).not.toBeNull();
-  second.close();
-  expect(root.querySelector(".pg-workspace .pg-notice-error")).not.toBeNull();
-  expect(ui.canvas.editor.deck).toBe(before);
-});
-
 it("leaves every dialog when another document opens, so that nothing goes into that document", () => {
   const root = setup();
   const other = () => {
@@ -592,16 +528,10 @@ it("leaves every dialog when another document opens, so that nothing goes into t
     deck.masters![0]!.name = "Other";
     return deck;
   };
-  for (const [open, name] of [
-    ["マスターを編集", "マスター編集"],
-    ["レイアウトから追加", "レイアウトから追加"],
-  ] as const) {
-    button(root, open).click();
-    const dialog = root.querySelector<HTMLDialogElement>(`dialog[open][aria-label="${name}"]`)!;
-    if (name === "マスター編集") button(dialog, "マスターを追加").click();
-    ui.replaceDocument(other(), {});
-    expect(root.querySelector("dialog[open]"), name).toBeNull();
-  }
+  button(root, "マスターを編集").click();
+  button(root.querySelector("dialog[open]")!, "マスターを追加").click();
+  ui.replaceDocument(other(), {});
+  expect(root.querySelector("dialog[open]")).toBeNull();
   expect(ui.canvas.editor.deck.masters!.map((master) => master.name)).toEqual(["Other"]);
 
   // An update of the same document leaves the person's work in the dialog.

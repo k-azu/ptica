@@ -15,7 +15,7 @@ import {
   type Fill,
   setPlainText,
 } from "@ptica/extension-office/model";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { loadDocument } from "../../../tests/fixtures/office-sdk.ts";
 import { decodeSlides, encodeSlides, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } from "../../canvas/src/slide-clipboard.ts";
 import { StandardEditor } from "./standard-editor.ts";
@@ -183,16 +183,26 @@ it("VSCodeが以前のキャンバスへ送ったイベントも、フォーカ�
   expect(a.ui.canvas.editor.deck).toBe(aBefore);
 });
 
-it("右クリックでもコピー・貼り付けを操作できる", () => {
+it("copies and pastes slides by the menu, and tells when the clipboard holds something else", async () => {
   const { ui, root, thumb, click } = setup();
-  const item = (label: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === label)!;
+  const item = (label: string) =>
+    [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.firstChild!.textContent === label)!;
   click("s1");
   thumb("s1").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  item("スライドをコピー").click();
+  item("コピー").click();
   click("s3");
   thumb("s3").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  item("スライドを貼り付け").click();
-  expect(ui.canvas.editor.deck.slides[4]!.notes).toBe("ノート1");
+  item("貼り付け").click();
+  await vi.waitFor(() => expect(ui.canvas.editor.deck.slides[4]?.notes).toBe("ノート1"));
+  expect(document.activeElement).toBe(thumb(ui.canvas.editor.deck.slides[4]!.id));
+  expect(ui.notice).toBeUndefined();
+
+  const before = ui.canvas.editor.deck;
+  const text = new DataTransfer();
+  text.setData("text/plain", "文字");
+  clipboard(thumb("s3"), "paste", text);
+  expect(ui.canvas.editor.deck).toBe(before);
+  expect(ui.notice?.text).toBe("「貼り付け」ができませんでした。スライドをコピーしてから、もう一度試してください。");
 });
 
 const themedBackgrounds: Fill[] = [

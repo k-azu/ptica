@@ -58,10 +58,10 @@ test("object-check", async ({ context }) => {
   const copied = (await shape()).id;
   await click("最背面へ");
   assert.equal((await deck()).slides[1]!.elements[0]!.id, copied);
-  await chooseSlideAction(page, "スライドを複製");
+  await chooseSlideAction(page, "複製");
   assert.equal((await deck()).slides.length, original + 2);
-  await chooseSlideAction(page, "スライドを前へ");
-  await chooseSlideAction(page, "スライドを後へ");
+  await chooseSlideAction(page, "並べ替え", "前へ");
+  await chooseSlideAction(page, "並べ替え", "後へ");
   const saved = await page.evaluate(() => Array.from(window.playground.save()));
   const beforeOpen = await deck();
   await page.evaluate(async (bytes) => {
@@ -76,7 +76,7 @@ test("object-check", async ({ context }) => {
       ([name, bytes]) => name.startsWith("ppt/slides/slide") && name.endsWith(".xml") && strFromU8(bytes).includes("新しい本文"),
     ),
   );
-  await chooseSlideAction(page, "スライドを削除");
+  await chooseSlideAction(page, "削除");
   assert.equal((await deck()).slides.length, original + 1);
   await click("元に戻す");
   assert.deepEqual(await deck(), beforeOpen);

@@ -21,7 +21,7 @@ import { compareKeys } from "./changes/compare-view.ts";
 import { createEditorSdk } from "./editor-sdk.ts";
 import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, type KeyListGroup, type KeyListRow, PRESENTATION_KEYS } from "./key-list.ts";
 import { presentationKeys } from "./presentation.ts";
-import { slideListKeys } from "./slide-list-panel.ts";
+import { slideListKeys } from "./slide-menu.ts";
 import { StandardEditor, type StandardEditorOptions } from "./standard-editor.ts";
 import { zoomKeys } from "./zoom-control.ts";
 
@@ -48,6 +48,7 @@ function sample() {
       createShape(`${id}-round`, "roundRect", frame),
     ]),
   );
+  deck.sections = [{ id: "section", name: "はじめに", slideIds: ["s1", "s2", "s3"] }];
   return deck;
 }
 function open(options: Partial<StandardEditorOptions> = {}): void {
@@ -116,6 +117,7 @@ const PLACES: Record<string, () => Element> = {
   見え方: surface,
   文字のあるものを選んでいないとき: surface,
   スライド一覧: () => root.querySelector('.pg-thumb[data-slide-id="s2"]')!,
+  セクションの見出し: () => root.querySelector(".pg-section-title")!,
   自由曲線を描くとき: () => {
     root.querySelector<HTMLButtonElement>('[aria-label="図形を挿入"]')!.click();
     button("自由曲線を描く").click();

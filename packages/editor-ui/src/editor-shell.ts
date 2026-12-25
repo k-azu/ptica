@@ -1,5 +1,6 @@
 import { isNarrow, isSmall, isTight } from "./breakpoints.ts";
 import { type ControlKeys, nameIcon, strokeIcon } from "./icon-controls.ts";
+import { openPopovers } from "./popover.ts";
 import { focusText } from "./property-edit.ts";
 import type { ViewChoices } from "./view-storage.ts";
 
@@ -44,6 +45,11 @@ export function decorateButton(button: HTMLButtonElement, name: IconName, label?
   if (label === undefined) button.classList.add("pg-icon-button");
 }
 
+/** Assigning the same text still replaces the text node and makes the next layout start at the document root. */
+export function setText(node: HTMLElement, text: string): void {
+  if (node.textContent !== text) node.textContent = text;
+}
+
 /** The name of a slide in the list and in the markers, with what its look says. */
 export function slideName(index: number, hidden: boolean | undefined, unseen: boolean): string {
   const said = [...(hidden ? ["発表で飛ばす"] : []), ...(unseen ? ["AI が変更"] : [])];
@@ -74,7 +80,6 @@ export class EditorShell {
   readonly design: HTMLElement;
   readonly notes: HTMLElement;
   readonly assistant: HTMLElement;
-  readonly count: HTMLElement;
   readonly position: HTMLElement;
   readonly #root: HTMLElement;
   readonly #doc: Document;
@@ -103,6 +108,8 @@ export class EditorShell {
   #beforeLock: { tab: string; collapsed: boolean } | undefined;
   /** An agent's change waits for the person to look at it, which the button of a closed panel says. */
   #unseen = false;
+  readonly #listTitle: HTMLElement;
+  readonly #slideCount: HTMLElement;
   readonly #designOnly: boolean;
   readonly #choices: ViewChoices;
   readonly #onTab: (() => void) | undefined;
@@ -168,10 +175,11 @@ export class EditorShell {
     this.#slidesToggle.setAttribute("aria-controls", this.slidePanel.id);
     this.slideMarkers.setAttribute("aria-controls", this.slidePanel.id);
     const slideHead = el("div", "pg-panel-heading");
-    this.count = el("span", "pg-slide-count", "スライド");
+    this.#listTitle = el("span", "pg-list-title", "スライド");
+    this.#slideCount = el("span", "pg-slide-count");
     this.slideActions = el("div", "pg-slide-actions");
-    slideHead.append(this.count);
-    this.slidePanel.append(slideHead, this.slideActions);
+    slideHead.append(this.#listTitle, this.#slideCount, this.slideActions);
+    this.slidePanel.append(slideHead);
     this.workspace = el("section", "pg-workspace");
     this.workspace.setAttribute("aria-label", "編集キャンバス");
     this.dock = el("div", "pg-dock");
@@ -466,8 +474,13 @@ export class EditorShell {
       node &&
         (this.slideMarkers.contains(node) ||
           this.slidePanel.contains(node) ||
+          this.#listPopover()?.contains(node) ||
           (this.#root.contains(node) && (node as Element).closest?.(".pg-context-menu"))),
     );
+  }
+  /** The popover that a control of the list opened, such as the pictures of the layouts. */
+  #listPopover(): HTMLElement | undefined {
+    return openPopovers(this.#root).find(({ opener }) => this.slidePanel.contains(opener))?.element;
   }
   #schedulePeekClose(): void {
     this.#clearPeekTimer();
@@ -475,7 +488,7 @@ export class EditorShell {
     // マーカーと一覧の間の余白を横切れるようにし、キーボード操作やメニューを中断しない。
     this.#peekTimer = this.#doc.defaultView?.setTimeout(() => {
       if (this.#keyboardPeek && this.#peekContains(this.#doc.activeElement)) return;
-      if (this.#root.querySelector(".pg-context-menu, .pg-slide-panel details[open]")) return;
+      if (this.#listPopover() || this.#root.querySelector(".pg-context-menu, .pg-slide-panel details[open]")) return;
       this.#setPeek(false);
     }, 180);
   }
@@ -566,6 +579,11 @@ export class EditorShell {
     });
     return panel;
   }
+  /** The heading of the list: how many slides the document has, or how many of several are selected. */
+  showSlideCount(slides: number, selected: number): void {
+    setText(this.#listTitle, selected > 1 ? `${selected}枚を選択中` : "スライド");
+    setText(this.#slideCount, selected > 1 ? "" : String(slides));
+  }
   /** The tab the inspector shows. */
   get tab(): string {
     for (const [name, { button }] of this.#tabs) if (button.getAttribute("aria-selected") === "true") return name;
@@ -636,7 +654,7 @@ export class EditorShell {
       this.#root.dataset.slidesPeek === "true" &&
       this.#root.contains(event.target as Node) &&
       !menu?.contains(event.target as Node) &&
-      !(event.target as Element).closest?.(".pg-context-menu, dialog")
+      !(event.target as Element).closest?.(".pg-context-menu, .pg-popover, dialog")
     ) {
       event.preventDefault();
       event.stopPropagation();

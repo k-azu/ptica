@@ -222,11 +222,29 @@ export async function openMasterEditor(page: Page): Promise<void> {
   await page.getByRole("button", { name: "マスターを編集", exact: true }).click();
 }
 
-/** Runs an item of the context menu of the current slide in the slide list. */
-export async function chooseSlideAction(page: Page, name: string): Promise<void> {
+/** Runs an item of the context menu of the current slide in the slide list, through its submenus. */
+export async function chooseSlideAction(page: Page, ...names: string[]): Promise<void> {
   await pinSlideSidebar(page);
   await page.locator(".pg-thumb[aria-current=true]").click({ button: "right" });
-  await page.getByRole("menuitem", { name, exact: true }).click();
+  for (const name of names) await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+/** Opens the pictures of the layouts to add a slide, and chooses the first one with a name. */
+export async function addSlideWithLayout(page: Page, layout: string): Promise<void> {
+  await clickEditorButton(page, "レイアウトから追加");
+  await page
+    .getByRole("dialog", { name: "レイアウトから追加", exact: true })
+    .getByRole("radio", { name: layout, exact: true })
+    .first()
+    .click();
+}
+
+/** Starts a section at a slide of the list, with a name. */
+export async function startSection(page: Page, slide: Locator, name: string): Promise<void> {
+  await slide.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "ここからセクション", exact: true }).click();
+  await page.getByRole("textbox", { name: "セクション名", exact: true }).fill(name);
+  await page.keyboard.press("Enter");
 }
 
 /** Opens the dialog that copies slides from another document. */

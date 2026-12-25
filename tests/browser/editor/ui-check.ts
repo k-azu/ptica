@@ -298,7 +298,7 @@ test("ui-check", async ({ context }) => {
   await slidePanel.hover({ position: { x: 30, y: 20 } });
   assert.ok(await slidePanel.isVisible(), "マーカーから一覧へ移動しても表示を保つ");
   await page.locator(".pg-thumb").first().click({ button: "right" });
-  await page.getByRole("menuitem", { name: "スライドを複製", exact: true }).hover();
+  await page.getByRole("menuitem", { name: "複製", exact: true }).hover();
   assert.ok(await slidePanel.isVisible(), "一覧から右クリックメニューへ移動しても表示を保つ");
   await page.keyboard.press("Escape");
   await workspace.hover();

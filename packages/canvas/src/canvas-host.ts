@@ -179,5 +179,5 @@ export interface CanvasHost {
    * Pastes what is on the clipboard, near a point on the screen: without the format of its text for `plain`, and only a
    * table, as a new one, for `table`.
    */
-  paste(options: { at?: { x: number; y: number } | undefined; plain?: boolean; table?: boolean }): Promise<void>;
+  paste(options: { at?: { x: number; y: number } | undefined; plain?: boolean; table?: boolean; slides?: boolean }): Promise<void>;
 }

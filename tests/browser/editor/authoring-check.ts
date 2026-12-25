@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import {
+  addSlideWithLayout,
   chooseFromMenu,
   chooseOfferedFont,
   clickEditorButton,
@@ -123,9 +124,7 @@ test("authoring-check", async ({ context }) => {
   await masterEdit.getByText("追加・取り込み", { exact: true }).click();
   await masterEdit.getByRole("button", { name: "標準マスターを追加", exact: true }).click();
   await masterEdit.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
-  await click("レイアウトから追加");
-  const layouts = page.getByRole("dialog", { name: "レイアウトから追加", exact: true });
-  await layouts.getByRole("button", { name: "追加: 標準マスター / 左右比較", exact: true }).click();
+  await addSlideWithLayout(page, "左右比較");
   const layoutIndex = await page.evaluate(() => window.playground.canvas.state.slideIndex);
   assert.equal((await deck()).slides[layoutIndex]!.elements.length, 3);
   const connectionTargets = (await deck()).slides[layoutIndex]!.elements.slice(1).map((e) => e.id);

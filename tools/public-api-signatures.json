@@ -2,7 +2,7 @@
   "@ptica/canvas": [
     "export interface CanvasCellRange { readonly tableId: string; readonly anchor: string; readonly focus: string }",
     "export type CanvasChange = CanvasChangeKind & { readonly state: CanvasState }",
-    "export type CanvasClipboardApi = Pick<CanvasClipboard, \"slideClipboard\" | \"elementClipboard\" | \"copySlides\" | \"pasteSlides\" | \"pasteSlidesFrom\" | \"copySelection\" | \"copyImage\" | \"copyAsImage\" | \"pasteElements\">",
+    "export type CanvasClipboardApi = Pick<CanvasClipboard, \"slideClipboard\" | \"elementClipboard\" | \"copySlides\" | \"pasteSlides\" | \"pasteSlidesFrom\" | \"pasteCopiedSlides\" | \"copySelection\" | \"copyImage\" | \"copyAsImage\" | \"pasteElements\">",
     "export interface CanvasDocumentCodec { saveDocument(deck: Deck, images: Readonly<ImageStore>, options?: SaveDocumentOptions): Uint8Array; loadDocument(bytes: Uint8Array, maxBytes?: number): CanvasDocumentData }",
     "export interface CanvasDocumentData { deck: Deck; images: ImageStore }",
     "export interface CanvasDrawingContext { signal: AbortSignal; canvas: HTMLElement; surface: HTMLElement; size: { cx: number; cy: number }; finish(element: SlideElement, label: string): void; cancel(): void }",

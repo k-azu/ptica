@@ -4,7 +4,7 @@ import { compareSlideKeys } from "./changes/compare-slide.ts";
 import { compareKeys } from "./changes/compare-view.ts";
 import { iconButton } from "./icon-controls.ts";
 import { presentationKeys } from "./presentation.ts";
-import { slideListKeys } from "./slide-list-panel.ts";
+import { slideListKeys } from "./slide-menu.ts";
 import { zoomKeys } from "./zoom-control.ts";
 
 /** Keys that belong together, such as those of undo and redo, and what they do. */
@@ -98,12 +98,14 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
   {
     title: "スライド一覧",
     rows: [
-      row(slideListKeys.presses("move"), "前、次のスライド。Shift で範囲を選ぶ"),
+      row(slideListKeys.presses("select"), "前、次のスライド。Shift で範囲を選ぶ"),
+      row(slideListKeys.presses("previous", "next"), "選んだスライドを前、後へ動かす。見出しではセクションを動かす"),
       row(slideListKeys.presses("add"), "スライドを追加"),
       row(canvasKeys.presses("copy", "cut", "paste"), "コピー、切り取り、貼り付け"),
       row(canvasKeys.presses("duplicate"), "複製"),
       row(canvasKeys.presses("delete"), "削除"),
       row(canvasKeys.presses("selectAll"), "すべてのスライドを選ぶ"),
+      row(slideListKeys.presses("rename"), "セクション名を変更", "セクションの見出し"),
       row(canvasKeys.presses("objectMenu"), "右クリックのメニュー"),
     ],
   },

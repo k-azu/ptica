@@ -332,6 +332,7 @@ it("pastes slides from a paste event that a host's slide list received", () => {
   expect(paste.defaultPrevented).toBe(true);
   expect(canvas.editor.deck.slides).toHaveLength(2);
   const none = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: new DataTransfer() });
+  canvas.lockEditing(true);
   expect(canvas.clipboard.pasteSlidesFrom(none)).toBe(false);
   expect(none.defaultPrevented).toBe(false);
 });

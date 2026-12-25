@@ -85,6 +85,8 @@ interface Landing {
   readonly plain?: boolean | undefined;
   /** Only a table, as a new one, also while cells are selected or text is edited. */
   readonly table?: boolean | undefined;
+  /** Only slides, as the list of slides takes them. */
+  readonly slides?: boolean | undefined;
   /** It goes where the pointer is, and not into the selected cells. */
   readonly dropped?: boolean;
 }
@@ -144,7 +146,7 @@ export class CanvasPaste {
   /**
    * Pastes what is on the clipboard, as the menu does. `at` is where the person opened the menu.
    */
-  async paste({ at, plain, table }: Pick<Landing, "at" | "plain" | "table"> = {}): Promise<void> {
+  async paste({ at, plain, table, slides }: Pick<Landing, "at" | "plain" | "table" | "slides"> = {}): Promise<void> {
     const h = this.#h;
     if (!h.editable()) return;
     if (table) {
@@ -169,7 +171,7 @@ export class CanvasPaste {
     // An event of the browser can still have what the page may not read, such as a file.
     else if (!content || !(content.html || content.text || content.files.length))
       failed(new Refusal("clipboard-blocked", "The page cannot read the clipboard, or it holds nothing that the page can read."));
-    else this.#take(content, label, { at, plain, table });
+    else this.#take(content, label, { at, plain, table, slides });
   }
 
   readonly onDragStart = (event: DragEvent): void => {
@@ -226,8 +228,14 @@ export class CanvasPaste {
     return element?.type === "shape" && element.placeholder?.kind === "picture" ? id : undefined;
   }
 
-  #take(content: Arrival, label: string, { at, into, plain = false, table: tableOnly = false, dropped = false }: Landing): void {
+  #take(content: Arrival, label: string, landing: Landing): void {
     const h = this.#h;
+    const { at, into, plain = false, table: tableOnly = false, slides: slidesOnly = false, dropped = false } = landing;
+    if (slidesOnly) {
+      if (content.slides) h.clipboard.pasteSlides(content.slides);
+      else h.showFailure(editFailed(label), new Refusal("no-slides-to-paste", "The clipboard holds no slides."));
+      return;
+    }
     const paragraphs = parseClipboardHtml(h.doc, content.html, undefined, h.documentKey);
     const words = hasWords(paragraphs);
     // A spreadsheet and a text program add a picture of the same.

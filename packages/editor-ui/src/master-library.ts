@@ -1,12 +1,9 @@
 import { ContextMenu, editFailed, failureText, type MenuItem, transactionError } from "@ptica/canvas";
 import {
   addStandardMaster,
-  applyMasterLayout,
-  createEmptyDeck,
   createMasterLayout,
   createSlide,
   type Deck,
-  type MasterLayout,
   masterPlaceholder,
   type Operation,
   OperationError,
@@ -17,28 +14,26 @@ import {
   upsertSlideMaster,
 } from "@ptica/core/app-api";
 import { deleteMasterLayout, deleteSlideMaster, prepareMasterStyles } from "@ptica/core/engine";
-import type { SlideView } from "@ptica/renderer/adapter";
 import type { RenderSdk } from "@ptica/sdk/render";
 import type { DocumentData } from "./document-data.ts";
 import type { ShowFailure } from "./failure.ts";
+import { LayoutPreviews, type LayoutSource, sourceDeck } from "./layout-preview.ts";
 import { masterImportPanel } from "./master-import.ts";
-import { createSdkEditor, renderSdkSlide } from "./sdk-document.ts";
+import { createSdkEditor } from "./sdk-document.ts";
 import type { StandardEditor } from "./standard-editor.ts";
 
 interface Options {
   /** 親の文書と同じ構成で下書きを編集する。 */
   sdk: RenderSdk;
   /** slideId is null when the document has no slides. */
-  current(): DocumentData & { slideId: string | null; slideIds?: string[]; version: number };
-  /** Returns false when the document did not take the change, of which it told the person. As does insert. */
+  current(): DocumentData & { slideId: string | null };
+  /** Returns false when the document did not take the change, of which it told the person. */
   apply(operations: Operation[], images?: Record<string, Uint8Array>): boolean;
-  insert?(layoutId: string, index: number): boolean;
   loadDocumentSource?: (() => Promise<DocumentData | undefined>) | undefined;
   /** title names what the editor edits, in the format panel. */
   edit(root: HTMLElement, data: DocumentData, title: string): StandardEditor;
   failed: ShowFailure;
 }
-type Source = SlideMaster | MasterLayout;
 
 /**
  * What a dialog made of a list of the document, on what others made of the list while it was open. Where both changed an
@@ -58,33 +53,6 @@ function onto<T extends { id: string }>(opened: readonly T[] = [], edited: reado
 function withUsed<T extends { id: string }>(list: T[], used: readonly (string | undefined)[], sources: readonly T[]): T[] {
   const missing = new Set(used.filter((id) => !list.some((item) => item.id === id)));
   return [...list, ...sources.filter((item) => missing.delete(item.id))];
-}
-
-/** 編集用の1ページ。親の共通図形は通常スライドと同じ描画経路で選択不可にする。 */
-function sourceDeck(deck: Deck, source: Source): Deck {
-  const master = "masterId" in source ? deck.masters?.find((m) => m.id === source.masterId) : source;
-  const projected: Deck = {
-    ...createEmptyDeck(),
-    slideSize: deck.slideSize,
-    theme: master?.theme ?? deck.theme,
-    assets: deck.assets,
-    pageNumbering: { enabled: true, start: 1 },
-    slides: [
-      {
-        ...createSlide("design"),
-        background: source.background,
-        elements: source.elements.map((el) => ({ ...el, ...(el.placeholder ? { placeholder: { kind: el.placeholder.kind } } : {}) })),
-      },
-    ],
-  };
-  if ("masterId" in source && master && !source.hideMasterGraphics) {
-    const { theme: _theme, ...previewMaster } = master;
-    projected.masters = [{ ...previewMaster, elements: master.elements.filter((el) => !el.placeholder) }];
-    const id = `preview-${crypto.randomUUID()}`;
-    projected.masterLayouts = [{ id, masterId: master.id, name: "共通図形の表示", background: source.background, elements: [] }];
-    projected.slides[0]!.masterLayoutId = id;
-  }
-  return projected;
 }
 
 function surface(root: HTMLElement, label: string, className: string, { sdk, failed }: Options) {
@@ -117,39 +85,22 @@ function surface(root: HTMLElement, label: string, className: string, { sdk, fai
     if (!(e.target as Element).closest("[data-design-mode]")) e.stopPropagation();
   });
   const urls = new Map<Uint8Array, string>();
-  // The views of the previews, by their elements. Closing the dialog releases them.
-  const views = new Map<Element, SlideView>();
-  // 下書きは保存用の文書。SDKで描画用へ解決してから描く。
-  const preview = (deck: Deck, source: Source, images: DocumentData["images"]) => {
-    const projected = sourceDeck(deck, source);
-    const view = renderSdkSlide(sdk, projected, projected.slides[0]!.id, {
-      document: doc,
-      width: 156,
-      showPlaceholders: true,
-      resolveAssetUrl: (asset) => {
-        const bytes = images[asset.id];
-        if (!bytes) return asset.uri;
-        if (!urls.has(bytes)) urls.set(bytes, URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: asset.mimeType })));
-        return urls.get(bytes)!;
-      },
+  // Closing the dialog releases the previews.
+  const previews = new LayoutPreviews(sdk, doc, 156);
+  const preview = (deck: Deck, source: LayoutSource, images: DocumentData["images"]) =>
+    previews.draw(deck, source, (asset) => {
+      const bytes = images[asset.id];
+      if (!bytes) return asset.uri;
+      if (!urls.has(bytes)) urls.set(bytes, URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: asset.mimeType })));
+      return urls.get(bytes)!;
     });
-    view.element.setAttribute("aria-hidden", "true");
-    views.set(view.element, view);
-    return view.element;
-  };
-  /** Release the view of a preview that is no longer shown. */
-  const release = (node: Element) => {
-    views.get(node)?.dispose();
-    views.delete(node);
-  };
   dialog.addEventListener("close", () => {
-    for (const view of views.values()) view.dispose();
-    views.clear();
+    previews.dispose();
     for (const url of urls.values()) URL.revokeObjectURL(url);
     dialog.remove();
   });
   root.append(dialog);
-  return { doc, dialog, status, safe, button, preview, release };
+  return { doc, dialog, status, safe, button, preview, release: (node: Element) => previews.release(node) };
 }
 
 /** 複数の原本を1つの作業領域で編集し、確定時だけ親文書へ反映する。 */
@@ -249,7 +200,7 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   let previews = new Map<string, { inputs: unknown[]; node: HTMLElement }>();
   const renderTree = () => {
     const rendered: typeof previews = new Map();
-    const previewOf = (source: Source, master: SlideMaster) => {
+    const previewOf = (source: LayoutSource, master: SlideMaster) => {
       const { slideSize, theme, assets } = draft.deck;
       const inputs = [source, master, slideSize, theme, assets];
       const previous = previews.get(source.id);
@@ -587,72 +538,5 @@ export function openMasterLibrary(root: HTMLElement, options: Options): void {
   dialog.addEventListener("cancel", (e) => e.preventDefault());
   const layout = draft.deck.masterLayouts?.find((l) => l.id === initial.deck.slides.find((s) => s.id === initial.slideId)?.masterLayoutId);
   select(layout?.masterId ?? draft.deck.masters?.[0]?.id ?? "");
-  dialog.showModal();
-}
-
-/** 追加と適用は同じ原本一覧を使い、原本の編集・既定設定はマスター編集に集約する。 */
-export function openLayoutPicker(root: HTMLElement, options: Options, insertionIndex?: number): void {
-  const current = options.current();
-  const ids = current.slideIds?.length ? current.slideIds : current.slideId === null ? [] : [current.slideId];
-  const inserting = insertionIndex !== undefined;
-  const label = inserting ? "レイアウトから追加" : "レイアウトを変更";
-  const { doc, dialog, button, preview } = surface(root, label, "pg-template-library", options);
-  const heading = doc.createElement("h2");
-  heading.textContent = label;
-  const hint = doc.createElement("p");
-  hint.textContent = inserting
-    ? "追加するレイアウトを選択してください。今回の選択で追加時の既定は変わりません。"
-    : `選択した${ids.length}枚のレイアウトを変更します。入力済みの本文は保持します。`;
-  const choose = (layoutId: string) => {
-    const { deck } = options.current();
-    if (!deck.masterLayouts?.some((layout) => layout.id === layoutId) || ids.some((id) => !deck.slides.some((slide) => slide.id === id)))
-      throw new OperationError("not-found", "The layout or a slide to give it to was removed while the dialog was open.");
-    if (inserting) {
-      // After the same slide, wherever it is by now.
-      const previous = current.deck.slides[insertionIndex - 1]?.id;
-      const index = previous === undefined ? 0 : deck.slides.findIndex((slide) => slide.id === previous) + 1 || insertionIndex;
-      if (options.insert?.(layoutId, index)) dialog.close();
-      return;
-    }
-    const draft = createSdkEditor(options.sdk, deck),
-      operations: Operation[] = [];
-    for (const id of ids) {
-      const next = applyMasterLayout(draft.deck, id, layoutId),
-        result = draft.transact({ operations: next });
-      if (!result.ok) throw transactionError(result.errors);
-      operations.push(...next);
-    }
-    if (options.apply(operations)) dialog.close();
-  };
-  dialog.append(heading, hint);
-  for (const master of current.deck.masters ?? []) {
-    const title = doc.createElement("h3");
-    title.textContent = master.name;
-    const gallery = doc.createElement("div");
-    gallery.className = "pg-template-gallery";
-    for (const layout of current.deck.masterLayouts ?? [])
-      if (layout.masterId === master.id) {
-        const item = button(
-          layout.name + (layout.id === current.deck.defaultMasterLayoutId ? "（追加時の既定）" : ""),
-          () => choose(layout.id),
-          inserting ? "スライドを追加できませんでした" : "レイアウトを変更できませんでした",
-        );
-        item.setAttribute("aria-label", `${inserting ? "追加" : "適用"}: ${master.name} / ${layout.name}`);
-        if (!inserting)
-          item.setAttribute(
-            "aria-pressed",
-            String(ids.every((id) => current.deck.slides.find((s) => s.id === id)?.masterLayoutId === layout.id)),
-          );
-        item.prepend(preview(current.deck, layout, current.images));
-        gallery.append(item);
-      }
-    if (gallery.childElementCount) dialog.append(title, gallery);
-  }
-  if (!current.deck.masterLayouts?.length) {
-    const empty = doc.createElement("p");
-    empty.textContent = "この文書にはレイアウトがありません。「マスターを編集」で追加してください。";
-    dialog.append(empty);
-  }
-  dialog.append(button("閉じる", () => dialog.close()));
   dialog.showModal();
 }

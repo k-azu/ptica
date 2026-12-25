@@ -93,10 +93,10 @@ export async function enterFileDialogPath(page: Page, path: string): Promise<voi
 }
 
 /**
- * Chooses an item of the menu that the right button opens on an element. A menu also closes when the view loses the focus
- * or changes its size, so the error tells what the view saw since the press, and what it shows.
+ * Chooses an item of the menu that the right button opens on an element, through its submenus. A menu also closes when
+ * the view loses the focus or changes its size, so the error tells what the view saw since the press, and what it shows.
  */
-export async function chooseInMenu(frame: Frame, element: Locator, name: string): Promise<void> {
+export async function chooseInMenu(frame: Frame, element: Locator, ...names: string[]): Promise<void> {
   const seen = await frame.evaluateHandle(() => {
     const events: string[] = [];
     const over = new AbortController();
@@ -114,12 +114,12 @@ export async function chooseInMenu(frame: Frame, element: Locator, name: string)
   });
   await element.click({ button: "right" });
   try {
-    await frame.getByRole("menuitem", { name, exact: true }).click({ timeout: TIMEOUT_MS });
+    for (const name of names) await frame.getByRole("menuitem", { name, exact: true }).click({ timeout: TIMEOUT_MS });
   } catch (cause) {
     const items = await frame.getByRole("menuitem").allTextContents();
     const { events } = await seen.evaluate(({ events }) => ({ events }));
     const saw = `${events.join(", ")}; it shows the items ${JSON.stringify(items)}; the keyboard is on ${await keyboardOn(frame)}`;
-    throw new Error(`The menu does not offer "${name}". The view saw ${saw}.`, { cause });
+    throw new Error(`The menu does not offer "${names.join(" › ")}". The view saw ${saw}.`, { cause });
   }
   await seen.evaluate(({ over }) => over.abort());
 }

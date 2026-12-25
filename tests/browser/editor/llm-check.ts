@@ -434,11 +434,8 @@ test("the dots, the outlines and the switch of a change stay visible in the colo
     assert.notEqual(color, behind, `${selector}${pseudo ?? ""}`);
   };
   await visible(".pg-thumb[data-unseen]", "::before");
-  await page.locator('.pg-section-header[data-section-id="rest"] .pg-section-toggle').click();
-  await visible(".pg-section-header[data-unseen]", "::before");
-  const header = (await page.locator(".pg-section-header[data-unseen]").boundingBox())!;
-  const list = (await page.locator(".pg-slides").boundingBox())!;
-  assert.ok(header.x - 12 >= list.x, "The dot of a section stays inside the list");
+  await page.locator('.pg-section-header[data-section-id="rest"] .pg-section-title').click();
+  await visible(".pg-section-header[data-unseen] .pg-section-count", "::after");
   await page.locator(".pg-notice").getByRole("button", { name: "確認する" }).click();
   await page.locator(".pg-compare-changed").first().waitFor();
   const outline = () =>

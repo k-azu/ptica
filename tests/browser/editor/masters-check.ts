@@ -3,7 +3,16 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { masterDeck } from "../../../packages/ooxml/examples/master-deck.ts";
 import { images } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { exportPptx, importPptx, loadDocument, officeSdk } from "../../fixtures/office-sdk.ts";
-import { clickEditorButton, insertImageFile, insertWithTool, openMasterEditor, pinSlideSidebar } from "../../playwright/editor-controls.ts";
+import {
+  addSlideWithLayout,
+  chooseSlideAction,
+  clickEditorButton,
+  insertImageFile,
+  insertWithTool,
+  openMasterEditor,
+  pinSlideSidebar,
+  startSection,
+} from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -106,21 +115,17 @@ test("masters-check", async ({ context }) => {
     ui.canvas.selectSlide(1);
   });
   assert.equal(await page.locator(".pg-canvas [data-master-graphic] img").count(), 1);
-  await page.locator('.pg-thumb[aria-current="true"]').click({ button: "right" });
-  await page.getByRole("menuitem", { name: "このスライドからセクションを追加", exact: true }).click();
-  const section = page.getByRole("dialog", { name: "セクションを追加", exact: true });
-  await section.getByLabel("セクション名", { exact: true }).fill("本文");
-  await section.getByRole("button", { name: "確定", exact: true }).click();
-  await page.getByRole("button", { name: "折りたたむ: 本文", exact: true }).click();
+  await startSection(page, page.locator('.pg-thumb[aria-current="true"]'), "本文");
+  const heading = page.getByRole("button", { name: "セクション: 本文 1枚", exact: true });
+  await heading.click();
   assert.equal(await page.locator(".pg-thumb[hidden]").count(), 1);
-  await page.getByRole("button", { name: "展開: 本文", exact: true }).click();
+  await heading.click();
   const picture = page.locator(".pg-canvas .cx-element").filter({ hasText: "ダブルクリックして画像を挿入" });
   const pictureChooser = page.waitForEvent("filechooser");
   await picture.dblclick({ position: { x: 10, y: 20 } });
   await (await pictureChooser).setFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from(images.gradient!) });
   await page.locator(".pg-canvas .cx-element:not([data-master-graphic]) img").waitFor();
-  await page.locator('.pg-thumb[aria-pressed="true"]').click({ button: "right" });
-  await page.getByRole("menuitem", { name: "レイアウトをリセット", exact: true }).click();
+  await chooseSlideAction(page, "レイアウト", "レイアウトの形に戻す");
   assert.equal(await page.locator(".pg-canvas .cx-element:not([data-master-graphic]) img").count(), 1);
   const result = await page.evaluate(() => {
     const ui = window.playground;
@@ -159,18 +164,19 @@ test("masters-check", async ({ context }) => {
   const add = page.getByRole("dialog", { name: "レイアウトから追加", exact: true });
   assert.equal(await add.locator("select").count(), 0);
   await page.screenshot({ path: "out/layout-picker.png" });
-  await add.getByRole("button", { name: "閉じる", exact: true }).click();
+  await page.keyboard.press("Escape");
+  const shown = await page.evaluate(() => window.playground.canvas.state.slideIndex);
+  const { masterLayoutId } = configured.slides[shown]!;
   await clickEditorButton(page, "スライドを追加");
-  await page.locator('.pg-thumb[aria-pressed="true"]').click({ button: "right" });
-  await page.getByRole("menuitem", { name: "スライドを追加", exact: true }).click();
+  await chooseSlideAction(page, "スライドを追加");
   const added = await page.evaluate(() => window.playground.canvas.editor.deck);
-  assert.equal(added.slides.filter((s) => s.masterLayoutId === comparison.id).length, 2);
+  assert.deepEqual(
+    added.slides.slice(shown, shown + 3).map((slide) => slide.masterLayoutId),
+    [masterLayoutId, masterLayoutId, masterLayoutId],
+    "A slide gets the layout of the one before it, also when the default of the document is another",
+  );
   assert.equal(added.slides.length, configured.slides.length + 2);
-  await clickEditorButton(page, "レイアウトから追加");
-  await page
-    .getByRole("dialog", { name: "レイアウトから追加", exact: true })
-    .getByRole("button", { name: "追加: 標準マスター / 画像と説明", exact: true })
-    .click();
+  await addSlideWithLayout(page, "画像と説明");
   const explicit = await page.evaluate(() => window.playground.canvas.editor.deck);
   assert.equal(explicit.defaultMasterLayoutId, comparison.id);
   assert.equal(
