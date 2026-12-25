@@ -2624,6 +2624,10 @@ body {
 .pg-control:has(input) > .pg-field-prefix {
   width: auto;
 }
+/* Two of them beside each other hold a number of four signs in the narrowest panel. */
+.pg-control:has(> .pg-field-prefix) {
+  gap: 4px;
+}
 .pg-number {
   font-variant-numeric: tabular-nums;
 }
