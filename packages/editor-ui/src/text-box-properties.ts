@@ -7,7 +7,7 @@ import { measure, OPAQUE } from "./units.ts";
 export const TEXT_BOX_TITLE = "枠と文字";
 export const VERTICAL_NAME = "文字の向き";
 
-const AUTOFITS = [
+export const AUTOFITS = [
   ["none", "しない"],
   ["resizeShape", "枠を文字に合わせる"],
   ["shrinkText", "はみ出す文字を縮める"],

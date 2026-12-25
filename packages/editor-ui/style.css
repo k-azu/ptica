@@ -869,6 +869,34 @@ body {
   width: 14px;
   height: 14px;
 }
+/* On the lower edge of the frame. It keeps its size on the screen, as a handle does. */
+.ptica-editor button.pg-overflow-mark {
+  --px: var(--pg-screen-px, 1px);
+  --pg-hover: transparent;
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: calc(26 * var(--px));
+  height: calc(22 * var(--px));
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(5 * var(--px));
+  background-color: var(--pg-mark-warning);
+  color: var(--pg-mark-halo);
+  box-shadow: 0 0 0 var(--px) var(--pg-mark-halo);
+  translate: -50% -50%;
+  forced-color-adjust: none;
+  pointer-events: auto;
+}
+.pg-stage[data-pan] .pg-overflow-mark {
+  pointer-events: none;
+}
+.pg-overflow-mark > svg {
+  width: calc(14 * var(--px));
+  height: calc(14 * var(--px));
+}
 .pg-status {
   overflow: hidden;
   white-space: nowrap;

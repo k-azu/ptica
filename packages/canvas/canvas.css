@@ -36,6 +36,7 @@
   --pg-accent: #7861e9;
   --pg-mark-halo: #ffffff;
   --pg-mark-band: #3a3b3d;
+  --pg-mark-warning: #8a4b00;
   /* Type */
   --pg-font-ui: var(--vscode-font-family, "Segoe UI", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif);
   --pg-font-title: 600 13px / 20px var(--pg-font-ui);

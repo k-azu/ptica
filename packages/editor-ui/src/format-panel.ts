@@ -523,31 +523,27 @@ export class FormatPanel {
   }
   /** Gives what the check found the commands that correct it. */
   private _inspectorIssues(found: readonly DescribedIssue[], elementIds?: readonly string[]): InspectorIssue[] {
-    // The frame changes with each input while text is edited, so an overflow shows once that ends.
-    const editing = this._textMode();
-    return found
-      .filter((issue) => !(editing && issue.issue.code === "text-overflow" && issue.elementId === editing.elementId))
-      .map((issue) => {
-        const { fixes, elementId } = issue;
-        const text = issueText(issue);
-        const name = elementIds?.length === 1 ? undefined : locateElement(this.canvas.editor.deck, elementId)?.element.name;
-        return {
-          key: issue.key,
-          severity: issue.severity,
-          message: name ? `${name}：${text}` : text,
-          elementId,
-          actions: [
-            ...fixes.map((fix) => ({
-              label: FIX_NAMES[fix.code],
-              run: () => {
-                if (this.canvas.state.busy) return;
-                this._edit((deck) => fix.operations(deck), FIX_NAMES[fix.code]);
-              },
-            })),
-            ...(elementIds ? [] : [{ label: "選択", run: () => this.canvas.select([selectableId(this.canvas, elementId) ?? elementId]) }]),
-          ],
-        };
-      });
+    return found.map((issue) => {
+      const { fixes, elementId } = issue;
+      const text = issueText(issue);
+      const name = elementIds?.length === 1 ? undefined : locateElement(this.canvas.editor.deck, elementId)?.element.name;
+      return {
+        key: issue.key,
+        severity: issue.severity,
+        message: name ? `${name}：${text}` : text,
+        elementId,
+        actions: [
+          ...fixes.map((fix) => ({
+            label: FIX_NAMES[fix.code],
+            run: () => {
+              if (this.canvas.state.busy) return;
+              this._edit((deck) => fix.operations(deck), FIX_NAMES[fix.code]);
+            },
+          })),
+          ...(elementIds ? [] : [{ label: "選択", run: () => this.canvas.select([selectableId(this.canvas, elementId) ?? elementId]) }]),
+        ],
+      };
+    });
   }
 
   /** The settings of the whole document. The editor of a master has only those of its theme. */

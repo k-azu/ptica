@@ -57,6 +57,7 @@ import { iconButton, tooltip } from "./icon-controls.ts";
 import { InsertBar } from "./insert-bar.ts";
 import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENTATION_KEYS } from "./key-list.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
+import { OverflowMarks } from "./overflow-marks.ts";
 import { pageMessage } from "./page-message.ts";
 import { present } from "./presentation.ts";
 import { SelectionBubble } from "./selection-bubble.ts";
@@ -237,6 +238,7 @@ export class StandardEditor {
   private _check: SlideCheck | undefined;
   /** The number of texts of the slide that overflow. Pressing it selects them one after another. */
   private _overflow: HTMLButtonElement | undefined;
+  private readonly _marks: OverflowMarks;
   /** Undo and redo, where the editor shows the history of the document. */
   private _history: Record<"undo" | "redo", HTMLButtonElement> | undefined;
   /** Finds and replaces text, which a comparison takes out of use. */
@@ -560,10 +562,13 @@ export class StandardEditor {
     if (options.designMode) root.dataset.designMode = "true";
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
+    this._marks = new OverflowMarks({ root, check: () => this._check, edit: (run, label) => this._ui.edit(run, label) });
+    const canvasOptions = this._sdk.canvasOptions();
     this.canvas = new SlideCanvas(this._canvasArea, {
       // The editor offers PDF and PPTX exports, which draw only the charts changed since the user paused.
       drawStaticImagesAhead: true,
-      ...this._sdk.canvasOptions(),
+      ...canvasOptions,
+      plugins: [...(canvasOptions.plugins ?? []), this._marks.plugin],
       ...options,
       editor: this._createDocumentEditor(options.deck),
       onMessage: ({ kind, text, failure, action }) => {
@@ -718,6 +723,7 @@ export class StandardEditor {
     this._check = new SlideCheck(this.canvas, () => {
       this._format.slideChecked();
       this._showOverflow();
+      this._marks.update();
     });
     this._format = new FormatPanel({
       canvas: this.canvas,

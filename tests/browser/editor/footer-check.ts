@@ -51,13 +51,10 @@ test("footer-check", async ({ page }) => {
   assert.ok(element.y + element.height <= dock.y, "the selected text is scrolled out from under the toolbar");
   await count.click();
   assert.deepEqual((await state(page)).selection, ["long"], "the first follows the last");
-  // The count waits for the slide to stay the same, and the text being typed does not count.
+  // The count waits for the slide to stay the same. The text being typed counts too.
   await page.evaluate(() => window.playground.canvas.startEditing("fits"));
   await page.keyboard.insertText(LONG);
   await expect(page.locator('.pg-canvas [contenteditable="true"]')).toContainText("長い文章");
-  await page.waitForTimeout(500);
-  await expect(count).toHaveText("はみ出し2");
-  await page.keyboard.press("Escape");
   await expect(count).toHaveText("はみ出し3");
   await page.evaluate(() => window.playground.canvas.selectSlide(1));
   await expect(count).toBeHidden();
