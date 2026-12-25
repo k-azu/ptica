@@ -93,6 +93,25 @@ it("gives one series labels of its own, hides them, and goes back to those of th
   expect(chart().series[1]!.dataLabels).toBeNull();
 });
 
+it("takes the axes away and brings them back in one step, and shows that only some of them are there", async () => {
+  const { root, chart } = await chartEditor(bars(["甲"], { valueAxis: { title: "件数" } }));
+  await change(root, "軸を出す", false);
+  expect([chart().categoryAxis, chart().valueAxis]).toEqual([{ hidden: true }, { title: "件数", hidden: true }]);
+  ui.canvas.undo();
+  await frame();
+  expect(field(root, "軸を出す").checked).toBe(true);
+  await change(root, "軸を出す", false);
+  await change(root, "目盛り線", false);
+  expect(chart().valueAxis).toEqual({ title: "件数", hidden: true, gridlines: false });
+  await change(root, "軸を出す", true);
+  expect(chart()).toEqual({ ...bars(["甲"]), valueAxis: { title: "件数", gridlines: false } });
+  root.querySelector<HTMLButtonElement>('[data-section="chart-axes"] .pg-section-head')!.click();
+  await change(root, "縦の軸を出す", false);
+  expect(field(root, "軸を出す").indeterminate).toBe(true);
+  await change(root, "グラフの種類", "pie");
+  expect(field(root, "軸を出す")).toBeNull();
+});
+
 it("offers the separators by name when a label has two parts, and takes others", async () => {
   const { root, chart } = await chartEditor(bars(["甲"], { dataLabels: { value: true, category: false, percent: false } }));
   labelsField(root).click();

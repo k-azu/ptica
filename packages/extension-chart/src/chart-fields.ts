@@ -318,7 +318,7 @@ const editSeriesLabels = (chart: ChartData, edit: (labels: DataLabels | undefine
   series: chart.series.map((series) => ({ ...series, dataLabels: edit(series.dataLabels ?? undefined) ?? null })),
 });
 
-/** The title, the legend and the labels. */
+/** What the chart has besides its data. The details of the axes and of the labels of a series have fields of their own. */
 export function chartElementFields(parent: HTMLElement, chart: ChartData, apply: ApplyChart): void {
   const fields = new PropertyFields(parent);
   const legend = isCircularChart(chart.kind) ? "right" : "bottom";
@@ -340,7 +340,11 @@ export function chartElementFields(parent: HTMLElement, chart: ChartData, apply:
         return ownLabels(chart) ? editSeriesLabels(chart, edit) : withSetting(chart, "dataLabels", edit(chart.dataLabels));
       }),
   });
-  if (!isCircularChart(chart.kind)) fields.check("grid", "目盛り線", chart.valueAxis?.gridlines ?? true);
+  const hidden = chartAxes(chart).map(({ key }) => !!chart[key]?.hidden);
+  if (hidden.length) {
+    fields.check("axes", "軸を出す", !hidden[0], { caption: "軸", mixed: hidden.some((own) => own !== hidden[0]) });
+    fields.check("grid", "目盛り線", chart.valueAxis?.gridlines ?? true);
+  }
   fields.onChange(() =>
     apply((chart) => {
       let next = { ...chart };
@@ -349,8 +353,12 @@ export function chartElementFields(parent: HTMLElement, chart: ChartData, apply:
         const value = selectedOption(fields, "legend", LEGEND_OPTIONS);
         next = withSetting(next, "legend", value === legend ? undefined : value);
       }
+      if (fields.dirty.has("axes")) {
+        const drop = fields.checked("axes") ? undefined : true;
+        for (const { key } of chartAxes(chart)) next = withAxis(next, key, { ...next[key], hidden: drop });
+      }
       if (fields.dirty.has("grid"))
-        next = withAxis(next, "valueAxis", { ...chart.valueAxis, gridlines: fields.checked("grid") ? undefined : false });
+        next = withAxis(next, "valueAxis", { ...next.valueAxis, gridlines: fields.checked("grid") ? undefined : false });
       return next;
     }),
   );
