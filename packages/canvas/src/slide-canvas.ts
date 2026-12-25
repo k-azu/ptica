@@ -2150,7 +2150,8 @@ export class SlideCanvas {
   /**
    * Creates and releases what the modes use so that it matches the state: text editing for the text mode on the current
    * connection, the drawing session, and the interactive drawing of a custom element. A resource is released as soon
-   * as its mode ends. Text being composed is released when the composition settles.
+   * as its mode ends. Text being composed is released when the composition settles. What waits for the drawing is only
+   * queued here: the change that ended the mode draws, once all resources match it.
    */
   private _reconcileResources(): void {
     const mode = this._model.mode;
@@ -2159,7 +2160,7 @@ export class SlideCanvas {
     if (editing && !editing.busy && !(text && this._editingSession === text.session && this._editingConnection === this._connection)) {
       if (text) this._heldByText = editing.held;
       // The text that has the focus goes away, also when undo removes its element.
-      else if (editing.held === "focus") this._afterCommit(() => this._canvas.focus({ preventScroll: true }));
+      else if (editing.held === "focus") this._pendingAfterCommit.push(() => this._canvas.focus({ preventScroll: true }));
       editing.detach();
       // Editing rewrote the DOM, for example the width of punctuation. Draw the element as it was.
       this._stage.invalidate(editing.elementId);
@@ -2181,7 +2182,8 @@ export class SlideCanvas {
       if (previous) {
         this._stage.invalidate(previous);
         // Give the keyboard back to the canvas when it was in the custom element that stops taking input.
-        if (this._canvas.contains(this._doc.activeElement)) this._afterCommit(() => this._canvas.focus({ preventScroll: true }));
+        if (this._canvas.contains(this._doc.activeElement))
+          this._pendingAfterCommit.push(() => this._canvas.focus({ preventScroll: true }));
       }
       if (custom) this._stage.invalidate(custom);
     }

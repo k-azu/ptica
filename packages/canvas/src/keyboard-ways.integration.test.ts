@@ -152,3 +152,15 @@ it("keeps the focus on the slide when undo takes away the text that is being edi
   press("Tab");
   expect(canvas.state.selection).toEqual(["a"]);
 });
+
+it("shows nothing of the editing any more when Escape ends it", () => {
+  const { canvas, press } = mount();
+  canvas.view.setGuides({ rulers: true });
+  canvas.startEditing("a");
+  const marker = document.querySelector<HTMLElement>('[data-marker="first"]')!;
+  expect(marker.hidden).toBe(false);
+  press("Escape");
+  expect((document.activeElement as HTMLElement).className).toBe("pg-canvas");
+  expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+  expect(marker.hidden).toBe(true);
+});
