@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import {
   chooseFromMenu,
+  chooseOfferedFont,
   clickEditorButton,
   panelField,
   pressOnSlide,
@@ -115,7 +116,7 @@ test("authoring-check", async ({ context }) => {
   await editing.locator('.pg-scope-bar button[data-scope="document"]').click();
   await editing.getByLabel("アクセント 1", { exact: true }).fill("#662244");
   await editing.getByLabel("アクセント 1", { exact: true }).press("Tab");
-  await editing.getByLabel("見出し 欧文フォント", { exact: true }).selectOption("Arial");
+  await chooseOfferedFont(editing.getByLabel("見出し 欧文フォント", { exact: true }));
   await page.getByRole("button", { name: "変更を保存して終了", exact: true }).click();
   assert.equal((await deck()).masters!.at(-1)!.theme!.colors.accent1, "662244");
   await click("マスターを編集");
