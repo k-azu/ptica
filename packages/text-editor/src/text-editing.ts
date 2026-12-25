@@ -83,6 +83,8 @@ interface TextEditingOptions {
   elementId: string;
   cellId?: string;
   textSlot?: string;
+  /** Names the document for the clipboard (see serializeClipboardHtml). */
+  documentKey?: string;
   selection?: TextSelection;
   /** 変換中・確定の直後で描き直しを待ってもらっていたのを、描き直してよくなったときに呼ぶ。 */
   onSettled?: () => void;
@@ -360,13 +362,24 @@ export class TextEditing {
     this.#restoreSelection();
   }
 
-  /** Where the caret, or the end of the selection that moves, is on the screen. */
-  get caretBox(): DOMRect | undefined {
+  /** The text between two positions, as the page has it now. */
+  drawnRange(from: number, to: number): Range | undefined {
     const root = this.#root;
     if (!root) return undefined;
-    const { node, offset } = domFromTextPosition(root, this.selection.focus);
     const range = root.ownerDocument.createRange();
-    range.setStart(node, offset);
+    const start = domFromTextPosition(root, from),
+      end = domFromTextPosition(root, to);
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    return range;
+  }
+
+  /** Where the caret, or the end of the selection that moves, is on the screen. */
+  get caretBox(): DOMRect | undefined {
+    const { focus } = this.selection;
+    const range = this.drawnRange(focus, focus);
+    if (!range) return undefined;
+    const node = range.startContainer;
     const box = range.getBoundingClientRect();
     if (box.width || box.height) return box;
     // An empty line has no character that a range could measure.
@@ -435,13 +448,14 @@ export class TextEditing {
       serializeClipboardHtml(
         paragraphs,
         slideTheme(this.#editor.deck, this.#editor.deck.slides[locateElement(this.#editor.deck, this.elementId)!.slideIndex]!),
+        this.#options.documentKey,
       ),
     );
     if (event.type === "cut") this.#replace(from, to, "");
   };
 
   #paragraphs(html: string): Paragraph[] {
-    return parseClipboardHtml(this.#root!.ownerDocument, html, this.currentStyle);
+    return parseClipboardHtml(this.#root!.ownerDocument, html, this.currentStyle, this.#options.documentKey);
   }
 
   /** The selected range as the page has it now, which it tells `selection` a little later. */

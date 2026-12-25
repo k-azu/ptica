@@ -56,6 +56,7 @@ import { FormatPanel } from "./format-panel.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
 import { InsertBar } from "./insert-bar.ts";
 import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENTATION_KEYS } from "./key-list.ts";
+import { LinkPopover } from "./link-popover.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { OverflowMarks } from "./overflow-marks.ts";
 import { pageMessage } from "./page-message.ts";
@@ -213,6 +214,7 @@ export class StandardEditor {
   private _keptPlace: string | undefined;
   private _closePresentation: (() => void) | undefined;
   private _colorPicker!: ColorPicker;
+  private _link!: LinkPopover;
   private _textFocus: TextFocus | undefined;
   private _releasePresses: (() => void) | undefined;
   private _shell!: EditorShell;
@@ -364,7 +366,7 @@ export class StandardEditor {
       event.preventDefault();
       // Ctrl+K also begins the chords of VS Code.
       event.stopPropagation();
-      if (!event.isComposing) this._openLink();
+      if (!event.isComposing) this._link.toggle();
       return;
     }
     if (editorKeys.find(event) === "bubble" && !event.isComposing && this._canvasArea.contains(event.target as Node)) {
@@ -510,7 +512,7 @@ export class StandardEditor {
       canvas: this.canvas,
       edit: this._ui.edit,
       linkKey: textKeys.label("link", this._doc.defaultView!.navigator.platform),
-      openLink: () => this._openLink(),
+      openLink: () => this._link.toggle(),
       openShapes: () => this._insertBar.openShapes(),
       openTables: () => this._insertBar.openTables(),
       openLayouts: this._openLayoutChange,
@@ -518,12 +520,6 @@ export class StandardEditor {
       openDescription: () => this.showSection("description"),
       openSlideSettings: (section) => this.showSlideSettings(section),
     });
-  }
-
-  /** Goes to the link of the selected text. The text stays in editing, and Escape goes back to it. */
-  private _openLink(): void {
-    this._shell.showTab("design");
-    this._format.showSection("text", "link");
   }
 
   /** The dock covers the bottom of the canvas surface, and a notice sits just above it. */
@@ -725,6 +721,7 @@ export class StandardEditor {
       this._showOverflow();
       this._marks.update();
     });
+    this._link = new LinkPopover(this.canvas, { slides: !options.designMode });
     this._format = new FormatPanel({
       canvas: this.canvas,
       check: this._check,
@@ -733,6 +730,7 @@ export class StandardEditor {
       shell,
       choices: this._choices,
       propertyEditing: () => propertyEditing(root),
+      toggleLink: (control) => this._link.toggle(control),
       openLayoutChange: () => this._openLayoutChange?.(),
       openMasters: () => this._openMasters?.(),
       failed: this._failed,
@@ -818,6 +816,7 @@ export class StandardEditor {
         extension: (element) => this._format.bubbleControls(element),
         styled: (element) => this._format.styled(element),
         gradientStop: this._format.gradientStop,
+        toggleLink: (button, place) => this._link.toggle(button, place),
       };
       this._bubble = new SelectionBubble({
         canvas: this.canvas,
@@ -1217,6 +1216,7 @@ export class StandardEditor {
     switch (change.kind) {
       case "view": {
         this._colorPicker?.update();
+        this._link?.update();
         const deck = this.canvas.shownDeck();
         this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
         this._changes?.seen();
@@ -1232,6 +1232,7 @@ export class StandardEditor {
         return;
       }
       case "text-selection":
+        this._link?.update();
         this._format?.renderPanels();
         this._bubble?.update();
         return;
@@ -1247,6 +1248,7 @@ export class StandardEditor {
           this._composing = undefined;
           for (const dialog of this._root.querySelectorAll<HTMLDialogElement>("dialog[open]")) dialog.close();
           this._colorPicker?.close();
+          this._link?.close();
           this._compare?.close();
           this._export?.closeReport();
           this._format?.resetTransientState();

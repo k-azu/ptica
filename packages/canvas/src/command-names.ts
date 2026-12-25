@@ -16,6 +16,7 @@ export const COMMAND_NAMES = {
   duplicate: "複製",
   delete: "削除",
   "select-all": "すべて選択",
+  link: "リンク",
   order: "重なり順",
   "order-front": "最前面へ",
   "order-forward": "前へ",

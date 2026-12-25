@@ -73,6 +73,8 @@ export interface CanvasHost {
   readonly formatCopied: boolean;
   /** Grows each time the canvas opens another document, so that work started before can tell. */
   readonly generation: number;
+  /** Names the document that is open here, for the clipboard. */
+  readonly documentKey: string;
   readonly pointer: CanvasPointer;
   readonly clipboard: CanvasClipboard;
   /** Puts new things on the slide, where the person says or in a free place. */

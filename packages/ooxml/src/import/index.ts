@@ -39,6 +39,9 @@ interface PackageSlide {
   part: string;
 }
 
+/** The ID that a converted slide gets, by its place in the presentation from 0. */
+export const importedSlideId = (index: number): string => `slide-${index + 1}`;
+
 /** 変換器とパッケージ評価器で共有する内部API。 */
 export class PptxPackage {
   readonly archive: PptxArchive;
@@ -115,6 +118,12 @@ export class PptxPackage {
   /** Strict形式の部品を読み、Transitionalへ読み替えたか。 */
   get strict(): boolean {
     return !!this.context.strict;
+  }
+
+  /** The ID that the slide of a part gets, or undefined when the presentation has no such slide. */
+  slideId(part: string): string | undefined {
+    const index = this.slides.findIndex((slide) => partKey(slide.part) === partKey(part));
+    return index < 0 ? undefined : importedSlideId(index);
   }
 
   readSlide(part: string): XmlNode {

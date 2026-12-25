@@ -1,4 +1,4 @@
-import { KeyTable } from "@ptica/canvas";
+import { drawnLink, KeyTable, openUrl } from "@ptica/canvas";
 import type { Deck, Slide } from "@ptica/core/app-api";
 import { type RenderOptions, refreshTextLayout, renderSlide, type SlideView } from "@ptica/renderer/adapter";
 import { inInteractiveCustom } from "@ptica/renderer/engine";
@@ -159,6 +159,20 @@ export function present(deck: Deck, index: number, options: RenderOptions, prese
     if (deck.slides[target]) index = target;
     draw();
   };
+
+  canvas.addEventListener("click", ({ target }) => {
+    const link = blank ? undefined : drawnLink(target);
+    if (!link) return;
+    if ("url" in link) {
+      openUrl(link.url, win);
+      return;
+    }
+    // A link leads to a slide that is skipped otherwise, too. Going on from there takes the slides after it.
+    const linked = deck.slides.findIndex(({ id }) => id === link.slideId);
+    if (linked < 0) return;
+    index = linked;
+    draw();
+  });
 
   // The timer runs only while the presenter's view shows, and does not count the time it was stopped.
   let elapsed = 0,

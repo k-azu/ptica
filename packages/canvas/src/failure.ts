@@ -31,6 +31,7 @@ export const REFUSALS = {
   "document-changed": "途中で文書が変わりました。もう一度試してください。",
   "bound-group": "図の項目は、1 つだけ足したり消したりできません。図の全体を選んでください。",
   "unsupported-link": "開けるのは、http、https、mailto のリンクだけです。リンク先を直してください。",
+  "linked-slide-deleted": "リンク先のスライドは削除されました。リンク先を直してください。",
 } as const;
 
 const CANVAS_ADVICE: FailureAdvice = {

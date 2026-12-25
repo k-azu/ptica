@@ -2,6 +2,7 @@
 import { applyOperation } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck } from "./drawing-view.ts";
+import { linkCopies } from "./links.ts";
 import { resetMasterLayout } from "./masters.ts";
 import { duplicateSlide } from "./object-commands.ts";
 
@@ -87,14 +88,16 @@ export function duplicateSlides(deck: Deck, ids: string[]): Operation[] {
   const selected = deck.slides.filter((s) => ids.includes(s.id));
   let index = deck.slides.findLastIndex((s) => ids.includes(s.id)) + 1;
   const operations: Operation[] = [];
+  const copies = new Map<string, string>();
   for (const slide of selected) {
     for (const op of duplicateSlide(deck, slide.id)) {
       const next = op.type === "insertSlide" ? { ...op, index: index++ } : op;
+      if (next.type === "insertSlide") copies.set(slide.id, next.slide.id);
       operations.push(next);
       deck = applyOperation(deck, next).deck;
     }
   }
-  return operations;
+  return linkCopies(operations, (id) => copies.get(id) ?? id);
 }
 
 /** 選択したスライドを1つ前・1つ後へ動かすときのmoveSlidesの挿入位置。 */

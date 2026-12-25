@@ -10,7 +10,7 @@ import {
   createTextBody,
   createTextRun,
 } from "@ptica/extension-office/model";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
 import { StandardEditor } from "./standard-editor.ts";
 
 let ui: StandardEditor, root: HTMLElement;
@@ -111,16 +111,14 @@ it("gives the edited text its bullets, and marks the kind of now", () => {
 it.each([
   ["the menu", () => choose("リンク…")],
   ["the key", () => expect(press("k", { ctrlKey: true }).defaultPrevented).toBe(true)],
-] as const)("opens the link of the edited text by %s, and keeps the text in editing", async (_, open) => {
+] as const)("opens the link of the edited text by %s, and keeps the text in editing", (_, open) => {
   edit();
   open();
-  const field = root.querySelector<HTMLInputElement>('.pg-properties [data-field-key="link"]')!;
+  const field = root.querySelector<HTMLInputElement>('.pg-link-popover [aria-label="行き先"]')!;
   expect(document.activeElement).toBe(field);
-  expect(field.closest("details")!.open).toBe(true);
   field.value = "https://example.com/";
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-  field.dispatchEvent(new Event("change", { bubbles: true }));
-  await vi.waitFor(() => expect(paragraph().inlines[0]!.style.link?.url).toBe("https://example.com/"));
+  field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  expect(paragraph().inlines[0]!.style.link).toEqual({ url: "https://example.com/" });
   expect(ui.canvas.state.mode.kind).toBe("text");
 });
 

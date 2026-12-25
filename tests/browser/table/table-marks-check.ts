@@ -62,7 +62,8 @@ const pressTwice = (page: Page, border: string) =>
     .first()
     .dblclick({ position: border.startsWith("column") ? { x: 3, y: 12 } : { x: 12, y: 3 } });
 
-test("fits a column and a row to their content with a double click on the border", async ({ page }) => {
+// A double click on a border fits a column or a row to its content.
+test("table-marks-check", async ({ page }) => {
   await openTable(page, { "0,0": "四半期", "2,0": "長い見出しの文字", "0,1": "売上" });
   const before = await widths(page);
   assert.equal(await lines(page, 2, 0), 2);

@@ -1,4 +1,5 @@
 // 描画済みのスライドから、PDFへ重ねる文字とリンクの位置を読み取る。
+import { sameLink, type TextLink } from "@ptica/core/engine";
 import type { PdfLink, PdfTextRun } from "./pdf-writer.ts";
 
 type Point = { x: number; y: number };
@@ -79,17 +80,17 @@ function textLines(node: Text): Line[] {
 }
 
 /** 文字の種類ごとの範囲で矩形が分かれるので、同じ行で続くリンクは1つの注釈にまとめる。 */
-function addLink(links: PdfLink[], url: string, rect: PdfLink["rect"]): void {
+function addLink(links: PdfLink[], target: TextLink, rect: PdfLink["rect"]): void {
   const [left, bottom, right, top] = rect;
   for (const [i, link] of links.entries()) {
     const [l, b, r, t] = link.rect;
     const sameLine = Math.min(top, t) - Math.max(bottom, b) > Math.min(top - bottom, t - b) / 2;
-    if (link.url === url && sameLine && left <= r + 1 && right >= l - 1) {
-      links[i] = { url, rect: [Math.min(left, l), Math.min(bottom, b), Math.max(right, r), Math.max(top, t)] };
+    if (sameLink(link.target, target) && sameLine && left <= r + 1 && right >= l - 1) {
+      links[i] = { target, rect: [Math.min(left, l), Math.min(bottom, b), Math.max(right, r), Math.max(top, t)] };
       return;
     }
   }
-  links.push({ url, rect });
+  links.push({ target, rect });
 }
 
 /** page はスライドの実寸（pt）。 */
@@ -141,7 +142,9 @@ export function collectPdfContent(root: HTMLElement, page: { width: number; heig
         );
     }
     const links: PdfLink[] = [];
-    for (const el of root.querySelectorAll<HTMLElement>("[data-href]")) {
+    for (const el of root.querySelectorAll<HTMLElement>("[data-href], [data-slide-link]")) {
+      const { href, slideLink } = el.dataset;
+      const target = href === undefined ? { slideId: slideLink! } : { url: href };
       const matrix = matrixOf(el);
       for (const rect of el.getClientRects()) {
         const corners = [
@@ -152,7 +155,7 @@ export function collectPdfContent(root: HTMLElement, page: { width: number; heig
         ].map(([x, y]) => toPage(matrix.transformPoint({ x: x!, y: y! })));
         const xs = corners.map((p) => p.x),
           ys = corners.map((p) => p.y);
-        addLink(links, el.dataset.href!, [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+        addLink(links, target, [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
       }
     }
     return { text, links };

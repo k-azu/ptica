@@ -119,6 +119,7 @@ it("emits valid, non-colliding GUIDs across slides, masters, layouts, sections, 
   const { PackageBuilder } = await import("./package.ts");
   const writers = {
     mediaTarget: () => "",
+    slideTarget: () => undefined,
     diagnostics: [],
     frames: new GraphicFrameWriters(new PackageBuilder(), [], undefined, "en-US"),
   };

@@ -122,6 +122,11 @@ export interface CanvasTextApi {
   currentFormat(): TextFormat | null;
   /** The text that format and formatColor change. */
   targets(): TextTarget[];
+  /**
+   * The words between two positions of the text being edited, as the page has them now, to measure or to mark them. The
+   * next drawing of the slide can replace them.
+   */
+  drawnRange(from: number, to: number): Range | undefined;
   /** Sets the selection in the text being edited, and gives it the focus. */
   setSelection(anchor: number, focus: number): void;
   /** Gives the focus and the selection back to the text being edited, as after a field of a panel was used. */

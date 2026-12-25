@@ -109,7 +109,16 @@ export {
 export { clearTableCells, pasteTableTsv, tableToTsv } from "./table-clipboard.ts";
 export { createTemplateSet, insertTemplateLayout, validateTemplateSet } from "./template-set.ts";
 export { applyTablePreset, insertTemplateSlide, type TablePreset } from "./templates.ts";
-export { extractText, formatText, normalizeDeck, replaceText, TextRangeError, type TextStylePatch, textLength } from "./text.ts";
+export {
+  extractText,
+  formatText,
+  normalizeDeck,
+  replaceText,
+  type TextLink,
+  TextRangeError,
+  type TextStylePatch,
+  textLength,
+} from "./text.ts";
 export { autoFitTextBox, fitTextBox, type TextExtent, type TextMeasurer } from "./text-fit.ts";
 export { changeListLevel, setParagraphStyle, setTextStyle, type TextLocation, type TextTarget } from "./text-format.ts";
 export { setTheme, slideTheme, type ThemePaletteEntry, themedDeck, themePalette } from "./theme.ts";

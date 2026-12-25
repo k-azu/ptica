@@ -11,6 +11,7 @@ import {
   sameJson,
   slideSpace,
   type TableElement,
+  type TextLink,
   visualBounds,
 } from "@ptica/core/engine";
 import { type DragKeys, type DragPreview, DragSession, parseHandle } from "@ptica/interaction";
@@ -27,13 +28,14 @@ import type { Point } from "./new-thing.ts";
 import type { PlacingDrag } from "./placing-drag.ts";
 import { bandCells, bandIndexAt, coversBand, type TableAxis, tableAddAt, tableBandAt } from "./table-bands.ts";
 import { fitTableAxis } from "./table-fit.ts";
+import { drawnLink, openUrl } from "./text-link.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
 const DRAG_THRESHOLD = 3;
 /** How far the pointer can go from the number of a drag that a snap holds, in CSS px. */
 const VALUE_REACH = 12;
 const DRAG_FAILED = "ドラッグした変更を反映できませんでした";
-const SAFE_LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
+const LINK_FAILED = "リンクを開けませんでした";
 
 /** The keys that change a drag while they are held. A pointer event and a keyboard event both tell them. */
 type Held = Pick<PointerEvent, "altKey" | "shiftKey" | "ctrlKey" | "metaKey">;
@@ -97,6 +99,7 @@ type PointerHost = Pick<
   | "overlay"
   | "outline"
   | "shownDeck"
+  | "selectSlide"
   | "editable"
   | "render"
   | "showFailure"
@@ -159,7 +162,7 @@ export class CanvasPointer {
     return this.#gesture?.kind === "resize" && this.#gesture.end !== undefined;
   }
   /** The link under a press with Ctrl. It opens when the pointer comes up at the same place, and the selection stays. */
-  #link: { url: string; pointerId: number; x: number; y: number } | undefined;
+  #link: { to: TextLink; pointerId: number; x: number; y: number } | undefined;
   /** Starts, replaces or ends the gesture, and tells the host when the kind of gesture in progress changed. */
   #setGesture(gesture: Gesture | null): void {
     const before = this.gesture;
@@ -203,17 +206,16 @@ export class CanvasPointer {
     return snapToGrid ? { gridSpacing } : {};
   }
 
-  private _openLink(url: string): void {
-    // The document comes from an LLM or an outside file, so do not open schemes such as javascript:.
-    const scheme = URL.canParse(url) ? new URL(url).protocol : "";
-    if (!SAFE_LINK_SCHEMES.has(scheme)) {
+  private _openLink(link: TextLink): void {
+    if ("slideId" in link) {
+      const index = this._h.editor.deck.slides.findIndex(({ id }) => id === link.slideId);
+      if (index >= 0) this._h.selectSlide(index);
+      else this._h.showFailure(LINK_FAILED, new Refusal("linked-slide-deleted", `The document has no slide ${link.slideId}`));
+    } else if (!openUrl(link.url, this._h.doc.defaultView!))
       this._h.showFailure(
-        "リンクを開けませんでした",
-        new Refusal("unsupported-link", `The link has another scheme than http, https and mailto: ${url}`),
+        LINK_FAILED,
+        new Refusal("unsupported-link", `The link has another scheme than http, https and mailto: ${link.url}`),
       );
-      return;
-    }
-    this._h.doc.defaultView?.open(url, "_blank", "noopener,noreferrer");
   }
 
   private _commitDrag({ kind, session }: Drag | HandleDrag, e: PointerEvent): void {
@@ -372,8 +374,8 @@ export class CanvasPointer {
     }
     this._h.slideElement.focus({ preventScroll: true });
     // A link opens with a Ctrl+click, as on the slides of PowerPoint. A drag with Ctrl copies what it is on.
-    const link = (e.ctrlKey || e.metaKey) && (e.target as Element | null)?.closest?.<HTMLElement>("[data-href]");
-    if (link) this.#link = { url: link.dataset.href!, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+    const link = (e.ctrlKey || e.metaKey) && drawnLink(e.target);
+    if (link) this.#link = { to: link, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
     if (!id) {
       if (!this._h.editor.deck.slides.length) return;
       e.preventDefault();
@@ -689,7 +691,7 @@ export class CanvasPointer {
     const link = this.#link;
     this.#link = undefined;
     const opens = link?.pointerId === e.pointerId && Math.hypot(e.clientX - link.x, e.clientY - link.y) < DRAG_THRESHOLD;
-    if (opens) this._openLink(link.url);
+    if (opens) this._openLink(link.to);
     const gesture = this.#gesture;
     if (!gesture || gesture.pointerId !== e.pointerId) return;
     if (gesture.kind === "marquee") {

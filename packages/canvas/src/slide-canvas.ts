@@ -138,6 +138,7 @@ import { insertOperations } from "./new-thing.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
 import { tableBandAt } from "./table-bands.ts";
+import { drawnLink } from "./text-link.ts";
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4;
@@ -249,6 +250,7 @@ export class SlideCanvas {
     formatColor: (map) => this._formatSelectionColor(map),
     currentFormat: () => this._currentTextFormat(),
     targets: () => this._textTargets(),
+    drawnRange: (from, to) => this._editing?.drawnRange(from, to),
     setSelection: (anchor, focus) => this._setEditingSelection(anchor, focus),
     focus: () => this._focusEditing(),
     designLevel: (id) => this._designLevel(id),
@@ -328,6 +330,10 @@ export class SlideCanvas {
   private _options: SlideCanvasOptions;
   private _editor: Editor;
   private _documentGeneration = 0;
+  private readonly _id = crypto.randomUUID();
+  private get _documentKey(): string {
+    return `${this._id}-${this._documentGeneration}`;
+  }
   /**
    * Identifies the current connection to a document. setDocument and dispose replace it, even when they keep the same
    * Editor, so that work that started before cannot write into what the canvas shows afterwards.
@@ -524,6 +530,9 @@ export class SlideCanvas {
       get generation() {
         return canvas._documentGeneration;
       },
+      get documentKey() {
+        return canvas._documentKey;
+      },
       get pointer() {
         return canvas._pointer;
       },
@@ -655,8 +664,12 @@ export class SlideCanvas {
     this._listen(this._canvas, "mousedown", this._pointer.onMouseDown);
     // リンクの説明は指したときに付ける。描画のたびに全文を走査すると、要素の多いスライドで入力が遅くなる。
     this._canvas.addEventListener("mouseover", (e) => {
-      const link = (e.target as Element | null)?.closest?.<HTMLElement>("[data-href]");
-      if (link && !link.title) link.title = `${link.dataset.href}\nCtrl+クリック（Mac は ⌘+クリック）で開く`;
+      const link = drawnLink(e.target);
+      if (!link) return;
+      const number = "slideId" in link ? this.editor.deck.slides.findIndex(({ id }) => id === link.slideId) + 1 : 0;
+      const place = "url" in link ? link.url : number ? `スライド${number}` : "削除されたスライド";
+      (e.target as Element).closest<HTMLElement>("[data-href], [data-slide-link]")!.title =
+        `${place}\nCtrl+クリック（Mac は ⌘+クリック）で開く`;
     });
     this._listen(this._root, "keydown", this._keys.onPluginKeyDown, true);
     this._listen(this._canvas, "keydown", this._keys.onCellKeyDown, true);
@@ -2002,6 +2015,7 @@ export class SlideCanvas {
       elementId: mode.elementId,
       ...(mode.cellId ? { cellId: mode.cellId } : {}),
       ...(mode.textSlot ? { textSlot: mode.textSlot } : {}),
+      documentKey: this._documentKey,
       selection: this._carrySelection ?? { anchor: end, focus: end },
       // Draw what waited during the composition and right after it. The mode may have ended in the meantime.
       onSettled: () => {

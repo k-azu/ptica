@@ -37,7 +37,8 @@ test.beforeEach(async ({ page }) => {
   await expect(marks(page)).toHaveCount(2);
 });
 
-test("overflow-marks: a mark of one size stands on the lower edge of each text that overflows", async ({ page }) => {
+// A mark of one size stands on the lower edge of each text that overflows.
+test("overflow-marks-check", async ({ page }) => {
   await expect(count(page)).toHaveText("はみ出し2");
   for (const zoom of [0.5, 1, 2]) {
     await page.evaluate((zoom) => window.playground.canvas.view.setZoom(zoom), zoom);

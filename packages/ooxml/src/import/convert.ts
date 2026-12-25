@@ -32,7 +32,7 @@ import { type ConnectorLink, connectorMarker, readConnectorPath, restoreConnecto
 import { type ImportDiagnostic, PptxImportError, type Warn } from "./diagnostics.ts";
 import { GraphicFrameReaders, type PptxDiagramBindingReader, type PptxGraphicFrameReader, readDiagramBinding } from "./graphic-frames.ts";
 import { a, bool, codePoints, nodes, number, p, placeholder, shapeTree } from "./helpers.ts";
-import { PptxPackage } from "./index.ts";
+import { importedSlideId, PptxPackage } from "./index.ts";
 import { type ImportLabels, importLabels } from "./labels.ts";
 import type { ImportLimits } from "./limits.ts";
 import { imageHeader } from "./media.ts";
@@ -168,7 +168,7 @@ export function readPptx(bytes: Uint8Array, options: ImportOptions, profile: Ppt
       ...(!definition && { slideNumber: startNumber + slideIndex }),
       resolveImage,
     });
-    const slide = createSlide(`slide-${slideIndex + 1}`);
+    const slide = createSlide(importedSlideId(slideIndex));
     const drawingIds = new Map<string, string>(),
       connectorLinks = new Map<string, ConnectorLink>(),
       warnFor = new Map<string, Warn>();

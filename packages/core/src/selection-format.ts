@@ -292,7 +292,7 @@ const STYLE_VALUES = {
   strike: (s: TextStyle) => s.strike,
   baseline: (s: TextStyle) => s.baseline,
   characterSpacing: (s: TextStyle) => s.characterSpacing,
-  link: (s: TextStyle) => s.link?.url ?? "",
+  link: (s: TextStyle) => s.link ?? null,
 };
 const PARAGRAPH_VALUES = {
   align: (p: Paragraph) => p.align,

@@ -1,5 +1,14 @@
 import { OperationError } from "@ptica/core/app-api";
-import { applyOperation, createEmptyDeck, createSlide, type Deck, locateElement, pasteElements, slideTheme } from "@ptica/core/engine";
+import {
+  applyOperation,
+  createEmptyDeck,
+  createSlide,
+  type Deck,
+  linkCopies,
+  locateElement,
+  pasteElements,
+  slideTheme,
+} from "@ptica/core/engine";
 import { basicDocumentCodec } from "./document-codec.ts";
 import { Refusal } from "./failure.ts";
 
@@ -25,12 +34,16 @@ export function encodeElements(deck: Deck, ids: string[], images: Record<string,
 }
 /** How far a copy goes from what it would cover, in EMU to the right and down. */
 export const SHIFT = 180000;
-/** Elements from the clipboard for a slide, at their own place, or moved until none of them covers one just like it. */
+/**
+ * Elements from the clipboard for a slide, at their own place, or moved until none of them covers one just like it. With
+ * `foreign` they are from another document, and their links to its slides go.
+ */
 export function decodeElements(
   deck: Deck,
   slideId: string,
   text: string,
   codec = basicDocumentCodec,
+  foreign = false,
 ): ReturnType<typeof pasteElements> & { images: Record<string, Uint8Array> } {
   if (!text.startsWith(PREFIX) || text.length > 140 * 1024 * 1024)
     throw new OperationError("unsupported-format", "The clipboard does not contain Ptica elements.");
@@ -49,5 +62,10 @@ export function decodeElements(
     offset,
     offset,
   );
-  return { ...pasted, images: Object.fromEntries(Object.entries(pasted.assetIds).map(([id, old]) => [id, source.images[old]!])) };
+  const operations = foreign ? linkCopies(pasted.operations, () => undefined) : pasted.operations;
+  return {
+    ...pasted,
+    operations,
+    images: Object.fromEntries(Object.entries(pasted.assetIds).map(([id, old]) => [id, source.images[old]!])),
+  };
 }

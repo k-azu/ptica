@@ -199,5 +199,6 @@ it("colors text with the colors for text, not with the accent of the marks on a 
     ".pg-overlay [data-handle]:focus-visible > .cx-mark",
     ".pg-freeform-drawing",
     ".pg-compare-changed",
+    "::highlight(pg-link-words)",
   ]);
 });

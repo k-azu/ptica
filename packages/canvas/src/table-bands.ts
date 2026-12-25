@@ -1,6 +1,6 @@
 // The bands above the columns and left of the rows of a selected table, which select them, and the signs between the
 // bands, which add one there. canvas.css puts them outside the table and keeps their size on the screen.
-import { type TableElement, type TableRange, tableCellAt } from "@ptica/core/engine";
+import { type TableElement, type TableRange, tableCellAt } from "@ptica/core/app-api";
 import type { CellRange } from "./canvas-state.ts";
 
 export type TableAxis = "row" | "column";

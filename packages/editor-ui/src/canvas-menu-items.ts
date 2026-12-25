@@ -1,5 +1,5 @@
 // What the editor adds to the menu of the canvas: what its panels, its dialogs and its bubble offer for the same thing.
-import type { MenuItem, SlideCanvas } from "@ptica/canvas";
+import { COMMAND_NAMES, type MenuItem, type SlideCanvas } from "@ptica/canvas";
 import { applyMasterLayout } from "@ptica/core/engine";
 import { BULLET_KINDS, changeBulletLevel, LEVEL_NAMES, newBullet } from "./bullet-properties.ts";
 import type { ApplyEdit } from "./property-edit.ts";
@@ -56,7 +56,7 @@ function textItems({ canvas, edit, linkKey, openLink }: MenuActions): Items {
   const format = canvas.text.currentFormat();
   const kind = format && !format.mixed.has("bullet") ? format.paragraph.bullet.kind : undefined;
   return [
-    { id: "link", label: "リンク…", shortcut: linkKey, run: openLink },
+    { id: "link", label: `${COMMAND_NAMES.link}…`, shortcut: linkKey, run: openLink },
     {
       id: "bullets",
       label: "箇条書き",

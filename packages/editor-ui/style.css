@@ -66,6 +66,9 @@ body {
   color: var(--pg-text);
   font: var(--pg-font-body);
 }
+.pg-presentation :is([data-href], [data-slide-link]) {
+  cursor: pointer;
+}
 .pg-presentation button:not(:where(.cx-slide *)) {
   border-color: var(--pg-border-control);
   background-color: var(--pg-raised);
@@ -2962,6 +2965,29 @@ body {
   padding: var(--pg-space-4) var(--pg-space-8);
   color: var(--pg-muted);
   font: var(--pg-font-label);
+}
+.pg-link-popover {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+}
+.pg-link-popover > .pg-list-heading {
+  margin-bottom: -6px;
+}
+.pg-link-popover > .pg-list {
+  flex: none;
+  max-height: 154px;
+}
+.pg-link-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+/* The words that get the link, which no longer show their selection. The text keeps its color on any slide. */
+::highlight(pg-link-words) {
+  background-color: color-mix(in srgb, var(--pg-accent) 35%, transparent);
 }
 .pg-list-group:not(:first-child) {
   margin-top: var(--pg-space-4);

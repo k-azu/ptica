@@ -91,8 +91,8 @@ describe("the controls of each kind of selection", () => {
   const kinds: [string, () => void, string][] = [
     ["a shape", () => ui.canvas.select(["named"]), `塗り 線 | ${TEXT} 揃え 箇条書き | 書式をコピー | そのほか`],
     ["a shape without text", () => ui.canvas.select(["rect"]), "塗り 線 | 書式をコピー | そのほか"],
-    ["a text box", () => ui.canvas.select(["text"]), `${TEXT} 揃え 箇条書き | 塗り 線 | 書式をコピー | そのほか`],
-    ["text that is edited", () => ui.canvas.startEditing("named"), `${TEXT} 揃え 箇条書き | そのほか`],
+    ["a text box", () => ui.canvas.select(["text"]), `${TEXT} 揃え 箇条書き リンク | 塗り 線 | 書式をコピー | そのほか`],
+    ["text that is edited", () => ui.canvas.startEditing("named"), `${TEXT} 揃え 箇条書き リンク | そのほか`],
     ["an image", () => ui.canvas.select(["image"]), "画像を差し替え 切り抜き | 線 | 代替テキスト | 書式をコピー | そのほか"],
     ["an image that is cropped", () => ui.canvas.startCropping("image"), "枠いっぱいに表示 画像全体を表示 | 完了"],
     ["a table", () => ui.canvas.select(["table"]), `セルの塗り 罫線 | ${TEXT} 揃え | 行と列 | 書式をコピー | そのほか`],

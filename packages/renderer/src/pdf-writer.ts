@@ -1,6 +1,6 @@
 // PDFの組み立て。DOMを使わず、ページの画像と透明な文字・リンクからバイト列を作る。
 // 構造は Adobe PDF 1.4 Reference に従う。文字は描画モード3（見えない）で画像に重ね、検索と選択だけに使う。
-import { OperationError } from "@ptica/core/app-api";
+import { OperationError, type TextLink } from "@ptica/core/app-api";
 
 export interface PdfTextRun {
   text: string;
@@ -8,11 +8,13 @@ export interface PdfTextRun {
   matrix: readonly [number, number, number, number, number, number];
 }
 export interface PdfLink {
-  url: string;
+  /** A URL, or a slide of the document. Without a page for the slide, the page has no link there. */
+  target: TextLink;
   /** 左下と右上（pt）。 */
   rect: readonly [number, number, number, number];
 }
 export interface PdfPage {
+  slideId?: string;
   image: { width: number; height: number; data: Uint8Array };
   text: PdfTextRun[];
   links: PdfLink[];
@@ -187,18 +189,26 @@ export function writePdf(size: { width: number; height: number }, pages: PdfPage
     TO_UNICODE = 7,
     GLYPH_MAP = 8;
   let next = 9;
-  const kids: number[] = [];
   const cids = new CidTable();
   put("%PDF-1.4\n%ptica\n");
   object(CATALOG, `<< /Type /Catalog /Pages ${PAGES} 0 R >>`);
-  for (const page of pages) {
-    const pageId = next++,
+  // A link can lead to a later page.
+  const kids = pages.map(() => next++);
+  const linkTarget = (target: TextLink): string | undefined => {
+    if ("slideId" in target) {
+      const index = pages.findIndex(({ slideId }) => slideId === target.slideId);
+      return index < 0 ? undefined : `/Dest [${kids[index]} 0 R /Fit]`;
+    }
+    const uri = pdfLinkUri(target.url);
+    return uri && `/A << /Type /Action /S /URI /URI <${[...encoder.encode(uri)].map((b) => hex(b, 2)).join("")}> >>`;
+  };
+  for (const [index, page] of pages.entries()) {
+    const pageId = kids[index]!,
       imageId = next++,
       contentId = next++;
-    kids.push(pageId);
-    const links = page.links.flatMap((link) => {
-      const uri = pdfLinkUri(link.url);
-      return uri ? [{ id: next++, uri, rect: link.rect }] : [];
+    const links = page.links.flatMap(({ target, rect }) => {
+      const action = linkTarget(target);
+      return action ? [{ id: next++, action, rect }] : [];
     });
     const annotations = links.length ? ` /Annots [${links.map((link) => `${link.id} 0 R`).join(" ")}]` : "";
     const fonts = page.text.length ? ` /Font << /F0 ${FONT} 0 R >>` : "";
@@ -216,10 +226,7 @@ export function writePdf(size: { width: number; height: number }, pages: PdfPage
     const content = encoder.encode(`q ${size.width} 0 0 ${size.height} 0 0 cm /Im0 Do Q${text}`);
     object(contentId, `<< /Length ${content.length} >>`, content);
     for (const link of links)
-      object(
-        link.id,
-        `<< /Type /Annot /Subtype /Link /Rect [${link.rect.map(number).join(" ")}] /Border [0 0 0] /A << /Type /Action /S /URI /URI <${[...encoder.encode(link.uri)].map((b) => hex(b, 2)).join("")}> >> >>`,
-      );
+      object(link.id, `<< /Type /Annot /Subtype /Link /Rect [${link.rect.map(number).join(" ")}] /Border [0 0 0] ${link.action} >>`);
   }
   object(PAGES, `<< /Type /Pages /Count ${pages.length} /Kids [${kids.map((id) => `${id} 0 R`).join(" ")}] >>`);
   if (cids.size) {

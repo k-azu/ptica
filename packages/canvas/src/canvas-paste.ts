@@ -109,6 +109,7 @@ type PasteHost = Pick<
   | "zoom"
   | "disposed"
   | "generation"
+  | "documentKey"
   | "pointer"
   | "clipboard"
   | "emuPerPx"
@@ -227,7 +228,7 @@ export class CanvasPaste {
 
   #take(content: Arrival, label: string, { at, into, plain = false, table: tableOnly = false, dropped = false }: Landing): void {
     const h = this.#h;
-    const paragraphs = parseClipboardHtml(h.doc, content.html);
+    const paragraphs = parseClipboardHtml(h.doc, content.html, undefined, h.documentKey);
     const words = hasWords(paragraphs);
     // A spreadsheet and a text program add a picture of the same.
     const files = words || /<table[\s>]/i.test(content.html) ? [] : content.files;
@@ -248,7 +249,13 @@ export class CanvasPaste {
       const cells = dropped || tableOnly ? undefined : h.selectedTable();
       const { slideSize } = h.editor.deck;
       const size = { cx: Math.round(slideSize.cx * 0.6), cy: Math.round(slideSize.cy * 0.3) };
-      const table = parseClipboardTable(h.doc, content.html, `table-${crypto.randomUUID()}`, createFrame(0, 0, size.cx, size.cy));
+      const table = parseClipboardTable(
+        h.doc,
+        content.html,
+        `table-${crypto.randomUUID()}`,
+        createFrame(0, 0, size.cx, size.cy),
+        h.documentKey,
+      );
       if (table) {
         if (cells) h.commit(pasteClipboardTable(h.editor.deck, cells.table.id, cells.range.row, cells.range.column, table), label);
         else

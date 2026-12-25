@@ -6,6 +6,7 @@ import {
   sameJson,
   type TextBody,
   type TextFormat,
+  type TextLink,
   type TextStyle,
   type TextStylePatch,
   type Theme,
@@ -34,6 +35,8 @@ export interface TextFields {
   /** Shows a field for each script, also while both have the same font. */
   readonly splitFonts: boolean;
   onSplitFonts(split: boolean): void;
+  /** The link of the text, where it can have one. toggle opens the popover for it at a control, and closes it again. */
+  readonly link?: { name(link: TextLink): string; toggle(control: HTMLElement): void };
 }
 
 /** The sizes that lists offer, in points. */
@@ -122,9 +125,9 @@ export function characterFields(parent: HTMLElement, text: TextFields): void {
     caption: "文字の間隔",
     ...isMixed("characterSpacing"),
   });
-  const link = fields.input("link", "リンク(URL)", mixed.has("link") ? "" : (style.link?.url ?? ""), "url", { caption: "リンク" });
-  link.placeholder = mixed.has("link") ? "混在" : "https://…";
-  link.maxLength = 2048;
+  const { link } = text;
+  if (link)
+    fields.opener("link", "リンク", style.link ? link.name(style.link) : "なし", (control) => link.toggle(control), isMixed("link"));
   const scripts = fields.check("scripts", "日本語と欧文を分ける", split, { rebuildOnChange: false });
   scripts.addEventListener("change", (event) => {
     event.stopPropagation();
@@ -161,7 +164,6 @@ export function characterFields(parent: HTMLElement, text: TextFields): void {
     if (dirty.has("baseline")) patch.baseline = Number(fields.value("baseline"));
     if (dirty.has("caps")) patch.caps = fields.value("caps") as NonNullable<TextStyle["caps"]>;
     if (dirty.has("characterSpacing")) patch.characterSpacing = fields.stored("characterSpacing");
-    if (dirty.has("link")) patch.link = fields.value("link").trim() ? { url: fields.value("link").trim() } : null;
     if (dirty.has("underline")) patch.underline = fields.value("underline") as TextStyle["underline"];
     else if (dirty.has("underlineOn")) patch.underline = underlineFor(own.style, fields.checked("underlineOn"));
     if (Object.keys(patch).length) text.apply(patch, {});

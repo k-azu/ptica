@@ -49,6 +49,7 @@ interface FormatPanelHost {
   /** Keeps which sections are open. */
   readonly choices: ViewChoices;
   propertyEditing(): boolean;
+  toggleLink(control: HTMLElement): void;
   openLayoutChange(): void;
   /** Edits the masters and layouts of the document. */
   openMasters(): void;
@@ -275,10 +276,10 @@ export class FormatPanel {
     return [this.canvas.editor.deck.slides[slideIndex]?.id, this.inspectorScope, selection.join(), cells?.anchor, cells?.focus].join(":");
   }
   /**
-   * Opens a section of what the panel shows and goes to its first control, or to the one with a key. It stays open until
-   * something else is selected.
+   * Opens a section of what the panel shows and goes to its first control. It stays open until something else is
+   * selected.
    */
-  showSection(id: string, key?: string): void {
+  showSection(id: string): void {
     const context = this.#context();
     if (this.#shown.context !== context) this.#shown = { context, ids: new Set() };
     this.#shown.ids.add(id);
@@ -287,14 +288,6 @@ export class FormatPanel {
     if (!find()?.hasAttribute("data-open")) this.renderPanels(true);
     const section = find();
     if (!section) return;
-    const control = key && section.querySelector<HTMLElement>(`[data-field-key="${CSS.escape(key)}"]`);
-    if (control) {
-      const fold = control.closest("details");
-      if (fold) fold.open = true;
-      control.scrollIntoView?.({ block: "nearest" });
-      control.focus({ preventScroll: true });
-      return;
-    }
     section.scrollIntoView?.({ block: "nearest" });
     const controls = section.querySelectorAll<HTMLElement>(
       ".pg-section-body :is(input, select, textarea, button, [tabindex='0']):not(:disabled)",
@@ -695,6 +688,7 @@ export class FormatPanel {
       nameOf: (element) => this._nameOf(element),
       openDocument: () => this.showScope("document"),
       redraw: () => this.renderPanels(true),
+      toggleLink: (control) => this._host.toggleLink(control),
     };
     return {
       kind: single?.type === "custom" ? single.extension : elementKind(this.canvas, elements),
