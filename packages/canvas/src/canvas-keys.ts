@@ -14,6 +14,7 @@ import type { CanvasHost } from "./canvas-host.ts";
 import { handleCanvasShortcut, type ShortcutHost, typingPlace } from "./canvas-shortcuts.ts";
 import { elementBeside } from "./canvas-state.ts";
 import { type CanvasKeyName, canvasKeys, placingKeys } from "./key-table.ts";
+import { insertTableAxis } from "./table-axis.ts";
 
 /** What the keys use of the canvas. */
 type KeyHost = ShortcutHost &
@@ -43,6 +44,7 @@ type KeyHost = ShortcutHost &
     | "keyDownPlugins"
     | "selectedTable"
     | "holdToPan"
+    | "editStructure"
   >;
 
 /** The result of a step: true when it took the key, undefined to pass it on. */
@@ -113,10 +115,16 @@ export class CanvasKeys {
     const cells = selected.table.cells.toSorted((a, b) => a.row - b.row || a.column - b.column);
     const index = cells.findIndex((c) => c.id === (h.editing?.cellId ?? h.model.cells!.focus));
     const next = cells[index + (shortcut === "previous" ? -1 : 1)];
+    const { table } = selected;
     h.batch(() => {
       h.exitMode("text");
-      if (next) h.startEditing(selected.table.id, { cellId: next.id });
-      else h.select([selected.table.id]);
+      if (next) h.startEditing(table.id, { cellId: next.id });
+      else if (shortcut === "previous") h.select([table.id]);
+      else {
+        insertTableAxis(h, table.id, "row", table.rows.length);
+        const added = h.selectedTable()?.table.cells.find((cell) => cell.row === table.rows.length && cell.column === 0);
+        if (added) h.startEditing(table.id, { cellId: added.id });
+      }
     });
   };
 

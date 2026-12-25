@@ -379,14 +379,14 @@ it("adds rows and columns from the bubble, and from the panel where the host sho
   const root = editor();
   selectCells(0, 0);
   root.querySelector<HTMLButtonElement>('.pg-bubble [aria-label="行と列"]')!.click();
-  expect(root.querySelector(".pg-bubble-popover")!.textContent).toContain("行を前に追加");
-  expect(root.querySelector('.pg-properties [aria-label="行を前に追加"]')).toBeNull();
+  expect(root.querySelector(".pg-bubble-popover")!.textContent).toContain("行を上に追加");
+  expect(root.querySelector('.pg-properties [aria-label="行を上に追加"]')).toBeNull();
   // The panel holds no long instructions.
   expect(root.querySelector(".pg-properties")!.textContent).not.toContain("セルをドラッグして");
   ui!.dispose();
   const plain = editor({ selectionBubble: false });
   selectCells(0, 0);
-  expect(plain.querySelector('.pg-properties [aria-label="行を前に追加"]')).not.toBeNull();
+  expect(plain.querySelector('.pg-properties [aria-label="行を上に追加"]')).not.toBeNull();
   expect(plain.querySelectorAll('.pg-properties [aria-label="行の高さを均等に"]')).toHaveLength(1);
 });
 

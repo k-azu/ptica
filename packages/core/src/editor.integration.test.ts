@@ -844,11 +844,13 @@ describe("表のランダム操作列のUndo/Redo", () => {
           ops = setPlainText(editor.deck, { elementId: table.id, cellId: cell.id }, `文字${i}\n次段落`);
           break;
         case 1:
-          ops = changeTableAxis(editor.deck, table.id, axis, int(n + 1), "insert");
+          ops = changeTableAxis(editor.deck, table.id, axis, int(n + 1), "insert", undefined, 1 + int(3));
           break;
-        case 2:
-          ops = n > 1 ? changeTableAxis(editor.deck, table.id, axis, int(n), "delete") : [];
+        case 2: {
+          const index = int(n);
+          ops = n > 1 ? changeTableAxis(editor.deck, table.id, axis, index, "delete", undefined, 1 + int(Math.min(n - 1, n - index))) : [];
           break;
+        }
         case 3:
           ops = mergeTableCells(editor.deck, table.id, {
             row: 0,

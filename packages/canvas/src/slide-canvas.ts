@@ -135,6 +135,7 @@ import { handleLabels, renderLabels, TEXT_EDITING_LABELS } from "./labels.ts";
 import { insertOperations } from "./new-thing.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
+import { tableAxisCommands } from "./table-axis.ts";
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4;
@@ -221,6 +222,7 @@ export class SlideCanvas {
   private readonly _translate: (text: string) => string;
   private readonly _handleLabels: HandleLabels;
   private readonly _renderLabels: RenderLabels;
+  private readonly _host: CanvasHost;
   private readonly _finder: CanvasFind;
   private readonly _clipboard: CanvasClipboard;
   private readonly _menu: CanvasMenu;
@@ -266,6 +268,7 @@ export class SlideCanvas {
       this._batch(() => this._setCellStyle(tableId, props));
     },
     setBorders: (tableId, target, border) => this._setCellBorders(tableId, target, border),
+    axisCommands: () => tableAxisCommands(this._host),
     measure: (table) => this._measureTable(table),
   };
 
@@ -582,6 +585,7 @@ export class SlideCanvas {
       chooseImage: (replaceId) => this._imageInsertion.choose(replaceId),
       insertImages: (files) => this._imageInsertion.insertFiles(files),
     };
+    this._host = host;
     this._finder = new CanvasFind(host);
     this._clipboard = new CanvasClipboard(host);
     this._menu = new CanvasMenu(host);

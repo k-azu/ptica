@@ -173,10 +173,13 @@ test("table-check", async ({ context }) => {
   await clickEditorButton(page, "元に戻す");
   assert.equal((await state()).cells.length, 6);
   await cellLocator(first).click();
-  await clickTableAction(page, "行を後に追加");
-  assert.equal((await state()).rows.map((r) => r.height).length, 4);
+  // The merged cell covers two rows, so two are added.
+  await clickTableAction(page, "2行を下に追加");
+  assert.equal((await state()).rows.length, 5);
+  await cellLocator(upperRight.id).click();
   await clickTableAction(page, "列を削除");
-  assert.equal((await state()).columns.map((c) => c.width).length, 2);
+  assert.equal((await state()).columns.length, 2);
+  await cellLocator(first).click();
   await setEditorProperty(page, "列の幅(cm)", "5");
   await setEditorProperty(page, "行の高さ(cm)", "2");
   assert.equal((await state()).columns.map((c) => c.width)[0], 1800000);

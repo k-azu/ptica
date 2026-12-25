@@ -281,7 +281,7 @@ it("tells why a control does nothing, and a press on it changes nothing", { time
   expect(popover(root)).toBeNull();
   button(root, "行と列").click();
   const last = [...popover(root).querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((node) => node.textContent === "行を削除")!;
-  expect([last.getAttribute("aria-disabled"), last.title]).toEqual(["true", "行を削除（最後の1行は削除できません）"]);
+  expect([last.getAttribute("aria-disabled"), last.title]).toEqual(["true", "行を削除（すべての行は削除できません）"]);
 });
 
 it("copies the format once with a press and until Escape with two", () => {

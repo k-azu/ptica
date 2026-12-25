@@ -296,35 +296,30 @@ export function rowsAndColumnsFields(parent: HTMLElement, canvas: SlideCanvas, t
 
 /** The items of the menu of the canvas for the sizes of the rows and the columns, which have fields in the panel. */
 const SIZE_ACTIONS: ReadonlySet<string> = new Set(["fit-rows", "distribute-rows", "distribute-columns"]);
-/** The icons of the items of the menu of the canvas that change the rows, the columns and the cells of a table. */
-const TABLE_ACTION_ICONS: Readonly<Record<string, PropertyIconName>> = {
-  "fit-rows": "fitRows",
-  "distribute-rows": "distributeRows",
-  "distribute-columns": "distributeColumns",
-  "merge-cells": "mergeCells",
-  "split-cell": "splitCell",
-  "row-before": "rowAbove",
-  "row-after": "rowBelow",
-  "delete-row": "deleteRow",
-  "column-before": "columnLeft",
-  "column-after": "columnRight",
-  "delete-column": "deleteColumn",
-};
+/** The commands of the canvas that change the rows, the columns and the cells of a table, in groups, with their icons. */
+const TABLE_ACTIONS: readonly Readonly<Record<string, PropertyIconName>>[] = [
+  { "fit-rows": "fitRows", "distribute-rows": "distributeRows", "distribute-columns": "distributeColumns" },
+  { "merge-cells": "mergeCells", "split-cell": "splitCell" },
+  { "row-before": "rowAbove", "row-after": "rowBelow", "delete-row": "deleteRow" },
+  { "column-before": "columnLeft", "column-after": "columnRight", "delete-column": "deleteColumn" },
+];
 
 /** An item of the menu of the canvas with an icon. Null separates the items around it. */
 export type IconItem = MenuItem & { readonly icon: PropertyIconName };
 
-/** The operations on the rows, the columns and the cells of the selected table, as its menu has them. */
+/** The operations on the rows, the columns and the cells of the selected table. */
 export function tableActions(canvas: SlideCanvas): (IconItem | null)[] {
-  const items = () => canvas.menu.items().find((item) => item?.id === "table")?.children ?? [];
-  const actions = items().flatMap((item) => {
-    const icon = item?.id && TABLE_ACTION_ICONS[item.id];
-    // The table may have changed by the press, so the item of that moment runs.
-    const run = () =>
-      items()
-        .find((one) => one?.id === item!.id)
-        ?.run?.();
-    return item ? (icon ? [{ ...item, icon, run }] : []) : [null];
-  });
-  return actions.filter((item, i) => item || (actions[i - 1] && actions[i + 1]));
+  const commands = () => {
+    const menu = canvas.menu.items().find((item) => item?.id === "table")?.children ?? [];
+    return new Map([...menu, ...canvas.tables.axisCommands()].flatMap((item) => (item?.id ? [[item.id, item] as const] : [])));
+  };
+  const now = commands();
+  const groups = TABLE_ACTIONS.map((group) =>
+    Object.entries(group).flatMap(([id, icon]) => {
+      const command = now.get(id);
+      // The table may have changed by the press, so the command of that moment runs.
+      return command ? [{ ...command, icon, run: () => commands().get(id)?.run?.() }] : [];
+    }),
+  ).filter((group) => group.length);
+  return groups.flatMap((group, i) => (i ? [null, ...group] : group));
 }

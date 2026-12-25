@@ -148,6 +148,45 @@ describe("表のモデルと操作", () => {
     expect(plain(table(), axis === "row" ? 1 : 0, axis === "column" ? 1 : 0)).toBe("残る文字");
     expect(plain(table(), 0, 0)).toBe("");
   });
+  it.each(["row", "column"] as const)("inserts and deletes several of a %s at once, through a merged cell at the edge of them", (axis) => {
+    const { editor, table, apply } = setup(4, 4);
+    const span = axis === "row" ? "rowSpan" : "columnSpan";
+    const at = (index: number) => tableCellAt(table(), ...((axis === "row" ? [index, 0] : [0, index]) as [number, number]))!;
+    const count = () => (axis === "row" ? table().rows : table().columns).length;
+    // The cell covers the second and the third of the four.
+    apply(
+      mergeTableCells(editor.deck, "t", {
+        row: axis === "row" ? 1 : 0,
+        column: axis === "row" ? 0 : 1,
+        rowSpan: axis === "row" ? 2 : 1,
+        columnSpan: axis === "row" ? 1 : 2,
+      }),
+    );
+    apply(setPlainText(editor.deck, { elementId: "t", cellId: at(1).id }, "残る文字"));
+    const before = editor.deck;
+    // Inside the merged cell it grows, and before it the new ones stand alone.
+    apply(changeTableAxis(editor.deck, "t", axis, 2, "insert", undefined, 3));
+    expect([count(), at(1)[span], at(4).id]).toEqual([7, 5, at(1).id]);
+    editor.undo();
+    expect(editor.deck).toEqual(before);
+    apply(changeTableAxis(editor.deck, "t", axis, 1, "insert", undefined, 2));
+    expect([count(), at(1)[span], at(2)[span], at(3)[span]]).toEqual([6, 1, 1, 2]);
+    expect(validateDeck(editor.deck)).toEqual([]);
+    editor.undo();
+    // The deleted ones reach into it: what is left keeps the text, and nothing is left when all of it goes.
+    apply(changeTableAxis(editor.deck, "t", axis, 0, "delete", undefined, 2));
+    expect([count(), at(0)[span]]).toEqual([2, 1]);
+    expect(plain(table(), 0, 0)).toBe("残る文字");
+    editor.undo();
+    expect(editor.deck).toEqual(before);
+    apply(changeTableAxis(editor.deck, "t", axis, 1, "delete", undefined, 2));
+    expect([count(), JSON.stringify(table()).includes("残る文字")]).toEqual([2, false]);
+    expect(validateDeck(editor.deck)).toEqual([]);
+    for (const wrong of [0, 2, 1.5])
+      expect(() => changeTableAxis(editor.deck, "t", axis, 0, "delete", undefined, wrong)).toThrow(
+        expect.objectContaining({ code: "invalid-range" }),
+      );
+  });
   it("新しい列は同じ行の近いセルから書式だけを引き継ぎ、列の追加をUndo/Redoできる", () => {
     const { editor, table, apply } = setup(3, 2);
     apply(applyTablePreset(editor.deck, "t", "banded"));

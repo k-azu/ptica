@@ -22,3 +22,16 @@ export const COMMAND_NAMES = {
 
 /** What a person calls the kinds of lines, wherever they choose one. */
 export const CONNECTOR_NAMES = { straight: "直線", elbow: "折れ線", curved: "曲線" } as const satisfies Record<ConnectorKind, string>;
+
+const TABLE_AXIS_COMMANDS = {
+  "row-before": "行を上に追加",
+  "row-after": "行を下に追加",
+  "delete-row": "行を削除",
+  "column-before": "列を左に追加",
+  "column-after": "列を右に追加",
+  "delete-column": "列を削除",
+} as const;
+export type TableAxisCommand = keyof typeof TABLE_AXIS_COMMANDS;
+
+/** A command for rows or columns by the id of its item, with how many it changes, such as 「3行を削除」. */
+export const tableCommandName = (id: TableAxisCommand, count: number): string => `${count > 1 ? count : ""}${TABLE_AXIS_COMMANDS[id]}`;

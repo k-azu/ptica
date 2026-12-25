@@ -63,7 +63,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       row(canvasKeys.presses("edit"), "中のものを選ぶ", "グループ"),
       row(canvasKeys.presses("adjustShape"), "形を変えるハンドルへ移る。矢印で動かす", "形を変えられる図形"),
       row(canvasKeys.presses("nudge"), "隣のセルを選ぶ。Shift で範囲を選ぶ", "表のセル"),
-      row(canvasKeys.presses("next", "previous"), "次、前のセルを編集する", "表のセル"),
+      row(canvasKeys.presses("next", "previous"), "次、前のセルを編集する。最後のセルでは行を足す", "表のセル"),
       row(canvasKeys.presses("objectMenu"), "右クリックのメニュー"),
       row(editorKeys.presses("bubble"), "そばに出る操作へ移る。Esc で戻る"),
       row(canvasKeys.presses("selectAll"), "スライドのものをすべて選ぶ"),
