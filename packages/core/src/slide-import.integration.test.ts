@@ -314,6 +314,24 @@ it("redirects links on imported masters and layouts and removes links outside th
   expect(links).toEqual([{ slideId: slideIds[0] }, undefined]);
 });
 
+it("shares the master of the same document when it links to the copied slide and the layout is gone", () => {
+  const source = structuredClone(foreign());
+  const text = createTextBody([createParagraph([createTextRun("Go", { link: { slideId: "s1" } })])]);
+  source.masters![0]!.elements.push(createTextBox("master-link", createFrame(0, 0, 3000000, 1000000), text));
+  const deck = structuredClone(source);
+  deck.slides = deck.slides.filter(({ id }) => id !== "s1");
+  deck.masterLayouts = deck.masterLayouts!.filter(({ id }) => id !== "standard.layout1");
+  deck.defaultMasterLayoutId = "standard.layout2";
+  const editor = new Editor(deck);
+  const { operations } = importSlides(editor.deck, source, ["s1"], {
+    ...{ index: 0, prefix: "n-", look: "source", fit: "contain", sameDocument: true },
+    sameImage: (from, to) => from === to,
+  });
+  expect(editor.transact({ operations }).ok).toBe(true);
+  expect(editor.deck.masters).toEqual(source.masters);
+  expect(editor.deck.masterLayouts!.length).toBe(source.masterLayouts!.length);
+});
+
 it("refuses slides that the source does not have", () => {
   const options = { index: 0, prefix: "n-", look: "source", fit: "contain", sameImage: () => false } as const;
   for (const ids of [[], ["missing"], ["s1", "s1"]])

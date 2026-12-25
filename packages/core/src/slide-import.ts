@@ -59,11 +59,10 @@ export function importSlides(deck: Deck, original: Deck, ids: readonly string[],
   const slideIds = slides.map((_, i) => `${prefix}s${i}`);
   const copies = new Map(slides.map((slide, i) => [slide.id, slideIds[i]!]));
   const target = (id: string) => copies.get(id) ?? (options.sameDocument ? id : undefined);
-  // Compare designs with their destination links before deciding whether an existing design can be shared.
-  const linked = <T extends SlideMaster | MasterLayout>(surface: T): T => ({
-    ...surface,
-    elements: mapSlideLinks(surface.elements, target),
-  });
+  // Compare designs with their destination links before deciding whether an existing design can be shared. A design of this
+  // document has its links already, and other slides use it too.
+  const linked = <T extends SlideMaster | MasterLayout>(surface: T): T =>
+    options.sameDocument ? surface : { ...surface, elements: mapSlideLinks(surface.elements, target) };
   const source = fitDocument({ ...original, slides, masters: owners.map(linked), masterLayouts: used.map(linked) }, deck.slideSize, fit);
   const copy = copier(deck);
   const operations: Operation[] = [];
