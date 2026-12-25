@@ -17,6 +17,8 @@ import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts"
 test.use({ viewport: { width: 1600, height: 1000 }, launchOptions: measurementFonts });
 
 const CM = 360000;
+/** Half the width of a letter of 18 pt. */
+const HALF_LETTER = 114300;
 
 /** Opens a slide with a table of 4 rows and 3 columns, 4 cm wide each, with texts by row and column. */
 async function openTable(
@@ -72,17 +74,15 @@ test("table-marks-check", async ({ page }) => {
   assert.ok(first! > before[0]!);
   assert.deepEqual(rest, before.slice(1));
   assert.equal(await lines(page, 2, 0), 1);
-  // It is the least width: a little less wraps the text again. The rows keep their heights.
+  // It is the least width: half a letter less wraps the text again. A smaller step can still fit, since some fonts round
+  // the widths of their letters, in another way for each zoom. The rows keep their heights.
   await page.keyboard.press("Control+z");
   assert.deepEqual(await widths(page), before);
-  await page.evaluate(
-    (width) => {
-      const { canvas } = window.playground;
-      const { columns } = canvas.editor.deck.slides[0]!.elements[0] as TableElement;
-      canvas.execute([{ type: "setTableAxisSize", elementId: "t", axis: "column", axisId: columns[0]!.id, size: width }]);
-    },
-    first! - CM / 10,
-  );
+  await page.evaluate((width) => {
+    const { canvas } = window.playground;
+    const { columns } = canvas.editor.deck.slides[0]!.elements[0] as TableElement;
+    canvas.execute([{ type: "setTableAxisSize", elementId: "t", axis: "column", axisId: columns[0]!.id, size: width }]);
+  }, first! - HALF_LETTER);
   assert.equal(await lines(page, 2, 0), 2);
   const tall = await heights(page);
   await pressTwice(page, "column:0");
