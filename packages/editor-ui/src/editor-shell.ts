@@ -1,5 +1,6 @@
 import { isNarrow, isSmall, isTight } from "./breakpoints.ts";
 import { type ControlKeys, nameIcon, strokeIcon } from "./icon-controls.ts";
+import { PanelHeight } from "./panel-height.ts";
 import { openPopovers } from "./popover.ts";
 import { focusText } from "./property-edit.ts";
 import type { ViewChoices } from "./view-storage.ts";
@@ -64,12 +65,20 @@ export function slideName(index: number, { hidden, unseen, unchanged }: SlideMar
   return `スライド ${index + 1}${said.length ? `（${said.join("、")}）` : ""}`;
 }
 
-/** Which panels the person keeps open beside the slide. */
+/** Which panels the person keeps open beside the slide, and how high the right one is where it comes from below. */
 interface PanelChoices {
   slides: boolean;
   panel: boolean;
+  height?: number;
 }
 const PANELS = "panels";
+
+/** What the shell needs of the canvas between its panels. */
+interface ShellCanvas {
+  focus(): void;
+  /** Whether a drag is under way, which has the keys. */
+  dragging(): boolean;
+}
 
 /** ホストや文書の操作を持たず、メニュー・パネル・フォーカスだけを管理する。 */
 export class EditorShell {
@@ -95,9 +104,17 @@ export class EditorShell {
   readonly #tabs = new Map<string, { button: HTMLButtonElement; panel: HTMLElement }>();
   readonly #observer?: ResizeObserver;
   #dockHeight?: number;
+  readonly #height: PanelHeight;
 
   get dockHeight(): number {
     return this.#dockHeight ?? this.dock.offsetHeight;
+  }
+  /** How much of the canvas the right panel covers from below, in a small editor. */
+  get panelBelow(): number {
+    return this.#small && this.#panelOpen ? this.inspector.offsetHeight : 0;
+  }
+  get #panelOpen(): boolean {
+    return this.#root.dataset.inspectorCollapsed !== "true";
   }
   readonly #slidesToggle: HTMLButtonElement;
   readonly #panelToggle: HTMLButtonElement;
@@ -125,27 +142,45 @@ export class EditorShell {
   readonly #designOnly: boolean;
   readonly #choices: ViewChoices;
   readonly #onTab: (() => void) | undefined;
+  readonly #canvas: ShellCanvas;
   /** Which panels the person keeps open beside the slide. */
   #kept: PanelChoices;
   #narrow = false;
   #small = false;
-  #narrowTimer: number | undefined;
+  /** The width that the panels opened or closed for. */
+  #fitted = { narrow: false, small: false };
+  #fitTimer: number | undefined;
+  /** The press that closes what lies over the slide when it ends where it began. */
+  #pressed: { readonly pointerId: number; readonly x: number; readonly y: number } | undefined;
   constructor(
     root: HTMLElement,
     {
       designOnly = false,
       choices,
-      onDockResize,
+      canvas,
+      onFootResize,
       onTab,
-    }: { designOnly?: boolean; choices: ViewChoices; onDockResize?: () => void; onTab?: () => void },
+    }: {
+      designOnly?: boolean;
+      choices: ViewChoices;
+      canvas: ShellCanvas;
+      /** The toolbar, or the panel from below, covers another part of the foot of the canvas. */
+      onFootResize?: () => void;
+      onTab?: () => void;
+    },
   ) {
     this.#root = root;
     this.#doc = root.ownerDocument;
     this.#designOnly = designOnly;
     this.#choices = choices;
     this.#onTab = onTab;
+    this.#canvas = canvas;
     const kept = designOnly ? undefined : choices.read<PanelChoices>(PANELS);
-    this.#kept = { slides: kept?.slides !== false, panel: kept?.panel !== false };
+    this.#kept = {
+      slides: kept?.slides !== false,
+      panel: kept?.panel !== false,
+      ...(typeof kept?.height === "number" && kept.height > 0 && { height: kept.height }),
+    };
     root.dataset.slidesCollapsed = String(designOnly || !this.#kept.slides);
     root.dataset.inspectorCollapsed = String(!this.#kept.panel);
     delete root.dataset.slidesPeek;
@@ -247,11 +282,16 @@ export class EditorShell {
       this.#tabs.set(key, { button, panel });
       tabs.append(button);
     }
-    this.inspector.append(tabs, this.design, this.notes, this.assistant);
+    this.#height = new PanelHeight(this.inspector, this.workspace, (height) => this.#keep({ height }));
+    this.#height.show(this.#kept.height);
+    this.inspector.append(this.#height.element, tabs, this.design, this.notes, this.assistant);
+    for (const panel of [this.slidePanel, this.inspector]) panel.addEventListener("keydown", this.#leaveOver);
     this.#selectTab("design");
     this.#syncToggles();
     this.position = el("span", "pg-slide-position");
     this.#doc.addEventListener("pointerdown", this.#outside, true);
+    this.#doc.addEventListener("pointerup", this.#pressedOutside, true);
+    this.#doc.addEventListener("pointercancel", this.#notPressed, true);
     this.#doc.addEventListener("keydown", this.#keys, true);
     this.#doc.addEventListener("pointerover", this.#peekOver);
     this.#doc.addEventListener("pointerout", this.#peekOut);
@@ -269,10 +309,14 @@ export class EditorShell {
             const height = Math.round(entry.borderBoxSize?.[0]?.blockSize ?? this.dock.offsetHeight);
             if (height !== this.#dockHeight) {
               this.#dockHeight = height;
-              onDockResize?.();
+              onFootResize?.();
             }
             const width = entry.borderBoxSize?.[0]?.inlineSize;
             if (width) this.dock.toggleAttribute("data-tight", isTight(width));
+          } else if (entry.target === this.inspector) {
+            if (!this.#small) continue;
+            this.#height.measure();
+            onFootResize?.();
           } else if (entry.target === this.slideMarkers) {
             // The markers were hidden while the list was pinned, and the current slide may have changed meanwhile.
             this.#scrollCurrentMarker();
@@ -286,6 +330,7 @@ export class EditorShell {
       });
       this.#observer.observe(root);
       this.#observer.observe(this.dock, { box: "border-box" });
+      this.#observer.observe(this.inspector, { box: "border-box" });
       if (!designOnly) this.#observer.observe(this.slideMarkers);
     }
   }
@@ -302,42 +347,48 @@ export class EditorShell {
     if (collapsed && this.slidePanel.contains(this.#doc.activeElement)) this.#focusMarker();
   }
   #setInspectorCollapsed(collapsed: boolean): void {
+    const focused = collapsed && this.inspector.contains(this.#doc.activeElement);
     this.#root.dataset.inspectorCollapsed = String(collapsed);
     this.#syncToggles();
+    if (focused) this.#canvas.focus();
+  }
+  /** Opens or closes the inspector for the width. A lock opens it by itself, and gives it back as it fits then. */
+  #fitInspector(collapsed: boolean): void {
+    if (this.#beforeLock) this.#beforeLock.collapsed = collapsed;
+    if (collapsed || !this.#beforeLock) this.#setInspectorCollapsed(collapsed);
   }
   /** Remembers what the person chose. What lies over the slide opens and closes for the moment, so it does not count. */
   #keep(choice: Partial<PanelChoices>): void {
     const kept = { ...this.#kept, ...choice };
-    if (this.#designOnly || (kept.slides === this.#kept.slides && kept.panel === this.#kept.panel)) return;
+    if (this.#designOnly || JSON.stringify(kept) === JSON.stringify(this.#kept)) return;
     this.#kept = kept;
     this.#choices.write(PANELS, kept);
   }
   /**
-   * Marks the width for the style sheet, and closes what no longer fits beside the slide. VS Code lays out a webview it
-   * shows again at the default iframe size, 300 by 150, for a frame, and that frame must not close the list.
+   * Marks the width for the style sheet, closes what no longer fits beside the slide, and opens it again where it fits.
+   * VS Code lays out a webview it shows again at the default iframe size, 300 by 150, for a frame, and that frame must not
+   * close anything.
    */
   #resized(width: number, first: boolean): void {
     const view = this.#doc.defaultView;
-    const wasNarrow = this.#narrow;
     this.#narrow = isNarrow(width);
     this.#small = isSmall(width);
     this.#root.toggleAttribute("data-narrow", this.#narrow);
     this.#root.toggleAttribute("data-small", this.#small);
-    if (first) {
-      if (this.#narrow) this.#setSlidesCollapsed(true);
-      if (this.#small) {
-        this.#setInspectorCollapsed(true);
-        // A lock taken before the first layout gives back the panel as a small editor starts, closed.
-        if (this.#beforeLock) this.#beforeLock.collapsed = true;
-      }
-    } else if (this.#narrow !== wasNarrow) {
-      view?.clearTimeout(this.#narrowTimer);
+    view?.clearTimeout(this.#fitTimer);
+    if (first) this.#fit();
+    else if (this.#narrow !== this.#fitted.narrow || this.#small !== this.#fitted.small)
+      this.#fitTimer = view?.setTimeout(() => this.#fit(), 250);
+  }
+  #fit(): void {
+    const { narrow, small } = this.#fitted;
+    this.#fitted = { narrow: this.#narrow, small: this.#small };
+    if (this.#narrow !== narrow) {
+      const collapsed = this.#designOnly || this.#narrow || !this.#kept.slides;
       // A closed list that the pointer or the keyboard shows for the moment stays.
-      const close = () => {
-        if (this.#root.dataset.slidesCollapsed !== "true") this.#setSlidesCollapsed(true);
-      };
-      this.#narrowTimer = this.#narrow ? view?.setTimeout(close, 250) : undefined;
+      if (this.#root.dataset.slidesCollapsed !== String(collapsed)) this.#setSlidesCollapsed(collapsed);
     }
+    if (this.#small !== small) this.#fitInspector(this.#small || !this.#kept.panel);
   }
   #toggle(name: IconName, run: () => void): HTMLButtonElement {
     const button = this.#doc.createElement("button");
@@ -678,7 +729,53 @@ export class EditorShell {
     }
     this.#syncTabs();
   }
-  #outside = (event: Event) => {
+  /** What lies over the slide because it does not fit beside it, and closes with a press outside and with Escape. */
+  #over(): HTMLElement | undefined {
+    if (this.#narrow && this.#root.dataset.slidesCollapsed !== "true") return this.slidePanel;
+    return this.#small && this.#panelOpen && this.#lockedTab === undefined ? this.inspector : undefined;
+  }
+  #closeOver(over: HTMLElement): void {
+    this.#borrowed = false;
+    if (over === this.slidePanel) this.#setSlidesCollapsed(true);
+    else this.#setInspectorCollapsed(true);
+  }
+  /** Escape in what lies over the slide, once a field in it had no use for the key. */
+  readonly #leaveOver = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+    const over = this.#over();
+    if (over !== event.currentTarget || openPopovers(this.#root).length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.#closeOver(over);
+  };
+  /**
+   * The press goes to what is under it first. What lies over the slide closes only when it ends: the canvas moves then,
+   * and a drag on it would lose its place. A drag, and fingers that move the view, close nothing.
+   */
+  readonly #pressedOutside = ({ pointerId, pointerType, clientX, clientY }: PointerEvent): void => {
+    const pressed = this.#pressed;
+    this.#pressed = undefined;
+    if (pressed?.pointerId !== pointerId || Math.hypot(clientX - pressed.x, clientY - pressed.y) >= (pointerType === "touch" ? 8 : 3))
+      return;
+    const over = this.#over();
+    if (over) this.#closeOver(over);
+  };
+  readonly #notPressed = (): void => {
+    this.#pressed = undefined;
+  };
+  #outside = (event: PointerEvent) => {
+    const target = event.target as Node & Partial<Element>;
+    const over = this.#over();
+    // What was opened from the panel closes first. The search shows its matches in the panel, and the button of a panel
+    // closes it by itself.
+    const inside =
+      !over ||
+      over.contains(target) ||
+      openPopovers(this.#root).length > 0 ||
+      !this.#root.contains(target) ||
+      (over === this.slidePanel ? this.#slidesToggle : this.#panelToggle).contains(target) ||
+      target.closest?.(".pg-popover, .pg-context-menu, dialog, .pg-find, .pg-notices");
+    this.#pressed = inside || event.button !== 0 ? undefined : { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
     if (this.#root.dataset.slidesPeek === "true" && !this.#peekContains(event.target)) this.#setPeek(false);
     for (const menu of this.#menus) if (!menu.contains(event.target as Node)) menu.open = false;
   };
@@ -698,6 +795,25 @@ export class EditorShell {
       event.stopPropagation();
       this.#peekSuppressed = true;
       this.#setPeek(false);
+      return;
+    }
+    const over = this.#over();
+    if (
+      event.key === "Escape" &&
+      over &&
+      !event.isComposing &&
+      event.keyCode !== 229 &&
+      !over.contains(event.target as Node) &&
+      this.#root.contains(event.target as Node) &&
+      !menu &&
+      !openPopovers(this.#root).length &&
+      !this.#canvas.dragging() &&
+      !this.#root.querySelector(".pg-context-menu") &&
+      !(event.target as Element).closest?.("dialog, .pg-find, input, textarea, select")
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.#closeOver(over);
       return;
     }
     if (!menu?.contains(event.target as Node)) return;
@@ -728,6 +844,8 @@ export class EditorShell {
     delete this.#root.dataset.slidesPeek;
     this.#observer?.disconnect();
     this.#doc.removeEventListener("pointerdown", this.#outside, true);
+    this.#doc.removeEventListener("pointerup", this.#pressedOutside, true);
+    this.#doc.removeEventListener("pointercancel", this.#notPressed, true);
     this.#doc.removeEventListener("keydown", this.#keys, true);
     this.#doc.removeEventListener("pointerover", this.#peekOver);
     this.#doc.removeEventListener("pointerout", this.#peekOut);
@@ -735,6 +853,6 @@ export class EditorShell {
     this.#doc.removeEventListener("dragend", this.#peekDragEnd);
     this.#doc.removeEventListener("focusout", this.#peekFocusOut);
     this.#doc.defaultView?.removeEventListener("blur", this.#dismissPeek);
-    this.#doc.defaultView?.clearTimeout(this.#narrowTimer);
+    this.#doc.defaultView?.clearTimeout(this.#fitTimer);
   }
 }

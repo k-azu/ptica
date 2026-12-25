@@ -622,11 +622,23 @@ export class StandardEditor {
     });
   }
 
-  /** The dock covers the bottom of the canvas surface, and a notice sits just above it. */
+  /** What covers the bottom of the canvas: the toolbar, or in a small editor the right panel. */
+  private _footHeight(): number {
+    return this._shell.panelBelow || (this._options.designMode ? 0 : this._shell.dockHeight);
+  }
+
+  /** A notice sits just above what covers the bottom, and the canvas keeps clear of it. */
   private _applyViewportInsets(): void {
-    const dock = this._options.designMode ? 0 : (this._shell?.dockHeight ?? 0);
-    this.canvas.view.setInsets({ bottom: dock });
-    this._root.style.setProperty("--pg-dock-height", `${dock}px`);
+    const height = this._footHeight();
+    this.canvas.view.setInsets({ bottom: height });
+    this._root.style.setProperty("--pg-dock-height", `${height}px`);
+  }
+
+  private _footResized(): void {
+    this._applyViewportInsets();
+    if (this._shell.panelBelow) this.canvas.view.reveal(this.canvas.state.selection);
+    // The bubble is away while the panel has the same controls right below.
+    this._bubble?.update();
   }
 
   readonly aside: HTMLElement;
@@ -737,7 +749,8 @@ export class StandardEditor {
     const shell = new EditorShell(root, {
       designOnly: options.designMode === true,
       choices: new ViewChoices(options.documentViewStorage, viewStorage),
-      onDockResize: () => this._applyViewportInsets(),
+      canvas: { focus: () => this.canvas.focus(), dragging: () => this.canvas.state.gesture !== null },
+      onFootResize: () => this._footResized(),
       onTab: () => this._keepPlace(),
     });
     this._shell = shell;
@@ -945,7 +958,7 @@ export class StandardEditor {
       workspace: shell.workspace,
       takesEdits: () => this._takesEdits(editFailed("貼り付け方の変更")),
       covered: () => this._compare?.showing === true,
-      dockHeight: () => shell.dockHeight,
+      dockHeight: () => this._footHeight(),
       thumbnail: (id) => this._list.thumbnail(id),
       leave: () => this._list.focus(),
     });
@@ -970,10 +983,12 @@ export class StandardEditor {
         workspace: shell.workspace,
         // While the person searches, the bubble would lie over the search box and the next match.
         contents: () =>
-          this._compare?.showing || this.canvas.find.panel.contains(this._doc.activeElement) ? undefined : bubbleContents(context),
+          this._compare?.showing || shell.panelBelow || this.canvas.find.panel.contains(this._doc.activeElement)
+            ? undefined
+            : bubbleContents(context),
         colorPicker: () => this._colorPicker,
         propertyEditing: () => propertyEditing(root),
-        dockHeight: () => (options.designMode ? 0 : shell.dockHeight),
+        dockHeight: () => this._footHeight(),
         covers: () => [this.canvas.find.panel, ...this._notices.element.children],
       });
       const { panel } = this.canvas.find;

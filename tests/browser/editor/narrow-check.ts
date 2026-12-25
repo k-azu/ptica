@@ -10,7 +10,7 @@ import {
 } from "@ptica/extension-office/model";
 import type { Page } from "playwright";
 import { expect } from "playwright/test";
-import { resizeEditor } from "../../playwright/editor-controls.ts";
+import { panelToggle, resizeEditor, settled } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 const text = (value: string) => createTextBody([createParagraph([createTextRun(value)])]);
@@ -21,7 +21,10 @@ async function open(page: Page, width: number, height = 700): Promise<void> {
   await page.goto(serverURL("playground"));
   const deck = createEmptyDeck();
   deck.slides = [1, 2, 3].map((n) =>
-    createSlide(`s${n}`, [createTextBox(`t${n}`, createFrame(700000, 5500000, 6000000, 800000), text(`${n}枚目`))]),
+    createSlide(`s${n}`, [
+      createTextBox(`title${n}`, createFrame(700000, 400000, 6000000, 800000), text("見出し")),
+      createTextBox(`t${n}`, createFrame(700000, 5500000, 6000000, 800000), text(`${n}枚目`)),
+    ]),
   );
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
 }
@@ -48,4 +51,97 @@ test("narrow-check", async ({ page }) => {
   assert.equal(narrow.now.width, narrow.before.width);
   await resizeEditor(page, 1280, 800);
   await expect.poll(async () => (await boxes()).before.y - (await boxes()).now.y).toBe(0);
+});
+
+const element = (page: Page, id: string) => page.locator(`.pg-canvas .cx-element[data-element-id="${id}"]`);
+const panel = (page: Page) => page.locator(".pg-inspector");
+
+// A small editor has the right panel below the slide, which moves up so that the selection stays in view.
+test("narrow-check: the panel from below leaves what is selected in view, at every height", async ({ page }) => {
+  await open(page, 320);
+  await page.evaluate(() => window.playground.canvas.select(["t1"]));
+  await expect(page.locator(".pg-bubble")).toBeVisible();
+  await panelToggle(page).click();
+  const clear = async () => {
+    const [text, over] = [(await element(page, "t1").boundingBox())!, (await panel(page).boundingBox())!];
+    return over.y - (text.y + text.height);
+  };
+  await expect.poll(clear).toBeGreaterThan(0);
+  await expect(page.locator(".pg-toolbar")).toBeHidden();
+  await expect(page.locator(".pg-bubble")).toBeHidden();
+
+  const edge = page.getByRole("separator", { name: "右のパネルの高さ" });
+  const { x, y, width } = (await edge.boundingBox())!;
+  const before = (await panel(page).boundingBox())!.height;
+  await page.mouse.move(x + width / 2, y + 8);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2, y - 80, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await panel(page).boundingBox())!.height).toBeGreaterThan(before + 60);
+  await expect.poll(clear).toBeGreaterThan(0);
+  await expect(edge).toHaveAttribute("aria-valuenow", String((await panel(page).boundingBox())!.height));
+
+  await panelToggle(page).click();
+  await expect(page.locator(".pg-toolbar")).toBeVisible();
+  await expect(page.locator(".pg-bubble")).toBeVisible();
+});
+
+test("narrow-check: a press outside closes the panel and does what it does on the slide", async ({ page }) => {
+  await open(page, 320);
+  await page.evaluate(() => {
+    const { canvas } = window.playground;
+    canvas.view.setZoom("fit");
+    canvas.select(["t1"]);
+  });
+  const selection = () => page.evaluate(() => window.playground.canvas.state.selection);
+  await panelToggle(page).click();
+  await settled(page);
+  // A drag moves the element and leaves the panel open.
+  const title = (await element(page, "title1").boundingBox())!;
+  await page.mouse.move(title.x + 20, title.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(title.x + 40, title.y + 15, { steps: 4 });
+  await page.mouse.up();
+  await expect(panel(page)).toBeVisible();
+  assert.deepEqual(await selection(), ["title1"]);
+  await page.evaluate(() => window.playground.canvas.select(["t1"]));
+  const moved = (await element(page, "title1").boundingBox())!;
+  await page.mouse.click(moved.x + 20, moved.y + 5);
+  await expect(panel(page)).toBeHidden();
+  assert.deepEqual(await selection(), ["title1"]);
+});
+
+test("narrow-check: Escape closes the panel first, and the text goes on being edited", async ({ page }) => {
+  await open(page, 320);
+  await page.evaluate(() => window.playground.canvas.startEditing("t1"));
+  await panelToggle(page).click();
+  await panel(page).getByRole("tab", { name: "ノート" }).focus();
+  const mode = () => page.evaluate(() => window.playground.canvas.state.mode.kind);
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeHidden();
+  assert.equal(await mode(), "text");
+  await page.keyboard.type("X");
+  await expect(element(page, "t1")).toContainText("X");
+  await panelToggle(page).click();
+  await expect(panel(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeHidden();
+  assert.equal(await mode(), "text");
+});
+
+test("narrow-check: the panels come back when the window gets wide", async ({ page }) => {
+  await open(page, 1280, 800);
+  const list = page.locator(".pg-slide-panel");
+  await expect(list).toBeVisible();
+  await resizeEditor(page, 500, 800);
+  await expect(panel(page)).toBeHidden();
+  await expect(list).toBeHidden();
+  await resizeEditor(page, 1280, 800);
+  await expect(panel(page)).toBeVisible();
+  await expect(list).toBeVisible();
+  await panelToggle(page).click();
+  await resizeEditor(page, 500, 800);
+  await resizeEditor(page, 1280, 800);
+  await page.waitForTimeout(400);
+  await expect(panel(page)).toBeHidden();
 });

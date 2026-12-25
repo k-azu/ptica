@@ -523,9 +523,10 @@ test("the person sees what the agent changed, takes a part back and zooms, in a 
   const left = await page.evaluate(() => JSON.stringify(window.playground.canvas.editor.deck).includes("by-agent"));
   assert.equal(left, true);
   await inside(".pg-footer .pg-zoom");
-  // The right panel lies over the slide, from the header down to the footer.
+  // The right panel comes from below, over the slide and above the footer.
   await page.setViewportSize({ width: 420, height: 737 });
   await panelToggle(page).click();
   const [header, panel, bottom] = [await inside(".pg-header"), await inside(".pg-inspector"), await inside(".pg-footer")];
-  assert.deepEqual([panel.y, panel.y + panel.height].map(Math.round), [header.y + header.height, bottom.y].map(Math.round));
+  assert.equal(Math.round(panel.y + panel.height), Math.round(bottom.y));
+  assert.ok(panel.y > header.y + header.height + 80, "a part of the slide stays in view");
 });

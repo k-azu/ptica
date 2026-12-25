@@ -131,6 +131,8 @@ test("search-check: a small window shows the notes for a match in them, and the 
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await expect(page.locator(".pg-notes-found mark")).toBeVisible();
+  const [window, notes] = [(await page.locator(".pg-find").boundingBox())!, (await page.locator(".pg-inspector").boundingBox())!];
+  expect(window.y + window.height).toBeLessThan(notes.y);
   await page.keyboard.press("Enter");
   await expect(page.locator(".pg-inspector")).toBeHidden();
   await expect(hits(page)).toBeVisible();

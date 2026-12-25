@@ -258,3 +258,31 @@ test("touch-check: a table", async ({ page }) => {
   assert.ok(moved.x > before.x && moved.y > before.y, "the table follows the finger");
   assert.equal(moved.cx, before.cx);
 });
+
+test("touch-check: a tap closes the panel that comes from below and selects what it meets, and a pan leaves it open", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto(serverURL("playground"));
+  const deck = createEmptyDeck();
+  deck.slides = [createSlide("s", [createShape("shape", "rect", createFrame(4500000, 1500000, 2500000, 1500000))])];
+  await page.evaluate((deck) => {
+    window.playground.replaceDocument(deck, {});
+    window.playground.canvas.view.setZoom("fit");
+  }, deck);
+  const touch = await fingers(page);
+  const panel = page.locator(".pg-inspector");
+  await touch.tap(await middle(page, ".pg-panel-toggle"));
+  await expect(panel).toBeVisible();
+  await settled(page);
+  const { x, y } = (await page.locator(".pg-stage").boundingBox())!;
+  await touch.drag({ x: x + 40, y: y + 40 }, 30, 30);
+  await expect(panel).toBeVisible();
+
+  // The edge follows the finger.
+  const height = (await panel.boundingBox())!.height;
+  await touch.drag(await middle(page, ".pg-panel-edge"), 0, 60);
+  assert.ok(Math.abs((await panel.boundingBox())!.height - (height - 60)) < 2);
+
+  await touch.tap(await middle(page, element("shape")));
+  await expect(panel).toBeHidden();
+  assert.deepEqual((await state(page)).selection, ["shape"]);
+});

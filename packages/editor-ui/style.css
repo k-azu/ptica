@@ -1206,14 +1206,42 @@ body {
   box-shadow: var(--pg-shadow-float);
   z-index: 40;
 }
+/* In a small editor the right panel comes from below. panel-height.ts holds the same limits of its height. */
 .ptica-editor[data-small] > .pg-inspector {
   position: absolute;
-  top: 0;
-  bottom: 28px;
-  right: 0;
-  width: min(280px, 85vw);
+  grid-area: workspace;
+  inset: auto 0 0;
+  height: clamp(120px, var(--pg-panel-height, 58%), 100% - 80px);
   z-index: 40;
+  border-width: 1px 0 0;
+  border-top: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius-float) var(--pg-radius-float) 0 0;
   box-shadow: var(--pg-shadow-float);
+}
+.pg-panel-edge {
+  flex: none;
+  position: relative;
+  height: 16px;
+  margin-bottom: calc(-1 * var(--pg-space-4));
+  border-radius: var(--pg-radius-float) var(--pg-radius-float) 0 0;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.pg-panel-edge::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--pg-border-control);
+}
+.pg-panel-edge:is(:hover, :focus-visible)::before {
+  background: var(--pg-accent-text);
+}
+.ptica-editor:not([data-small]) > .pg-inspector > .pg-panel-edge {
+  display: none;
 }
 .ptica-editor[data-slides-collapsed="true"]:not([data-slides-peek="true"]) .pg-slide-panel,
 .ptica-editor[data-inspector-collapsed="true"] .pg-inspector {
@@ -3608,6 +3636,9 @@ body {
 /* A narrow and a small editor. breakpoints.ts holds the widths. */
 .ptica-editor[data-narrow] .pg-dock {
   padding-inline: var(--pg-space-8);
+}
+.ptica-editor[data-small]:not([data-inspector-collapsed="true"]) .pg-dock {
+  display: none;
 }
 .ptica-editor[data-small] > .pg-header {
   gap: 2px;
