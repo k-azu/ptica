@@ -588,7 +588,10 @@ const CONTROLS = {
         actionList(
           host,
           "行と列",
-          tableActions(canvas).filter((item) => item?.id !== "merge-cells" && item?.id !== "split-cell"),
+          // Merging has a button of its own. Its separator goes with it.
+          tableActions(canvas)
+            .filter((item) => item?.id !== "merge-cells" && item?.id !== "split-cell")
+            .filter((item, i, items) => item || items[i + 1]),
           close,
         ),
     };

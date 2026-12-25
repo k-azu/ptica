@@ -35,6 +35,7 @@
   /* The marks on a slide, which no theme changes. MARKS in @ptica/interaction holds the same colors for its handles. */
   --pg-accent: #7861e9;
   --pg-mark-halo: #ffffff;
+  --pg-mark-band: #3a3b3d;
   /* Type */
   --pg-font-ui: var(--vscode-font-family, "Segoe UI", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif);
   --pg-font-title: 600 13px / 20px var(--pg-font-ui);
@@ -420,6 +421,101 @@ body.vscode-reduce-motion .pg-theme {
 }
 .pg-connection-start:hover::before {
   background: var(--pg-accent);
+}
+/*
+ * The bands above the columns and left of the rows of a selected table, which end 6px before it, and between them the
+ * places that add a row or a column. --at and --size are along the axis, in the pixels of the slide.
+ */
+.pg-table-bands {
+  --line: var(--cx-handle-unit, 1px);
+  position: absolute;
+  pointer-events: none;
+}
+.pg-table-bands button {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.pg-table-band[data-axis] {
+  border-radius: calc(3 * var(--line));
+  background: var(--pg-mark-band);
+  box-shadow: 0 0 0 var(--line) var(--pg-mark-halo);
+}
+.pg-table-band[data-axis="column"] {
+  left: calc(var(--at) + var(--line));
+  top: calc(-16 * var(--line));
+  width: max(0px, var(--size) - 2 * var(--line));
+  height: calc(10 * var(--line));
+}
+.pg-table-band[data-axis="row"] {
+  left: calc(-16 * var(--line));
+  top: calc(var(--at) + var(--line));
+  width: calc(10 * var(--line));
+  height: max(0px, var(--size) - 2 * var(--line));
+}
+.pg-table-band[data-selected],
+.pg-table-band[data-axis]:hover {
+  background: var(--pg-accent);
+}
+.pg-table-add {
+  --reach: min(6 * var(--line), var(--room));
+}
+.pg-table-add[data-axis="column"] {
+  left: calc(var(--at) - var(--reach));
+  top: calc(-26 * var(--line));
+  width: calc(2 * var(--reach));
+  height: calc(22 * var(--line));
+}
+.pg-table-add[data-axis="row"] {
+  left: calc(-26 * var(--line));
+  top: calc(var(--at) - var(--reach));
+  width: calc(22 * var(--line));
+  height: calc(2 * var(--reach));
+}
+/* The sign, and the line through the table where the new one goes. They take no press, which leaves thin rows theirs. */
+.pg-table-add::before,
+.pg-table-add > span {
+  position: absolute;
+  visibility: hidden;
+  background: var(--pg-accent);
+  box-shadow: 0 0 0 var(--line) var(--pg-mark-halo);
+  pointer-events: none;
+}
+.pg-table-add::before {
+  content: "";
+  left: 50%;
+  top: 50%;
+  width: calc(22 * var(--line));
+  height: calc(22 * var(--line));
+  border-radius: 50%;
+  background:
+    linear-gradient(var(--pg-mark-halo) 0 0) center / calc(12 * var(--line)) calc(2 * var(--line)) no-repeat,
+    linear-gradient(var(--pg-mark-halo) 0 0) center / calc(2 * var(--line)) calc(12 * var(--line)) no-repeat,
+    var(--pg-accent);
+  translate: -50% -50%;
+}
+.pg-table-add[data-axis="column"] > span {
+  left: calc(50% - var(--line));
+  top: 100%;
+  width: calc(2 * var(--line));
+  height: calc(var(--height) + 6 * var(--line));
+}
+.pg-table-add[data-axis="row"] > span {
+  left: 100%;
+  top: calc(50% - var(--line));
+  width: calc(var(--width) + 6 * var(--line));
+  height: calc(2 * var(--line));
+}
+.pg-table-add:hover {
+  z-index: 1;
+}
+.pg-table-add:hover::before,
+.pg-table-add:hover > span {
+  visibility: visible;
 }
 /* What a press would select, each of several elements that transform as one, and the group that the person is in. */
 .pg-selection[data-pointed],

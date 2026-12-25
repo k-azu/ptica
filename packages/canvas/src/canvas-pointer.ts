@@ -1,6 +1,7 @@
 // Pointer gestures on the slide: moving elements, dragging handles, the marquee and ranges of table cells, with their
 // preview and snap guides. This class holds the gesture in progress; the canvas only reads its kind.
 import {
+  changeTableAxis,
   type Deck,
   isElementVisible,
   lineConnectionSites,
@@ -9,6 +10,7 @@ import {
   type SlideElement,
   sameJson,
   slideSpace,
+  type TableElement,
   visualBounds,
 } from "@ptica/core/engine";
 import { type DragKeys, type DragPreview, DragSession, parseHandle } from "@ptica/interaction";
@@ -23,6 +25,7 @@ import { Refusal, requireFreeChildren, transactionError } from "./failure.ts";
 import { DRAG_LABELS } from "./labels.ts";
 import type { Point } from "./new-thing.ts";
 import type { PlacingDrag } from "./placing-drag.ts";
+import { bandCells, bandIndexAt, coversBand, type TableAxis, tableAddAt, tableBandAt } from "./table-bands.ts";
 import { fitTableAxis } from "./table-fit.ts";
 
 /** これより短い移動はドラッグではなくクリックとみなす（px）。 */
@@ -100,6 +103,7 @@ type PointerHost = Pick<
   | "gestureChanged"
   | "select"
   | "selectCells"
+  | "selectedTable"
   | "exitMode"
   | "pasteFormat"
   | "setFormatBrush"
@@ -122,8 +126,15 @@ type HandleDrag = {
   place?: Place;
   end?: "start" | "end";
 };
-/** A drag over a range of table cells. */
-type CellDrag = { readonly kind: "cells"; pointerId: number; tableId: string; x: number; y: number };
+/** A drag over a range of table cells, or over the bands of its rows or columns, where it began at the band `from`. */
+type CellDrag = {
+  readonly kind: "cells";
+  pointerId: number;
+  tableId: string;
+  x: number;
+  y: number;
+  band?: { axis: TableAxis; from: number };
+};
 /** A marquee that selects the elements it encloses. */
 type Marquee = {
   readonly kind: "marquee";
@@ -320,6 +331,23 @@ export class CanvasPointer {
       }
       return;
     }
+    const band = tableBandAt(e.target);
+    if ((band || tableAddAt(e.target)) && !this._h.editing?.busy) {
+      e.preventDefault();
+      this._h.exitMode("text");
+      this._h.slideElement.focus({ preventScroll: true });
+      if (!band) return;
+      const { tableId, axis } = band;
+      const table = this._tableOnSlide(tableId);
+      if (!table) return;
+      const { cells } = this._h.model;
+      const kept = e.shiftKey && cells?.tableId === tableId ? table.cells.find(({ id }) => id === cells.anchor)?.[axis] : undefined;
+      const from = kept ?? band.index;
+      this.#setGesture({ kind: "cells", pointerId: e.pointerId, tableId, x: e.clientX, y: e.clientY, band: { axis, from } });
+      this._h.selectCells(bandCells(table, axis, from, band.index));
+      this._h.slideElement.setPointerCapture?.(e.pointerId);
+      return;
+    }
     const id = this._h.hit(e.target);
     const cell = drawnCellAt(e.target);
     const cellId = cell && cell.tableId === id ? cell.cellId : undefined;
@@ -463,6 +491,14 @@ export class CanvasPointer {
     if (gesture.kind === "cells") {
       const cells = gesture;
       if (Math.hypot(e.clientX - cells.x, e.clientY - cells.y) < DRAG_THRESHOLD) return;
+      if (cells.band) {
+        const { axis, from } = cells.band;
+        const table = this._tableOnSlide(cells.tableId);
+        const range = table && bandCells(table, axis, from, bandIndexAt(table, axis, this._slidePoint(this._point(e))));
+        if (range && range.focus !== this._h.model.cells?.focus) this._h.selectCells(range);
+        e.preventDefault();
+        return;
+      }
       const cell = drawnCellAt(this._h.doc.elementFromPoint(e.clientX, e.clientY));
       if (cell?.tableId === cells.tableId && this._h.model.cells && this._h.model.cells.focus !== cell.cellId)
         this._h.selectCells({ ...this._h.model.cells, focus: cell.cellId });
@@ -707,6 +743,27 @@ export class CanvasPointer {
       return;
     }
     this._commitDrag(drag, e);
+  };
+
+  /** Selects the row or the column of a band, unless it is selected with others. */
+  selectBand({ tableId, axis, index }: { tableId: string; axis: TableAxis; index: number }): void {
+    const table = this._tableOnSlide(tableId);
+    if (table && !coversBand(table, this._h.selectedTable()?.range, axis, index)) this._h.selectCells(bandCells(table, axis, index, index));
+  }
+
+  private _tableOnSlide(id: string): TableElement | undefined {
+    const element = locateElement(slideSpace(this._h.shownDeck(), [id]).deck, id)?.element;
+    return element?.type === "table" ? element : undefined;
+  }
+
+  /** The signs between the rows and the columns of a table add one there. */
+  readonly onClick = (e: MouseEvent): void => {
+    const place = tableAddAt(e.target);
+    if (!place || e.button !== 0) return;
+    const { tableId, axis, index } = place;
+    this._h.editStructure(() => changeTableAxis(this._h.editor.deck, tableId, axis, index, "insert"), {
+      label: axis === "row" ? "行を追加" : "列を追加",
+    });
   };
 
   /** Fits the row or the column before a border of a table to its content, or gives a connector back its automatic route. */

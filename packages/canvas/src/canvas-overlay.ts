@@ -12,6 +12,7 @@ import {
   selectionFrame,
   slideSpace,
   supportsTransform,
+  type TableRange,
   visualBounds,
 } from "@ptica/core/engine";
 import {
@@ -26,6 +27,7 @@ import {
 import { drawnCell, drawnElement } from "@ptica/renderer/engine";
 import type { ModeState } from "./canvas-state.ts";
 import type { ConnectionSite } from "./placing-drag.ts";
+import { type BandLabels, tableBands } from "./table-bands.ts";
 
 interface OverlayInput {
   readonly doc: Document;
@@ -42,7 +44,9 @@ interface OverlayInput {
   /** What the canvas is doing. A custom element that takes input shows no handles, and no element does while a tool draws. */
   readonly mode: ModeState;
   readonly adjustments: ShapeAdjustments | undefined;
-  readonly labels: HandleLabels;
+  /** The selected cells of the table that is selected. */
+  readonly cells: TableRange | undefined;
+  readonly labels: HandleLabels & BandLabels;
 }
 
 type HandledElement = Parameters<typeof createHandles>[1];
@@ -70,7 +74,8 @@ function selectionMarks({ doc, deck: document, selection, scale, zoom, mode, lab
     if (mode.kind === "draw" || (mode.kind === "custom" && mode.elementId === single.id) || !hasHandles(single)) return frame;
     // Crop handles while it is cropped, vertex handles while its vertices are edited.
     const handles = (mode.kind === "crop" || mode.kind === "vertices") && mode.elementId === single.id ? mode.kind : "normal";
-    return [...frame, createHandles(doc, single, { scale, zoom, mode: handles, adjustments: input.adjustments, labels })];
+    const marks = [...frame, createHandles(doc, single, { scale, zoom, mode: handles, adjustments: input.adjustments, labels })];
+    return single.type === "table" ? [...marks, tableBands(doc, single, { range: input.cells, scale, labels })] : marks;
   }
   // Several elements transform as one: a thin line around each, and one frame with the handles around all.
   const parts = elements.map((element) => {

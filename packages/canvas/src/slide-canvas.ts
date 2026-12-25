@@ -52,7 +52,7 @@ import {
   wholeTableRange,
 } from "@ptica/core/engine";
 import { createImageStore, type ImageStore } from "@ptica/document";
-import { fitHandles, HANDLE_UNIT, type HandleLabels, tableSelectionRange } from "@ptica/interaction";
+import { fitHandles, HANDLE_UNIT, tableSelectionRange } from "@ptica/interaction";
 import { createSlideView, measureTextBody, type RenderLabels, type SlideView } from "@ptica/renderer/adapter";
 import {
   drawnCellAt,
@@ -137,6 +137,7 @@ import { handleLabels, renderLabels, TEXT_EDITING_LABELS } from "./labels.ts";
 import { insertOperations } from "./new-thing.ts";
 import { CanvasRulers } from "./rulers.ts";
 import { planSlideImport } from "./slide-import-plan.ts";
+import { tableBandAt } from "./table-bands.ts";
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4;
@@ -221,7 +222,7 @@ function readState(view: StateView): CanvasState {
 
 export class SlideCanvas {
   private readonly _translate: (text: string) => string;
-  private readonly _handleLabels: HandleLabels;
+  private readonly _handleLabels: ReturnType<typeof handleLabels>;
   private readonly _renderLabels: RenderLabels;
   private readonly _finder: CanvasFind;
   private readonly _clipboard: CanvasClipboard;
@@ -649,6 +650,7 @@ export class SlideCanvas {
     this._listen(this._surface, "pointerleave", this._pointer.onPointerLeave);
     this._listen(this._surface, "pointerup", this._pointer.onPointerUp);
     this._listen(this._surface, "pointercancel", this._pointer.onPointerCancel);
+    this._listen(this._surface, "click", this._pointer.onClick);
     this._listen(this._surface, "dblclick", this._pointer.onHandleDoubleClick);
     this._listen(this._canvas, "mousedown", this._pointer.onMouseDown);
     // リンクの説明は指したときに付ける。描画のたびに全文を走査すると、要素の多いスライドで入力が遅くなる。
@@ -915,8 +917,13 @@ export class SlideCanvas {
       return;
     }
     const id = this._hit(target);
+    const band = tableBandAt(target);
     this._batch(() => {
       this._stopEditing();
+      if (band) {
+        this._pointer.selectBand(band);
+        return;
+      }
       if (id && !this._selection.includes(id)) this.select([id]);
       else if (!id) this.select([]);
       if (id && this._selection.length === 1) {
@@ -1345,9 +1352,11 @@ export class SlideCanvas {
     }
     const elements = this._selection.flatMap((id) => locateElement(this.editor.deck, id)?.element ?? []);
     const drawn = this._selection.flatMap((id) => drawnElement(this._canvas, id) ?? []);
+    // The first ones tell how far the bands of a table reach.
+    const bands = [...this._overlay.querySelectorAll('.pg-table-band[data-index="0"]')].map((band) => band.getBoundingClientRect());
     return {
       frame,
-      shown: boxAround([frame, ...drawn.flatMap((element) => shownTextBoxes(element, this._editingHost))])!,
+      shown: boxAround([frame, ...bands, ...drawn.flatMap((element) => shownTextBoxes(element, this._editingHost))])!,
       turns: elements.every((element) => supportsTransform(element) && (elements.length > 1 || !frameCapabilities(element).line)),
       ...(rotateHandle ? { rotateHandle } : {}),
       ...(moveHandle ? { moveHandle } : {}),
@@ -2125,6 +2134,7 @@ export class SlideCanvas {
       zoom: this._zoom,
       mode: this._model.mode,
       adjustments: this._options.adjustments,
+      cells: this._selectedTable()?.range,
       labels: this._handleLabels,
     });
   }

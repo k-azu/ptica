@@ -8,4 +8,5 @@ it("draws the marks on a slide in the same colors from the style sheet and from 
   // One declaration each: no theme changes them.
   expect(values("--pg-accent")).toEqual([MARKS.accent]);
   expect(values("--pg-mark-halo")).toEqual([MARKS.halo]);
+  expect(values("--pg-mark-band")).toHaveLength(1);
 });

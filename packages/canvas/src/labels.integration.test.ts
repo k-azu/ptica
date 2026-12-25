@@ -41,6 +41,7 @@ function shown(options: Omit<SlideCanvasOptions, "editor"> = {}) {
     resize: handle('[data-handle="table:nw"]').getAttribute("aria-label"),
     border: [handle('[data-table-border="column:0"]').getAttribute("aria-label"), handle('[data-table-border="column:0"]').title],
     move: handle("[data-table-move]").title,
+    band: handle(".pg-table-band").title,
   };
 }
 
@@ -50,6 +51,7 @@ it("shows the handles and the prompts of empty placeholders in the Japanese of t
     resize: "表の左上を拡大縮小",
     border: ["1列目の右境界", "1列目の右境界をドラッグして列の幅を変更。ダブルクリックで中身に合わせる"],
     move: "外枠をドラッグして表を移動",
+    band: "1列目を選ぶ",
   });
 });
 
@@ -60,12 +62,14 @@ it("translates the handles and the prompts of empty placeholders with the host's
     "1列目の右境界": "Right border of column 1",
     "1列目の右境界をドラッグして列の幅を変更。ダブルクリックで中身に合わせる": "Drag the right border of column 1 to change its width",
     外枠をドラッグして表を移動: "Drag the edge to move the table",
+    "1列目を選ぶ": "Select column 1",
   };
   expect(shown({ translate: (text) => english[text] ?? text })).toEqual({
     prompt: "Click to add title",
     resize: "Resize the table from the top left",
     border: ["Right border of column 1", "Drag the right border of column 1 to change its width"],
     move: "Drag the edge to move the table",
+    band: "Select column 1",
   });
 });
 

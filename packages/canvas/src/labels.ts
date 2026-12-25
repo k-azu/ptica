@@ -6,6 +6,7 @@ import type { ResizeDirection } from "@ptica/core/engine";
 import type { CropEdge, DragLabels, HandleLabels, TransformHandle } from "@ptica/interaction";
 import type { RenderLabels } from "@ptica/renderer/adapter";
 import type { TextEditingLabels } from "@ptica/text-editor";
+import type { BandLabels } from "./table-bands.ts";
 
 const POSITIONS: Record<ResizeDirection, string> = {
   nw: "左上",
@@ -41,8 +42,10 @@ function handleName(handle: TransformHandle, several = false): string {
   }
 }
 
-export function handleLabels(translate: (text: string) => string): HandleLabels {
+export function handleLabels(translate: (text: string) => string): HandleLabels & BandLabels {
   return {
+    tableBand: (axis, index) => translate(`${index + 1}${axis === "row" ? "行" : "列"}目を選ぶ`),
+    addToTable: (axis) => translate(axis === "row" ? "ここに行を足す" : "ここに列を足す"),
     handle: (handle, several) => translate(handleName(handle, several)),
     adjustment: (index, vertex) => translate(`${vertex ? "頂点・制御点" : "図形の調整"} ${index + 1}`),
     connectorAdjustment: (curved) =>
