@@ -12,7 +12,7 @@ import {
 } from "@ptica/extension-office/model";
 import type { Page } from "playwright";
 import { expect } from "playwright/test";
-import { panelToggle, settled, takeTool } from "../../playwright/editor-controls.ts";
+import { expandPropertyDetails, panelToggle, settled, takeTool } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 800, height: 700 } });
@@ -285,4 +285,78 @@ test("touch-check: a tap closes the panel that comes from below and selects what
   await touch.tap(await middle(page, element("shape")));
   await expect(panel).toBeHidden();
   assert.deepEqual((await state(page)).selection, ["shape"]);
+});
+
+/** The controls on screen that a finger can miss, or that are outside the window. The handles on the canvas have their own test. */
+const missed = (page: Page) =>
+  page.evaluate(() => {
+    const controls = document.querySelectorAll<HTMLElement>("button, summary, select, input, [role=option], [role=tab], [role=menuitem]");
+    return [...controls].flatMap((node) => {
+      if (!node.checkVisibility() || node.closest(".cx-slide, .cx-handles, .pg-table-bands, .pg-slide-markers")) return [];
+      const { x, right, width, height } = (node.closest("label, .pg-control, .pg-zoom-choice") ?? node).getBoundingClientRect();
+      if (width >= 43.9 && height >= 43.9 && x >= 0 && right <= innerWidth) return [];
+      return [`${node.ariaLabel ?? node.textContent} ${width}x${height} at ${x}`];
+    });
+  });
+
+test("touch-check: every control takes a press on 44 px and stays inside a window of 320 px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto(serverURL("playground"));
+  const deck = createEmptyDeck();
+  deck.slides = [
+    createSlide("s", [
+      createTextBox("text", createFrame(1000000, 500000, 3000000, 800000), createTextBody([createParagraph([createTextRun("文字")])])),
+      createTable("table", createFrame(1000000, 3000000, 6000000, 1500000), 3, 3),
+      createShape("shape", "rect", createFrame(8000000, 500000, 2500000, 1500000)),
+    ]),
+  ];
+  await page.evaluate((deck) => {
+    window.playground.replaceDocument(deck, {});
+    window.playground.canvas.view.setZoom("fit");
+  }, deck);
+  const at = async (place: string) => {
+    await settled(page);
+    assert.deepEqual(await missed(page), [], place);
+  };
+  await at("the editor");
+  const touch = await fingers(page);
+  const select = (id: string) => page.evaluate((id) => window.playground.canvas.select([id]), id);
+  const panel = page.locator(".pg-inspector");
+  for (const id of ["text", "table", "shape"]) {
+    await select(id);
+    await at(`the bubble of ${id}`);
+    await touch.tap(await middle(page, ".pg-panel-toggle"));
+    await expandPropertyDetails(page);
+    await at(`the panel of ${id}`);
+    await touch.tap(await middle(page, ".pg-panel-toggle"));
+    await expect(panel).toBeHidden();
+  }
+
+  // The colors of the theme stand in rows, and the arrow keys follow.
+  await touch.tap(await middle(page, '.pg-bubble [aria-label="塗り"]'));
+  const color = (name: string) => page.getByRole("radio", { name, exact: true });
+  await at("the colors");
+  await color("テーマの色 アクセント 1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(color("テーマの色 アクセント 2")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(color("テーマの色 アクセント 2・明るさ +80%")).toBeFocused();
+  await page.keyboard.press("Escape");
+
+  for (const tool of ["図形を挿入", "表を挿入", "グラフを挿入", "そのほか"]) {
+    await touch.tap(await middle(page, `.pg-toolbar [aria-label="${tool}"]`));
+    await at(tool);
+    await page.keyboard.press("Escape");
+  }
+  await touch.tap(await middle(page, '.pg-header summary[aria-label="そのほか"]'));
+  await at("the menu of the header");
+  await page.locator(".pg-header-more").getByRole("button", { name: "検索と置換" }).click();
+  await page.locator(".pg-find").getByRole("button").first().click();
+  await at("the search");
+  await page.keyboard.press("Escape");
+
+  // A finger cannot tell the marks of the slides apart. A tap on them opens the list, and leaves the slide.
+  await touch.tap(await middle(page, ".pg-slide-markers"));
+  await expect(page.locator(".pg-slide-panel")).toBeVisible();
+  await at("the slides");
 });

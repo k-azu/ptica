@@ -101,9 +101,10 @@ export class FindPanel {
     this.#count.className = "pg-find-count";
     this.#count.setAttribute("role", "status");
     field.append(this.#count);
-    const previous = button(search, "前を検索", icon(doc, "previous"), () => host.move(-1), findKeys.label("previous", platform));
-    const next = button(search, "次を検索", icon(doc, "next"), () => host.move(1), findKeys.label("next", platform));
-    button(search, "検索を閉じる", icon(doc, "close"), () => host.close(), findKeys.label("close", platform));
+    const moves = box(search, "pg-find-moves");
+    const previous = button(moves, "前を検索", icon(doc, "previous"), () => host.move(-1), findKeys.label("previous", platform));
+    const next = button(moves, "次を検索", icon(doc, "next"), () => host.move(1), findKeys.label("next", platform));
+    button(moves, "検索を閉じる", icon(doc, "close"), () => host.close(), findKeys.label("close", platform));
     this.#replaceRow = box(element, "pg-find-row pg-find-below");
     this.#replacement = input(this.#replaceRow, "置き換える文字");
     this.#onMatches = [

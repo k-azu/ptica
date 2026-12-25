@@ -189,3 +189,14 @@ test("narrow-check: the controls without room in the header work from its menu",
   await expect(more).toBeHidden();
   await expect(page.locator('.pg-header [aria-label="検索と置換"]')).toBeVisible();
 });
+
+// A Mac takes Ctrl+H for itself, so that the button before the field is the way there.
+test("narrow-check: the row to replace opens without its key", async ({ page }) => {
+  await open(page, 320);
+  await page.locator(".pg-canvas").focus();
+  await page.keyboard.press("Control+f");
+  await expect(page.getByRole("textbox", { name: "検索する文字" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "置き換える文字" })).toBeVisible();
+});
