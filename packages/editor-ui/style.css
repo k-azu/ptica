@@ -520,6 +520,8 @@ body {
 }
 .pg-way-back > .pg-primary {
   flex: none;
+  /* Also without controls, whose part keeps it at the end. */
+  margin-left: auto;
 }
 .pg-way-back > div {
   display: flex;
