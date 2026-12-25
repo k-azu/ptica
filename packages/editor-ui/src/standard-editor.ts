@@ -60,6 +60,7 @@ import { InsertBar } from "./insert-bar.ts";
 import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENTATION_KEYS } from "./key-list.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { pageMessage } from "./page-message.ts";
+import { PartSelection } from "./part-selection.ts";
 import { present } from "./presentation.ts";
 import { SelectionBubble } from "./selection-bubble.ts";
 import { SlideCheck } from "./slide-check.ts";
@@ -227,6 +228,7 @@ export class StandardEditor {
   private _bubble: SelectionBubble | undefined;
   /** The data of an element, open under the canvas. */
   private _data: DataArea | undefined;
+  private _part: PartSelection | undefined;
   /** Stands in place of the slide while the document has none. */
   private _noSlides: HTMLElement | undefined;
   /** The editor whose dialog holds this one, which shows the notices of both. */
@@ -275,6 +277,7 @@ export class StandardEditor {
       this._format?.releaseExtension();
       for (const teardown of [
         () => this._data?.dispose(),
+        () => this._part?.dispose(),
         () => this._bubble?.dispose(),
         () => this._insertBar?.dispose(),
         () => this._notices?.dispose(),
@@ -403,12 +406,12 @@ export class StandardEditor {
     if (!this.canvas.handleShortcut(event)) this._zoomByKey(event);
   };
 
-  /** Escape closes the data of an element before the canvas has the key. */
+  /** Escape closes the data of an element, and then goes back from a part of it to the whole, before the canvas has the key. */
   private _stepBack(event: KeyboardEvent): boolean {
     if (canvasKeys.find(event) !== "escape" || event.isComposing || event.defaultPrevented) return false;
     const { mode, brush, gesture } = this.canvas.state;
     if (mode.kind !== "select" || brush || gesture || openPopovers(this._root).length) return false;
-    if (this._data?.elementId === undefined) return false;
+    if (this._data?.elementId === undefined) return this._part?.clear() ?? false;
     this._data.close(true);
     return true;
   }
@@ -576,6 +579,9 @@ export class StandardEditor {
     this._canvasArea = this._el("div", "pg-canvas-area");
     root.append(this._canvasArea);
     const canvasOptions = this._sdk.canvasOptions();
+    const overlay = this._el("div", "pg-overlay-parts"),
+      outline = this._el("div", "");
+    overlay.append(outline);
     this.canvas = new SlideCanvas(this._canvasArea, {
       // The editor offers PDF and PPTX exports, which draw only the charts changed since the user paused.
       drawStaticImagesAhead: true,
@@ -585,7 +591,10 @@ export class StandardEditor {
         ...(canvasOptions.plugins ?? []),
         {
           id: "ptica.editor",
-          create: () => ({ handleKeyDown: (event) => this._stepBack(event), dispose: () => {} }),
+          create: ({ layer }) => {
+            layer.append(overlay);
+            return { handleKeyDown: (event) => this._stepBack(event), dispose: () => overlay.remove() };
+          },
         },
       ],
       openElement: (id) => this._data?.open(id) ?? false,
@@ -614,6 +623,7 @@ export class StandardEditor {
         this.canvas.select([id]);
         this._data?.open(id);
       },
+      part: (id) => this._part?.of(id),
     };
     this.canvas.subscribe((change) => this._canvasChanged(change));
     this._doc.addEventListener("keydown", this._onKeyDown);
@@ -841,6 +851,7 @@ export class StandardEditor {
         styled: (element) => this._format.styled(element),
         gradientStop: this._format.gradientStop,
       };
+      this._part = new PartSelection(this.canvas, outline, () => this._bubble?.update());
       this._bubble = new SelectionBubble({
         canvas: this.canvas,
         workspace: shell.workspace,
@@ -856,6 +867,7 @@ export class StandardEditor {
       workspace: shell.workspace,
       ui: this._ui,
       extension: (element) => this._format.extensionOf(element),
+      opened: () => this._part?.clear(),
     });
     shell.workspace.append(this._notices.element);
     const overflowLabel = this._el("span", "pg-overflow-label");
@@ -1248,6 +1260,7 @@ export class StandardEditor {
         this._colorPicker?.update();
         const deck = this.canvas.shownDeck();
         this._data?.update();
+        this._part?.update();
         this._updateFrame(deck, deck.slides[this.canvas.state.slideIndex]);
         this._changes?.seen();
         this._conflict?.documentChanged();
@@ -1267,6 +1280,7 @@ export class StandardEditor {
         return;
       case "layout":
         this._showZoom();
+        this._part?.update();
         this._bubble?.update();
         this._keepPlace();
         return;

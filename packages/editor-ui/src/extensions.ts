@@ -1,5 +1,5 @@
 import type { SlideCanvas } from "@ptica/canvas";
-import type { Deck, Operation, PresetGeometry, SlideElement } from "@ptica/core/app-api";
+import type { Color, Deck, Operation, PresetGeometry, SlideElement } from "@ptica/core/app-api";
 import type { IconName } from "./editor-shell.ts";
 import type { PropertyIconName } from "./icon-controls.ts";
 import type { KeyListGroup } from "./key-list.ts";
@@ -18,6 +18,11 @@ export interface EditorUiContext {
   showSection(elementId: string, sectionId: string): void;
   /** Selects an element and opens its data under the canvas, where the keyboard goes (see EditorUiExtension.data). */
   openData(elementId: string): void;
+  /**
+   * The part of a selected element that the person chose with one more press on it, such as a series of a chart: the
+   * data-part of what the renderer drew there. undefined while the whole element is chosen.
+   */
+  part(elementId: string): string | undefined;
 }
 
 /** What the area of the data gives to what an extension puts into it. */
@@ -78,7 +83,7 @@ export interface EditorUiToolbarMenu {
 }
 
 /**
- * A control in the bubble beside a selected element. It runs something, or opens a list of options. The editor asks for the
+ * A control in the bubble beside a selected element. It runs something, or opens a list of options or the color picker. The editor asks for the
  * controls again after each change, and keeps the button of an ID while its text or its options change.
  */
 export interface EditorUiBubbleControl {
@@ -101,6 +106,12 @@ export interface EditorUiBubbleControl {
     /** Shows the pictures above their names, in this many columns. */
     columns?: number;
     choose(value: string): void;
+  };
+  /** Opens the color picker, and shows the color on the button. */
+  color?: {
+    value: Color;
+    /** change makes the new color of the one that the document has. */
+    choose(change: (color: Color) => Color): void;
   };
 }
 

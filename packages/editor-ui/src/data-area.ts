@@ -14,6 +14,8 @@ interface DataAreaHost {
   readonly ui: EditorUiContext;
   /** The part of the UI that edits an element. */
   extension(element: SlideElement): EditorUiExtension | undefined;
+  /** It opened. */
+  opened(): void;
 }
 
 /** What stays usable beside the element while its data is open: its handles, and the points that connect it. */
@@ -101,6 +103,7 @@ export class DataArea {
     this.#drawButtons();
     area.addEventListener("keydown", this.#key);
     if (view.menu) body.addEventListener("contextmenu", this.#contextMenu);
+    this.#h.opened();
     view.focus();
     return true;
   }

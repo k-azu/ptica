@@ -1,6 +1,12 @@
-import { type Deck, locateElement, type Operation, themedDeck } from "@ptica/core/app-api";
-import { changeChartKind, chartFromTsv, drawnChart, isCircularChart } from "@ptica/drawingml/chart";
-import { canvasKeys, type EditorExtension, type EditorUiContext, type EditorUiExtension } from "@ptica/editor-ui";
+import { type Color, type Deck, locateElement, type Operation, themedDeck } from "@ptica/core/app-api";
+import { changeChartKind, chartFromTsv, chartPointColor, drawnChart, isCircularChart } from "@ptica/drawingml/chart";
+import {
+  canvasKeys,
+  type EditorExtension,
+  type EditorUiBubbleControl,
+  type EditorUiContext,
+  type EditorUiExtension,
+} from "@ptica/editor-ui";
 import { chartRenderExtension } from "./chart.ts";
 import {
   type ApplyChart,
@@ -17,7 +23,11 @@ import {
   EDIT_DATA,
   hasAxes,
   pointColors,
+  pointName,
   seriesColors,
+  seriesName,
+  withPointColor,
+  withSeriesColor,
 } from "./chart-fields.ts";
 import { DataGrid, gridKeys } from "./data-grid.ts";
 import { CHART_DATA_VERSION, CHART_ID, type ChartElement } from "./model.ts";
@@ -30,6 +40,33 @@ const editChart =
     if (element?.type !== "custom" || element.extension !== CHART_ID) return [];
     return [{ type: "setCustomData", elementId: id, dataVersion: CHART_DATA_VERSION, data: edit((element as ChartElement).data) }];
   };
+
+/** The color of the series or the slice that the person chose, or nothing while the whole chart is chosen. */
+function partColor(id: string, chart: ChartElement["data"], ui: EditorUiContext): EditorUiBubbleControl[] {
+  const [kind, at] = ui.part(id)?.split(":") ?? [];
+  const i = Number(at);
+  const series = chart.series[kind === "series" ? i : 0];
+  if (!kind || !series) return [];
+  const control = (
+    name: string,
+    value: Color,
+    change: (chart: ChartElement["data"], change: (color: Color) => Color) => ChartElement["data"],
+  ) => ({
+    id: `${kind}-${i}`,
+    label: `${name}の色`,
+    color: {
+      value,
+      choose: (edit: (color: Color) => Color) =>
+        ui.edit(
+          editChart(id, (chart) => change(chart, edit)),
+          "グラフの更新",
+        ),
+    },
+  });
+  return kind === "series"
+    ? [control(seriesName(chart, i), series.color, (chart, edit) => withSeriesColor(chart, i, edit))]
+    : [control(pointName(chart, i), chartPointColor(series, i), (chart, edit) => withPointColor(chart, i, edit))];
+}
 
 /** The axis that the panel shows, for each editor. It is no part of the document. */
 const shownAxes = new WeakMap<EditorUiContext["canvas"], AxisKey>();
@@ -96,6 +133,7 @@ const chartUi: EditorUiExtension = {
     const { data } = element as ChartElement;
     const { kind } = data;
     return [
+      ...partColor(element.id, data, ui),
       {
         id: "kind",
         label: "グラフの種類",

@@ -500,6 +500,26 @@ body {
 .pg-canvas-area {
   display: contents;
 }
+/* What lies over the slide besides the marks of the canvas. */
+.pg-overlay-parts,
+.pg-overlay-parts > div,
+.pg-part-outline {
+  position: absolute;
+  inset: 0;
+}
+.pg-part-outline {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.pg-part-outline > :is(.pg-part-halo, .pg-part-line) {
+  stroke: var(--pg-mark-halo);
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.pg-part-outline > .pg-part-line {
+  stroke: var(--pg-accent);
+}
 .pg-slide-markers {
   grid-area: slides;
   position: relative;

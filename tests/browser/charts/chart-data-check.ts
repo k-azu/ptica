@@ -1,4 +1,4 @@
-// The data of a chart in its table under the canvas, as a person uses it.
+// The data of a chart in its table under the canvas, and one series of a chart, as a person uses them.
 import { type ChartElement, chartFromTsv, createChart } from "@ptica/extension-chart";
 import { createEmptyDeck, createFrame, createSlide, points } from "@ptica/extension-office/model";
 import type { Page } from "playwright";
@@ -79,4 +79,68 @@ test("a long table keeps its heading and its names in view, and goes to its last
   await expect(cell(page, 0, 1)).toBeInViewport();
   await page.keyboard.type("7");
   expect((await chart(page)).series[0]!.values.at(-1)).toBe(7);
+});
+
+test("a press on a selected chart chooses one series, whose color the bubble changes", async ({ page }) => {
+  await open(page, chartFromTsv(SALES, "bar"));
+  const color = page.locator('.pg-bubble [data-control^="extension-series"], .pg-bubble [data-control^="extension-point"]');
+  const press = async (part: string, nth = 0) => {
+    const box = (await drawn(page).locator(`svg > :not(text)[data-part="${part}"]`).nth(nth).boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await settled(page);
+  };
+  const outline = page.locator(".pg-part-line");
+  await press("series:1", 1);
+  expect(await page.evaluate(() => window.playground.canvas.state.selection)).toEqual(["chart"]);
+  await expect(color).toHaveCount(0);
+  await press("series:1", 1);
+  await expect(color).toHaveAttribute("aria-label", "利益の色");
+  // The key of the legend and one bar for each category.
+  await expect(outline).toHaveCount(4);
+  const before = await chart(page);
+  await color.click();
+  const picker = page.locator(".pg-color-picker").last();
+  await picker.getByLabel("色コード", { exact: true }).fill("00AA55");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await settled(page);
+  expect((await chart(page)).series.map(({ color }) => color)).toEqual([before.series[0]!.color, { kind: "rgb", value: "00AA55" }]);
+  // Escape goes back to the whole chart, and the next one gives up the selection.
+  await press("series:0", 1);
+  await expect(color).toHaveAttribute("aria-label", "売上の色");
+  await page.keyboard.press("Escape");
+  await expect(color).toHaveCount(0);
+  await expect(outline).toHaveCount(0);
+  expect(await page.evaluate(() => window.playground.canvas.state.selection)).toEqual(["chart"]);
+  await page.keyboard.press("Escape");
+  expect(await page.evaluate(() => window.playground.canvas.state.selection)).toEqual([]);
+  // A slice of a pie is a part of its own, and a drag of it moves the chart.
+  await page.evaluate(() => window.playground.canvas.select(["chart"]));
+  await page.locator('.pg-bubble [aria-label="グラフの種類"]').click();
+  await page.locator('.pg-bubble-popover [role="option"][aria-label="円"]').click();
+  await page.keyboard.press("Escape");
+  await settled(page);
+  const slice = (await drawn(page).locator('svg path[data-part="point:1"]').boundingBox())!;
+  await page.mouse.click(slice.x + slice.width / 2, slice.y + slice.height * 0.7);
+  await expect(color).toHaveAttribute("aria-label", "2月の色");
+  const frame = () => page.evaluate(() => window.playground.canvas.editor.deck.slides[0]!.elements[0]!.frame.x);
+  const x = await frame();
+  await page.mouse.move(slice.x + slice.width / 2, slice.y + slice.height * 0.7);
+  await page.mouse.down();
+  await page.mouse.move(slice.x + slice.width / 2 + 40, slice.y + slice.height * 0.7, { steps: 4 });
+  await page.mouse.up();
+  expect(await frame()).toBeGreaterThan(x);
+  await expect(color).toHaveAttribute("aria-label", "2月の色");
+});
+
+test("a press beside a thin line still chooses its series", async ({ page }) => {
+  await open(page, chartFromTsv("項目\t売上\n1月\t10\n2月\t10", "line"));
+  await page.evaluate(() => window.playground.canvas.select(["chart"]));
+  await settled(page);
+  const line = (await drawn(page).locator('svg polyline[data-part="series:0"]').boundingBox())!;
+  const color = page.locator(".pg-bubble").getByRole("button", { name: "売上の色", exact: true });
+  await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2 + 24);
+  await expect(color).toHaveCount(0);
+  await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2 + 4);
+  await expect(color).toBeVisible();
 });

@@ -1,4 +1,4 @@
-import { OperationError, resolveColor, type Theme } from "@ptica/core/app-api";
+import { type Color, OperationError, resolveColor, type Theme } from "@ptica/core/app-api";
 import {
   AXIS_CHART_KINDS,
   CHART_LABEL_SEPARATOR,
@@ -352,8 +352,28 @@ export const seriesColors = (chart: ChartData, theme: Theme): string[] => chart.
 export const pointColors = (chart: ChartData, theme: Theme): string[] =>
   chart.categories.map((_, i) => `#${resolveColor(chartPointColor(chart.series[0]!, i), theme)}`);
 
-const seriesName = (chart: ChartData, i: number): string => chart.series[i]!.name || `系列${i + 1}`;
-const pointName = (chart: ChartData, i: number): string => chart.categories[i] || `項目${i + 1}`;
+export const seriesName = (chart: ChartData, i: number): string => chart.series[i]!.name || `系列${i + 1}`;
+export const pointName = (chart: ChartData, i: number): string => chart.categories[i] || `項目${i + 1}`;
+export const withSeriesColor = (chart: ChartData, i: number, change: (color: Color) => Color): ChartData => ({
+  ...chart,
+  series: chart.series.map((series, index) => (index === i ? { ...series, color: change(series.color) } : series)),
+});
+/** The chart with another color of a slice. The other slices keep theirs, also the automatic ones. */
+export const withPointColor = (chart: ChartData, i: number, change: (color: Color) => Color): ChartData => ({
+  ...chart,
+  series: chart.series.map((series, index) =>
+    index
+      ? series
+      : {
+          ...series,
+          pointColors: chart.categories.map((_, point) => {
+            const own = chartPointColor(series, point);
+            return point === i ? change(own) : own;
+          }),
+        },
+  ),
+});
+
 /** The color of each slice of a pie or doughnut chart, which draws its first series alone. */
 export function chartPointFields(parent: HTMLElement, chart: ChartData, theme: Theme, apply: ApplyChart): void {
   const fields = new PropertyFields(parent);

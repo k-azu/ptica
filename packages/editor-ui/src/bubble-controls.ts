@@ -235,19 +235,35 @@ export function bubbleContents(context: BubbleContext): BubbleContents | undefin
   };
   const groups = CONTENTS[kind]
     .map((names) =>
-      names.flatMap((name) => (name === "extension" ? (declared ?? []).map(declaredControl) : (CONTROLS[name](selection) ?? []))),
+      names.flatMap((name) =>
+        name === "extension" ? (declared ?? []).map((control) => declaredControl(control, selection)) : (CONTROLS[name](selection) ?? []),
+      ),
     )
     .filter((group) => group.length);
   return { groups, typed: typedLength(canvas), ...((kind === "crop" || kind === "vertices") && { last: finishControl(canvas, kind) }) };
 }
 
-function declaredControl({ id, label, icon, text, reason, options, run }: EditorUiBubbleControl): BubbleControl {
+function declaredControl(
+  { id, label, icon, text, reason, options, color, run }: EditorUiBubbleControl,
+  { theme }: Selection,
+): BubbleControl {
   return {
     id: `extension-${id}`,
     label,
-    face: { ...(icon && { icon }), text: text ?? label },
+    face: color ? { swatch: { paint: paintOf(color.value, theme) } } : { ...(icon && { icon }), text: text ?? label },
     reason,
     run: run && (() => run()),
+    ...(color && {
+      color: {
+        label,
+        hex: `#${resolveColor(color.value, theme)}`,
+        color: color.value,
+        mixed: false,
+        change: (edit) => {
+          if (edit.kind !== "none") color.choose((own) => applyColorEdit(own, edit));
+        },
+      },
+    }),
     ...(options && {
       popover: (host: HTMLElement) => {
         const { items, value, picture, columns } = options;
