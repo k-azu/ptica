@@ -3007,7 +3007,12 @@ body {
   border-color: var(--pg-accent-text);
   background: var(--pg-selected);
 }
+/* Every cell has a frame, so an outline alone would not tell the chosen ones. */
+:where(body.vscode-high-contrast) .ptica-editor .pg-table-grid > button[data-on] {
+  background: var(--pg-accent-text);
+}
 @media (forced-colors: active) {
+  .pg-table-grid > button[data-on],
   .pg-list-item[aria-selected="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
