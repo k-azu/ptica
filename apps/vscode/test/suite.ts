@@ -43,6 +43,7 @@ import { checkRelease } from "./release.ts";
 import { checkSavePoint } from "./save-point.ts";
 import { openDocument, parseDeck, ScenarioDocument, testApi } from "./scenario-document.ts";
 import { checkSideBySide } from "./side-by-side.ts";
+import { checkSlidePaste } from "./slide-paste.ts";
 import { checkTypingUndo } from "./typing-undo.ts";
 import {
   chooseInMenu,
@@ -609,6 +610,10 @@ export async function run(): Promise<void> {
       await checkConcurrentEdits(root, browser);
       return;
     }
+    if (process.env.PTICA_TEST_ONLY === "slide-paste") {
+      await checkSlidePaste(root, browser);
+      return;
+    }
     if (process.env.PTICA_TEST_ONLY === "typing-undo") {
       await checkTypingUndo(root, browser);
       return;
@@ -799,28 +804,6 @@ export async function run(): Promise<void> {
     );
     assert.equal(await frame.getByLabel("表示倍率", { exact: true }).inputValue(), "fit");
     const uiBefore = doc.getText();
-    await chooseInMenu(frame, frame.locator('.pg-thumb[aria-current="true"]'), "別の文書からスライドを追加");
-    const slideImport = frame.getByRole("dialog", { name: "別の文書からスライドを追加", exact: true });
-    await slideImport.locator('input[type="file"]').setInputFiles({
-      name: "source.ptica",
-      mimeType: "application/zip",
-      buffer: Buffer.from(officeSdk.saveDocument(parseDeck(uiBefore), {})),
-    });
-    await slideImport.getByLabel("1枚目を選択", { exact: true }).check();
-    assert.equal(doc.getText(), uiBefore, "追加元の読み込み・選択は文書を書き換えない");
-    await slideImport.getByRole("button", { name: "選択した1枚を追加", exact: true }).click();
-    await untilEqual(() => parseDeck(doc.getText()).slides.length, 2, "A slide added from another document reaches the host");
-    const withLayout = doc.getText();
-    await vscode.commands.executeCommand("undo");
-    await frame.waitForFunction(() => document.querySelectorAll(".pg-thumb").length === 1);
-    assert.equal(doc.getText(), uiBefore);
-    await vscode.commands.executeCommand("redo");
-    await frame.waitForFunction(() => document.querySelectorAll(".pg-thumb").length === 2);
-    assert.equal(doc.getText(), withLayout);
-    await vscode.commands.executeCommand("undo");
-    await frame.waitForFunction(() => document.querySelectorAll(".pg-thumb").length === 1);
-    assert.equal(doc.getText(), uiBefore);
-    console.log("VSCode実機: 別資料の読み込み・スライド挿入・ネイティブUndo/Redoが合格");
     const inspectorToggle = frame.locator(".pg-panel-toggle");
     if ((await inspectorToggle.getAttribute("aria-expanded")) === "false") await inspectorToggle.click();
     await frame.getByRole("tab", { name: "デザイン", exact: true }).click();
@@ -1773,6 +1756,7 @@ export async function run(): Promise<void> {
     await checkExtensions(root, browser);
     await checkTypingUndo(root, browser);
     await checkConcurrentEdits(root, browser);
+    await checkSlidePaste(root, browser);
     await checkRename(root, browser);
     await checkMoves(root, browser);
     await checkSavePoint(root, browser);

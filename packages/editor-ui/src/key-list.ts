@@ -108,6 +108,7 @@ export const EDITING_KEYS: readonly KeyListGroup[] = [
       row(canvasKeys.presses("duplicate"), "複製"),
       row(canvasKeys.presses("delete"), "削除"),
       row(canvasKeys.presses("selectAll"), "すべてのスライドを選ぶ"),
+      row(editorKeys.presses("bubble"), "貼り付け方の選択へ移る。Esc で戻る", "ほかの文書のスライドを貼り付けた後"),
       row(slideListKeys.presses("rename"), "セクション名を変更", "セクションの見出し"),
       row(canvasKeys.presses("objectMenu"), "右クリックのメニュー"),
     ],

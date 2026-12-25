@@ -124,6 +124,21 @@ const PLACES: Record<string, () => Element> = {
   見え方: surface,
   文字のあるものを選んでいないとき: surface,
   スライド一覧: () => root.querySelector('.pg-thumb[data-slide-id="s2"]')!,
+  ほかの文書のスライドを貼り付けた後: () => {
+    const { clipboard } = ui!.canvas;
+    const deck = sample();
+    const other = {
+      ...deck,
+      slides: [createSlide("other", [createShape("box", "rect", createFrame(0, 0, 900000, 900000))])],
+      sections: [],
+    };
+    other.theme = { ...deck.theme, colors: { ...deck.theme.colors, accent1: "112233" } };
+    ui!.replaceDocument(other, {});
+    clipboard.copySlides();
+    ui!.replaceDocument(deck, {});
+    clipboard.pasteSlides(clipboard.slideClipboard!);
+    return root.querySelector(".pg-thumb")!;
+  },
   セクションの見出し: () => root.querySelector(".pg-section-title")!,
   自由曲線を描くとき: () => {
     root.querySelector<HTMLButtonElement>('[aria-label="図形を挿入"]')!.click();

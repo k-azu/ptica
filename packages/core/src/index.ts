@@ -1,6 +1,6 @@
 export * from "./ai-change.ts";
 export { applyOperation, type Changes, emptyChanges, getTextBody, locateElement, mergeChanges, OperationError } from "./apply.ts";
-export { elementAssetIds, mapElementAssets, mapFillAssets, surfaceAssetIds } from "./asset-references.ts";
+export { elementAssetIds, mapElementAssets, surfaceAssetIds } from "./asset-references.ts";
 export { bulletNumbers } from "./bullets.ts";
 export { changeUnits, joinUnits } from "./change-units.ts";
 export * from "./color.ts";
@@ -67,6 +67,7 @@ export * from "./sections.ts";
 export * from "./selection-format.ts";
 export { resizeGroup, resizeSelection, rotateSelection, selectionFrame } from "./selection-transform.ts";
 export * from "./sibling-commands.ts";
+export * from "./slide-import.ts";
 export * from "./slide-issues.ts";
 export * from "./slide-list.ts";
 export { slideSpace } from "./slide-space.ts";

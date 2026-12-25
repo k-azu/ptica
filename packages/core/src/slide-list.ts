@@ -3,7 +3,7 @@ import { applyOperation } from "./apply.ts";
 import type { Operation } from "./drawing-operations.ts";
 import type { Deck, MasterLayout } from "./drawing-view.ts";
 import { linkCopies } from "./links.ts";
-import { applyMasterLayout, isTitleLayout, resetMasterLayout } from "./masters.ts";
+import { applyMasterLayout, isTitleLayout, layoutContent, resetMasterLayout } from "./masters.ts";
 import { addSlide, duplicateSlide } from "./object-commands.ts";
 
 /** スライド一覧の選択。activeは表示中のスライドの位置。anchorはShiftの範囲選択の基点。 */
@@ -57,12 +57,7 @@ export function nextSlideSelection(
 }
 
 /** Whether a layout holds one title and one text, and nothing else to fill in. */
-function isTextLayout(layout: MasterLayout): boolean {
-  const kinds = layout.elements.flatMap(({ placeholder }) =>
-    placeholder && !["footer", "date", "slideNumber"].includes(placeholder.kind) ? [placeholder.kind] : [],
-  );
-  return !isTitleLayout(layout) && kinds.toSorted().join() === "body,title";
-}
+const isTextLayout = (layout: MasterLayout): boolean => layoutContent(layout) === "body,title";
 
 /**
  * The layout of a slide that is added after another one: the same, or after a title slide the first one of the same

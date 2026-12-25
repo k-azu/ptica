@@ -17,7 +17,7 @@ export const slideListKeys = new KeyTable({
 
 type Items = (MenuItem | null)[];
 
-export interface LayoutItemOptions {
+interface LayoutItemOptions {
   readonly deck: Deck;
   readonly commands: SlideCommands;
   /** 「レイアウト」, or what the menu calls it. With several slides selected it says how many. */
@@ -78,8 +78,6 @@ interface SlideMenuOptions {
   paste(): void;
   copyImage(): void;
   openLayouts(): void;
-  /** Copies slides from another document, after the current one. */
-  openSlideImport(): void;
   startSection(slideId: string): void;
   /** Gives the focus back to the list, which draws the slides again. */
   focus(): void;
@@ -145,7 +143,6 @@ export function slideItems(options: SlideMenuOptions): Items {
       run: () => slideId && options.startSection(slideId),
     },
     item("copy-image", COMMAND_NAMES["copy-image"], options.copyImage, none || (ids.length > 1 && "1枚だけ選んでください")),
-    { label: "別の文書からスライドを追加", run: options.openSlideImport },
   ];
 }
 

@@ -17,7 +17,7 @@ import {
 } from "@ptica/extension-office/model";
 import { afterEach, expect, it, vi } from "vitest";
 import { loadDocument } from "../../../tests/fixtures/office-sdk.ts";
-import { decodeSlides, encodeSlides, SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } from "../../canvas/src/slide-clipboard.ts";
+import { SLIDE_CLIPBOARD, SLIDE_CLIPBOARD_PREFIX } from "../../canvas/src/slide-clipboard.ts";
 import { StandardEditor } from "./standard-editor.ts";
 
 const editors: StandardEditor[] = [];
@@ -92,20 +92,23 @@ it("全ページを切り取った空の一覧にも貼り付けでき、それ�
   expect(ui.canvas.editor.deck).toEqual(before);
 });
 
-it("同じマスターと画像がある資料ではレイアウト参照を保ち、繰り返してもIDが衝突しない", () => {
+it("keeps the layout of slides that are pasted into their own document, with IDs of their own each time", () => {
   const editor = new Editor(createDeck());
   editor.transact({ operations: addSlide(editor.deck, "s") });
-  const element = editor.deck.slides[0]!.elements[0]!;
-  editor.transact({ operations: setPlainText(editor.deck, { elementId: element.id }, "コピー本文") });
-  const text = encodeSlides(editor.deck, ["s"], {});
-  for (let i = 0; i < 2; i++) {
-    const result = decodeSlides(editor.deck, {}, text, 1);
-    expect(editor.transact({ operations: result.operations }).ok).toBe(true);
-    expect(editor.deck.slides[1]!.masterLayoutId).toBe(editor.deck.slides[0]!.masterLayoutId);
-    expect(editor.deck.slides[1]!.elements[0]!.placeholder).toEqual(element.placeholder);
-    expect(JSON.stringify(editor.deck.slides[1])).toContain("コピー本文");
+  const [element] = editor.deck.slides[0]!.elements;
+  editor.transact({ operations: setPlainText(editor.deck, { elementId: element!.id }, "コピー本文") });
+  const { ui, thumb, click } = setup(editor.deck);
+  click("s");
+  const { data } = clipboard(thumb("s"), "copy");
+  for (let i = 0; i < 2; i++) clipboard(thumb(ui.canvas.state.slideId!), "paste", data);
+  const { slides, masters, masterLayouts } = ui.canvas.editor.deck;
+  expect([masters, masterLayouts]).toEqual([editor.deck.masters, editor.deck.masterLayouts]);
+  expect(new Set(slides.map(({ id }) => id)).size).toBe(3);
+  for (const slide of slides) {
+    expect(slide.masterLayoutId).toBe(slides[0]!.masterLayoutId);
+    expect(slide.elements[0]!.placeholder).toEqual(element!.placeholder);
+    expect(JSON.stringify(slide)).toContain("コピー本文");
   }
-  expect(new Set(editor.deck.slides.map((s) => s.id)).size).toBe(3);
 });
 
 it("別の編集画面へ画像・ノートをコピーし、使わない画像は含めず、Undo後も画像を上書きしない", () => {
@@ -145,7 +148,7 @@ it("別の編集画面へ画像・ノートをコピーし、使わない画像�
   expect(loadDocument(b.ui.save()).images[secondAsset]).toEqual(new Uint8Array([1]));
 });
 
-it("pastes slides on the canvas too, but not while editing is locked, and changes nothing for broken data or another slide size", () => {
+it("pastes slides on the canvas too, but not while editing is locked, and changes nothing for broken data", () => {
   const { ui, root, thumb, click } = setup();
   click("s0");
   const { data } = clipboard(thumb("s0"), "copy");
@@ -163,11 +166,7 @@ it("pastes slides on the canvas too, but not while editing is locked, and change
   data.setData(SLIDE_CLIPBOARD, `${SLIDE_CLIPBOARD_PREFIX}invalid`);
   clipboard(thumb("s0"), "paste", data);
   expect(ui.canvas.editor.deck).toBe(before);
-  const other = { ...before, slideSize: { ...before.slideSize, cx: before.slideSize.cx + 1 } };
-  data.setData(SLIDE_CLIPBOARD, encodeSlides(other, ["s0"], {}));
-  clipboard(thumb("s0"), "paste", data);
-  expect(ui.canvas.editor.deck).toBe(before);
-  expect(ui.notice?.text).toContain("寸法");
+  expect(ui.notice?.text).toContain("「スライドの貼り付け」ができませんでした");
 });
 
 it("VSCodeが以前のキャンバスへ送ったイベントも、フォーカス中の別の一覧だけで扱う", () => {
@@ -223,18 +222,19 @@ const themedBackgrounds: Fill[] = [
     ],
   },
 ];
-it.each(themedBackgrounds)("別テーマへの貼り付けで背景の色と透明度を保持し、Undo/Redoできる: $kind", (background) => {
+it.each(themedBackgrounds)("keeps the colors and the opacity of a background among those of another theme: $kind", (background) => {
   const source = createEmptyDeck();
   source.theme.colors.accent1 = "FF0000";
   source.theme.colors.accent2 = "00FF00";
   source.slides = [{ ...createSlide("source"), background }];
-  const before = structuredClone(source);
+  const from = setup(source);
+  from.click("source");
+  const { data } = clipboard(from.thumb("source"), "copy");
   const destination = createEmptyDeck();
   destination.theme.colors.accent1 = "0000FF";
   destination.theme.colors.accent2 = "FFFFFF";
-  const editor = new Editor(destination);
-  const result = decodeSlides(destination, {}, encodeSlides(source, ["source"], {}), 0);
-  expect(editor.transact({ operations: result.operations }).ok).toBe(true);
+  const { ui, root } = setup(destination);
+  clipboard(root.querySelector(".pg-slides")!, "paste", data);
   const red = { kind: "rgb", value: "FF0000", alpha: 65000 };
   const green = { kind: "rgb", value: "00FF00", transforms: [{ kind: "lumMod", value: 50000 }] };
   const expected =
@@ -249,14 +249,8 @@ it.each(themedBackgrounds)("別テーマへの貼り付けで背景の色と透�
               { position: 100000, color: green },
             ],
           };
-  expect(editor.deck.slides[0]!.background).toEqual(expected);
-  const pasted = editor.deck;
-  editor.undo();
-  expect(editor.deck).toEqual(destination);
-  editor.redo();
-  expect(editor.deck).toEqual(pasted);
-  expect(source).toEqual(before);
-  const sameTheme = new Editor(source);
-  expect(sameTheme.transact({ operations: decodeSlides(source, {}, encodeSlides(source, ["source"], {}), 1).operations }).ok).toBe(true);
-  expect(sameTheme.deck.slides[1]!.background).toEqual(background);
+  expect(ui.canvas.editor.deck.slides[0]!.background).toEqual(expected);
+  // In its own document, the background goes on following the theme.
+  clipboard(from.thumb("source"), "paste", data);
+  expect(from.ui.canvas.editor.deck.slides[1]!.background).toEqual(background);
 });

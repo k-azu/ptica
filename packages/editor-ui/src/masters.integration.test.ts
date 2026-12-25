@@ -130,7 +130,7 @@ it("画像が欠落した原本は一部だけ取り込まず、原本編集に�
   expect(ui.canvas.editor.deck).toEqual(before);
 });
 
-it("寸法違い・マスターなし・読み込み中のキャンセルでは原本を追加しない", async () => {
+it("adds no master from a document of another size, from one without masters, or after a cancel", async () => {
   const data = { deck: createDeck(), images: {} };
   data.deck.slideSize.cx++;
   const load = vi.fn(async () => data);
@@ -139,7 +139,7 @@ it("寸法違い・マスターなし・読み込み中のキャンセルでは�
   button(root, "マスターを編集").click();
   button(root, "別のファイルから取り込む").click();
   button(root, "Pticaファイルを選ぶ").click();
-  await vi.waitFor(() => expect(ui.notice?.text).toContain("スライドの寸法が違います"));
+  await vi.waitFor(() => expect(ui.notice?.text).toContain("スライドの大きさが同じ文書を選んでください"));
   expect(button(root, "選択したマスターを取り込む").disabled).toBe(true);
   load.mockResolvedValueOnce({ deck: createEmptyDeck(), images: {} });
   button(root, "Pticaファイルを選ぶ").click();

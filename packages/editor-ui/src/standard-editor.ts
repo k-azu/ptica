@@ -64,11 +64,11 @@ import { type EditorNotice, Notices } from "./notices.ts";
 import { OverflowMarks } from "./overflow-marks.ts";
 import { pageMessage } from "./page-message.ts";
 import { PartSelection } from "./part-selection.ts";
+import { PastedSlidesBar } from "./pasted-slides.ts";
 import { present } from "./presentation.ts";
 import { SelectionBubble } from "./selection-bubble.ts";
 import { SlideCheck } from "./slide-check.ts";
 import { SlideCommands } from "./slide-commands.ts";
-import { SlideImport } from "./slide-import.ts";
 import { SlideListPanel } from "./slide-list-panel.ts";
 import { TextFocus } from "./text-focus.ts";
 import { pageStorage, ViewChoices, type ViewStorage } from "./view-storage.ts";
@@ -225,7 +225,7 @@ export class StandardEditor {
   private _shell!: EditorShell;
   private _insertBar!: InsertBar;
   private readonly _ui: EditorUiContext;
-  private _slideImport!: SlideImport;
+  private _pasted!: PastedSlidesBar;
   private readonly _slideCommands: SlideCommands;
   /** Undefined in the editor of the masters. */
   private _layouts: LayoutPopover | undefined;
@@ -311,7 +311,6 @@ export class StandardEditor {
       this._format?.stopTimers();
       this._closePresentation?.();
       this._list?.dispose();
-      this._slideImport?.dispose();
       this._textFocus?.dispose();
       this._releasePresses?.();
       this._colorPicker?.dispose();
@@ -385,8 +384,9 @@ export class StandardEditor {
       if (!event.isComposing) this._link.toggle();
       return;
     }
-    if (editorKeys.find(event) === "bubble" && !event.isComposing && this._canvasArea.contains(event.target as Node)) {
-      if (this._bubble?.focus()) {
+    const onCanvas = this._canvasArea.contains(event.target as Node);
+    if (editorKeys.find(event) === "bubble" && !event.isComposing && (onCanvas || this._owns(event.target))) {
+      if ((onCanvas && this._bubble?.focus()) || this._pasted?.focus()) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -866,7 +866,6 @@ export class StandardEditor {
       unseen: () => this._changes?.unseen,
       openLayouts: (purpose, choice) => this._openLayouts(purpose, choice),
       offerUndo: (text) => this._offerUndo(text),
-      openSlideImport: () => this._slideImport.open(),
     });
     this.canvas.view.layout.status.hidden = false;
     this.aside = shell.assistant;
@@ -885,6 +884,16 @@ export class StandardEditor {
       () => this._bubble?.surroundingsChanged(),
     );
     if (this._noSlides) shell.workspace.append(this._noSlides);
+    this._pasted = new PastedSlidesBar({
+      canvas: this.canvas,
+      workspace: shell.workspace,
+      takesEdits: () => this._takesEdits(editFailed("貼り付け方の変更")),
+      covered: () => this._compare?.showing === true,
+      dockHeight: () => shell.dockHeight,
+      thumbnail: (id) => this._list.thumbnail(id),
+      leave: () => this._list.focus(),
+    });
+    this._list.element.addEventListener("scroll", () => this._pasted.place());
     if (options.selectionBubble !== false) {
       const context: BubbleContext = {
         canvas: this.canvas,
@@ -981,13 +990,6 @@ export class StandardEditor {
         const source = await loadSource();
         return source && { ...source, deck: this._sdk.storeDocument(source.deck) };
       });
-    this._slideImport = new SlideImport(root, {
-      sdk: this._sdk,
-      slideSize: () => this.canvas.editor.deck.slideSize,
-      load: loadDocumentSource,
-      insert: (source, ids) => this._takesEdits("スライドを追加できませんでした") && this.canvas.insertSlides(source, ids),
-      failed: this._failed,
-    });
     if (!options.designMode) {
       const designOptions = {
         sdk: this._sdk,
@@ -1308,6 +1310,7 @@ export class StandardEditor {
         this._changes?.seen();
         this._conflict?.documentChanged();
         this._list?.update(deck, !change.orderOnly);
+        this._pasted?.update();
         if (change.orderOnly) this._format?.showPlace();
         else if (!change.dragging) this._format?.renderPanels();
         this._check?.update();
@@ -1327,6 +1330,7 @@ export class StandardEditor {
         this._part?.update();
         this._emptyNotes?.update();
         this._bubble?.update();
+        this._pasted?.place();
         this._keepPlace();
         return;
       case "replace":

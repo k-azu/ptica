@@ -104,28 +104,11 @@ body {
   ) {
   background-color: var(--pg-field);
 }
-.pg-template-library {
-  width: min(840px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
-  overflow: auto;
-  padding: var(--pg-space-24);
-  border: 1px solid var(--pg-border-control);
-  border-radius: var(--pg-radius-float);
-  background: var(--pg-bg);
-  color: var(--pg-text);
-  box-shadow: var(--pg-shadow-float);
-}
-.pg-template-library::backdrop {
-  background: #0006;
-}
 .pg-template-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--pg-space-8);
   margin: var(--pg-space-12) 0;
-}
-.pg-template-library > select {
-  width: 100%;
 }
 .pg-template-gallery {
   display: grid;
@@ -141,9 +124,6 @@ body {
   border-color: var(--pg-border-control);
   border-radius: var(--pg-radius-card);
   overflow: hidden;
-}
-.pg-template-library [role="alert"] {
-  color: var(--pg-danger);
 }
 .ptica-editor svg {
   flex-shrink: 0;
@@ -254,7 +234,7 @@ body {
   clip-path: inset(50%);
 }
 /* What floats over the editor has one look. A dialog and the notices take it as well. */
-:is(.pg-title-error, .pg-menu-panel, .pg-toolbar, .pg-popover, .pg-bubble, .pg-bubble-tip, .pg-notice, .pg-export-report) {
+:is(.pg-title-error, .pg-menu-panel, .pg-toolbar, .pg-popover, .pg-bubble, .pg-bubble-tip, .pg-notice, .pg-export-report, .pg-pasted-bar) {
   border: 1px solid var(--pg-border-control);
   border-radius: var(--pg-radius-float);
   background: var(--pg-raised);
@@ -1223,7 +1203,7 @@ body {
 .pg-master-import .pg-template-gallery {
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }
-:is(.pg-master-import, .pg-slide-import) .pg-template-gallery label {
+.pg-master-import .pg-template-gallery label {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: var(--pg-space-8);
@@ -1233,11 +1213,11 @@ body {
   border-radius: var(--pg-radius-card);
   cursor: pointer;
 }
-:is(.pg-master-import, .pg-slide-import) .pg-template-gallery label > div,
-:is(.pg-master-import, .pg-slide-import) .pg-template-gallery label > small {
+.pg-master-import .pg-template-gallery label > div,
+.pg-master-import .pg-template-gallery label > small {
   grid-column: 1 / -1;
 }
-:is(.pg-master-import, .pg-slide-import) .pg-template-gallery label:has(input:checked) {
+.pg-master-import .pg-template-gallery label:has(input:checked) {
   border-color: var(--pg-accent-text);
   background: var(--pg-selected);
 }
@@ -2309,6 +2289,38 @@ body {
   display: flex;
   gap: var(--pg-space-8);
   margin-left: auto;
+}
+
+/* How slides of another document look here, beside the last of them in the list. */
+.pg-pasted {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: center;
+  max-width: calc(100% - 16px);
+  margin-bottom: calc(var(--pg-dock-height, 0px) + 16px);
+  z-index: 30;
+}
+.pg-pasted[data-beside] {
+  position: absolute;
+  left: var(--pg-space-8);
+  margin: 0;
+}
+.pg-pasted-bar {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--pg-space-4);
+  padding: var(--pg-space-4);
+}
+.pg-pasted-bar > .pg-segments {
+  grid-column: 1;
+}
+.pg-pasted-bar > .pg-segments > button {
+  flex: 1 0 auto;
+  white-space: nowrap;
+}
+.pg-pasted-bar > :last-child {
+  grid-area: 1 / 2;
 }
 
 /* In front of a dialog or the presentation, which cover the editor. */

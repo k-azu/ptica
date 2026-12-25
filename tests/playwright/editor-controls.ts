@@ -260,9 +260,6 @@ export async function startSection(page: Page, slide: Locator, name: string): Pr
   await page.keyboard.press("Enter");
 }
 
-/** Opens the dialog that copies slides from another document. */
-export const openSlideImport = (page: Page): Promise<void> => chooseSlideAction(page, "別の文書からスライドを追加");
-
 /** ホバーするとマーカー自身が一覧に覆われるため、実際の座標へカーソルを移して結果を待つ。 */
 export async function hoverSlideSidebar(page: Page, marker: Locator): Promise<void> {
   await marker.waitFor({ state: "visible" });

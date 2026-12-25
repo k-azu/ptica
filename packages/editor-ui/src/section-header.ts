@@ -4,7 +4,7 @@ import { showFieldProblem } from "./field-problem.ts";
 import { propertyIcon, tooltip } from "./icon-controls.ts";
 
 /** What the heading shows of its section. */
-export interface SectionView {
+interface SectionView {
   readonly name: string;
   readonly slides: number;
   readonly folded: boolean;

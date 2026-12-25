@@ -15,7 +15,6 @@ export const REFUSALS = {
   "select-elements": "要素を選んでから、もう一度試してください。",
   "select-slides": "スライドを選んでから、もう一度試してください。",
   "no-slides-to-paste": "スライドをコピーしてから、もう一度試してください。",
-  "slide-size-differs": "スライドの寸法が違います。同じ寸法の文書のスライドを使ってください。",
   "nothing-to-paste": "文字、表、画像のどれかをコピーしてから、もう一度試してください。",
   "no-table": "表計算で範囲をコピーしてから、もう一度試してください。",
   "clipboard-blocked": "Ctrl+V（Mac は ⌘+V）を押して貼り付けてください。",

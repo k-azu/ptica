@@ -39,8 +39,6 @@ interface SlideListPanelHost {
   /** The slides that an agent changed and the person has not looked at since, which get a dot. */
   unseen?(): ReadonlySet<string> | undefined;
   openLayouts(purpose: "add" | "change", choice: LayoutChoice): void;
-  /** Copies slides from another document, after the current one. */
-  openSlideImport(): void;
   /** Tells of a change that the person can take back from there, until something else changes the document. */
   offerUndo(text: string): void;
 }
@@ -194,6 +192,12 @@ export class SlideListPanel {
     return !!node && this.element.contains(node) && !node.matches("input");
   }
 
+  /** The box of a slide on the screen, unless the list or its section is closed. */
+  thumbnail(slideId: string): DOMRect | undefined {
+    const box = this._thumbs.get(slideId)?.button.getBoundingClientRect();
+    return box?.height ? box : undefined;
+  }
+
   private get _platform(): string {
     return this._doc.defaultView!.navigator.platform;
   }
@@ -303,7 +307,6 @@ export class SlideListPanel {
       paste: () => void clipboard.pasteCopiedSlides().then(() => this.focus()),
       copyImage: () => clipboard.copyImage("slide"),
       openLayouts: () => this._openLayouts(slideId),
-      openSlideImport: () => this._host.openSlideImport(),
       startSection: (id) => this._startSection(id),
       focus: () => this.focus(),
     });
