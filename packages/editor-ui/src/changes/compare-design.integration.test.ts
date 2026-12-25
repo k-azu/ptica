@@ -2,7 +2,7 @@
 // The changes of an agent while the person edits a layout: the AI tab and its marks beside the masters, and a comparison
 // that covers the layout and gives it back.
 
-import { locateElement, placeholderPrompt, setPlaceholderPrompt } from "@ptica/core/app-api";
+import { locateElement, placeholderPrompt, setPlaceholderPrompt, setPlainText } from "@ptica/core/app-api";
 import { addSlide, createDeck, Editor, type ShapeElement } from "@ptica/extension-office/model";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type EditedByAi, editedByAi } from "../../../../tests/fixtures/edited-by-ai.ts";
@@ -160,4 +160,24 @@ it("shows the master when an agent deletes the open layout, says so, and gives t
   expect([shown().slide, bar()]).toEqual([unused.masterId, `マスター編集${deck().masters![0]!.name}`]);
   app.ui.canvas.undo();
   expect(deck().masterLayouts).toContainEqual(unused);
+});
+
+it("compares a changed prompt on a slide that shows it, and calls the slides unchanged where a person wrote over it", async () => {
+  const { canvas } = app.ui;
+  for (const slide of [0, 2]) {
+    const own = deck().slides[slide]!.elements.find(({ placeholder }) => placeholder?.sourceId === title)!;
+    expect(canvas.execute(setPlainText(deck(), { elementId: own.id }, "書いた見出し"), "見出し")).toBe(true);
+  }
+  editLayout();
+  await app.write([{ type: "updateDesignContent", designId: layout, elementId: title, text: "結論を書く" }]);
+  await confirm(root.querySelector(".pg-notice")!);
+  const sides = [...root.querySelectorAll<HTMLElement>(".pg-compare-card .cx-slide")].map((slide) => [
+    slide.dataset.slideId,
+    slide.querySelector(".cx-placeholder-prompt")!.textContent.replaceAll("\u200b", ""),
+  ]);
+  expect(sides).toEqual([
+    ["s2", "タイトルを入力"],
+    ["s2", "結論を書く"],
+  ]);
+  expect([...root.querySelectorAll(".pg-thumb")].map((thumb) => thumb.hasAttribute("data-unchanged"))).toEqual([true, false, true]);
 });

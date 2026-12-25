@@ -3,7 +3,7 @@
 // current one.
 
 import type { ChangePart, Color, Deck, Fill, FontRef, Paragraph, Slide, SlideElement, TextBody, TextStyle } from "@ptica/core/app-api";
-import { sameJson, slideTheme } from "@ptica/core/engine";
+import { masterGraphics, sameJson, slideMasterLayout, slideTheme } from "@ptica/core/engine";
 import { THEME_COLOR_LABELS } from "../color-field.ts";
 import { TEXT_BOX_TITLE } from "../text-box-properties.ts";
 import { OPAQUE } from "../units.ts";
@@ -144,12 +144,24 @@ export function slideCaption(before: Deck, now: Deck, slideId: string): string {
   return findSlide(before, slideId) ? `スライド${number}` : `スライド${number}（追加）`;
 }
 
+/** The prompts of its layout that a slide shows, in the placeholders that nobody has filled in. */
+function shownPrompts(deck: Deck, slide: Slide): string[] {
+  const layout = slideMasterLayout(deck, slide);
+  return slide.elements.flatMap((element) => {
+    if (element.type !== "shape" || !element.placeholder || plainText(element.text)) return [];
+    const prompt = layout?.elements.find(({ id }) => id === element.placeholder!.sourceId);
+    return prompt?.type === "shape" ? [plainText(prompt.text)] : [];
+  });
+}
+
 /** The slides that a change of the theme, the masters, the layouts or the size makes look different. */
 export function restyledSlides(before: Deck, after: Deck): string[] {
-  const look = (deck: Deck, slide: Slide) => {
-    const layout = deck.masterLayouts?.find(({ id }) => id === slide.masterLayoutId);
-    return [deck.slideSize, slideTheme(deck, slide), layout, deck.masters?.find(({ id }) => id === layout?.masterId)];
-  };
+  const look = (deck: Deck, slide: Slide) => [
+    deck.slideSize,
+    slideTheme(deck, slide),
+    masterGraphics(deck, slide),
+    shownPrompts(deck, slide),
+  ];
   const restyled = after.slides.filter((slide) => {
     const old = findSlide(before, slide.id);
     return old && !sameJson(look(before, old), look(after, slide));
