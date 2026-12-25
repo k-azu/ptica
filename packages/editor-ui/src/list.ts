@@ -40,7 +40,8 @@ export function listBox(host: HTMLElement, { label, items, value, search, column
   list.className = columns ? "pg-list pg-list-grid" : "pg-list";
   if (columns) list.style.setProperty("--pg-columns", String(columns));
   list.id = id;
-  list.tabIndex = -1;
+  // A search field keeps the focus, and otherwise Tab comes back to the list from what is below it.
+  list.tabIndex = search === undefined ? 0 : -1;
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", label);
   const field = search === undefined ? undefined : doc.createElement("input");

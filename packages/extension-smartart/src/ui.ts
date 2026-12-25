@@ -1,9 +1,9 @@
-import { insertionFrame } from "@ptica/core/app-api";
+import { points } from "@ptica/core/app-api";
 import type { EditorExtension, EditorUiExtension } from "@ptica/editor-ui";
 import { createVennDiagram, readSmartArt, SMART_ART_ID, smartArtExtension } from "./index.ts";
 import { smartArtFields } from "./smartart-fields.ts";
 
-/** The shape menu item for SmartArt, and the list of its items in the format panel. */
+/** The Venn diagram that the toolbar inserts, and the list of its items in the format panel. */
 const smartArtUi: EditorUiExtension = {
   id: SMART_ART_ID,
   label: "SmartArt",
@@ -40,20 +40,21 @@ const smartArtUi: EditorUiExtension = {
     // The layout places the items. The text of an item is a box of its own above the shape, which has the fill.
     return ["arrange", ...(node.textId === element.id && node.shapeId !== element.id ? ["fill", "line", "line-ends", "shape"] : [])];
   },
-  shapeMenu: [
-    {
-      label: "SmartArtのベン図を挿入",
-      title: "3項目のベン図を挿入し、右のパネルで項目を編集します",
-      available: ({ canvas }) => !!canvas.editor.extensions.groupDefinition(SMART_ART_ID),
-      run({ canvas }) {
-        const frame = insertionFrame(canvas.editor.deck.slideSize, { aspectRatio: 1 });
-        canvas.insertElement(createVennDiagram(`smartart-${crypto.randomUUID()}`, frame), "SmartArtのベン図を挿入");
-      },
-    },
-  ],
+  insert: {
+    label: "SmartArt のベン図",
+    available: ({ canvas }) => !!canvas.editor.extensions.groupDefinition(SMART_ART_ID),
+    run: ({ canvas }) =>
+      canvas.place({
+        kind: "element",
+        create: createVennDiagram,
+        size: { aspectRatio: 1, defaultWidth: points(288) },
+        keepsRatio: true,
+        name: "SmartArt のベン図",
+      }),
+  },
 };
 
-/** The SmartArt extension for createEditorSdk: smartArtExtension with its shape menu item and its format panel. */
+/** The SmartArt extension for createEditorSdk: smartArtExtension with its insertion and its format panel. */
 export const smartArtEditorExtension: typeof smartArtExtension & Required<Pick<EditorExtension, "ui">> = {
   ...smartArtExtension,
   ui: [smartArtUi],

@@ -23,6 +23,7 @@ import { chromium, type Frame } from "playwright";
 import * as vscode from "vscode";
 import { images as sampleImages } from "../../../packages/ooxml/examples/sample-deck.ts";
 import { exportPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
+import { insertImageFile, takeTool } from "../../../tests/playwright/editor-controls.ts";
 import { timeBudget } from "../../../tools/timing-budget.ts";
 import { bridgeRequest } from "../src/bridge.ts";
 import { checkArchive } from "./archive.ts";
@@ -294,7 +295,8 @@ async function checkClipboardPath(frame: Frame, doc: ScenarioDocument, viaHost: 
   const count = () => parseDeck(doc.getText()).slides[0]!.elements.length;
   const initialCount = count();
   const waitCount = (expected: number) => untilEqual(count, expected, `The slide has ${expected} elements after a clipboard operation`);
-  await frame.getByRole("button", { name: "テキストを挿入", exact: true }).click();
+  await takeTool(frame, "テキスト");
+  await frame.page().keyboard.press("Enter");
   await frame.page().keyboard.insertText("コピー対象");
   await frame.page().keyboard.press("Escape");
   await waitCount(initialCount + 1);
@@ -838,7 +840,8 @@ export async function run(): Promise<void> {
     await frame.page().keyboard.press("Escape");
     assert.equal(doc.getText(), uiBefore, "パネルとメニューは文書を変更しない");
     await frame.page().screenshot({ path: join(process.env.PTICA_ROOT!, "out/vscode-before.png") });
-    await frame.getByRole("button", { name: "テキストを挿入", exact: true }).click();
+    await takeTool(frame, "テキスト");
+    await frame.page().keyboard.press("Enter");
     const textBox = frame.locator(".pg-canvas .cx-text").first();
     assert.ok(
       await textBox.evaluate((node) => {
@@ -1098,9 +1101,7 @@ export async function run(): Promise<void> {
     );
     // Apart from the pixel count of the image, this measures the reply when the host message carries 2 MB.
     const png = Buffer.concat([pngHeader, Buffer.alloc(2 * 1024 * 1024)]);
-    const choosing = frame.page().waitForEvent("filechooser");
-    await frame.getByRole("button", { name: "画像を挿入", exact: true }).click();
-    await (await choosing).setFiles({ name: "sample.png", mimeType: "image/png", buffer: png });
+    await insertImageFile(frame.page(), { name: "sample.png", mimeType: "image/png", buffer: png }, frame);
     await until(() => parseDeck(doc.getText()).assets.length, "The inserted image reaches the document");
     await tool("read_deck");
     const withImage = parseDeck(doc.getText());

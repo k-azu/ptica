@@ -46,8 +46,7 @@ type MenuHost = Pick<
   | "undo"
   | "redo"
   | "select"
-  | "insertBasic"
-  | "insertTable"
+  | "insertion"
   | "chooseImage"
   | "startEditing"
   | "startCropping"
@@ -149,9 +148,9 @@ export class CanvasMenu {
       return [
         ...items,
         null,
-        { id: "insert-text", label: "テキストを挿入", run: () => this._h.insertBasic("text") },
+        { id: "insert-text", label: "テキストを挿入", run: () => this._h.insertion.place({ kind: "text" }) },
         { id: "insert-image", label: "画像を挿入", run: () => this._h.chooseImage() },
-        { id: "insert-table", label: "表を挿入", run: () => this._h.insertTable() },
+        { id: "insert-table", label: "表を挿入", run: () => this._h.insertion.place({ kind: "table", rows: 3, columns: 3 }) },
       ];
     items.push(
       null,

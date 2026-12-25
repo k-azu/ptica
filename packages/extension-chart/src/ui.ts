@@ -1,6 +1,6 @@
 import { type Deck, locateElement, type Operation, themedDeck } from "@ptica/core/app-api";
 import { changeChartKind, chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
-import { type EditorExtension, type EditorUiContext, type EditorUiExtension, PropertyFields } from "@ptica/editor-ui";
+import type { EditorExtension, EditorUiContext, EditorUiExtension } from "@ptica/editor-ui";
 import { chartRenderExtension } from "./chart.ts";
 import {
   type ApplyChart,
@@ -17,7 +17,6 @@ import {
   EDIT_DATA,
   hasAxes,
   hasSeriesFields,
-  selectedOption,
   seriesColors,
 } from "./chart-fields.ts";
 import { CHART_ID, type ChartElement } from "./index.ts";
@@ -70,6 +69,11 @@ function chartData(parent: HTMLElement, el: ChartElement, ui: EditorUiContext): 
 
 /** The axis that the panel shows, for each editor. It is no part of the document. */
 const shownAxes = new WeakMap<EditorUiContext["canvas"], AxisKey>();
+
+/** The kinds that a person inserts, the most used first. */
+const CHART_KINDS_TO_INSERT = (["bar", "line", "pie", "area", "scatter", "doughnut", "radar", "bubble"] as const).map(
+  (kind) => CHART_KIND_OPTIONS.find(([option]) => option === kind)!,
+);
 
 /** The toolbar menu, the bubble and the sections of the format panel for charts. */
 const chartUi: EditorUiExtension = {
@@ -149,16 +153,14 @@ const chartUi: EditorUiExtension = {
       label: "グラフ",
       icon: "chart",
       available: ({ canvas }) => !!canvas.editor.extensions.definition(CHART_ID),
-      render(host, { canvas }) {
-        const fields = new PropertyFields(host);
-        fields.select("chart", "グラフの種類", CHART_KIND_OPTIONS, "bar", { picture: chartKindPicture, columns: CHART_KIND_COLUMNS });
-        fields.button("グラフを挿入", () =>
-          canvas.insertCustomElement(
-            CHART_ID,
-            chartFromTsv("項目\t系列 A\nA\t10\nB\t20\nC\t15", selectedOption(fields, "chart", CHART_KIND_OPTIONS), "グラフ"),
-            "グラフの挿入",
-          ),
-        );
+      items: CHART_KINDS_TO_INSERT,
+      first: 6,
+      columns: 3,
+      picture: chartKindPicture,
+      insert(kind, ui) {
+        const input = chartFromTsv("項目\t系列 A\nA\t10\nB\t20\nC\t15", kind as ChartElement["data"]["kind"], "グラフ");
+        // The values are only an example, so the person goes on with their own.
+        ui.canvas.place({ kind: "custom", extension: CHART_ID, input, name: "グラフ" }, (id) => ui.showSection(id, "chart-data"));
       },
     },
   ],

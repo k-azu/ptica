@@ -392,8 +392,8 @@ describe("edits refused while a host locks editing, text is being composed or af
    */
   const calls: [string, (mounted: Mounted) => unknown, undefined | false | "any", ((mounted: Mounted) => void)?][] = [
     ["execute", ({ canvas }) => canvas.execute([{ type: "deleteSlide", slideId: "B" }]), false],
-    ["insertBasic", ({ canvas }) => canvas.insertBasic("rect"), undefined],
-    ["tables.insert", ({ canvas }) => canvas.tables.insert(), undefined],
+    ["insert", ({ canvas }) => canvas.insert({ kind: "table", rows: 2, columns: 2 }), undefined],
+    ["place", ({ canvas }) => canvas.place({ kind: "text" }), undefined],
     ["tables.setCellStyle", ({ canvas }) => canvas.tables.setCellStyle("tbl", { fill: { kind: "none" } }), undefined],
     ["tables.setBorders", ({ canvas }) => canvas.tables.setBorders("tbl", "all", { kind: "none" }), undefined],
     ["editStructure", ({ canvas }) => canvas.editStructure(() => [{ type: "deleteSlide", slideId: "B" }], { label: "delete" }), undefined],

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { TableElement } from "@ptica/extension-office/model";
-import { clickEditorButton, clickTableAction } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, clickTableAction, insertWithTool } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -14,7 +14,7 @@ test("table-edit-check", async ({ context }) => {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(url);
-  await page.getByRole("button", { name: "表を挿入", exact: true }).click();
+  await insertWithTool(page, "表", "3行 × 3列");
   const id = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   const state = () =>
     page.evaluate(

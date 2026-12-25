@@ -1,4 +1,4 @@
-import type { Frame, FrameLocator, Locator, Page } from "playwright";
+import type { FileChooser, Frame, FrameLocator, Locator, Page } from "playwright";
 
 /** Presses a key on the slide, as for a shortcut that a focused field would take. */
 export async function pressOnSlide(page: Page, key: string): Promise<void> {
@@ -20,6 +20,43 @@ export async function clickEditorButton(page: Page, name: string): Promise<void>
   // The bubble and the panel have some of the same buttons. The first one is that of the menus and the bubble.
   const control = page.getByRole("button", { name, exact: true, includeHidden: true }).first();
   await (await revealEditorControl(page, control)).click();
+}
+
+/**
+ * Takes a tool of the toolbar, such as 図形, and chooses in its menu by the names there. The person then chooses the place on
+ * the slide. A document without slides gets the thing at once.
+ */
+export async function takeTool(editor: Page | Frame | Locator, tool: string, ...names: string[]): Promise<void> {
+  const toolbar = editor.getByRole("toolbar", { name: "挿入ツール", exact: true });
+  await toolbar.getByRole("button", { name: tool === "そのほか" ? tool : `${tool}を挿入`, exact: true }).click();
+  const menu = editor.locator(".pg-insert-popover, .pg-context-menu");
+  for (const name of names)
+    await (tool === "図形"
+      ? // A shape used recently is in the list twice.
+        menu.getByRole("button", { name: `${name}を挿入`, exact: true }).first()
+      : menu
+          .getByRole("option", { name, exact: true })
+          .or(menu.getByRole("menuitem", { name, exact: true }))
+          .or(menu.getByRole("button", { name, exact: true }))
+    ).click();
+}
+/** Puts what a tool offers on the slide, in a free place near the middle. */
+export async function insertWithTool(page: Page, tool: string, ...names: string[]): Promise<void> {
+  await takeTool(page, tool, ...names);
+  await page.keyboard.press("Enter");
+}
+/** Puts an image from a file on the slide, in a free place near the middle. */
+export async function insertImageFile(
+  page: Page,
+  file: Parameters<FileChooser["setFiles"]>[0],
+  editor: Page | Frame | Locator = page,
+): Promise<void> {
+  const choosing = page.waitForEvent("filechooser");
+  await takeTool(editor, "画像");
+  await (await choosing).setFiles(file);
+  // The browser reads the file first.
+  await editor.locator(".pg-stage[data-placing]").waitFor();
+  await page.keyboard.press("Enter");
 }
 
 /** Runs an item of the menu of the selection, through the bubble. The names of its submenus come first. */

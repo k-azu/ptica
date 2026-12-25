@@ -191,6 +191,8 @@ it("colors text with the colors for text, not with the accent of the marks on a 
     .map(({ selector }) => selector);
   expect(accent).toEqual([
     ".pg-selection",
+    ".pg-connection-start::before",
+    ".pg-connection-start:hover::before",
     ".pg-overlay [data-handle]:focus-visible > .cx-mark",
     ".pg-freeform-drawing",
     ".pg-compare-changed",

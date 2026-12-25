@@ -10,8 +10,5 @@ import { vegaLiteEditorExtension } from "@ptica/extension-vega-lite/ui";
  * 両者の拡張が違えば、画面とホストの間のやり取りで assertCapabilities が誤りにする。
  */
 export function vscodeEditorUi() {
-  return {
-    sdk: createEditorSdk<Deck>(officeEditorExtension, kpiEditorExtension, vegaLiteEditorExtension, textCardEditorExtension),
-    toolbarInsertions: [],
-  };
+  return { sdk: createEditorSdk<Deck>(officeEditorExtension, kpiEditorExtension, vegaLiteEditorExtension, textCardEditorExtension) };
 }

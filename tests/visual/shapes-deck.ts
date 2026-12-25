@@ -14,7 +14,7 @@ import {
   createTextRun,
   points,
 } from "@ptica/extension-office/model";
-import { SHAPE_CATALOG } from "../../packages/editor-ui/src/shape-gallery.ts";
+import { SHAPE_CATALOG } from "../../packages/editor-ui/src/shape-catalog.ts";
 export const deck = createEmptyDeck();
 export const images = {};
 const line = {

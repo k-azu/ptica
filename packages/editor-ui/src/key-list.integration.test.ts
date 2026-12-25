@@ -117,7 +117,13 @@ const PLACES: Record<string, () => Element> = {
   テキストを選んでいないとき: surface,
   スライド一覧: () => root.querySelector('.pg-thumb[data-slide-id="s2"]')!,
   自由曲線を描くとき: () => {
+    root.querySelector<HTMLButtonElement>('[aria-label="図形を挿入"]')!.click();
     button("自由曲線を描く").click();
+    return surface();
+  },
+  何も選んでいないとき: surface,
+  置く所を選ぶとき: () => {
+    ui!.canvas.place({ kind: "text" });
     return surface();
   },
   発表: () => {

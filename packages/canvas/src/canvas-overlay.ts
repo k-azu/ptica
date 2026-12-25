@@ -2,6 +2,7 @@
 // It is built as a list of nodes from the state and applied only where it differs from what is shown: typing redraws
 // the edited text box, and laying out the overlay in the same pass would relay out every element on the slide.
 import {
+  connectionSites,
   contentFrame,
   type Deck,
   type Frame,
@@ -11,6 +12,7 @@ import {
   selectionFrame,
   slideSpace,
   supportsTransform,
+  visualBounds,
 } from "@ptica/core/engine";
 import {
   createHandles,
@@ -23,6 +25,7 @@ import {
 } from "@ptica/interaction";
 import { drawnCell, drawnElement } from "@ptica/renderer/engine";
 import type { ModeState } from "./canvas-state.ts";
+import type { ConnectionSite } from "./placing-drag.ts";
 
 interface OverlayInput {
   readonly doc: Document;
@@ -114,29 +117,79 @@ export function showOverlay(overlay: HTMLElement, nodes: readonly HTMLElement[])
   if (current.length !== nodes.length || nodes.some((node, i) => !node.isEqualNode(current[i]!))) overlay.replaceChildren(...nodes);
 }
 
+/** How far from a point that starts a connector a press takes it, in CSS px. */
+const START_AREA = 8;
+/** What an element keeps for a press on itself between the areas of two dots that face each other. */
+const PRESS_ROOM = 24;
+const starts = new WeakMap<Element, ConnectionSite>();
+/** Where a drag from a node starts a connector, or undefined when the node is not such a point. */
+export const connectionStart = (target: EventTarget | null): ConnectionSite | undefined => starts.get(target as Element);
+
+interface Pointed {
+  readonly deck: Deck;
+  readonly id: string;
+  /** Whether a drag from the edge of the element can draw a connector. */
+  readonly connects: boolean;
+  readonly zoom: number;
+}
+
 /**
- * The outline of what a press where the pointer is would select. It comes and goes with the pointer in a layer of its
- * own, so that neither the slide nor the frames of the selection are drawn or laid out for it.
+ * The outline of what a press where the pointer is would select, with the points on its edge that a drag draws a connector
+ * from. It comes and goes with the pointer in a layer of its own, so that neither the slide nor the frames of the
+ * selection are drawn or laid out for it.
  */
 export class PointedOutline {
   readonly layer: HTMLElement;
-  #shown: { deck: Deck; id: string } | undefined;
+  readonly #tip: string;
+  #shown: Pointed | undefined;
 
-  constructor(layer: HTMLElement) {
+  /** The tip says what the points are for. */
+  constructor(layer: HTMLElement, tip: string) {
     this.layer = layer;
+    this.#tip = tip;
   }
 
   /** scale is EMU per CSS px. */
-  show(deck: Deck, id: string | undefined, scale: number): void {
-    if (id === this.#shown?.id && (id === undefined || deck === this.#shown?.deck)) return;
-    this.#shown = id === undefined ? undefined : { deck, id };
-    if (id === undefined) {
+  show(pointed: Pointed | undefined, scale: number): void {
+    const shown = this.#shown;
+    if (pointed === shown || (pointed && shown && (Object.keys(pointed) as (keyof Pointed)[]).every((key) => pointed[key] === shown[key])))
+      return;
+    this.#shown = pointed;
+    if (!pointed) {
       this.layer.replaceChildren();
       return;
     }
-    const node = frameNode(this.layer.ownerDocument, slideFrame(deck, id), scale);
+    const { deck, id, connects, zoom } = pointed;
+    const doc = this.layer.ownerDocument;
+    const node = frameNode(doc, slideFrame(deck, id), scale);
     node.dataset.pointed = id;
-    this.layer.replaceChildren(node);
+    this.layer.replaceChildren(node, ...(connects ? this.#starts(deck, id, scale, zoom) : []));
+  }
+
+  /**
+   * The points of an element on the slide itself. A small element has none, since they would leave no place to press it,
+   * and one behind another element is not shown.
+   */
+  #starts(deck: Deck, id: string, scale: number, zoom: number): HTMLElement[] {
+    const { parentId, slideIndex, path, element } = locateElement(deck, id)!;
+    if (parentId !== null) return [];
+    const sites = connectionSites(element);
+    const [top, left, bottom, right] = sites;
+    if (!top || !left || !bottom || !right) return [];
+    const far = (a: ConnectionSite, b: ConnectionSite) => (Math.hypot(a.x - b.x, a.y - b.y) / scale) * zoom >= 2 * START_AREA + PRESS_ROOM;
+    if (!far(top, bottom) || !far(left, right)) return [];
+    const front = deck.slides[slideIndex]!.elements.slice(path[0]! + 1).map(visualBounds);
+    const free = ({ x, y }: ConnectionSite) => !front.some((b) => x > b.x && x < b.x + b.cx && y > b.y && y < b.y + b.cy);
+    return sites.filter(free).map((site) => {
+      const area = this.layer.ownerDocument.createElement("div");
+      area.className = "pg-connection-start";
+      area.dataset.side = site.side;
+      area.title = this.#tip;
+      const size = `calc(${2 * START_AREA} * var(${HANDLE_UNIT}))`;
+      Object.assign(area.style, { left: `${site.x / scale}px`, top: `${site.y / scale}px`, width: size, height: size });
+      starts.set(area, site);
+      return area;
+    });
   }
 }
 

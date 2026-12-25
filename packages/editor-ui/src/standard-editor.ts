@@ -3,7 +3,6 @@ import type { InspectorIssues, InspectorScope, InspectorScopeBar } from "./inspe
 import { openLayoutPicker, openMasterLibrary } from "./master-library.ts";
 import { openPopovers } from "./popover.ts";
 import { applyEdit, connectPropertyEdits, holdDuringPress, PROPERTY_EDIT_END, propertyEditing } from "./property-edit.ts";
-import { shapeGallery } from "./shape-gallery.ts";
 
 // プレイグラウンドの画面。描画は @ptica/renderer に任せ、文書の変更はすべて Editor に Operation を渡して行う。
 // 選択・変形は interaction に任せ、イベントと画面の接続は利用側で行う。
@@ -53,6 +52,7 @@ import { EDITOR_ADVICE, type EditorLog, type FailureOptions, type ShowFailure } 
 import { type FileConflict, FileConflictBar } from "./file-conflict.ts";
 import { FormatPanel } from "./format-panel.ts";
 import { iconButton, tooltip } from "./icon-controls.ts";
+import { InsertBar } from "./insert-bar.ts";
 import { COMPARISON_KEYS, EDITING_KEYS, editorKeys, KeyList, type KeyListGroup, PRESENTATION_KEYS } from "./key-list.ts";
 import { type EditorNotice, Notices } from "./notices.ts";
 import { pageMessage } from "./page-message.ts";
@@ -78,7 +78,10 @@ export interface StandardEditorOptions
    * result of createEditorSdk with the bundles of the extensions. Default: createEditorSdk() without extensions.
    */
   sdk?: EditorSdk;
-  /** 挿入ボタンを表示するUI拡張のID。省略時は挿入操作を提供する全拡張を表示する。 */
+  /**
+   * The IDs of the UI extensions whose things the menu そのほか of the toolbar offers. Default: all that have something to
+   * insert.
+   */
   toolbarInsertions?: readonly string[];
   /**
    * Editorを包むホスト（AIのツールの接続、別プロセスへの操作の中継など）が指定する。文書を入れ替えるたびに呼ぶ。
@@ -210,10 +213,7 @@ export class StandardEditor {
   private _textFocus: TextFocus | undefined;
   private _releasePresses: (() => void) | undefined;
   private _shell!: EditorShell;
-  private _shapeMenu!: HTMLElement;
-  private _shapeGalleryReady = false;
-  /** The insert buttons and menus that UI extensions add to the toolbar. Replacing the document decides again which to show. */
-  private _toolbarItems: { node: HTMLElement; available?: (ui: EditorUiContext) => boolean }[] = [];
+  private _insertBar!: InsertBar;
   private readonly _ui: EditorUiContext;
   private _slideImport!: SlideImport;
   private _openSlideLayout?: (index: number) => void;
@@ -269,6 +269,7 @@ export class StandardEditor {
       this._format?.releaseExtension();
       for (const teardown of [
         () => this._bubble?.dispose(),
+        () => this._insertBar?.dispose(),
         () => this._notices?.dispose(),
         () => this._changes?.dispose(),
         () => this._compare?.dispose(),
@@ -326,36 +327,11 @@ export class StandardEditor {
   replaceDocument(deck: Deck, images: Record<string, Uint8Array>, options: { preserveView?: boolean } = {}): void {
     if (this.canvas.state.busy)
       throw new OperationError("busy", "Cannot replace the document while text is being composed. Wait until busy is false.");
-    const previous = this.canvas.editor;
-    const next = this._createDocumentEditor(deck);
-    this.canvas.setDocument(next, createImageStore(images), options);
-    if (previous.drawingCapabilities.geometries !== next.drawingCapabilities.geometries || previous.extensions !== next.extensions)
-      this._resetShapeMenu();
-    this._showToolbarItems();
+    this.canvas.setDocument(this._createDocumentEditor(deck), createImageStore(images), options);
+    this._insertBar.refresh();
     if (!options.preserveView) this._file.reset();
     // Another document has changes of its own, which also closes a comparison of the one before.
     void this._changes?.refresh();
-  }
-
-  private _showToolbarItems(): void {
-    for (const item of this._toolbarItems) item.node.hidden = !(item.available?.(this._ui) ?? true);
-  }
-  private _resetShapeMenu(): void {
-    const shapeMenu = this._shapeMenu;
-    shapeMenu.replaceChildren();
-    this._shapeGalleryReady = false;
-    for (const extension of this._sdk.ui)
-      for (const item of extension.shapeMenu ?? [])
-        if (item.available?.(this._ui) ?? true) this._button(shapeMenu, item.label, item.title ?? "", () => item.run(this._ui));
-  }
-  private _initializeShapeGallery(): void {
-    if (this._shapeGalleryReady) return;
-    // 描画ツールを検索・矢印キーの巡回に含めず、標準図形だけを別の領域へ生成する。
-    const gallery = this._el("div", "");
-    this._shapeMenu.append(gallery);
-    const extra = this._sdk.ui.flatMap((extension) => extension.geometries?.(this._ui) ?? []);
-    shapeGallery(gallery, (geometry) => this.canvas.insertBasic(geometry), extra);
-    this._shapeGalleryReady = true;
   }
 
   /** The element that holds the canvas surface and its overlays. It takes no box of its own. */
@@ -447,7 +423,8 @@ export class StandardEditor {
    * the key before, and a character pressed on a selected shape starts its text.
    */
   private _zoomByKey(event: KeyboardEvent): boolean {
-    if (event.defaultPrevented || this.canvas.state.mode.kind !== "select" || this.canvas.state.busy) return false;
+    const { mode, busy } = this.canvas.state;
+    if (event.defaultPrevented || busy || (mode.kind !== "select" && mode.kind !== "place")) return false;
     const target = event.target instanceof this._doc.defaultView!.Element ? event.target : null;
     if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return false;
     const dialog = target?.closest("dialog");
@@ -519,7 +496,7 @@ export class StandardEditor {
       if (index >= 0) result.splice(index + (after ? 1 : 0), 0, item);
     };
     if (!this.canvas.state.selection.length) {
-      insert("insert-text", true, { id: "insert-shape", label: "図形を挿入", run: () => this._openShapeGallery() });
+      insert("insert-text", true, { id: "insert-shape", label: "図形を挿入", run: () => this._insertBar.openShapes() });
       result.push({
         id: "slide-settings",
         label: "スライドの設定（レイアウト・背景・配色・ページ番号）",
@@ -534,14 +511,6 @@ export class StandardEditor {
       result.push({ id: "format", label: "書式を設定", run: () => this._shell?.showTab("design") });
     }
     return result;
-  }
-
-  private _openShapeGallery(): void {
-    const menu = this._shapeMenu.closest<HTMLDetailsElement>("details");
-    if (!menu) return;
-    this._initializeShapeGallery();
-    menu.open = true;
-    menu.querySelector<HTMLInputElement>("input")?.focus();
   }
 
   /** The dock covers the bottom of the canvas surface, and a notice sits just above it. */
@@ -641,27 +610,14 @@ export class StandardEditor {
         return failureText("この名前にできませんでした", error, ...this._advice);
       },
     });
-    const toolbar = shell.toolbar;
-    for (const extension of this._sdk.ui) {
-      const insert = extension.insert;
-      if (insert && (options.toolbarInsertions?.includes(extension.id) ?? true))
-        this._toolbarItems.push({
-          node: this._button(toolbar, insert.label, insert.title ?? "", () => insert.run(this._ui)),
-          ...(insert.available && { available: insert.available }),
-        });
-    }
-    const shapeMenu = shell.menu(toolbar, "図形", "shape");
-    this._shapeMenu = shapeMenu;
-    this._resetShapeMenu();
-    const toolbarMenus = this._sdk.ui.flatMap((extension) =>
-      (extension.toolbarMenus ?? []).map((menu) => {
-        const host = shell.menu(toolbar, menu.label, menu.icon);
-        menu.render(host, this._ui);
-        return { node: host.parentElement!, ...(menu.available && { available: menu.available }) };
-      }),
-    );
-    this._toolbarItems.push(...toolbarMenus);
-    this._showToolbarItems();
+    this._insertBar = new InsertBar({
+      root,
+      toolbar: shell.toolbar,
+      ui: this._ui,
+      extensions: this._sdk.ui,
+      offered: options.toolbarInsertions,
+      choices: this._choices,
+    });
     if (options.designMode || options.files?.owner !== "application") this._addHistoryButtons();
     if (options.designMode) shell.header.prepend(shell.history);
     if (options.findPanel !== false) {
@@ -702,14 +658,6 @@ export class StandardEditor {
       });
       this._button(shell.slideActions, "レイアウトから追加", "", () => this._openSlideLayout?.(this.canvas.state.slideIndex + 1));
     }
-    this._button(toolbar, "テキストを挿入", "", () => this.canvas.insertBasic("text"));
-    shapeMenu.classList.add("pg-shape-menu");
-    // 未使用の187種類のプレビューを各編集画面で作らず、初回表示時にだけ生成する。
-    const shapeDetails = shapeMenu.closest<HTMLDetailsElement>("details")!;
-    shapeDetails.querySelector("summary")!.addEventListener("click", () => this._initializeShapeGallery());
-    shapeDetails.addEventListener("toggle", () => {
-      if (shapeDetails.open) this._initializeShapeGallery();
-    });
     // The right end of the footer holds how the slide shows: the view menu, then the zoom.
     const footerEnd = this._el("div", "pg-footer-end");
     const viewMenu = shell.menu(footerEnd, "表示", "chevronDown", { keepOpen: true });
@@ -756,8 +704,6 @@ export class StandardEditor {
     };
     spacingLabel.append(spacing);
     viewMenu.append(spacingLabel);
-    this._button(toolbar, "画像を挿入", "", () => this.canvas.images.choose());
-    this._button(toolbar, "表を挿入", "3行3列の表", () => this.canvas.tables.insert());
     this._check = new SlideCheck(this.canvas, () => {
       this._format.slideChecked();
       this._showOverflow();
@@ -802,22 +748,13 @@ export class StandardEditor {
     for (const [label, iconName, short] of [
       ["スライドを追加", "plus", undefined],
       ["レイアウトから追加", "chevronDown", undefined],
-      ["テキストを挿入", "text", "テキスト"],
-      ["画像を挿入", "image", "画像"],
-      ["表を挿入", "table", "表"],
       ["発表", "play", "発表"],
     ] as const) {
-      const button = [
-        ...shell.header.querySelectorAll("button"),
-        ...shell.slideActions.querySelectorAll("button"),
-        ...toolbar.querySelectorAll("button"),
-      ].find((b) => b.textContent === label);
+      const button = [...shell.header.querySelectorAll("button"), ...shell.slideActions.querySelectorAll("button")].find(
+        (b) => b.textContent === label,
+      );
       if (button) decorateButton(button, iconName, short);
     }
-    const textTool = [...toolbar.children].find((n) => n.getAttribute("aria-label") === "テキストを挿入");
-    if (textTool) toolbar.prepend(textTool);
-    // UI拡張のメニューはツールバーの末尾に置く。
-    for (const menu of toolbarMenus) toolbar.append(menu.node);
     const presentButton = [...shell.actions.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "発表");
     presentButton?.classList.add("pg-primary");
     this._list = new SlideListPanel({
@@ -1273,6 +1210,7 @@ export class StandardEditor {
         this._check?.update();
         this._showOverflow();
         this._bubble?.update();
+        this._insertBar?.update();
         this._keepPlace();
         return;
       }

@@ -60,7 +60,7 @@ export interface ViewGuides {
 
 /**
  * What the canvas is doing. Modes exclude each other: selecting, editing text, cropping an image, editing the vertices
- * of a shape, interacting with a custom element, or lending the input to a drawing tool.
+ * of a shape, interacting with a custom element, lending the input to a drawing tool, or choosing the place of a new thing.
  */
 export type CanvasMode =
   | { readonly kind: "select" }
@@ -75,10 +75,15 @@ export type CanvasMode =
       readonly composing: boolean;
     }
   | { readonly kind: "crop" | "vertices" | "custom"; readonly elementId: string }
-  | { readonly kind: "draw" };
+  | { readonly kind: "draw" }
+  /** tool is the kind of the thing that SlideCanvas.place got, "image", or the id of the extension of a custom element. */
+  | { readonly kind: "place"; readonly tool: string };
 
-/** The pointer gesture in progress: a move of elements, a drag of a handle, a marquee or a range of table cells. */
-export type CanvasGesture = "move" | "resize" | "marquee" | "cells";
+/**
+ * The pointer gesture in progress: a move of elements, a drag of a handle, a marquee, a range of table cells, or a press or
+ * drag that puts a new thing on the slide.
+ */
+export type CanvasGesture = "move" | "resize" | "marquee" | "cells" | "place";
 
 /** The state of the canvas that a host reads. The same object until the state changes, so hosts can compare it. */
 export interface CanvasState {
@@ -128,8 +133,6 @@ export interface CanvasTextApi {
 
 /** Tables on the shown slide. */
 export interface CanvasTableApi {
-  /** Inserts a table on the shown slide and selects it. */
-  insert(rows?: number, columns?: number): void;
   /** The selected range of cells in the table, if any. */
   range(table: TableElement): TableRange | undefined;
   /** The range that formatting changes: the selected cells, or else the whole table. */
@@ -153,8 +156,9 @@ export interface CanvasImagesApi {
   /** A copy of the bytes of an image. */
   bytes(id: string): Uint8Array | undefined;
   /**
-   * Lets the person choose an image file and inserts it, or replaces the image replaceId with it. While the canvas
-   * cannot edit (see SlideCanvas.canExecute), it does nothing.
+   * Lets the person choose an image file and then its place on the slide, as SlideCanvas.place does. The file replaces the
+   * image replaceId, or fills a selected picture placeholder, at once. While the canvas cannot edit (see
+   * SlideCanvas.canExecute), it does nothing.
    */
   choose(replaceId?: string): void;
   /**
@@ -165,8 +169,8 @@ export interface CanvasImagesApi {
   chooseFill(size: { cx: number; cy: number }, target: (fill: Fill) => Operation[]): void;
   /**
    * Inserts an image file, or replaces the image replaceId with it. Without replaceId, a picture placeholder selected
-   * when it is called takes the image, and otherwise the image goes on the slide shown then. One undo removes the image
-   * and its asset.
+   * when it is called takes the image, and otherwise the image goes in a free place of the slide shown then. One undo
+   * removes the image and its asset.
    *
    * Resolves true when the image is in the document. Resolves false when the canvas cannot edit at the call, or when a
    * change while the file is read stops the insertion, such as another document or a moved placeholder; a message then

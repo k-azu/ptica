@@ -3,7 +3,7 @@ import { COMMAND_NAMES, editFailed, type SlideCanvas } from "@ptica/canvas";
 import { fitImage, type ImageElement, locateElement, type PresetGeometry } from "@ptica/core/engine";
 import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
-import { shapePicture } from "./shape-gallery.ts";
+import { shapePicture } from "./shape-catalog.ts";
 
 const IMAGE_SHAPES = [
   ["rect", "四角形"],

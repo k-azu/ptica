@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { TableElement } from "@ptica/extension-office/model";
-import { panelField, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { insertWithTool, panelField, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1700, height: 1200 } });
@@ -11,7 +11,7 @@ test("format-check", async ({ context }) => {
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(url);
-  await page.getByRole("button", { name: "表を挿入", exact: true }).click();
+  await insertWithTool(page, "表", "3行 × 3列");
   const table = () =>
     page.evaluate(() => {
       const pg = window.playground;

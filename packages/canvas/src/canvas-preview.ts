@@ -1,7 +1,7 @@
 // What a pointer gesture shows while it lasts, outside the state: slide elements moved by translate only, the slide
 // drawn from a preview document, the frames and handles of what is being changed, snap guides, connection sites, the number near
 // the pointer and the marquee. Clearing it removes all of that, so a cancelled or failed gesture leaves nothing behind.
-import type { Deck, Slide } from "@ptica/core/app-api";
+import type { Deck, Rect, Slide } from "@ptica/core/app-api";
 import { HANDLE_UNIT, MARKS } from "@ptica/interaction";
 import type { SlideView } from "@ptica/renderer/adapter";
 import { centimeters } from "./drag-value.ts";
@@ -82,6 +82,28 @@ export class CanvasPreview {
   overlay(nodes: readonly HTMLElement[]): void {
     this.#overlay.replaceChildren(...nodes);
     this.#drawn = true;
+  }
+
+  /** Shows where a new thing goes in place of the frames of the state. scale is EMU per CSS px. */
+  newBox(box: Rect | undefined, scale: number): void {
+    if (!box) {
+      this.overlay([]);
+      return;
+    }
+    const node = this.#el("pg-new-box");
+    Object.assign(node.style, {
+      position: "absolute",
+      pointerEvents: "none",
+      boxSizing: "border-box",
+      left: `${box.x / scale}px`,
+      top: `${box.y / scale}px`,
+      width: `${box.cx / scale}px`,
+      height: `${box.cy / scale}px`,
+      border: `${units(1.5)} dashed ${MARKS.accent}`,
+      boxShadow: `0 0 0 ${units(1)} ${MARKS.halo}`,
+      background: `${MARKS.accent}1f`,
+    });
+    this.overlay([node]);
   }
 
   /** Shows the frames of the open groups, which follow the children that a gesture moves. */

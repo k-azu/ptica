@@ -615,23 +615,32 @@ body {
   align-items: center;
   gap: 2px;
   padding: var(--pg-space-4);
+  white-space: nowrap;
 }
-.pg-toolbar :is(button, summary) {
-  flex-direction: column;
+.pg-toolbar-chevron {
+  width: 10px;
+  height: 10px;
+  color: var(--pg-muted);
+}
+.pg-toolbar > [aria-pressed="true"] > .pg-toolbar-chevron,
+.pg-toolbar > [aria-expanded="true"] > .pg-toolbar-chevron {
+  color: inherit;
+}
+.pg-toolbar-separator {
+  height: 20px;
+  margin: 0 var(--pg-space-4);
+  border-left: 1px solid var(--pg-border-control);
+}
+.pg-toolbar > [hidden] {
+  display: none;
+}
+/* The canvas has no room for the names. breakpoints.ts holds the width. */
+.ptica-editor :where([data-tight]) .pg-toolbar > button {
   gap: 2px;
-  font: var(--pg-font-label);
-  padding: var(--pg-space-4) var(--pg-space-8);
-  min-width: 44px;
+  padding: 0 6px;
 }
-.pg-toolbar .pg-menu-panel {
-  top: auto;
-  bottom: calc(100% + 12px);
-}
-.pg-toolbar .pg-menu-panel :is(button, summary) {
-  flex-direction: row;
-  gap: var(--pg-space-4);
-  font: var(--pg-font-body);
-  padding: 0 var(--pg-space-8);
+.ptica-editor :where([data-tight]) .pg-toolbar > button > .pg-button-label {
+  display: none;
 }
 .pg-footer-end .pg-menu-panel {
   top: auto;
@@ -639,10 +648,6 @@ body {
   left: auto;
   right: 0;
   font: var(--pg-font-body);
-}
-.pg-toolbar .pg-menu:last-child .pg-menu-panel {
-  left: auto;
-  right: 0;
 }
 .pg-inspector {
   grid-area: inspector;
@@ -890,33 +895,6 @@ body {
 .pg-thumb[data-drop="after"]::after,
 .pg-section-header[data-drop="after"]::after {
   bottom: -6px;
-}
-
-.pg-menu-panel.pg-shape-gallery,
-.pg-menu-panel.pg-shape-menu {
-  width: min(400px, calc(100vw - 24px));
-  max-height: min(640px, calc(100vh - 130px));
-  overflow: auto;
-  padding: var(--pg-space-12);
-}
-.pg-shape-gallery > input {
-  width: 100%;
-  margin-bottom: var(--pg-space-8);
-}
-.pg-shape-gallery h3 {
-  margin: var(--pg-space-12) 0 var(--pg-space-4);
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
-}
-.pg-shape-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--pg-space-4);
-}
-.ptica-editor .pg-shape-grid button {
-  padding: var(--pg-space-4);
-  aspect-ratio: 1;
-  min-width: 0;
 }
 
 /* The renderer sets display inline, so hide the prompt with visibility. It is positioned absolutely and takes no space. */
@@ -1333,11 +1311,6 @@ body {
 .pg-glyph {
   font-size: 13px;
   line-height: 1;
-}
-.pg-shape-grid button svg {
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
 }
 .pg-title-indicator[data-pending] > svg {
   visibility: hidden;
@@ -2941,6 +2914,99 @@ body {
   padding-top: var(--pg-space-4);
   border-top: 1px solid var(--pg-border);
 }
+
+/* What the tools open. The script gives them the height that is free above the tools. */
+.pg-insert-popover {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pg-space-8);
+  padding: var(--pg-space-8);
+}
+.pg-insert-popover > .pg-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+}
+.ptica-editor .pg-popover-row {
+  flex: none;
+  align-self: stretch;
+  justify-content: flex-start;
+  gap: var(--pg-space-8);
+  min-height: var(--pg-size-control);
+  padding: 0 var(--pg-space-8);
+}
+.pg-insert-popover > .pg-popover-row {
+  position: relative;
+  margin-top: var(--pg-space-8);
+}
+.pg-insert-popover > .pg-popover-row::before {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--pg-space-8));
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--pg-border);
+}
+.pg-shape-popover {
+  width: 380px;
+  padding: var(--pg-space-12);
+  overflow: hidden;
+}
+.pg-shape-search {
+  flex: none;
+}
+.pg-shape-gallery {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--pg-space-8);
+  min-height: 0;
+  margin-inline: calc(-1 * var(--pg-space-12));
+  padding-inline: var(--pg-space-12);
+  overflow-y: auto;
+}
+.ptica-editor .pg-shape-gallery h3 {
+  margin: 0 0 var(--pg-space-4);
+  color: var(--pg-muted);
+  font: var(--pg-font-label);
+}
+.pg-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 44px);
+  gap: var(--pg-space-4);
+}
+.ptica-editor .pg-shape-grid button {
+  height: 40px;
+  min-width: 0;
+  padding: 0;
+}
+.pg-shape-grid .pg-shape-picture {
+  width: 32px;
+  height: 27px;
+}
+.pg-table-size {
+  margin: 0;
+  font: var(--pg-font-title);
+}
+.pg-table-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--pg-columns), 20px);
+  gap: var(--pg-space-4);
+}
+.ptica-editor .pg-table-grid > button {
+  width: 20px;
+  min-width: 0;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--pg-border-control);
+  border-radius: 2px;
+}
+.ptica-editor .pg-table-grid > button[data-on] {
+  border-color: var(--pg-accent-text);
+  background: var(--pg-selected);
+}
 @media (forced-colors: active) {
   .pg-list-item[aria-selected="true"] {
     outline: 2px solid Highlight;
@@ -3100,10 +3166,6 @@ body {
 }
 
 /* A narrow and a small editor. breakpoints.ts holds the widths. */
-.ptica-editor[data-narrow] .pg-toolbar > button,
-.ptica-editor[data-narrow] .pg-toolbar > .pg-menu > summary {
-  min-width: 38px;
-}
 .ptica-editor[data-narrow] .pg-dock {
   padding-inline: var(--pg-space-8);
 }
@@ -3152,12 +3214,14 @@ body {
   gap: var(--pg-space-4);
   padding-inline: var(--pg-space-8);
 }
-/* The guidance of an operation does not fit beside the zoom, so it lies over the edge of the canvas, below the toolbar. */
+/* The guidance of an operation does not fit beside the zoom, so it lies over the canvas, above the toolbar. */
 .ptica-editor[data-small] > .pg-footer .pg-status:not(:empty) {
   position: absolute;
-  inset: auto 0 100% 0;
-  padding: 0 var(--pg-space-8);
-  background: var(--pg-bg);
+  inset: auto var(--pg-space-8) calc(100% + var(--pg-dock-height, 0px)) var(--pg-space-8);
+  padding: var(--pg-space-4) var(--pg-space-8);
+  border: 1px solid var(--pg-border);
+  border-radius: var(--pg-radius-control);
+  background: var(--pg-surface);
   white-space: normal;
 }
 .ptica-editor[data-small] .pg-overflow-label {

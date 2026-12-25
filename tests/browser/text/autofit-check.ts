@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createEmptyDeck, createParagraph, createTextBody, createTextRun, type ShapeElement } from "@ptica/extension-office/model";
 import type { measureTextBody } from "@ptica/renderer/adapter";
 import { build } from "esbuild";
-import { clickEditorButton, panelField, revealProperty } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, insertWithTool, panelField, revealProperty } from "../../playwright/editor-controls.ts";
 import { serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({ viewport: { width: 1800, height: 1200 } });
@@ -17,7 +17,7 @@ test("autofit-check", async ({ context }) => {
   await page.goto(url);
   await page.evaluate(() => document.fonts.ready);
   await clickEditorButton(page, "スライドを追加");
-  await clickEditorButton(page, "テキストを挿入");
+  await insertWithTool(page, "テキスト");
   const id = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   const element = () =>
     page.evaluate((id) => {

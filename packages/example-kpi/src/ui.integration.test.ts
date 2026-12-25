@@ -61,8 +61,9 @@ it("writes a KPI value typed into the value field", () => {
 
 it("inserts a KPI card at 260 x 140 pt, centered on the slide", () => {
   const { canvas } = open();
-  canvas.insertCustomElement(KPI_ID, data);
-  const [, inserted] = canvas.editor.deck.slides[0]!.elements as CustomElement[];
+  canvas.execute([{ type: "deleteElement", elementId: "kpi" }], "delete");
+  canvas.insert({ kind: "custom", extension: KPI_ID, input: data, name: "KPIカード" });
+  const [inserted] = canvas.editor.deck.slides[0]!.elements as CustomElement[];
   expect(inserted).toMatchObject({ extension: KPI_ID, data });
   expect(canvas.editor.deck.slideSize).toEqual({ cx: points(960), cy: points(540) });
   expect(inserted!.frame).toEqual(createFrame(points(350), points(200), points(260), points(140)));

@@ -1,5 +1,13 @@
 import { type CustomElement, type Frame, type JsonValue as Json, JsonValue } from "@ptica/core";
-import { type Deck, defineCommand, defineCustomElement, ExtensionRegistry, findCustomElement, OperationError } from "@ptica/core/app-api";
+import {
+  type Deck,
+  defineCommand,
+  defineCustomElement,
+  ExtensionRegistry,
+  findCustomElement,
+  OperationError,
+  points,
+} from "@ptica/core/app-api";
 import { checkValue } from "@ptica/core/validation";
 import type { SlideExtension } from "@ptica/sdk";
 import Type, { type Static, type TSchema } from "typebox";
@@ -78,6 +86,7 @@ const vegaLiteElement = defineCustomElement({
     description: `Vega-Lite chart. Supply { spec } using Vega-Lite 6 and embed data in data.values or datasets. ${VEGA_LITE_SIZING}`,
     schema: VegaLiteData,
     aspectRatio: 1.6,
+    defaultWidth: points(400),
     build: (input) => ({ data: input, name: "Vega-Lite chart", description: "Interactive chart" }),
   },
 });

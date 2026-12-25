@@ -5,7 +5,7 @@ import type { TableElement } from "@ptica/extension-office/model";
 import { strFromU8, unzipSync } from "fflate";
 import { deck } from "../../../packages/ooxml/examples/table-deck.ts";
 import { exportPptx } from "../../fixtures/office-sdk.ts";
-import { clickEditorButton, clickTableAction, openSection, setEditorProperty } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, clickTableAction, insertWithTool, openSection, setEditorProperty } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -45,7 +45,7 @@ test("table-check", async ({ context }) => {
     }
   }
   console.log("結合セルの座標を確認");
-  await clickEditorButton(page, "表を挿入");
+  await insertWithTool(page, "表", "3行 × 3列");
   const id = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   const tableLocator = page.locator(`.pg-canvas .cx-element[data-element-id="${id}"]`);
   const state = () =>

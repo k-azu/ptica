@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createEmptyDeck, createFrame, createShape, createSlide } from "@ptica/extension-office/model";
 import { PNG } from "pngjs";
-import { clickEditorButton, openSlideImport, panelField, pressOnSlide } from "../../playwright/editor-controls.ts";
+import {
+  clickEditorButton,
+  insertImageFile,
+  insertWithTool,
+  openSlideImport,
+  panelField,
+  pressOnSlide,
+} from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 import { preparePage } from "../../visual/browser.ts";
 
@@ -17,8 +24,7 @@ test("editing-check", async ({ context }) => {
   const page = await context.newPage();
   await page.goto(url);
   await clickEditorButton(page, "スライドを追加");
-  await page.locator('summary[aria-label="図形"]').click();
-  await clickEditorButton(page, "四角形を挿入");
+  await insertWithTool(page, "図形", "四角形");
   await pressOnSlide(page, "Control+d");
   const snapshot = () =>
     page.evaluate(() => {
@@ -90,7 +96,7 @@ test("editing-check", async ({ context }) => {
   assert.ok(fitted.width <= stage.width && fitted.height <= stage.height);
   await page.setViewportSize({ width: 1800, height: 1200 });
   await (await panelField(page, "表示倍率")).selectOption("1");
-  await clickEditorButton(page, "テキストを挿入");
+  await insertWithTool(page, "テキスト");
   const rendered = await page.evaluate(async () => {
     const pg = window.playground;
     return {
@@ -117,9 +123,7 @@ test("editing-check", async ({ context }) => {
   assert.equal(rendered.report.version, rendered.version);
   assert.equal(rendered.report.textMeasured, true);
   const assetCount = (await snapshot()).deck.assets.length;
-  const chooser = page.waitForEvent("filechooser");
-  await clickEditorButton(page, "画像を挿入");
-  await (await chooser).setFiles({
+  await insertImageFile(page, {
     name: "test.png",
     mimeType: "image/png",
     buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64"),

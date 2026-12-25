@@ -13,7 +13,7 @@ import type { CanvasGesture } from "./canvas-api.ts";
 import type { CanvasHost } from "./canvas-host.ts";
 import { handleCanvasShortcut, type ShortcutHost } from "./canvas-shortcuts.ts";
 import { elementBeside } from "./canvas-state.ts";
-import { type CanvasKeyName, canvasKeys } from "./key-table.ts";
+import { type CanvasKeyName, canvasKeys, placingKeys } from "./key-table.ts";
 
 /** What the keys use of the canvas. */
 type KeyHost = ShortcutHost &
@@ -217,7 +217,7 @@ export class CanvasKeys {
     const h = this.#h;
     if (e.key !== "Alt" || !h.surface.contains(e.target as Node) || target(e)?.closest?.('[contenteditable="true"]')) return undefined;
     e.stopPropagation();
-    return h.pointer.gesture === "move" || h.pointer.gesture === "resize" ? undefined : true;
+    return h.pointer.gesture === "move" || h.pointer.gesture === "resize" || h.pointer.gesture === "place" ? undefined : true;
   }
 
   /** During a drag, Escape cancels it and Shift and Alt change its preview. */
@@ -243,12 +243,20 @@ export class CanvasKeys {
     return taken(e);
   }
 
-  /** Escape ends cropping, vertex editing, drawing or the format brush, and leaves the selection. */
+  /**
+   * Escape ends cropping, vertex editing, drawing, placing a new thing or the format brush, and leaves the selection.
+   * Enter puts the new thing in the middle.
+   */
   #mode(e: KeyboardEvent): true | undefined {
     const h = this.#h;
-    if (!isEscape(e)) return undefined;
     const { mode, brush } = h.model;
-    if (!brush && mode.kind !== "crop" && mode.kind !== "vertices" && mode.kind !== "draw") return undefined;
+    if (mode.kind === "place" && placingKeys.find(e) === "middle" && !target(e)?.closest?.("button, input, textarea, select, summary, a")) {
+      // A held Enter that chose the tool in a menu is not meant for the slide.
+      if (!e.repeat) h.insertion.finishInMiddle();
+      return taken(e);
+    }
+    if (!isEscape(e)) return undefined;
+    if (!brush && mode.kind !== "crop" && mode.kind !== "vertices" && mode.kind !== "draw" && mode.kind !== "place") return undefined;
     h.stepOut();
     return taken(e);
   }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ShapeElement } from "@ptica/extension-office/model";
-import { clickEditorButton, panelField } from "../../playwright/editor-controls.ts";
+import { clickEditorButton, insertWithTool, panelField } from "../../playwright/editor-controls.ts";
 import { measurementFonts, serverURL, test } from "../../playwright/fixtures.ts";
 
 test.use({
@@ -12,7 +12,7 @@ test("空のテキストボックスの寸法・移動・書式・再入力", as
   const page = await context.newPage();
   await page.goto(serverURL("playground"));
   await clickEditorButton(page, "スライドを追加");
-  await clickEditorButton(page, "テキストを挿入");
+  await insertWithTool(page, "テキスト");
   await page.evaluate(() => document.fonts.ready);
   const id = await page.evaluate(() => window.playground.canvas.state.selection[0]!);
   const state = () =>
@@ -109,7 +109,7 @@ test("moves over and deletes a grapheme cluster as one character", async ({ cont
   const page = await context.newPage();
   await page.goto(serverURL("playground"));
   await clickEditorButton(page, "スライドを追加");
-  await clickEditorButton(page, "テキストを挿入");
+  await insertWithTool(page, "テキスト");
   const text = () =>
     page.evaluate(() => {
       const pg = window.playground;
@@ -144,7 +144,7 @@ test("text-entry-check", async ({ context }) => {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(url);
   await clickEditorButton(page, "スライドを追加");
-  await clickEditorButton(page, "テキストを挿入");
+  await insertWithTool(page, "テキスト");
   const state = () =>
     page.evaluate(() => {
       const pg = window.playground;

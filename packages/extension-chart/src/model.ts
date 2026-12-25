@@ -1,5 +1,5 @@
 import { type CustomElement, type Frame, type Operation, OperationError } from "@ptica/core";
-import { defineCustomElement, type ExtensionOptions } from "@ptica/core/app-api";
+import { defineCustomElement, type ExtensionOptions, points } from "@ptica/core/app-api";
 import { ChartData, chartDataErrors } from "@ptica/drawingml/chart";
 import Value from "typebox/value";
 
@@ -28,6 +28,7 @@ export const chartModel: ExtensionOptions = {
         description: "Native chart with editable series, axes, and labels in PowerPoint",
         schema: ChartData,
         aspectRatio: 1.6,
+        defaultWidth: points(400),
         build: (chart) => ({ name: chart.title || "グラフ", data: chart }),
       },
       summarize: (chart) => ({ kind: chart.kind, title: chart.title, categories: chart.categories.length, series: chart.series.length }),

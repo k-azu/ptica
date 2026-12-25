@@ -280,7 +280,8 @@ export class FormatPanel {
     if (this.#shown.context !== context) this.#shown = { context, ids: new Set() };
     this.#shown.ids.add(id);
     const find = () => this.element.querySelector<HTMLElement>(`[data-section="${CSS.escape(id)}"]`);
-    if (find()?.hasAttribute("data-open") === false) this.renderPanels(true);
+    // The section is closed, or the panel does not show the new selection yet.
+    if (!find()?.hasAttribute("data-open")) this.renderPanels(true);
     const section = find();
     if (!section) return;
     section.scrollIntoView?.({ block: "nearest" });

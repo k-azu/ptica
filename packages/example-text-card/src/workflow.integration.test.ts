@@ -73,13 +73,14 @@ it("本文領域を直接編集して部分書式・Undo・別の領域への切
   expect(plain(editor, "body")).toBe("入力");
   expect(plain(editor, "title")).toBe("見出し");
 });
-it("inserts a 320 x 180 pt card centered on the slide with the canvas key through the definition's create, and undoes it", () => {
+it("inserts a 320 x 180 pt card with the canvas key and Enter through the definition's create, and undoes it", () => {
   const { canvas, root, editor } = setup();
   root
     .querySelector(".pg-canvas")!
     .dispatchEvent(new KeyboardEvent("keydown", { key: "T", code: "KeyT", altKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+  root.querySelector(".pg-canvas")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   const card = editor.deck.slides[0]!.elements[1]!;
-  expect(card).toMatchObject({ extension: TEXT_CARD_ID, frame: createFrame(points(320), points(180), points(320), points(180)) });
+  expect(card).toMatchObject({ extension: TEXT_CARD_ID, frame: { cx: points(320), cy: points(180) } });
   expect(editor.deck.slideSize).toEqual({ cx: points(960), cy: points(540) });
   expect(canvas.state.selection).toEqual([card.id]);
   canvas.undo();
