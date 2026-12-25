@@ -1294,6 +1294,8 @@ export class StandardEditor {
     if (this._disposed) return;
     const comparing = this._compare?.showing === true;
     if (comparing) this._data?.close();
+    // The search ends at its match, as when the person closes it. It would mark words on slides that do not show.
+    if (comparing && !this.canvas.find.panel.hidden) this.canvas.find.close();
     // Its panel hides, and Escape is for the comparison.
     if (comparing) for (const popover of [...openPopovers(this._root)]) if (this._shell.design.contains(popover.opener)) popover.close();
     if (comparing && !this.canvas.state.busy) this.canvas.exitMode("text");
