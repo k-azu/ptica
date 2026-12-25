@@ -76,7 +76,7 @@ it("shows each part before and after, and says beside the slides what the change
     request: "期限を入れて",
     summary: "二枚に入れました",
   });
-  expect(bar().textContent).toBe("期限を入れる変更箇所を囲む編集に戻る");
+  expect(bar().textContent).toBe("期限を入れるスライド2枚変更箇所を囲む編集に戻る");
   expect(cards()).toEqual([
     { title: "スライド1「書き直した」", outlined: ["s1-text"] },
     { title: "スライド2「二枚目」", outlined: [] },
@@ -333,7 +333,7 @@ it("moves the details into the comparison while the editor is narrow, and back w
   expect(details().textContent).toContain("「書いて」");
 });
 
-it("outlines what the change added, changed and restacked in one way, until the switch or the H key turns that off", async () => {
+it("outlines what the change added, changed and restacked in one way, until the check or the H key turns that off", async () => {
   setup((deck) => deck.slides[0]!.elements.push(textBox("s1-box", "箱", 700000)));
   await look([
     { type: "reorderElements", elementIds: ["s1-text"], order: "front" },
@@ -341,11 +341,12 @@ it("outlines what the change added, changed and restacked in one way, until the 
   ]);
   expect(cards().map(({ outlined }) => outlined)).toEqual([["s1-text"], ["added"]]);
   expect(allRows()).toEqual(["テキストの重なり順最背面→最前面", "図形の追加—"]);
-  const toggle = root.querySelector<HTMLButtonElement>(".pg-compare-switch")!;
-  expect([pane().dataset.outlines, toggle.getAttribute("aria-checked")]).toEqual(["shown", "true"]);
-  toggle.click();
-  expect([pane().dataset.outlines, toggle.getAttribute("aria-checked")]).toEqual(["hidden", "false"]);
-  press("h");
+  const box = bar().querySelector<HTMLInputElement>("input")!;
+  expect([pane().dataset.outlines, box.checked]).toEqual(["shown", true]);
+  box.click();
+  expect([pane().dataset.outlines, box.checked]).toEqual(["hidden", false]);
+  // The key acts in the check too, which has the focus when the comparison opens.
+  press("h", box);
   expect(pane().dataset.outlines).toBe("shown");
 });
 
@@ -365,7 +366,7 @@ it("lists each value that changed, with its value before and now", async () => {
     "テキストの文字二枚目→直した",
     "テキスト書式や位置",
   ]);
-  expect([...root.querySelectorAll(".pg-compare-disclosure")].map((node) => node.textContent)).toEqual(["▸変更 3件", "▸変更 3件"]);
+  expect([...root.querySelectorAll(".pg-compare-disclosure")].map((node) => node.textContent)).toEqual(["変更 3件", "変更 3件"]);
 });
 
 it("folds each card's rows under its count until the person opens them, and keeps them so through a further write", async () => {
@@ -395,22 +396,26 @@ it("fits the slides to their cards again when opening the rows brings in the scr
   expect(Number.parseFloat(slide())).toBe(before - 8);
 });
 
-it("shows one slide from the breadcrumb bar with its rows, and Esc goes back to the cards and then to the editor", async () => {
+it("shows one slide large with its rows, and Esc goes back to the cards and then to the editor", async () => {
   setup();
   await look([notes("s1", "一つ目"), notes("s2", "二つ目")], { title: "ノートを書く" });
   const opener = root.querySelectorAll<HTMLButtonElement>(".pg-compare-open")[1]!;
-  expect(opener.getAttribute("aria-label")).toBe("スライド1の変更後を1枚で表示");
+  expect(opener.getAttribute("aria-label")).toBe("スライド1の変更後を大きく表示");
+  const position = () => root.querySelector(".pg-compare-footer .pg-slide-position")!.textContent;
+  expect([position(), root.querySelector(".pg-compare-footer .pg-zoom")]).toEqual(["1 / 2", null]);
   opener.click();
+  expect(root.querySelector(".pg-compare-footer .pg-zoom")).not.toBeNull();
   const one = () => root.querySelector<HTMLElement>(".pg-compare-one")!;
-  expect([pane().dataset.mode, bar().textContent]).toEqual(["one", "‹ ノートを書く›スライド11 / 2‹›変更前変更後変更箇所を囲む編集に戻る"]);
+  expect([pane().dataset.mode, bar().textContent]).toEqual(["one", "一覧スライド11 / 2変更前変更後変更箇所を囲む編集に戻る"]);
   expect(rowsOf(one())).toEqual(["ノート（なし）→一つ目"]);
   press("ArrowRight");
   expect(rowsOf(one())).toEqual(["ノート（なし）→二つ目"]);
+  expect(position()).toBe("2 / 2");
   press(" ");
   expect(root.querySelector('.pg-compare-sides button[aria-pressed="true"]')?.textContent).toBe("変更前");
   expect(rowsOf(one())).toEqual(["ノート（なし）→二つ目"]);
   press("Escape");
-  expect([pane().dataset.mode, bar().textContent]).toEqual([undefined, "ノートを書く変更箇所を囲む編集に戻る"]);
+  expect([pane().dataset.mode, bar().textContent]).toEqual([undefined, "ノートを書くスライド2枚変更箇所を囲む編集に戻る"]);
   expect(rowsOf(root)).toEqual([]);
   expect(document.activeElement?.closest(".pg-compare-card")).toBe(cardOf("slide:s2"));
   press("Escape");

@@ -8,6 +8,8 @@ export const wayBackKeys = new KeyTable({ leave: [{ key: "Escape", shift: "any" 
 
 /** The fields where Escape belongs to what the person types or chooses. */
 const FIELD = 'textarea, select, input:not([type="checkbox"], [type="radio"]), [contenteditable="true"]';
+/** Whether a key belongs to the field that has the focus. */
+export const inField = ({ target }: KeyboardEvent): boolean => !!(target as Element | null)?.closest?.(FIELD);
 
 export class WayBack {
   readonly element: HTMLElement;
@@ -57,7 +59,7 @@ export class WayBack {
   /** The last step of Escape, for a key that nothing in the editor had a use for. Returns whether it used the key. */
   handleKey(event: KeyboardEvent): boolean {
     if (!this.#leave || event.defaultPrevented || event.isComposing || wayBackKeys.find(event) !== "leave") return false;
-    if ((event.target as Element | null)?.closest?.(FIELD)) return false;
+    if (inField(event)) return false;
     this.#leave();
     return true;
   }

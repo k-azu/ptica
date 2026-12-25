@@ -1079,14 +1079,13 @@ body {
   padding: 0 var(--pg-space-4);
   border: 0;
 }
-.pg-section-title > svg {
+:is(.pg-section-title, .pg-compare-back, .pg-compare-disclosure) > svg {
   flex: none;
   width: 14px;
   height: 14px;
-  transform: rotate(-90deg);
 }
-.pg-section-title[aria-expanded="true"] > svg {
-  transform: none;
+:is(.pg-section-title, .pg-compare-disclosure)[aria-expanded="false"] > svg {
+  transform: rotate(-90deg);
 }
 .pg-section-name {
   min-width: 0;
@@ -1924,25 +1923,32 @@ body {
   font: var(--pg-font-title);
 }
 .pg-way-back h3 {
-  flex: none;
   margin: 0;
-  font: var(--pg-font-title);
-}
-.ptica-editor .pg-compare-back {
-  display: block;
-  flex: 0 1 auto;
-  min-width: 60px;
   overflow: hidden;
+  font: var(--pg-font-title);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ptica-editor .pg-compare-back {
+  position: relative;
+  flex: none;
+  gap: var(--pg-space-4);
+  margin: 0 var(--pg-space-8) 0 calc(-1 * var(--pg-space-8));
+}
+/* The line between the way to the cards and the slide that shows. */
+.pg-compare-back::after {
+  content: "";
+  position: absolute;
+  right: calc(-1 * var(--pg-space-8));
+  height: 20px;
+  border-right: 1px solid var(--pg-border);
 }
 .pg-compare-moves {
   display: flex;
   flex: none;
-  align-items: center;
 }
 .pg-compare-position {
-  margin-right: var(--pg-space-4);
+  flex: none;
   color: var(--pg-muted);
   font: var(--pg-font-label);
   font-variant-numeric: tabular-nums;
@@ -1952,35 +1958,14 @@ body {
   flex: none;
   margin-inline: auto;
 }
-.ptica-editor .pg-compare-switch {
+.pg-compare-outlines {
+  display: flex;
   flex: none;
+  align-items: center;
   gap: var(--pg-space-8);
-  background-color: transparent;
-  color: inherit;
-}
-.pg-compare-track {
-  position: relative;
-  flex-shrink: 0;
-  width: 26px;
-  height: 14px;
-  border-radius: 7px;
-  background: var(--pg-primary);
-}
-.pg-compare-knob {
-  position: absolute;
-  top: 2px;
-  left: 14px;
-  width: 10px;
-  height: 10px;
-  border-radius: 5px;
-  background: var(--pg-on-primary);
-}
-.pg-compare-switch[aria-checked="false"] .pg-compare-track {
-  background: var(--pg-muted);
-}
-.pg-compare-switch[aria-checked="false"] .pg-compare-knob {
-  left: 2px;
-  background: var(--pg-bg);
+  min-height: var(--pg-size-control);
+  margin-right: var(--pg-space-8);
+  cursor: pointer;
 }
 /* The cards, or the one slide in their place. */
 .pg-compare-main {
@@ -1993,7 +1978,7 @@ body {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--pg-space-16);
+  gap: var(--pg-space-24);
   min-height: 0;
   overflow: auto;
   padding: var(--pg-space-16) var(--pg-space-24);
@@ -2005,10 +1990,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--pg-space-8);
-  padding: var(--pg-space-12) var(--pg-space-16) var(--pg-space-16);
-  border: 1px solid var(--pg-border);
-  border-radius: var(--pg-radius-card);
-  background: var(--pg-bg);
 }
 .pg-compare-card-head {
   display: flex;
@@ -2020,10 +2001,12 @@ body {
   font: var(--pg-font-title);
 }
 /* The count opens and folds the card's change rows, which start folded. */
-.ptica-editor .pg-compare-card .pg-compare-disclosure {
-  background-color: transparent;
-  color: var(--pg-muted);
-  font: var(--pg-font-label);
+.ptica-editor .pg-compare-disclosure[aria-expanded] {
+  gap: 2px;
+  min-height: 24px;
+  padding-inline: var(--pg-space-4);
+  background: none;
+  color: var(--pg-accent-text);
 }
 .pg-compare-columns {
   display: grid;
@@ -2156,9 +2139,9 @@ body {
   flex: none;
   max-height: 33%;
   overflow: auto;
-  margin: 0 var(--pg-space-16);
-  padding: var(--pg-space-8) 0;
+  padding: var(--pg-space-12) var(--pg-space-16);
   border-top: 1px solid var(--pg-border);
+  background: var(--pg-bg);
 }
 /* As the footer of the editor, which the comparison covers. */
 .pg-compare-footer {
@@ -2223,14 +2206,23 @@ body {
 .ptica-editor[data-small] .pg-compare-list {
   padding: var(--pg-space-12);
 }
+/* The two values take the whole width, below what they are of. */
+.ptica-editor[data-small] .pg-compare-row {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.ptica-editor[data-small] .pg-compare-row > .pg-compare-what {
+  flex-basis: 100%;
+}
+.ptica-editor[data-small] .pg-compare-row > :is(s, .pg-compare-to) {
+  flex: 0 1 auto;
+}
 /* These say something with a background or a shadow alone, which the colors that the person chose for the system replace. */
 @media (forced-colors: active) {
   .pg-slide-marker::before,
   .pg-slide-marker[data-unseen]::after,
   .pg-section-header[data-unseen] .pg-section-count::after,
-  .pg-thumb[data-unseen]::before,
-  .pg-compare-track,
-  .pg-compare-knob {
+  .pg-thumb[data-unseen]::before {
     forced-color-adjust: none;
   }
   .pg-slide-marker::before {
@@ -2242,19 +2234,6 @@ body {
   .pg-section-header[data-unseen] .pg-section-count::after,
   .pg-thumb[data-unseen]::before {
     background: Highlight;
-  }
-  .pg-compare-track {
-    outline: 1px solid ButtonText;
-    background: Highlight;
-  }
-  .pg-compare-knob {
-    background: HighlightText;
-  }
-  .pg-compare-switch[aria-checked="false"] .pg-compare-track {
-    background: ButtonFace;
-  }
-  .pg-compare-switch[aria-checked="false"] .pg-compare-knob {
-    background: ButtonText;
   }
   .pg-issue::before,
   .pg-notice-error::before,
@@ -3646,6 +3625,7 @@ body {
 /* The controls take a line of their own, so that the way back stays in its corner. */
 .ptica-editor[data-small] > .pg-way-back {
   flex-wrap: wrap;
+  column-gap: var(--pg-space-4);
 }
 .ptica-editor[data-small] > .pg-way-back > .pg-way-back-what {
   flex: 1 1 0;
@@ -3658,11 +3638,13 @@ body {
 .pg-way-back-controls:empty {
   display: none;
 }
-.ptica-editor[data-small] .pg-compare-footer .pg-slide-position {
-  flex-shrink: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* The chevron alone leads to the cards, so that the slide and the way back share a line. */
+.ptica-editor[data-small] .pg-compare-back {
+  margin-right: 0;
+}
+.ptica-editor[data-small] .pg-compare-back > span,
+.ptica-editor[data-small] .pg-compare-back::after {
+  display: none;
 }
 
 /* The error of a page that shows no editor yet. The page puts pg-theme on it. */

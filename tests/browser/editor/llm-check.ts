@@ -396,7 +396,7 @@ test("an edit of the agent lands while the person edits masters in a dialog, and
   assert.deepEqual(errors, []);
 });
 
-test("the dots, the outlines and the switch of a change stay visible in the colors that the person chose", async ({ page }) => {
+test("the dots and the outlines of a change stay visible in the colors that the person chose", async ({ page }) => {
   await page.emulateMedia({ forcedColors: "active" });
   await page.goto(serverURL("playground"));
   await page.evaluate(async () => {
@@ -444,14 +444,8 @@ test("the dots, the outlines and the switch of a change stay visible in the colo
       .first()
       .evaluate((node) => getComputedStyle(node).outlineStyle);
   assert.equal(await outline(), "solid");
-  await visible(".pg-compare-track");
-  await visible(".pg-compare-knob");
-  const [on] = await colors(".pg-compare-track");
-  await page.locator(".pg-compare-switch").click();
+  await page.getByLabel("変更箇所を囲む").uncheck();
   assert.equal(await outline(), "none");
-  const [off] = await colors(".pg-compare-track");
-  assert.notEqual(on, off, "The switch shows whether it is on");
-  await visible(".pg-compare-knob");
   await page.emulateMedia({ forcedColors: "none" });
 });
 

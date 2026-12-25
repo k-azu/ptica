@@ -227,7 +227,7 @@ it("shows only the keys of a comparison while it takes the place of the canvas",
     rows.flatMap(({ action, keys }) => keys.filter((key) => key.key !== "Escape" && !press(pane, key)).map(() => action));
   const rows = COMPARISON_KEYS[0]!.rows.filter(({ keys }) => !editorKeys.presses().includes(keys[0]!));
   expect(taken(rows)).toEqual([]);
-  root.querySelector<HTMLButtonElement>('.pg-compare-card button[title="押すと1枚で表示"]')!.click();
+  root.querySelector<HTMLButtonElement>('.pg-compare-card button[title="押すと大きく表示"]')!.click();
   await app.settle();
   expect(taken(COMPARISON_KEYS[1]!.rows)).toEqual([]);
   expect([press(pane, { key: "Escape" }), root.querySelectorAll(".pg-compare-one").length]).toEqual([true, 0]);

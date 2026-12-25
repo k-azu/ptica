@@ -153,7 +153,7 @@ export const COMPARISON_KEYS: readonly KeyListGroup[] = [
     ],
   },
   {
-    title: "1枚で表示しているとき",
+    title: "大きく見ているとき",
     rows: [
       row(compareSlideKeys.presses("previous", "next"), "前、次のスライド"),
       row(compareSlideKeys.presses("side"), "変更前と変更後を切り替える"),

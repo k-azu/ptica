@@ -1,7 +1,8 @@
 // One slide of a comparison in the whole view. It zooms and pans, and switches between the slide as it was and as it is
 // now without moving.
 import { type CanvasFit, CanvasZoom, KeyTable } from "@ptica/canvas";
-import { tooltip } from "../icon-controls.ts";
+import { iconButton, type PropertyIconName, propertyIcon, tooltip } from "../icon-controls.ts";
+import { inField } from "../way-back.ts";
 import { clampZoom, MAX_ZOOM, ZoomControl, zoomForKey } from "../zoom-control.ts";
 
 interface Size {
@@ -91,8 +92,6 @@ export interface CompareSlideState {
 }
 
 interface CompareSlideOptions {
-  /** The title of the change, which leads back to its cards. */
-  title: string;
   /** The slides of the change in their order. There is at least one. */
   slides: readonly CompareSlideEntry[];
   render(entry: string, side: CompareSide): CompareSlideView;
@@ -104,8 +103,6 @@ interface CompareSlideOptions {
   shown(entry: string): void;
   /** The change rows of a slide, which the view shows open below it whichever side it shows. */
   rows(entry: string): HTMLElement | undefined;
-  /** A button that opens the key list, for the end of the footer. */
-  keyListButton(): HTMLElement;
   sides: Readonly<Record<CompareSide, string>>;
 }
 
@@ -117,10 +114,12 @@ interface Layer {
 
 export class CompareSlide {
   readonly element: HTMLElement;
-  /** ‹ title › スライド3 1 / 2 ‹ ›, for the bar over the comparison. */
+  /** ‹ 一覧 | スライド3 1 / 2 ‹ ›, for the bar over the comparison. */
   readonly heading: readonly HTMLElement[];
   /** 変更前 / 変更後, for the same bar. */
   readonly sides: HTMLElement;
+  /** 変更箇所へ and the zoom, for the footer of the comparison. */
+  readonly tools: readonly HTMLElement[];
   readonly #doc: Document;
   readonly #options: CompareSlideOptions;
   readonly #title: HTMLElement;
@@ -130,7 +129,6 @@ export class CompareSlide {
   readonly #sideButtons = new Map<CompareSide, HTMLButtonElement>();
   readonly #zoomControl: ZoomControl;
   readonly #toChanges: HTMLButtonElement;
-  readonly #footerPosition: HTMLElement;
   readonly #viewport: HTMLElement;
   readonly #page: HTMLElement;
   readonly #rows: HTMLElement;
@@ -150,17 +148,22 @@ export class CompareSlide {
     this.element = this.#el("div", "pg-compare-one");
     const tip = (name: string, ...of: Parameters<typeof compareSlideKeys.presses>) =>
       tooltip(doc, name, compareSlideKeys.presses(...of)[0]);
-    const back = this.#button(`‹ ${options.title}`, tip("一覧に戻る", "close"), () => options.close(), `「${options.title}」の一覧に戻る`);
+    const back = this.#button("", tip("一覧に戻る", "close"), () => options.close(), "一覧に戻る");
     back.classList.add("pg-compare-back");
-    const separator = this.#el("span", "pg-compare-muted");
-    separator.textContent = "›";
-    separator.setAttribute("aria-hidden", "true");
+    const list = this.#el("span", "");
+    list.textContent = "一覧";
+    back.append(propertyIcon(doc, "previous"), list);
     this.#title = this.#el("h3", "");
     this.#position = this.#el("span", "pg-compare-position");
-    this.#previous = this.#button("‹", tip("前のスライド", "previous"), () => this.move(-1), "前のスライド");
-    this.#next = this.#button("›", tip("次のスライド", "next"), () => this.move(1), "次のスライド");
+    const step = (name: string, icon: PropertyIconName, by: 1 | -1, key: "previous" | "next") => {
+      const button = iconButton(doc, name, icon, () => this.move(by), compareSlideKeys.presses(key)[0]);
+      button.classList.add("pg-icon-button");
+      return button;
+    };
+    this.#previous = step("前のスライド", "previous", -1, "previous");
+    this.#next = step("次のスライド", "next", 1, "next");
     const moves = this.#el("div", "pg-compare-moves");
-    moves.append(this.#position, this.#previous, this.#next);
+    moves.append(this.#previous, this.#next);
     this.sides = this.#el("div", "pg-compare-sides");
     this.sides.setAttribute("role", "group");
     this.sides.setAttribute("aria-label", "表示する版");
@@ -171,7 +174,7 @@ export class CompareSlide {
       this.#sideButtons.set(side, button);
       this.sides.append(button);
     }
-    this.heading = [back, separator, this.#title, moves];
+    this.heading = [back, this.#title, this.#position, moves];
     this.#viewport = this.#el("div", "pg-compare-viewport");
     this.#viewport.tabIndex = 0;
     this.#viewport.setAttribute("role", "group");
@@ -180,14 +183,10 @@ export class CompareSlide {
     stage.append(this.#page);
     this.#viewport.append(stage);
     this.#rows = this.#el("div", "pg-compare-one-rows");
-    const footer = this.#el("div", "pg-compare-footer");
-    this.#footerPosition = this.#el("span", "pg-slide-position");
     this.#toChanges = this.#button("変更箇所へ", "変更した要素が収まるように拡大", () => this.zoomToChanges());
     this.#zoomControl = new ZoomControl(doc, (zoom) => this.setZoom(zoom));
-    const end = this.#el("div", "pg-footer-end");
-    end.append(this.#toChanges, this.#zoomControl.element, options.keyListButton());
-    footer.append(this.#footerPosition, end);
-    this.element.append(this.#viewport, this.#rows, footer);
+    this.tools = [this.#toChanges, this.#zoomControl.element];
+    this.element.append(this.#viewport, this.#rows);
     parent.append(this.element);
     this.#viewport.addEventListener("pointerdown", this.#down);
     this.#viewport.addEventListener("pointermove", this.#move);
@@ -279,15 +278,14 @@ export class CompareSlide {
       this.#options.close();
       return true;
     }
-    const target = event.target as Element | null;
-    if (target?.closest?.("select, input, textarea")) return false;
+    if (inField(event)) return false;
     if (key === "previous" || key === "next") {
       this.move(key === "previous" ? -1 : 1);
       return true;
     }
     if (key === "side") {
-      // Space presses a focused button.
-      if (target?.closest?.("button")) return false;
+      // Space presses a focused control.
+      if ((event.target as Element | null)?.closest?.("button, input")) return false;
       this.setSide(this.#side === "before" ? "now" : "before");
       return true;
     }
@@ -344,9 +342,7 @@ export class CompareSlide {
     const index = this.#index(),
       slide = this.#options.slides[index]!;
     this.#title.textContent = slide.caption;
-    const position = `${index + 1} / ${this.#options.slides.length}`;
-    this.#position.textContent = position;
-    this.#footerPosition.textContent = `${slide.caption} · ${position}`;
+    this.#position.textContent = `${index + 1} / ${this.#options.slides.length}`;
     this.#previous.disabled = index <= 0;
     this.#next.disabled = index >= this.#options.slides.length - 1;
     for (const [side, button] of this.#sideButtons) button.setAttribute("aria-pressed", String(side === this.#side));

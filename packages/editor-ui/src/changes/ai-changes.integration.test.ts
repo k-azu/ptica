@@ -121,7 +121,7 @@ it("opens the comparison from the notice, which then goes", async () => {
   toastButton("元に戻す").click();
   await app.settle();
   expect([notesOf(0), root.dataset.comparing]).toEqual(["", id]);
-  expect(document.activeElement).toBe(root.querySelector(".pg-compare-switch"));
+  expect(document.activeElement).toBe(root.querySelector(".pg-compare-outlines input"));
 });
 
 it("shows the changes of the document that is open", async () => {

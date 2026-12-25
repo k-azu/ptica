@@ -168,7 +168,7 @@ it("makes one undo step of typing, and undoes only the typing after another chan
 });
 
 it("goes to the slide that an undo of the host changed, and stays while an agent changes another slide", async () => {
-  const position = () => document.querySelector(".pg-slide-position")!.textContent;
+  const position = () => document.querySelector(".pg-footer .pg-slide-position")!.textContent;
   const selected = () => [...document.querySelectorAll<HTMLElement>(".pg-selection")].map((node) => node.dataset.elementId);
   await host.commit([setText("c", "By the agent")]);
   await settle();
@@ -185,7 +185,7 @@ it("says what an export of a command could not reproduce, and goes to its slide"
   expect(document.querySelector(".pg-notice-text")!.textContent).toBe("PowerPoint を書き出しました。再現できなかったもの 1 件");
   document.querySelector<HTMLElement>(".pg-notice-action")!.click();
   document.querySelector<HTMLElement>("button.pg-export-loss")!.click();
-  expect(document.querySelector(".pg-slide-position")!.textContent).toBe("2 / 2");
+  expect(document.querySelector(".pg-footer .pg-slide-position")!.textContent).toBe("2 / 2");
   host.post({ kind: "exported", made: { format: "KPI JSON" } });
   await settle();
   expect(document.querySelector(".pg-notice-text")!.textContent).toBe("KPI JSON を書き出しました");
