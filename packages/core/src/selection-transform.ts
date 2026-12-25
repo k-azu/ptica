@@ -88,7 +88,7 @@ function placeElement(root: SlideElement, target: Frame): Operation[] {
 }
 
 /** Scales an element about a point, with its text, its lines and everything in it, without distorting what is turned. */
-function scaleElement(root: SlideElement, factor: number, fixed: Point): Operation[] {
+export function scaleElement(root: SlideElement, factor: number, fixed: Point): Operation[] {
   const source = root.frame;
   const size = (v: number) => Math.round(v * factor);
   const line = <T extends { kind: "none" } | { kind: "solid"; width: number }>(l: T): T =>

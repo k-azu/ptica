@@ -54,6 +54,7 @@ import {
   type SlideElement,
   setConnectorKind,
   setDefaultMasterLayout,
+  setElementFrame,
   setPlainText,
   setTableBorders,
   splitTableCell,
@@ -1059,6 +1060,7 @@ it("undoes and redoes connections, their kinds, changes of groups and copies in 
     const steps: (() => Operation[])[] = [
       () => groupElements(editor.deck, ["a", "b", "connector"], "group"),
       () => rotateElement(editor.deck, "group", random % 21600000),
+      () => setElementFrame(editor.deck, "group", { cx: 2000000 + (random % 2000000) }),
       () => ungroupElements(editor.deck, ["group"]),
       () => moveBy(editor.deck, ["a"], random % 100000, random % 200000),
       () => setConnectorKind(editor.deck, connector(), (["straight", "elbow", "curved"] as const)[random % 3]!),

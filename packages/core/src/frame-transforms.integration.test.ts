@@ -186,7 +186,7 @@ describe("angles stay in [0, 21600000)", () => {
     expect(rotOf(createGroup("g", [child], { rot: degrees(90), flipH: true }))).toBe(degrees(315));
   });
 
-  it("turns a vertical straight connector a quarter turn past 360 degrees", () => {
+  it("gives a turned connector an automatic route without a rotation", () => {
     const line = createShape(
       "l",
       "line",
@@ -202,7 +202,6 @@ describe("angles stay in [0, 21600000)", () => {
         { x: 1000, y: 0 },
       ],
     };
-    // 270 degrees plus a quarter turn wraps to 0, so the connector loses its rotation instead of reaching 360 degrees.
     expect(props(resetConnectorRoute(line)).frame!.rot).toBe(0);
   });
 });

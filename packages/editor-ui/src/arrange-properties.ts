@@ -179,22 +179,22 @@ function frameFields(
     fields.number("x", "位置X(cm)", first!.x, { unit: "cm", caption: "X", mixed: mixed("x") });
     fields.number("y", "位置Y(cm)", first!.y, { unit: "cm", caption: "Y", mixed: mixed("y") });
   });
-  const resizable = can.every(({ resize }) => resize);
   fields.row("大きさ", () => {
     for (const [key, label, caption] of [
       ["cx", "横幅(cm)", "幅"],
       ["cy", "高さ(cm)", "高"],
     ] as const)
-      fields.number(key, label, first![key], { unit: "cm", min: 0.01, caption, mixed: mixed(key) }).disabled = !resizable;
+      fields.number(key, label, first![key], { unit: "cm", min: 0.01, caption, mixed: mixed(key) });
   });
-  const keepRatio = () => choices.keepRatio.get(kind) ?? kind === "image";
-  if (resizable) {
-    const ratio = fields.check("ratio", "縦横の比を保つ", keepRatio(), { rebuildOnChange: false });
-    ratio.addEventListener("change", (event) => {
-      event.stopPropagation();
-      choices.keepRatio.set(kind, ratio.checked);
-    });
-  }
+  const fixedRatio = can.some(({ keepsRatio }) => keepsRatio);
+  const keepRatio = () => fixedRatio || (choices.keepRatio.get(kind) ?? kind === "image");
+  const ratio = fields.check("ratio", "縦横の比を保つ", keepRatio(), { rebuildOnChange: false });
+  ratio.disabled = fixedRatio;
+  if (fixedRatio) ratio.closest("label")!.title = "グループの大きさは、いつも縦横の比を保ちます";
+  ratio.addEventListener("change", (event) => {
+    event.stopPropagation();
+    choices.keepRatio.set(kind, ratio.checked);
+  });
   if (can.every(({ rotate }) => rotate))
     fields.row("回転・反転", () => {
       fields.number("rot", "回転(度)", first!.rot, { unit: "degree", min: -360, max: 360, mixed: mixed("rot") });

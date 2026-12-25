@@ -79,13 +79,13 @@ it("sets a fill only on the elements that have one", () => {
   expect(setSelectionFill(deck, ["a", "l", "i"], red)).toEqual([{ type: "setElementProps", elementId: "a", props: { fill: red } }]);
 });
 
-it("要素の種類ごとの変形の可否を返す", () => {
+it("tells how the frame of each kind of element can change", () => {
   const table = createTable("t", frame, 2, 2);
   const group = createGroup("g", [shape("c")]);
-  expect(frameCapabilities(shape("a"))).toEqual({ line: false, resize: true, rotate: true });
-  expect(frameCapabilities(createLine("l", { x: 0, y: 0 }, { x: 100, y: 100 }))).toEqual({ line: true, resize: true, rotate: true });
-  expect(frameCapabilities(table)).toEqual({ line: false, resize: true, rotate: false });
-  expect(frameCapabilities(group)).toEqual({ line: false, resize: false, rotate: true });
+  expect(frameCapabilities(shape("a"))).toEqual({ line: false, keepsRatio: false, rotate: true });
+  expect(frameCapabilities(createLine("l", { x: 0, y: 0 }, { x: 100, y: 100 }))).toEqual({ line: true, keepsRatio: false, rotate: true });
+  expect(frameCapabilities(table)).toEqual({ line: false, keepsRatio: false, rotate: false });
+  expect(frameCapabilities(group)).toEqual({ line: false, keepsRatio: true, rotate: true });
 });
 
 it("指定した項目だけを変え、回転は0以上360度未満にする", () => {

@@ -62,7 +62,7 @@ export { type ResizeDirection, resizeFrame, resizeHandlePoint } from "./resize-f
 export * from "./resize-snapping.ts";
 export * from "./sections.ts";
 export * from "./selection-format.ts";
-export * from "./selection-transform.ts";
+export { resizeGroup, resizeSelection, rotateSelection, selectionFrame } from "./selection-transform.ts";
 export * from "./sibling-commands.ts";
 export * from "./slide-issues.ts";
 export * from "./slide-list.ts";
