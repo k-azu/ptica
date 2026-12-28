@@ -43,7 +43,7 @@ export function runInGroup(command: string, args: string[], { cwd, env, stdio, t
   if (run.pid) {
     if (settle !== undefined) {
       // Descendants may still be shutting down right after the command exits.
-      if (!timedOut) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, settle);
+      if (!timedOut) pause(settle);
       leftovers = members(run.pid);
     }
     stop(run.pid);
@@ -65,10 +65,22 @@ function members(group: number): string[] {
   }
 }
 
+/** A process that the kernel holds, for example in a stuck file access, does not stop. Give up on it after this many milliseconds. */
+const STOP_DEADLINE = 5000;
+
+/** Stops a group and waits until its processes are gone, because they can go on for a moment after the signal is sent. */
 function stop(group: number): void {
   try {
     process.kill(-group, "SIGKILL");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    return;
   }
+  const deadline = Date.now() + STOP_DEADLINE;
+  while (members(group).some((line) => !exited(line)) && Date.now() < deadline) pause(10);
 }
+
+/** An exited process stays in the list as a zombie until its parent reaps it. */
+const exited = (line: string) => line.split(/\s+/)[2]!.startsWith("Z");
+
+const pause = (milliseconds: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
