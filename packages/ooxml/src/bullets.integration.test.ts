@@ -225,6 +225,14 @@ it.each<[string, [level: number, bullet: string][], (string | undefined)[]]>([
     ],
     ["3.", undefined, "4.", "5.", "6.", "5.", "5."],
   ],
+  [
+    "a format that is approximated",
+    [
+      [0, auto(3, "arabicPlain")],
+      [0, auto(3, "arabicPlain")],
+    ],
+    ["3.", "4."],
+  ],
 ])("reads and writes the numbers of PowerPoint for %s", async (_name, paragraphs, numbers) => {
   const deck = createEmptyDeck();
   deck.slides.push(

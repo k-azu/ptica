@@ -162,6 +162,7 @@ export function readText(
     return out;
   };
   const paragraphs: Paragraph[] = [];
+  const sequences = new Map<number, { scheme: string; startAt: number }>();
   for (const para of nodes(body).filter((n) => n.namespace === NS.drawing && n.name === "p")) {
     const direct = a(para, "pPr");
     const level = clampAttr(number(direct?.attributes.lvl, 0, part), 0, 8);
@@ -239,18 +240,11 @@ export function readText(
       if (char) bullet = { kind: "char", char: [...char].slice(0, 2).join(""), size: bulletSize };
       const num = a(source, "buAutoNum");
       if (num) {
-        const scheme = num.attributes.type ?? "arabicPeriod";
-        if (isOneOf(NUMBER_SCHEMES, scheme))
-          bullet = {
-            kind: "number",
-            scheme,
-            startAt: clampAttr(number(num.attributes.startAt, 1, part), 1, 32767),
-            ...(source === direct && num.attributes.startAt !== undefined ? { restart: true } : {}),
-          };
-        else {
-          bullet = { kind: "number", scheme: "arabicPeriod", startAt: 1 };
-          styles.warn("unsupported-bullet", "Approximated the numbering format with Arabic numerals.");
-        }
+        const type = num.attributes.type ?? "arabicPeriod";
+        const known = isOneOf(NUMBER_SCHEMES, type);
+        if (!known) styles.warn("unsupported-bullet", "Approximated the numbering format with Arabic numerals.");
+        const startAt = clampAttr(number(num.attributes.startAt, 1, part), 1, 32767);
+        bullet = { kind: "number", scheme: known ? type : "arabicPeriod", startAt };
       }
       const picture = a(source, "buBlip");
       if (picture) {
@@ -267,6 +261,15 @@ export function readText(
       if (bulletFont) bullet.font = styles.font(bulletFont, false);
       if (bulletColor) bullet.color = bulletColor;
     }
+    for (const deeper of sequences.keys()) if (deeper > level) sequences.delete(deeper);
+    if (bullet.kind === "number") {
+      // PowerPoint continues a sequence only while the scheme and startAt stay the same. An explicit start at its head is kept as such.
+      const { scheme, startAt } = bullet;
+      const previous = sequences.get(level);
+      const open = previous?.scheme === scheme ? previous : undefined;
+      if (open ? open.startAt !== startAt : a(direct, "buAutoNum")?.attributes.startAt !== undefined) bullet.restart = true;
+      sequences.set(level, { scheme, startAt });
+    } else sequences.delete(level);
     props.bullet = bullet;
     const inlines: Inline[] = [];
     for (const run of nodes(para)) {

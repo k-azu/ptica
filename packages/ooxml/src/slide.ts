@@ -551,19 +551,29 @@ export function textBodyXml(
         path: [...path, "autofit"],
       });
   }
-  const counters = new Map<number, string>();
+  // PowerPoint has no restart. It continues a sequence while the scheme and startAt stay the same, so each paragraph repeats the start.
+  const sequences = new Map<number, { scheme: string; startAt: number }>();
   const paragraphs = body.paragraphs
-    .map((p) => {
-      for (const level of counters.keys()) if (level > p.level) counters.delete(level);
+    .map((p, index) => {
+      for (const level of sequences.keys()) if (level > p.level) sequences.delete(level);
       let resolved = p;
       const source = inherited?.paragraphs.find((q) => q.level === p.level) ?? inherited?.paragraphs[0];
       if (p.bullet.kind === "number") {
-        const first = counters.get(p.level) !== p.bullet.scheme;
-        const restart =
-          p.bullet.restart || (first && (p.bullet.startAt !== 1 || (source?.bullet.kind === "number" && source.bullet.startAt !== 1)));
-        resolved = { ...p, bullet: { ...p.bullet, restart } };
-        counters.set(p.level, p.bullet.scheme);
-      } else counters.delete(p.level);
+        const { scheme, restart = false } = p.bullet;
+        const previous = sequences.get(p.level);
+        const open = previous?.scheme === scheme ? previous : undefined;
+        if (restart && open?.startAt === p.bullet.startAt)
+          ctx.diagnostics.push({
+            severity: "warning",
+            code: "numbering-restart-not-exported",
+            message: "PowerPoint continues the numbers here, because the list before has the same format and starts at the same number.",
+            path: [...path, "paragraphs", index],
+          });
+        const startAt = open && !restart ? open.startAt : p.bullet.startAt;
+        // The explicit restart keeps the bullet different from the inherited one, so that it is always written.
+        resolved = { ...p, bullet: { ...p.bullet, startAt, restart } };
+        sequences.set(p.level, { scheme, startAt });
+      } else sequences.delete(p.level);
       return paragraphXml(resolved, ctx, field, source);
     })
     .join("");
@@ -595,7 +605,7 @@ function bulletXml(b: Bullet, ctx: SlideContext): string {
     (typeface ? `<a:buFont${attrs({ typeface, ...fontAttributes })}/>` : "<a:buFontTx/>");
   const marker =
     b.kind === "number"
-      ? `<a:buAutoNum${attrs({ type: b.scheme, startAt: b.restart || (b.restart !== false && b.startAt !== 1) ? b.startAt : undefined })}/>`
+      ? `<a:buAutoNum${attrs({ type: b.scheme, startAt: b.restart || b.startAt !== 1 ? b.startAt : undefined })}/>`
       : b.kind === "image"
         ? `<a:buBlip><a:blip r:embed="${ctx.imageRel(b.assetId)}"/></a:buBlip>`
         : `<a:buChar${attrs({ char: typeface?.toLowerCase() === "wingdings" && b.char === "\uf06c" ? "l" : b.char })}/>`;
