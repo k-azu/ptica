@@ -64,7 +64,6 @@ const SUBSCRIPT = "The comparison reads the subscript as a line of its own. The 
 const DASHED_BOX = "The dashes of the outline start at another point, and the characters are less than 1 px off.";
 const ROTATED = "PowerPoint draws the degree sign with the full-width glyph of the Japanese font. Lines of rotated text are not compared.";
 const LINE_PIXEL = "The line lies on the neighboring row of pixels and fills most of its own region.";
-const SMARTART = "PowerPoint places the text inside the circle, and Ptica at the top left of the frame of the text.";
 
 export const knownDifferences: KnownDifference[] = [
   { slideId: "sample-text", elementId: "body", kind: "unverified", atMost: 1, reason: SUBSCRIPT },
@@ -74,6 +73,4 @@ export const knownDifferences: KnownDifference[] = [
   { slideId: "sample-shapes", elementId: "rotated", kind: "unverified", atMost: 3, reason: ROTATED },
   { slideId: "sample-shapes", elementId: "line", kind: "pixels", atMost: 0.2429, reason: LINE_PIXEL },
   { slideId: "sample-shapes", kind: "unverified", atMost: 3, reason: ROTATED },
-  { slideId: "smartart-s", elementId: "circle", kind: "drawing", atMost: 511, reason: SMARTART },
-  { slideId: "smartart-s", elementId: "text", kind: "offset", atMost: 56.4, reason: SMARTART },
 ];

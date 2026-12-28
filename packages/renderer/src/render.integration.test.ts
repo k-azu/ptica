@@ -627,3 +627,29 @@ it("欧文の途中改行は欧文ランだけに適用し、和文の禁則を�
     expect(spans.find((s) => s.textContent!.includes("日本語"))!.style.lineBreak).toBe("");
   }
 });
+
+// PowerPoint 16.0 wraps lines whose width is a multiple of a full-width character at these margins (in pt).
+it.each([
+  [9, 9],
+  [9.03, 9.125],
+  [9.1, 9.125],
+  [9.6, 9.625],
+  [18.03, 18.125],
+])("moves a left margin of %d pt to %d pt, and leaves that much less for the line", (margin, drawn) => {
+  const body = createTextBody(
+    [
+      createParagraph([createTextRun("本文")], {
+        bullet: { kind: "number", scheme: "arabicPeriod", startAt: 1 },
+        marginLeft: Math.round(margin * 12700),
+        indent: -Math.round(margin * 12700),
+      }),
+    ],
+    { insets: { left: 0, top: 0, right: 0, bottom: 0 } },
+  );
+  const paragraph = render(deckWith(createTextBox("t", createFrame(0, 0, 100 * 12700, 100 * 12700), body))).querySelector<HTMLElement>(
+    ".cx-p",
+  )!;
+  // One point is 4/3 px at this width of the slide.
+  expect(parseFloat(paragraph.style.paddingLeft) * 0.75).toBeCloseTo(drawn, 3);
+  expect(parseFloat(paragraph.style.width) * 0.75).toBeCloseTo(100 - drawn, 3);
+});

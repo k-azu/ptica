@@ -123,7 +123,6 @@ function renderParagraph(
   const el = doc.createElement("div");
   el.className = "cx-p";
   el.dataset.paragraph = String(index);
-  el.dataset.advanceStep = String(units.px(EMU_PER_POINT / 8));
   el.dataset.tabs = JSON.stringify({
     step: units.px(p.defaultTabSize ?? 457200),
     stops: p.tabs?.map((t) => ({ ...t, position: units.px(t.position) })),
@@ -131,6 +130,10 @@ function renderParagraph(
   const firstStyle = p.inlines[0]?.style ?? p.endStyle;
   const endStyle = lineEndStyle(p);
   const strutSize = paragraphStrutSize(p);
+  // PowerPoint moves the left margin up to the next 1/8 pt, which decides whether another character fits on a line.
+  const advanceStep = EMU_PER_POINT / 8,
+    marginLeft = Math.ceil(p.marginLeft / advanceStep) * advanceStep;
+  el.dataset.advanceStep = String(units.px(advanceStep));
   Object.assign(el.style, {
     margin: "0",
     // 埋め込み先の全体CSSがborder-boxでも、左余白で本文の行幅を二重に狭めない。
@@ -139,11 +142,12 @@ function renderParagraph(
     fontSize: `${units.centiPoint(strutSize)}px`,
     fontFamily: cssFontFamily(fontName(firstStyle.fonts.eastAsian, "eastAsian", ctx.theme)),
     textAlign: p.align,
-    // 通常段落の印刷経路の丸めを避ける。箇条書きの完全一致する行幅は狭めない（PowerPointのPNGで確認）。
-    [vertical ? "height" : "width"]: `${Math.max(0, width - units.px(p.marginLeft) - (wrap && p.bullet.kind === "none" ? 0.125 : 0))}px`,
-    [vertical ? "paddingInlineStart" : "paddingLeft"]: `${units.px(p.marginLeft)}px`,
+    // PowerPoint draws proportional Japanese fonts slightly wider than the browser does, which this allowance makes up for. It also
+    // wraps a line that fills the width exactly, which PowerPoint does not, so paragraphs with a bullet go without it.
+    [vertical ? "height" : "width"]: `${Math.max(0, width - units.px(marginLeft) - (wrap && p.bullet.kind === "none" ? 0.125 : 0))}px`,
+    [vertical ? "paddingInlineStart" : "paddingLeft"]: `${units.px(marginLeft)}px`,
     // 箇条書きの記号は左余白内に置く。ぶら下げ幅自体は保持する（PowerPointのPNGで確認）。
-    textIndent: `${units.px(p.bullet.kind === "none" ? p.indent : Math.max(-p.marginLeft, Math.min(0, p.indent)))}px`,
+    textIndent: `${units.px(p.bullet.kind === "none" ? p.indent : Math.max(-marginLeft, Math.min(0, p.indent)))}px`,
     lineHeight: lineHeight(p.lineSpacing, units),
     // 本文の端の余白はOOXMLのspcFirstLastParaに従う。段落の値は変更せず、移動後にも適用する。
     [vertical ? "marginBlockStart" : "marginTop"]:
