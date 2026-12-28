@@ -440,7 +440,17 @@ function randomOperations(deck: Deck, rand: () => number, n: number): Operation[
         },
       ];
     if (kind === 12 && texts.length)
-      return [{ type: "setParagraphProps", elementId: pick(texts).id, index: 0, props: { latinLineBreak: pick([true, false, null]) } }];
+      return [
+        {
+          type: "setParagraphProps",
+          elementId: pick(texts).id,
+          index: 0,
+          props: pick([
+            { latinLineBreak: pick([true, false, null]) },
+            { fontAlign: pick(["top", "middle", "baseline", "bottom", null] as const) },
+          ]),
+        },
+      ];
     if (kind === 11 && texts.length)
       return [{ type: "setTextBodyProps", elementId: pick(texts).id, props: { paragraphSpacingAtEdges: pick([true, false, null]) } }];
     if (kind === 10 && shapes.length)

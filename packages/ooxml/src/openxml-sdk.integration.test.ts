@@ -76,6 +76,7 @@ for (const slide of effectsDeck.slides)
     if (el.type === "shape" && el.text)
       for (const p of el.text.paragraphs) {
         p.latinLineBreak = true;
+        p.fontAlign = "middle";
         for (const r of p.inlines) r.style.kerning = 0;
       }
   }
