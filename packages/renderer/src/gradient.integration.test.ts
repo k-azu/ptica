@@ -1,4 +1,4 @@
-import { createEmptyDeck, createFrame, createShape, createSlide, type Fill } from "@ptica/extension-office/model";
+import { createEmptyDeck, createFrame, createShape, createSlide, type Fill, type PatternPreset } from "@ptica/extension-office/model";
 import { Window } from "happy-dom";
 import { expect, it } from "vitest";
 import { gradientFillTile } from "./gradient-fill.ts";
@@ -126,7 +126,7 @@ it("円形の外接円を保ち、内側の焦点だけをfillToRectで動かす
   expect(decodeURIComponent(background.match(/data:image\/svg\+xml,([^" ]+)/)![1]!)).toContain('cx="100" cy="50" fx="0" fy="0"');
 });
 
-it("柄は8×8の点を一定の大きさで敷き詰め、背景・セルでも同じ柄を使う", async () => {
+it("repeats a pattern of 8 x 8 pixels in a fixed size, also in backgrounds and cells", async () => {
   const { patternCells } = await import("./pattern.ts");
   const { PATTERN_PRESETS } = await import("@ptica/extension-office/model");
   const deck = createEmptyDeck();
@@ -144,12 +144,19 @@ it("柄は8×8の点を一定の大きさで敷き詰め、背景・セルでも
   expect(element.querySelector("rect")!.getAttribute("fill")).toBe("rgb(255 255 255)");
   expect(root.querySelector("path")!.getAttribute("fill")).toBe(`url(#${element.id})`);
   expect(cssFill(pattern, deck.theme, 100, 100, 2)).toMatch(/^url\("data:image\/svg\+xml,.*"\) 0 0 \/ 16px 16px repeat$/);
-  // 濃度の柄は名前の割合に近い点を持ち、すべての柄が空でも全面でもない。
+  // A picture of the bitmap, as PowerPoint draws it. A dot is a pixel that a smoothed line covers in part.
+  const picture = (preset: PatternPreset) => {
+    const rows = Array.from({ length: 8 }, () => Array<string>(8).fill(" "));
+    for (const { x, y, opacity } of patternCells(preset)) rows[y]![x] = opacity === 1 ? "#" : ".";
+    return rows.map((row) => row.join("").trimEnd());
+  };
+  expect(picture("pct20")).toEqual(["#   #", "", "  #   #", "", "#   #", "", "  #   #", ""]);
+  expect(picture("solidDmnd")).toEqual(["   #", "  ###", " #####", "#######", " #####", "  ###", "   #", ""]);
+  expect(picture("dnDiag")).toEqual(["#.     .", ".#.", " .#.", "  .#.", "   .#.", "    .#.", "     .#.", ".     .#"]);
   for (const preset of PATTERN_PRESETS) {
     const count = patternCells(preset).length;
     expect(count, preset).toBeGreaterThan(0);
     expect(count, preset).toBeLessThan(64);
-    if (preset.startsWith("pct")) expect(Math.abs(count / 64 - Number(preset.slice(3)) / 100), preset).toBeLessThan(0.05);
   }
 });
 

@@ -6,48 +6,13 @@ export const images = {};
 export const deck = structuredClone(fillDeck());
 deck.theme.fonts = referenceFonts;
 
-const PATTERN = "The bitmap of this pattern differs from the one of PowerPoint in shape, spacing or thickness.";
-const WHOLE_SLIDE = "The differences in the patterns add up.";
+// PowerPoint starts a pattern at the corner of the slide, and Ptica at the corner of the shape. On a grid of 8 px both starts agree,
+// so the comparison sees only the bitmaps.
+const GRID = 8 * 9525;
+for (const element of deck.slides[0]!.elements)
+  if (element.type === "shape" && element.fill.kind === "pattern") {
+    element.frame.x = Math.round(element.frame.x / GRID) * GRID;
+    element.frame.y = Math.round(element.frame.y / GRID) * GRID;
+  }
 
-const PATTERN_PIXELS = {
-  pct20: 0.0599,
-  pct80: 0.0513,
-  pct90: 0.0223,
-  horz: 0.3064,
-  vert: 0.1136,
-  ltHorz: 0.4261,
-  dkHorz: 0.0142,
-  dkVert: 0.0142,
-  narHorz: 0.0135,
-  narVert: 0.0135,
-  dashHorz: 0.1082,
-  dashVert: 0.063,
-  cross: 0.2024,
-  dnDiag: 0.0992,
-  upDiag: 0.0994,
-  ltDnDiag: 0.1043,
-  wdUpDiag: 0.1043,
-  dashDnDiag: 0.033,
-  dashUpDiag: 0.035,
-  diagCross: 0.1026,
-  lgCheck: 0.2085,
-  lgGrid: 0.1392,
-  smConfetti: 0.0278,
-  lgConfetti: 0.1197,
-  diagBrick: 0.159,
-  solidDmnd: 0.108,
-  plaid: 0.1197,
-  sphere: 0.1287,
-  weave: 0.0735,
-  shingle: 0.0782,
-  wave: 0.0552,
-};
-
-export const knownDifferences: KnownDifference[] = [
-  { slideId: "fills", elementId: "pattern-horz", kind: "drawing", atMost: 59, reason: PATTERN },
-  { slideId: "fills", elementId: "pattern-vert", kind: "drawing", atMost: 59, reason: PATTERN },
-  { slideId: "fills", kind: "pixels", atMost: 0.0403, reason: WHOLE_SLIDE },
-  ...Object.entries(PATTERN_PIXELS).map(
-    ([preset, atMost]): KnownDifference => ({ slideId: "fills", elementId: `pattern-${preset}`, kind: "pixels", atMost, reason: PATTERN }),
-  ),
-];
+export const knownDifferences: KnownDifference[] = [];
