@@ -139,21 +139,30 @@ chartSlide("bar-long-legend", "縦棒 長い凡例", {
   ]),
 });
 
-const LABELS_BEHIND_BARS = "Ptica draws the bars over the category labels. PowerPoint draws the labels on top.";
-const NEGATIVE_AXIS =
-  "For all-negative values Ptica divides the axis in steps of 2 and PowerPoint in steps of 5, so ticks and bars differ.";
+chartSlide("bar-horizontal-negative", "横棒 正負", {
+  kind: "bar",
+  direction: "horizontal",
+  title: "横棒の正負",
+  categories: three,
+  series: series([
+    ["損益", [-8, -9, 4]],
+    ["前年", [-6, 5, -7]],
+  ]),
+});
 
 export const knownDifferences: KnownDifference[] = [
-  { slideId: "bar-mixed", elementId: "bar-mixed-chart", kind: "drawing", atMost: 33, reason: LABELS_BEHIND_BARS },
-  { slideId: "bar-negative", elementId: "bar-negative-chart", kind: "chart-text", atMost: 12, reason: NEGATIVE_AXIS },
-  { slideId: "bar-negative", elementId: "bar-negative-chart", kind: "drawing", atMost: 16041, reason: NEGATIVE_AXIS },
-  { slideId: "bar-negative", elementId: "bar-negative-chart", kind: "pixels", atMost: 0.0213, reason: NEGATIVE_AXIS },
-  { slideId: "bar-negative", kind: "pixels", atMost: 0.0163, reason: NEGATIVE_AXIS },
   {
     slideId: "bar-long-legend",
     elementId: "bar-long-legend-chart",
     kind: "drawing",
     atMost: 447,
     reason: "PowerPoint leaves wider gaps between the entries of a long legend.",
+  },
+  {
+    slideId: "bar-horizontal-negative",
+    elementId: "bar-horizontal-negative-chart",
+    kind: "drawing",
+    atMost: 296,
+    reason: "PowerPoint lists the series of these horizontal bars in reverse order in the legend. Other legends were not measured yet.",
   },
 ];

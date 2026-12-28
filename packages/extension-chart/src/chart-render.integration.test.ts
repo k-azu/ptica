@@ -315,17 +315,105 @@ describe("値の軸の範囲と刻み", () => {
     expect([axis.min, axis.max, axis.step]).toEqual([...expected]);
   });
 
-  // PowerPointは −25〜0（5刻み）を選ぶ。2刻み（−22〜0、11区切り、31.6pt）は、同じ区切り数・間隔の
-  // 折れ線（正負）では選ぶので、間隔だけでは説明できない。原因が分かるまで既知の差として残す。
-  it.fails("PowerPoint すべて負の棒（既知の差）", () => {
-    const axis = valueAxis([-8.5, -19.2, -12], 348.1, 11.97);
-    expect([axis.min, axis.max, axis.step]).toEqual([-25, 0, 5]);
+  // Clustered columns with 11.97 pt labels, measured in desktop PowerPoint 16.0. The length is the height of its plot area.
+  it.each<[string, number[], number, [number, number, number]]>([
+    ["negative values", [-8.5, -19.2, -12], 348.1, [-25, 0, 5]],
+    ["negative values in a tall plot", [-8.5, -19.2, -12], 493.9, [-25, 0, 5]],
+    ["the same values above zero", [8.5, 19.2, 12], 477.5, [0, 25, 5]],
+    ["ten steps", [19.04, 5, 8], 218, [0, 20, 2]],
+    ["just over ten steps", [19.1, 5, 8], 218, [0, 25, 5]],
+    ["ten steps of 5", [47, 5, 8], 218, [0, 50, 5]],
+    ["ten steps of 0.5", [4.7, 1, 2], 218, [0, 5, 0.5]],
+    ["a margin on both sides of zero", [5, -4.3, 1], 234.6, [-6, 6, 2]],
+    ["a margin that reaches the next step", [5.7, -4, 1], 234.5, [-6, 8, 2]],
+    ["the same margin below zero", [-5.7, 4, 1], 234.5, [-8, 6, 2]],
+    ["a small part below zero", [5.8, -1, 1], 234.9, [-2, 7, 1]],
+  ])("follows PowerPoint for %s", (_name, values, length, expected) => {
+    const axis = valueAxis(values, length, 11.97);
+    expect([axis.min, axis.max, axis.step]).toEqual(expected);
   });
 
-  it("目盛りの間隔が最小の間隔に満たない細かい刻みは選ばない", () => {
-    const axis = valueAxis([480], 200, 10);
-    expect(200 / ((axis.max - axis.min) / axis.step)).toBeGreaterThanOrEqual(25);
-    expect(valueAxis([0, 0], 200, 10)).toEqual({ min: 0, max: 1, step: expect.any(Number) });
+  // The last height at which PowerPoint keeps a step, and the next lower one that was measured.
+  it.each<[number[], number, [number, number, number], number, [number, number, number]]>([
+    [[3, 7, 5], 139.2, [0, 8, 1], 124.8, [0, 8, 2]],
+    [[3, 7, 5], 74.4, [0, 8, 2], 67, [0, 10, 5]],
+    [[3, 7, 5], 45.4, [0, 10, 5], 38.2, [0, 10, 10]],
+    [[8, 18, 12], 168, [0, 20, 2], 153.6, [0, 20, 5]],
+    [[8.5, 19.2, 12], 88.5, [0, 25, 5], 81.3, [0, 30, 10]],
+    [[8.5, 19.2, 12], 59.7, [0, 30, 10], 52.6, [0, 40, 20]],
+    [[4, -3, 6], 183.7, [-4, 7, 1], 169.8, [-4, 8, 2]],
+    [[4, -3, 6], 105, [-4, 8, 2], 97.8, [-5, 10, 5]],
+    [[4, -3, 6], 61.8, [-5, 10, 5], 54.6, [-10, 10, 10]],
+  ])("takes a coarser step for %j when the labels no longer fit", (values, length, fine, lower, coarse) => {
+    const steps = [length, lower].map((height) => valueAxis(values, height, 11.97));
+    expect(steps.map(({ min, max, step }) => [min, max, step])).toEqual([fine, coarse]);
+  });
+
+  it("keeps one step on each side of zero in a plot without room for labels", () => {
+    expect(valueAxis([3, 7, 5], 11, 11.97)).toEqual({ min: 0, max: 10, step: 10 });
+    expect(valueAxis([4, -3, 6], 11, 11.97)).toEqual({ min: -10, max: 10, step: 10 });
+  });
+
+  it("draws the range from 0 to 1 when all values are zero, with steps that fit", () => {
+    expect(valueAxis([0, 0], 200, 10)).toEqual({ min: 0, max: 1, step: 0.1 });
+    expect(valueAxis([0, 0], 40, 10)).toEqual({ min: 0, max: 1, step: 0.5 });
+  });
+});
+
+describe("the category labels of a chart with negative values", () => {
+  const draw = (chart: Partial<ChartData>, width = 302.4) =>
+    renderChart(
+      createChart("c", createFrame(0, 0, width * 12700, 244.8 * 12700), {
+        kind: "bar",
+        title: "",
+        legend: "none",
+        categories: ["Jan", "Feb", "Mar"],
+        series: [{ name: "a", values: [-8, -9, 4], color: { kind: "theme", value: "accent1" } }],
+        ...chart,
+      } as ChartData),
+      document,
+      createEmptyDeck().theme,
+    );
+  const named = (svg: SVGSVGElement, name: string) => [...svg.querySelectorAll("text")].find((t) => t.textContent === name)!;
+  const at = (node: Element, attribute: string) => Number(node.getAttribute(attribute));
+
+  it.each<Partial<ChartData>>([
+    { kind: "bar" },
+    { kind: "bar", grouping: "stacked" },
+    { kind: "line" },
+    { kind: "area" },
+    { kind: "bar", direction: "horizontal" },
+  ])("are drawn over the series of %j and under its data labels", (chart) => {
+    const svg = draw({ ...chart, dataLabels: { value: true, category: false, percent: false } });
+    const drawn = [...svg.children];
+    const last = (nodes: Iterable<Element>) => Math.max(...[...nodes].map((node) => drawn.indexOf(node)));
+    const marks = svg.querySelectorAll('[data-part^="series:"]:not(text)');
+    expect(marks.length).toBeGreaterThan(0);
+    expect(drawn.indexOf(named(svg, "Jan"))).toBeGreaterThan(last(marks));
+    expect(drawn.indexOf(svg.querySelector("[data-label-series]")!)).toBeGreaterThan(drawn.indexOf(named(svg, "Mar")));
+  });
+
+  it("stand left of the zero line of horizontal bars, as in PowerPoint", () => {
+    const svg = draw({ direction: "horizontal" });
+    // PowerPoint puts the label "-10" 18.3 pt from the frame and the end of each name 11 pt left of zero.
+    expect(at(named(svg, "-10"), "x")).toBeCloseTo(18.3, 0);
+    // The center of the last label is half its width and 10.8 pt left of the frame.
+    expect(at(named(svg, "5"), "x")).toBeCloseTo(302.4 - 10.8 - 3, 0);
+    for (const name of ["Jan", "Feb", "Mar"]) expect(at(named(svg, name), "x")).toBeCloseTo(at(named(svg, "0"), "x") - LAYOUT.tickGap, 2);
+  });
+
+  it("stay inside the frame when zero is close to its left side", () => {
+    const name = "A category with a long name";
+    const svg = draw({
+      direction: "horizontal",
+      categories: [name],
+      series: [
+        { name: "a", values: [-1], color: { kind: "theme", value: "accent1" } },
+        { name: "b", values: [100], color: { kind: "theme", value: "accent2" } },
+      ],
+    });
+    expect(at(named(svg, name), "x")).toBeGreaterThan(name.length * 5);
+    expect(at(named(svg, name), "x")).toBeCloseTo(at(named(svg, "0"), "x") - LAYOUT.tickGap, 2);
   });
 });
 
