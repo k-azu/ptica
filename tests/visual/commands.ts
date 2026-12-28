@@ -13,6 +13,7 @@ import {
   assertSameSize,
   assessSlide,
   compareBoxes,
+  compareChartText,
   comparePixels,
   DEFAULT_LIMITS,
   type Limits,
@@ -22,6 +23,7 @@ import {
   type SlideReport,
   summarizeBoxes,
 } from "./compare.ts";
+import { findMissingContent } from "./content.ts";
 import { assertRequiredFonts, fileFontMetrics, fontEnvironment, fontEvidence, hash } from "./environment.ts";
 import { exportPowerPoint, type PowerPointReference, readPowerPointReference } from "./powerpoint.ts";
 import { checkReferenceFormat, comparisonExitCode, type ReferencePolicy, referencePolicy, visualVerdict } from "./reference-policy.ts";
@@ -42,6 +44,7 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
   // <deck.ts> は `deck`（Deck）と `images`（アセットIDからバイト列）を export するモジュール。
 
   const WIDTH = 1280;
+  const REPORT_FORMAT = 6;
   const here = fileURLToPath(new URL(".", import.meta.url));
 
   interface DeckModule {
@@ -147,6 +150,25 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
     return { ratio, rawRatio };
   }
 
+  const firstOf = (values: string[], limit: number) =>
+    values.slice(0, limit).join("、") + (values.length > limit ? ` ほか${values.length - limit}件` : "");
+
+  function describeLosses({ chartTexts, missingContent }: SlideReport, labelLimit: number): string[] {
+    const chartLabels = chartTexts.flatMap(({ elementId, missingFromWeb, missingFromReference }) => [
+      { side: "Web", elementId, labels: missingFromWeb.map((label) => `「${label}」`) },
+      { side: "参照", elementId, labels: missingFromReference.map((label) => `「${label}」`) },
+    ]);
+    return [
+      ...chartLabels
+        .filter(({ labels }) => labels.length)
+        .map(({ side, elementId, labels }) => `${side}にないグラフの文字 ${elementId}: ${firstOf(labels, labelLimit)}`),
+      ...missingContent.map(
+        (m) => `${m.missingFrom === "web" ? "Web" : "参照"}にない描画 (${m.x}, ${m.y}) ${m.width}×${m.height}px・${m.pixels}画素`,
+      ),
+    ];
+  }
+  const summarizeLosses = (slide: SlideReport) => firstOf(describeLosses(slide, 5), 3);
+
   function writeReport(
     outDir: string,
     mod: DeckModule,
@@ -177,8 +199,11 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
               `<tr><td>${esc(r.elementId)}</td><td>${r.ratio === null ? "未計測" : `${(r.ratio * 100).toFixed(2)}%`}</td><td>${r.rawRatio === null ? "未計測" : `${(r.rawRatio * 100).toFixed(2)}%`}</td><td>${r.passed ? "合格" : esc(r.issue ?? "不合格")}</td></tr>`,
           )
           .join("");
+        const losses = describeLosses(s, Number.POSITIVE_INFINITY)
+          .map((loss) => `<li>${esc(loss)}</li>`)
+          .join("");
         return (
-          `<h2>${s.index}. ${esc(s.slideId)}（${s.passed ? "合格" : "不合格"}・判定用画素差 ${(s.diffRatio * 100).toFixed(2)}%、生の画素差 ${((s.rawRatio ?? s.diffRatio) * 100).toFixed(2)}%）</h2><p>レイアウト: ${s.checks.layout ? "合格" : "不合格"} / 見た目: ${s.checks.appearance ? "合格" : "不合格"}</p><p>${esc(s.issues.join(" / "))}</p>` +
+          `<h2>${s.index}. ${esc(s.slideId)}（${s.passed ? "合格" : "不合格"}・判定用画素差 ${(s.diffRatio * 100).toFixed(2)}%、生の画素差 ${(s.rawRatio * 100).toFixed(2)}%）</h2><p>内容: ${s.checks.content ? "合格" : "不合格"} / レイアウト: ${s.checks.layout ? "合格" : "不合格"} / 見た目: ${s.checks.appearance ? "合格" : "不合格"}</p><p>${esc(s.issues.join(" / "))}</p>${losses ? `<details class="losses"><summary>${esc(summarizeLosses(s))}</summary><ul>${losses}</ul></details>` : ""}` +
           `<div class="imgs"><figure><img src="ours-${s.index}.png"><figcaption>Web</figcaption></figure>` +
           `<figure><img src="reference-${s.index}.png"><figcaption>${esc(String(metadata.referenceImage))}</figcaption></figure>` +
           `<figure><img src="diff-${s.index}.png"><figcaption>差分</figcaption></figure></div>` +
@@ -186,7 +211,11 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
         );
       })
       .join("");
-    const checks = { layout: slides.every((s) => s.checks.layout), appearance: slides.every((s) => s.checks.appearance) };
+    const checks = {
+      content: slides.every((s) => s.checks.content),
+      layout: slides.every((s) => s.checks.layout),
+      appearance: slides.every((s) => s.checks.appearance),
+    };
     const all = slides.flatMap((s) => s.boxes);
     const visualMatch = slides.length > 0 && slides.every((s) => s.passed);
     const verdict = visualVerdict(policy, visualMatch, missingFonts);
@@ -216,14 +245,14 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
       `<!doctype html><meta charset="utf-8"><title>Ptica visual report</title><style>
 body{font-family:sans-serif;margin:16px}.imgs{display:flex;gap:8px}figure{margin:0}img{width:420px;border:1px solid #ccc}
 table{border-collapse:collapse;margin:8px 0 32px}td,th{border:1px solid #ccc;padding:4px;vertical-align:top;font-size:12px}
-pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:bold}</style>
-<h1>${esc(`${deck.slides.length} 枚`)} / ${esc(summary)}</h1><p>${esc(details)}</p><p>文字列が対応しない行は位置・幅・行間を未計測にします。画像は1px近傍の色とインク量を双方向で照合し、輪郭のラスタライズ差を分離します。生の画素差も併記します。</p><p>許容値: ${esc(JSON.stringify(limits))}</p>${rows}`,
+pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:bold}.losses{color:#c00}</style>
+<h1>${esc(`${deck.slides.length} 枚`)} / ${esc(summary)}</h1><p>${esc(details)}</p><p>文字列が対応しない行は位置・幅・行間を未計測にします。画像は1px近傍の色とインク量を双方向で照合し、輪郭のラスタライズ差を分離します。生の画素差も併記します。片方にしかない描画やグラフの文字は、画素差の割合によらず内容の不合格にします。</p><p>許容値: ${esc(JSON.stringify(limits))}</p>${rows}`,
     );
     writeFileSync(
       resolve(outDir, "report.json"),
       JSON.stringify(
         {
-          formatVersion: 5,
+          formatVersion: REPORT_FORMAT,
           kind: { desktop: "desktop-slide-rendering", pdf: "pdf-print-layout", web: "web-print-layout", pipeline: "pipeline-self-test" }[
             policy.kind
           ],
@@ -245,9 +274,13 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
     );
     console.log(summary);
     console.log(details);
-    console.log(`レイアウト: ${checks.layout ? "合格" : "不合格"} / 見た目: ${checks.appearance ? "合格" : "不合格"}`);
-    for (const s of slides)
+    console.log(
+      `内容: ${checks.content ? "合格" : "不合格"} / レイアウト: ${checks.layout ? "合格" : "不合格"} / 見た目: ${checks.appearance ? "合格" : "不合格"}`,
+    );
+    for (const s of slides) {
       console.log(`  slide ${s.index} ${s.slideId}: ${s.passed ? "合格" : "不合格"}・画素の差 ${(s.diffRatio * 100).toFixed(2)}%`);
+      if (!s.checks.content) console.log(`    ${summarizeLosses(s)}`);
+    }
     return passed;
   }
 
@@ -274,7 +307,7 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
         resolve(outDir, "report.json"),
         JSON.stringify(
           {
-            formatVersion: 5,
+            formatVersion: REPORT_FORMAT,
             passed: false,
             reference: policy,
             limits,
@@ -333,18 +366,16 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
       assertSameSize([oursPng.width, oursPng.height], expected, "自分の描画の画像サイズと要素領域の縮尺");
       assertSameSize([refPng.width, refPng.height], expected, "参照の画像サイズと要素領域の縮尺");
       const regions = compareRegions(oursPng, refPng, slideRegions(mod.deck, i, WIDTH), limits.regionPixelRatio, 1);
-      const checks = assessSlide(boxes, issues, diffRatio, regions, limits);
-      slides.push({
-        index: i + 1,
-        slideId: mod.deck.slides[i]!.id,
-        diffRatio,
-        rawRatio,
+      const measured = {
         boxes,
         issues,
+        diffRatio,
         regions,
-        checks,
-        passed: checks.passed,
-      });
+        missingContent: findMissingContent(oursPng, refPng),
+        chartTexts: compareChartText(mod.deck, i, web.items[i]!, ref.items[i]!, WIDTH),
+      };
+      const checks = assessSlide(measured, limits);
+      slides.push({ index: i + 1, slideId: mod.deck.slides[i]!.id, ...measured, rawRatio, checks, passed: checks.passed });
     }
     const fonts = fontEnvironment(mod.deck, resolve(here, "fonts.conf"));
     const missingFonts = fontEvidence(mod.deck, fonts)

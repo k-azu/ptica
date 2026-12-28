@@ -29,6 +29,7 @@ describe("句読点の位置を直接検証する", () => {
   });
 });
 
+const matching = { boxes: [], issues: [], diffRatio: 0, regions: [], missingContent: [], chartTexts: [] };
 const blank = () => {
   const p = new PNG({ width: 1000, height: 600 });
   p.data.fill(255);
@@ -52,7 +53,12 @@ describe("局所的な見た目の劣化を検出する", () => {
     expect(global).toBeLessThan(DEFAULT_LIMITS.pixelRatio);
     const local = compareRegions(ours, reference, regions, DEFAULT_LIMITS.regionPixelRatio, 1);
     expect(local[0]!.passed).toBe(false);
-    expect(assessSlide([], [], global, local, DEFAULT_LIMITS)).toEqual({ layout: true, appearance: false, passed: false });
+    expect(assessSlide({ ...matching, diffRatio: global, regions: local }, DEFAULT_LIMITS)).toEqual({
+      content: true,
+      layout: true,
+      appearance: false,
+      passed: false,
+    });
   });
   it("同じ画像は通し、未計測領域は合格にしない", () => {
     expect(compareRegions(reference, reference, regions, 0)[0]!.passed).toBe(true);
@@ -86,8 +92,13 @@ describe("局所的な見た目の劣化を検出する", () => {
     expect(r!.elementId).toBe("child");
     expect(r!.height).toBeGreaterThan(r!.width);
   });
-  it("画像が一致しても、文字列・折り返しが不一致ならレイアウトは不合格", () => {
-    expect(assessSlide([{ passed: false }], [], 0, [], DEFAULT_LIMITS)).toEqual({ layout: false, appearance: true, passed: false });
+  it("fails the layout when text or line breaks differ, even if the pictures match", () => {
+    expect(assessSlide({ ...matching, boxes: [{ passed: false }] }, DEFAULT_LIMITS)).toEqual({
+      content: true,
+      layout: false,
+      appearance: true,
+      passed: false,
+    });
     expect(compareLines([], [], DEFAULT_LIMITS).breaksMatch).toBe(false);
   });
 });

@@ -127,9 +127,19 @@ const api = {
           if (!name) throw new Error("PDFの使用フォント名を取得できません");
           fonts.add(name.replace(/^[A-Z]{6}\+/u, ""));
         }
-        const [x, y] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
-        const height = Math.hypot(item.transform[2], item.transform[3]) * viewport.scale;
-        items.push({ text: item.str, x: x!, y: y!, width: item.width * viewport.scale, height });
+        const [a, b, c, d, e, f] = item.transform;
+        const [x, y] = viewport.convertToViewportPoint(e, f);
+        const [alongX, alongY] = viewport.convertToViewportPoint(e + a, f + b);
+        const clockwiseDegrees = Math.round((Math.atan2(alongY! - y!, alongX! - x!) * 180) / Math.PI);
+        const height = Math.hypot(c, d) * viewport.scale;
+        items.push({
+          text: item.str,
+          x: x!,
+          y: y!,
+          width: item.width * viewport.scale,
+          height,
+          ...(clockwiseDegrees ? { clockwiseDegrees } : {}),
+        });
       }
       pages.push({ png: canvas.toDataURL("image/png"), items, fonts: [...fonts].sort() });
     }

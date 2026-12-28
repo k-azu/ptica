@@ -9,7 +9,11 @@ export interface TextAnchor {
   edge: "start" | "end";
 }
 
-const normalize = (s: string) => s.normalize("NFKC").replace(/⻑/gu, "長").replace(/\s+/gu, "");
+/**
+ * Text as compared between two PDFs. NFKC maps most compatibility characters. The rest are the CJK radicals that were found in the PDFs
+ * of Chromium and PowerPoint in place of the characters. Whitespace is split differently and is checked by position and width instead.
+ */
+export const normalize = (text: string) => text.normalize("NFKC").replace(/⻑/gu, "長").replace(/⻄/gu, "西").replace(/\s+/gu, "");
 
 function locate(items: PdfTextItem[], anchor: TextAnchor): { x: number; y: number } | null {
   const text = items.map((i) => normalize(i.text)).join("");

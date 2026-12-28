@@ -4,7 +4,8 @@ import type { Deck, Frame, SlideElement, TextBody } from "@ptica/extension-offic
 import type { MeasuredTextBox } from "@ptica/renderer/engine";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
-import { compareAnchor, type TextAnchor } from "./anchors.ts";
+import { compareAnchor, normalize, type TextAnchor } from "./anchors.ts";
+import type { MissingContent } from "./content.ts";
 import type { RegionReport } from "./regions.ts";
 
 export interface PdfTextItem {
@@ -14,6 +15,7 @@ export interface PdfTextItem {
   y: number;
   width: number;
   height: number;
+  clockwiseDegrees?: number;
 }
 
 export interface Limits {
@@ -111,9 +113,6 @@ export function comparePixels(ours: PNG, reference: PNG, distance: 0 | 1 = 0): {
   return { ratio: changed / (width * height), rawRatio: rawChanged / (width * height), diff };
 }
 
-// PDF の互換文字と、既存の PowerPoint 参照で確認した部首の対応だけを正規化する。
-// 空行は配列の要素として残す。抽出時の空白の分割差は位置・幅でも検査する。
-const normalize = (text: string) => text.normalize("NFKC").replace(/⻑/gu, "長").replace(/\s+/gu, "");
 const mean = (values: number[]) => (values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null);
 const max = (values: number[]) => (values.length ? Math.max(...values) : null);
 
@@ -193,31 +192,82 @@ function textBoxes(
   });
 }
 
-/** グラフの枠。グラフの中の文字（目盛り・凡例・題名）はテキストボックスではなく、要素の領域の画素で比べる。 */
-function chartFrames(elements: SlideElement[]): Frame[] {
-  return elements.flatMap((el) => {
-    if (el.type === "group") return chartFrames(el.children);
-    return isChartElement(el) ? [el.frame] : [];
+function shownCharts(deck: Deck, slideIndex: number, width: number) {
+  const scale = width / deck.slideSize.cx;
+  const charts = (elements: SlideElement[]): SlideElement[] =>
+    elements.flatMap((el) => (el.type === "group" ? charts(el.children) : isChartElement(el) ? [el] : []));
+  return charts(shownElements(deck, deck.slides[slideIndex]!)).map(({ id, frame }) => ({
+    elementId: id,
+    contains(item: PdfTextItem) {
+      const { x, y } = withHorizontalBaseline(item);
+      const center = rotated(x + item.width / 2, y - item.height / 2, item.clockwiseDegrees ?? 0);
+      return (
+        center.x >= frame.x * scale &&
+        center.x <= (frame.x + frame.cx) * scale &&
+        center.y >= frame.y * scale &&
+        center.y <= (frame.y + frame.cy) * scale
+      );
+    },
+  }));
+}
+
+function rotated(x: number, y: number, degrees: number) {
+  const radians = (degrees * Math.PI) / 180;
+  return { x: x * Math.cos(radians) - y * Math.sin(radians), y: x * Math.sin(radians) + y * Math.cos(radians) };
+}
+
+function withHorizontalBaseline(item: PdfTextItem): PdfTextItem {
+  return { ...item, ...rotated(item.x, item.y, -(item.clockwiseDegrees ?? 0)) };
+}
+
+/** Joins the fragments of each label. The two PDFs split the same label at different characters. */
+function chartLabels(items: PdfTextItem[]): string[] {
+  const labels: { text: string; end: PdfTextItem }[] = [];
+  // pdf.js can report the empty space between two labels as an item, which must not join them.
+  const visible = items.filter((item) => normalize(item.text)).map(withHorizontalBaseline);
+  for (const item of visible.toSorted((a, b) => a.x - b.x)) {
+    const label = labels.find(({ end }) => {
+      // pdf.js itself joins runs that are -0.2 to 0.6 em apart. Labels that merely overlap are on slightly different baselines.
+      const gap = (item.x - end.x - end.width) / item.height;
+      return item.clockwiseDegrees === end.clockwiseDegrees && Math.abs(item.y - end.y) < 0.5 && gap > -0.2 && gap < 0.6;
+    });
+    if (label) {
+      label.text += normalize(item.text);
+      label.end = item;
+    } else labels.push({ text: normalize(item.text), end: item });
+  }
+  return labels.map((label) => label.text);
+}
+
+function withoutCounterpart(labels: string[], counterparts: string[]): string[] {
+  const left = [...counterparts];
+  return labels.filter((label) => {
+    const at = left.indexOf(label);
+    if (at >= 0) left.splice(at, 1);
+    return at < 0;
   });
 }
+
+export function compareChartText(deck: Deck, slideIndex: number, ours: PdfTextItem[], reference: PdfTextItem[], width: number) {
+  return shownCharts(deck, slideIndex, width).map(({ elementId, contains }) => {
+    const web = chartLabels(ours.filter(contains));
+    const expected = chartLabels(reference.filter(contains));
+    return { elementId, missingFromWeb: withoutCounterpart(expected, web), missingFromReference: withoutCounterpart(web, expected) };
+  });
+}
+
+export type ChartTextReport = ReturnType<typeof compareChartText>[number];
 
 /** 変形していないグループの子もスライド座標を持つ。曖昧な対応は合格にしない。 */
 export function referenceLines(deck: Deck, slideIndex: number, items: PdfTextItem[], width: number) {
   const scale = width / deck.slideSize.cx;
   const boxes = textBoxes(shownElements(deck, deck.slides[slideIndex]!)).filter((b) => b.supported);
-  const charts = chartFrames(shownElements(deck, deck.slides[slideIndex]!));
-  const inChart = (item: PdfTextItem) => {
-    const centerX = item.x + item.width / 2,
-      centerY = item.y - item.height / 2;
-    return charts.some(
-      (f) => centerX >= f.x * scale && centerX <= (f.x + f.cx) * scale && centerY >= f.y * scale && centerY <= (f.y + f.cy) * scale,
-    );
-  };
+  const charts = shownCharts(deck, slideIndex, width);
   const byBox = new Map<string, PdfTextItem[]>();
   const unreliable = new Set<string>();
   const issues: string[] = [];
   for (const item of items) {
-    if (!normalize(item.text) || inChart(item)) continue;
+    if (!normalize(item.text) || charts.some((chart) => chart.contains(item))) continue;
     if (invalidLine(item)) {
       issues.push("PDF の文字座標が不正です");
       for (const box of boxes) unreliable.add(box.element.id);
@@ -378,31 +428,27 @@ export function summarizeBoxes(
     pitch: metric("pitchMax", limits.pitchPx),
   };
 }
-export interface SlideReport {
-  rawRatio?: number;
+export interface SlideMeasurements {
+  boxes: Pick<BoxReport, "passed">[];
+  issues: string[];
+  diffRatio: number;
+  regions: RegionReport[];
+  missingContent: MissingContent[];
+  chartTexts: ChartTextReport[];
+}
+
+export interface SlideReport extends SlideMeasurements {
   index: number;
   slideId: string;
-  diffRatio: number;
   boxes: BoxReport[];
-  issues: string[];
-  passed: boolean;
-  regions: RegionReport[];
+  rawRatio: number;
   checks: ReturnType<typeof assessSlide>;
+  passed: boolean;
 }
 
-/** 互換性と見た目の失敗を区別し、全体の合格には両方を要求する。 */
-export function assessSlide(
-  boxes: Pick<BoxReport, "passed">[],
-  issues: string[],
-  diffRatio: number,
-  regions: RegionReport[],
-  limits: Limits,
-) {
+export function assessSlide({ boxes, issues, diffRatio, regions, missingContent, chartTexts }: SlideMeasurements, limits: Limits) {
+  const content = missingContent.length === 0 && chartTexts.every((c) => !c.missingFromWeb.length && !c.missingFromReference.length);
   const layout = issues.length === 0 && boxes.every((b) => b.passed);
   const appearance = Number.isFinite(diffRatio) && diffRatio <= limits.pixelRatio && regions.every((r) => r.passed);
-  return { layout, appearance, passed: layout && appearance };
-}
-
-export function slidePassed(boxes: BoxReport[], issues: string[], diffRatio: number, limits: Limits): boolean {
-  return assessSlide(boxes, issues, diffRatio, [], limits).passed;
+  return { content, layout, appearance, passed: content && layout && appearance };
 }
