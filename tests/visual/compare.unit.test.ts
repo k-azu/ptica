@@ -12,6 +12,7 @@ import {
 } from "@ptica/extension-office/model";
 import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
+import { normalize } from "./anchors.ts";
 import {
   assertSameSize,
   assessSlide,
@@ -367,4 +368,10 @@ describe("text of a chart", () => {
   it("leaves text outside the frame of the chart to the text boxes", () => {
     expect(compareText([...axis("0"), item("title", 210, 60, 40)], axis("0"))).toEqual(matched);
   });
+});
+
+it("reads a radical that shares its glyph with a character as the character", () => {
+  expect(normalize("⻭⾞ ⻘⾊")).toBe("歯車青色");
+  // Part of a character only. No word has it, so it stays a difference.
+  expect(normalize("⺡")).toBe("⺡");
 });

@@ -9,11 +9,31 @@ export interface TextAnchor {
   edge: "start" | "end";
 }
 
+/** The radicals that share a glyph with a common character in Yu Gothic, Yu Mincho and Meiryo. A PDF knows only the glyph. */
+const CHARACTER_OF_RADICAL: Record<string, string> = {
+  "⺠": "民",
+  "⻁": "虎",
+  "⻄": "西",
+  "⻑": "長",
+  "⻘": "青",
+  "⻤": "鬼",
+  "⻨": "麦",
+  "⻩": "黄",
+  "⻫": "斉",
+  "⻭": "歯",
+  "⻯": "竜",
+  "⻲": "亀",
+};
+
 /**
- * Text as compared between two PDFs. NFKC maps most compatibility characters. The rest are the CJK radicals that were found in the PDFs
- * of Chromium and PowerPoint in place of the characters. Whitespace is split differently and is checked by position and width instead.
+ * Text as compared between two PDFs. NFKC maps most compatibility characters. The rest are CJK radicals that the PDFs of Chromium and
+ * PowerPoint have in place of the characters. Whitespace is split differently and is checked by position and width instead.
  */
-export const normalize = (text: string) => text.normalize("NFKC").replace(/⻑/gu, "長").replace(/⻄/gu, "西").replace(/\s+/gu, "");
+export const normalize = (text: string) =>
+  text
+    .normalize("NFKC")
+    .replace(/[\u2e80-\u2eff]/gu, (radical) => CHARACTER_OF_RADICAL[radical] ?? radical)
+    .replace(/\s+/gu, "");
 
 function locate(items: PdfTextItem[], anchor: TextAnchor): { x: number; y: number } | null {
   const text = items.map((i) => normalize(i.text)).join("");

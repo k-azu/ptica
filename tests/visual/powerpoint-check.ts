@@ -14,6 +14,19 @@ export const printDecks = {
   charts: "tests/visual/charts-deck.ts",
 };
 
+const textDecks = { fidelity: "tests/visual/fidelity-deck.ts", punctuation: "tests/visual/punctuation-deck.ts" };
+
+export const desktopDecks = {
+  ...textDecks,
+  fonts: "tests/visual/fonts-deck.ts",
+  shapes: "tests/visual/shapes-deck.ts",
+  gradients: "tests/visual/gradients-deck.ts",
+  fills: "tests/visual/fills-deck.ts",
+  examples: "tests/visual/examples-deck.ts",
+  "chart-examples": "tests/visual/chart-examples-deck.ts",
+  ...printDecks,
+};
+
 async function checkChartEditing() {
   const { chartDeck } = await import("../../packages/ooxml/examples/chart-deck.ts");
   const { exportPptx, importPptx } = await import("../fixtures/office-sdk.ts");
@@ -52,8 +65,7 @@ async function main() {
     if (policy.kind !== "desktop") throw new Error("Editing charts requires desktop PowerPoint and Excel.");
     return checkChartEditing();
   }
-  const textDecks = { fidelity: "tests/visual/fidelity-deck.ts", punctuation: "tests/visual/punctuation-deck.ts" };
-  const decks = policy.kind === "desktop" ? { ...textDecks, fonts: "tests/visual/fonts-deck.ts", ...printDecks } : textDecks;
+  const decks = policy.kind === "desktop" ? desktopDecks : textDecks;
   let failed = false;
   for (const [name, deck] of Object.entries(decks)) {
     const output = `out/visual-${policy.kind}/${name}`;
