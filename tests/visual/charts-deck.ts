@@ -14,8 +14,11 @@ import {
   createTextRun,
   inches,
 } from "@ptica/extension-office/model";
+import type { KnownDifference } from "./known-differences.ts";
+import { referenceFonts } from "./reference-fonts.ts";
 
 export const deck = createEmptyDeck();
+deck.theme.fonts = referenceFonts;
 export const images = {};
 
 const accent = (i: number) => ({ kind: "theme" as const, value: `accent${(i % 6) + 1}` as "accent1" });
@@ -135,3 +138,22 @@ chartSlide("bar-long-legend", "縦棒 長い凡例", {
     ["とても長い系列の名前その三", [5, 5, 2]],
   ]),
 });
+
+const LABELS_BEHIND_BARS = "Ptica draws the bars over the category labels. PowerPoint draws the labels on top.";
+const NEGATIVE_AXIS =
+  "For all-negative values Ptica divides the axis in steps of 2 and PowerPoint in steps of 5, so ticks and bars differ.";
+
+export const knownDifferences: KnownDifference[] = [
+  { slideId: "bar-mixed", elementId: "bar-mixed-chart", kind: "drawing", atMost: 33, reason: LABELS_BEHIND_BARS },
+  { slideId: "bar-negative", elementId: "bar-negative-chart", kind: "chart-text", atMost: 12, reason: NEGATIVE_AXIS },
+  { slideId: "bar-negative", elementId: "bar-negative-chart", kind: "drawing", atMost: 16041, reason: NEGATIVE_AXIS },
+  { slideId: "bar-negative", elementId: "bar-negative-chart", kind: "pixels", atMost: 0.0213, reason: NEGATIVE_AXIS },
+  { slideId: "bar-negative", kind: "pixels", atMost: 0.0163, reason: NEGATIVE_AXIS },
+  {
+    slideId: "bar-long-legend",
+    elementId: "bar-long-legend-chart",
+    kind: "drawing",
+    atMost: 447,
+    reason: "PowerPoint leaves wider gaps between the entries of a long legend.",
+  },
+];

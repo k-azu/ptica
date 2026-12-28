@@ -16,6 +16,8 @@ import {
   type TextStyle,
 } from "@ptica/extension-office/model";
 import type { TextAnchor } from "./anchors.ts";
+import type { KnownDifference } from "./known-differences.ts";
+import { referenceFonts } from "./reference-fonts.ts";
 
 // 既存の PowerPoint PDF で直接取得できる句読点末尾を、行全体とは別に監視する。
 export const anchors: TextAnchor[] = [
@@ -24,10 +26,7 @@ export const anchors: TextAnchor[] = [
 ];
 
 export const deck = createEmptyDeck();
-deck.theme.fonts = {
-  major: { latin: "Calibri", eastAsian: "Yu Gothic" },
-  minor: { latin: "Calibri", eastAsian: "Yu Gothic" },
-};
+deck.theme.fonts = referenceFonts;
 export const images: Record<string, Uint8Array> = {};
 /** 見出し・条件名を除いた検証対象。 */
 export const caseIds: string[] = [];
@@ -174,3 +173,14 @@ row("kerning", "カーニング", [
     body: createTextBody([para("AVATAR Wolf Today", { lang: "en-US" }), para("VAVAVA Type LT", { lang: "en-US" })], { wrap: false }),
   },
 ]);
+
+export const DENSE_TEXT =
+  "Every line is less than 1 px off, but large or dense strokes fill so much of the box that the shift changes more than 1% of its pixels.";
+export const NUMBERED_LINE_BREAK = "In a numbered paragraph Ptica fits one more character on the first line than PowerPoint does.";
+
+export const knownDifferences: KnownDifference[] = [
+  { slideId: "font-size", elementId: "font-size-b1", kind: "pixels", atMost: 0.0112, reason: DENSE_TEXT },
+  { slideId: "font-size", elementId: "font-size-b3", kind: "pixels", atMost: 0.0172, reason: DENSE_TEXT },
+  { slideId: "bullets", elementId: "bullets-b1", kind: "drawing", atMost: 234, reason: NUMBERED_LINE_BREAK },
+  { slideId: "bullets", elementId: "bullets-b1", kind: "line-breaks", atMost: 4, reason: NUMBERED_LINE_BREAK },
+];

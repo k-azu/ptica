@@ -14,8 +14,10 @@ import {
 } from "@ptica/extension-office/model";
 import { PNG } from "pngjs";
 import { tableDeck } from "../../packages/ooxml/examples/table-deck.ts";
+import { referenceFonts } from "./reference-fonts.ts";
 
 export const deck = tableDeck();
+deck.theme.fonts = referenceFonts;
 const png = new PNG({ width: 160, height: 80 });
 for (let y = 0; y < png.height; y++)
   for (let x = 0; x < png.width; x++) {

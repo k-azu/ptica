@@ -18,7 +18,7 @@ import { images, deck as sample } from "../../packages/ooxml/examples/sample-dec
 
 export { images };
 export const deck = createEmptyDeck();
-deck.theme.fonts = { major: { latin: "Arial", eastAsian: "sans-serif" }, minor: { latin: "Arial", eastAsian: "sans-serif" } };
+deck.theme.fonts = { major: { latin: "Arial", eastAsian: "Arial" }, minor: { latin: "Arial", eastAsian: "Arial" } };
 deck.assets = sample.assets;
 export const caseIds = ["mixed", "blank-middle", "breaks"];
 const frame = (x: number, y: number, w: number, h: number) => createFrame(inches(x), inches(y), inches(w), inches(h));
