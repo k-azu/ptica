@@ -155,14 +155,15 @@ it.each([
   ["FF0000", [["hueOff", "14400000"]], "0000FF"],
   ["0000FF", [["hueMod", "50000"]], "00FF00"],
   ["FF0000", [["comp", ""]], "00FFFF"],
-  ["123456", [["inv", ""]], "EDCBA9"],
+  ["0E2841", [["inv", ""]], "FFFDF9"],
+  ["E97132", [["inv", ""]], "77ECFB"],
   ["FF0000", [["gray", ""]], "363636"],
   ["808080", [["invGamma", ""]], "373737"],
   ["373737", [["gamma", ""]], "808080"],
   ["FF0000", [["greenOff", "50000"]], "FFBC00"],
   ["FF8000", [["redMod", "0"]], "008000"],
   ["000000", [["blue", "100000"]], "0000FF"],
-] as [string, [string, string][], string][])("色%sの色相・反転・成分の変換%sを%sへ解決する", async (hex, transforms, expected) => {
+] as [string, [string, string][], string][])("resolves %s with the transforms %s to %s", async (hex, transforms, expected) => {
   const { styles, pkg } = await setup();
   const input = node("solidFill", {}, [
     node(

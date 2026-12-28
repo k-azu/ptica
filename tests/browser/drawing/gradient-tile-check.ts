@@ -52,35 +52,36 @@ test("gradient-tile-check", async ({ page }) => {
   for (const mode of ["shape", "background"] as const) {
     slide.elements = mode === "shape" ? [shape] : [];
     slide.background = mode === "background" ? fill : { kind: "none" };
-    // Officeの両端2色は成分ごとの1.875乗で補間する（gradient-stops.tsの公開出典）。
-    // 原本と同じ2倍の基準矩形では右端でも色位置は50%にしか達しない。
+    // The expected levels were read from a PNG of PowerPoint, where a gradient from red to blue is 1200 px wide.
+    // With a reference rectangle of twice the width, the right edge reaches only 50% of the gradient.
     let png = await pixels();
-    for (const x of [10, 80, 180]) {
-      const t = (x + 0.5) / 400,
-        offset = (50 * 200 + x) * 4;
-      assert.ok(Math.abs(png.data[offset]! - 255 * (1 - t ** 1.875)) <= 2, `${mode}:2倍の基準矩形`);
-      assert.ok(Math.abs(png.data[offset + 2]! - 255 * (1 - (1 - t) ** 1.875)) <= 2);
+    for (const [x, red, blue] of [
+      [10, 254, 26],
+      [80, 243, 89],
+      [180, 199, 172],
+    ] as const) {
+      const offset = (50 * 200 + x) * 4;
+      assert.ok(Math.abs(png.data[offset]! - red) <= 2, `${mode}: red with a reference rectangle of twice the size`);
+      assert.ok(Math.abs(png.data[offset + 2]! - blue) <= 2, `${mode}: blue with a reference rectangle of twice the size`);
     }
     fill.tileRect = { left: 10000, top: 0, right: 65000, bottom: 0 };
     fill.flip = "x";
     png = await pixels();
-    for (const x of [30, 80, 130, 180]) {
-      const tileIndex = Math.floor((x + 0.5 - 20) / 50);
-      const local = (x + 0.5 - 20) / 50 - tileIndex;
-      const t = tileIndex % 2 ? 1 - local : local,
-        offset = (50 * 200 + x) * 4;
-      assert.ok(Math.abs(png.data[offset + 2]! - 255 * (1 - (1 - t) ** 1.875)) <= 2, `${mode}:タイルの反転`);
-    }
+    // The tiles are 50 px wide. These places lie at 21% of the gradient and, in a flipped tile, at 79%.
+    for (const [x, blue] of [
+      [30, 92],
+      [80, 242],
+      [130, 92],
+      [180, 242],
+    ] as const)
+      assert.ok(Math.abs(png.data[(50 * 200 + x) * 4 + 2]! - blue) <= 2, `${mode}: flipped tiles`);
     fill.tileRect = { left: 0, top: 0, right: -100000, bottom: -100000 };
     delete fill.flip;
     // 実資料のcircle + fillToRect(l=t=100000)も、2倍の実寸の右下を焦点にする。
     fill.path = { kind: "circle", focus: { left: 100000, top: 100000, right: 0, bottom: 0 } };
     png = await pixels();
-    // 焦点(400,200)から画素への直線と、中心(200,100)の外接円との交点で色位置を求める。
-    const dx = 150.5 - 400,
-      dy = 60.5 - 200;
-    const t = (dx * dx + dy * dy) / (-2 * (200 * dx + 100 * dy));
-    assert.ok(Math.abs(png.data[(60 * 200 + 150) * 4 + 2]! - 255 * (1 - (1 - t) ** 1.875)) <= 2, `${mode}:円形の実寸焦点`);
+    // The line from the focus (400, 200) through the pixel to the circle around (200, 100) puts the pixel at 64%.
+    assert.ok(Math.abs(png.data[(60 * 200 + 150) * 4 + 2]! - 220) <= 2, `${mode}: a focus at the corner of the full size`);
     delete fill.path;
   }
   slide.elements = [shape];

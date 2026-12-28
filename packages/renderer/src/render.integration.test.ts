@@ -552,21 +552,24 @@ it("閉じた図形の輪郭に余分な矢印を付けない", () => {
   expect(render(deckWith(line)).querySelectorAll("svg > path[marker-end]")).toHaveLength(1);
 });
 
-it("上付き文字は保存サイズを保持し、字形だけ2/3へ縮小して元のサイズに対する量だけ上げる", () => {
-  for (const size of [1150, 1300, 1400, 1600]) {
-    const body = createTextBody([
-      createParagraph([createTextRun("本文", { size }), createTextRun("※", { size, baseline: 30000 }), createTextRun("続き", { size })]),
-    ]);
-    const deck = deckWith(createTextBox("t", createFrame(0, 0, 5000000, 1000000), body));
-    const original = structuredClone(deck);
-    const runs = render(deck).querySelectorAll<HTMLElement>(".cx-run");
-    const normal = parseFloat(runs[0]!.style.fontSize);
-    expect(parseFloat(runs[1]!.style.fontSize)).toBeCloseTo((normal * 2) / 3);
-    expect(runs[1]!.style.verticalAlign.endsWith("px")).toBe(true);
-    expect(parseFloat(runs[1]!.style.verticalAlign)).toBeCloseTo(normal * 0.3);
-    expect(runs[2]!.style.fontSize).toBe(runs[0]!.style.fontSize);
-    expect(deck).toStrictEqual(original);
-  }
+it.each([30000, 75000, -25000])("draws a shifted run (%i) at 2/3 of its size without making room for it in the line", (baseline) => {
+  const size = 1400;
+  const body = createTextBody([
+    createParagraph([createTextRun("本文", { size }), createTextRun("※", { size, baseline }), createTextRun("続き", { size })]),
+    createParagraph([createTextRun("※", { size, baseline })]),
+  ]);
+  const deck = deckWith(createTextBox("t", createFrame(0, 0, 5000000, 1000000), body));
+  const original = structuredClone(deck);
+  const root = render(deck);
+  const runs = [...root.querySelectorAll<HTMLElement>(".cx-run")];
+  const normal = parseFloat(runs[0]!.style.fontSize);
+  expect(parseFloat(runs[1]!.style.fontSize)).toBeCloseTo((normal * 2) / 3);
+  expect(parseFloat(runs[1]!.style.verticalAlign)).toBeCloseTo((normal * baseline) / 100000);
+  expect(runs[1]!.style.lineHeight).toBe("0");
+  expect(runs[2]!.style.fontSize).toBe(runs[0]!.style.fontSize);
+  // The height of a line with only shifted text follows its smaller glyphs.
+  expect(parseFloat(root.querySelectorAll<HTMLElement>(".cx-p")[1]!.style.fontSize)).toBeCloseTo((normal * 2) / 3);
+  expect(deck).toStrictEqual(original);
 });
 
 it("文書の禁則設定を切り替えると、同じ本文のビューも更新する", () => {

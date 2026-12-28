@@ -136,3 +136,28 @@ deck.slides.push(
     ),
   ),
 );
+// The angle of a scaled gradient depends on the shape of the box. Two colors that share their channels blend along another curve
+// than the channels of red and blue show.
+const whiteToDark: Gradient["stops"] = [
+  { position: 0, color: { kind: "rgb", value: "FFFFFF" } },
+  { position: 100000, color: { kind: "rgb", value: "104862" } },
+];
+const { path: _path, ...linear } = fill("rect");
+deck.slides.push(
+  createSlide("gradient-scaled", [
+    ...[30, 45, 100, 160, 225, 315].flatMap((degrees, i) =>
+      [frame(40 + (i % 3) * 410, 40 + Math.floor(i / 3) * 110, 360, 90), frame(40 + i * 205, 280, 90, 200)].map((box, tall) =>
+        createShape(`scaled-${degrees}-${tall ? "tall" : "wide"}`, "rect", box, {
+          fill: { ...linear, angle: degrees * 60000 },
+          line: { kind: "none" },
+        }),
+      ),
+    ),
+    ...([linear, fill("circle"), fill("rect")] as Gradient[]).map((gradient, i) =>
+      createShape(`white-to-dark-${gradient.path?.kind ?? "linear"}`, "rect", frame(40 + i * 410, 500, 360, 180), {
+        fill: { ...gradient, stops: whiteToDark },
+        line: { kind: "none" },
+      }),
+    ),
+  ]),
+);

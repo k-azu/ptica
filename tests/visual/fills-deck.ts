@@ -6,11 +6,8 @@ export const images = {};
 export const deck = structuredClone(fillDeck());
 deck.theme.fonts = referenceFonts;
 
-const INVERSE = "PowerPoint inverts the color in linear RGB, which gives a much lighter color than inverting the sRGB values.";
-const PATH_GRADIENT = "Between white and a dark color, a path gradient of PowerPoint is darker and greyer.";
 const PATTERN = "The bitmap of this pattern differs from the one of PowerPoint in shape, spacing or thickness.";
-const CELLS = "The cells have a path gradient and a pattern, which differ in the same way as in the shapes.";
-const WHOLE_SLIDE = "The differences in the patterns and path gradients add up.";
+const WHOLE_SLIDE = "The differences in the patterns add up.";
 
 const PATTERN_PIXELS = {
   pct20: 0.0599,
@@ -49,11 +46,6 @@ const PATTERN_PIXELS = {
 export const knownDifferences: KnownDifference[] = [
   { slideId: "fills", elementId: "pattern-horz", kind: "drawing", atMost: 59, reason: PATTERN },
   { slideId: "fills", elementId: "pattern-vert", kind: "drawing", atMost: 59, reason: PATTERN },
-  { slideId: "fills", elementId: "color-2", kind: "pixels", atMost: 0.9119, reason: INVERSE },
-  { slideId: "fills", elementId: "path-0", kind: "pixels", atMost: 0.0161, reason: PATH_GRADIENT },
-  { slideId: "fills", elementId: "path-1", kind: "pixels", atMost: 0.1143, reason: PATH_GRADIENT },
-  { slideId: "fills", elementId: "path-2", kind: "pixels", atMost: 0.0609, reason: PATH_GRADIENT },
-  { slideId: "fills", elementId: "table", kind: "pixels", atMost: 0.0313, reason: CELLS },
   { slideId: "fills", kind: "pixels", atMost: 0.0403, reason: WHOLE_SLIDE },
   ...Object.entries(PATTERN_PIXELS).map(
     ([preset, atMost]): KnownDifference => ({ slideId: "fills", elementId: `pattern-${preset}`, kind: "pixels", atMost, reason: PATTERN }),
