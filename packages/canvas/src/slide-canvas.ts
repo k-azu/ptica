@@ -332,11 +332,11 @@ export class SlideCanvas {
 
   /** PDF, print and pictures of the document as the canvas draws it. */
   readonly output: CanvasOutputApi = {
-    exportPdf: async (width = 1920, onProgress) => outputPdf(this._outputSource(), width, onProgress),
+    exportPdf: async (width = 1920, onProgress, options) => outputPdf(this._outputSource(), width, onProgress, options),
     print: (options) => this._print(options),
     createPrintDocument: (options) => this._createPrintDocument(options),
     renderSlidePng: (slideId, width) => this._renderSlidePng(slideId, width),
-    renderSlidePngs: async (width = 1280, onProgress) => outputSlidePngs(this._outputSource(), width, onProgress),
+    renderSlidePngs: async (width = 1280, onProgress, options) => outputSlidePngs(this._outputSource(), width, onProgress, options),
     inspectSlide: (slideId) => this._inspectSlide(slideId),
     drawStaticImages: (deck, images, ids) => this._outputImages.draw(deck, images, ids),
   };

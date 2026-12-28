@@ -167,6 +167,7 @@ export const PRESENTATION_KEYS: KeyListGroup = {
     row(presentationKeys.presses("previous"), "前のスライド"),
     row(presentationKeys.presses("first", "last"), "最初、最後のスライド"),
     row(presentationKeys.presses("digit", "go"), "番号を打って、そのスライドへ"),
+    row(presentationKeys.presses("hidden"), "次にある非表示のスライドを開く"),
     row(presentationKeys.presses("control"), "次のリンク、ボタンへ移る。Enter で開く、押す"),
     row(presentationKeys.presses("black"), "画面を黒くする、戻す"),
     row(presentationKeys.presses("notesUp", "notesDown"), "ノートを送る", "発表者の画面"),

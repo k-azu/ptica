@@ -54,7 +54,7 @@ it("lists what can be done with a slide in the order of the elements' menu", () 
     ...["切り取り", "コピー", "貼り付け", "-"],
     ...["スライドを追加", "複製", "削除", "-"],
     ...["レイアウト", "並べ替え", "-"],
-    ...["発表で飛ばす", "ここからセクション", "画像としてコピー"],
+    ...["非表示にする", "ここからセクション", "画像としてコピー"],
   ]);
   item("並べ替え").click();
   expect(labels()).toEqual(["前へ", "後へ", "先頭へ", "末尾へ"]);
@@ -70,15 +70,21 @@ it("says how many slides an item works on, and works on all of them", () => {
     "3枚を削除",
     "3枚のレイアウト",
     "3枚を並べ替え",
-    "3枚を発表で飛ばす",
+    "3枚を非表示にする",
   ]);
   expect([item("画像としてコピー").disabled, item("画像としてコピー").title]).toEqual([true, "1枚だけ選んでください"]);
-  item("3枚を発表で飛ばす").click();
+  item("3枚を非表示にする").click();
   expect(deck().slides.filter(({ hidden }) => hidden)).toHaveLength(3);
   expect([document.activeElement, selected()]).toEqual([thumb("s2"), ["s1", "s2", "s4"]]);
+  expect([thumb("s2").getAttribute("aria-label"), thumb("s2").title]).toEqual([
+    "スライド 2（非表示）",
+    expect.stringMatching(/（非表示）$/),
+  ]);
+  expect(document.querySelector(".pg-footer .pg-slide-position")!.textContent).toBe("2 / 4　非表示");
   open(thumb("s4"));
-  item("3枚を発表で飛ばさない").click();
+  item("3枚を再表示する").click();
   expect(deck().slides.some(({ hidden }) => hidden)).toBe(false);
+  expect(document.querySelector(".pg-footer .pg-slide-position")!.textContent).toBe("4 / 4");
 });
 
 it("gives the slides another layout from the menu, and marks the one they have", () => {

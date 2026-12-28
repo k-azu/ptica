@@ -7,8 +7,8 @@ export interface ShowState {
   readonly black: boolean;
 }
 
-/** To a slide by its place in the document, or along the slides that a presentation does not skip. */
-export type ShowMove = "next" | "previous" | "first" | "last" | number;
+/** To a slide by its place in the document, along the slides that a presentation does not skip, or to the hidden one that comes next. */
+export type ShowMove = "next" | "hidden" | "previous" | "first" | "last" | number;
 
 type ShowSlides = readonly { readonly hidden?: boolean }[];
 
@@ -22,10 +22,21 @@ const shownBeside = (slides: ShowSlides, from: number, step: 1 | -1): number | u
 export const nextShown = (slides: ShowSlides, { index, ended }: ShowState): number | undefined =>
   ended ? undefined : shownBeside(slides, index, 1);
 
+/** The hidden slides between this one and the next that shows, or the end. */
+export function hiddenAhead(slides: ShowSlides, { index }: ShowState): { first: number; last: number } | undefined {
+  let last = index;
+  while (slides[last + 1]?.hidden) last++;
+  return last > index ? { first: index + 1, last } : undefined;
+}
+
 /** The state after a move, or undefined when it leaves the presentation: the end comes after the last slide, and one more move leaves it. */
 export function moveShow(slides: ShowSlides, state: ShowState, move: ShowMove): ShowState | undefined {
   const at = (index: number | undefined): ShowState => ({ ...state, index: index ?? state.index, ended: false });
   if (typeof move === "number") return slides[move] ? at(move) : state;
+  if (move === "hidden") {
+    const ahead = hiddenAhead(slides, state);
+    return ahead ? at(ahead.first) : state;
+  }
   if (move === "first") return at(shownBeside(slides, -1, 1));
   if (move === "last") return at(shownBeside(slides, slides.length, -1));
   if (move === "previous") return at(state.ended ? state.index : shownBeside(slides, state.index, -1));

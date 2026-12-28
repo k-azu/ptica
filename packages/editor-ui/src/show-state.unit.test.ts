@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { moveShow, type ShowMove, type ShowState } from "./show-state.ts";
+import { hiddenAhead, moveShow, type ShowMove, type ShowState } from "./show-state.ts";
 
 const slides = [{}, { hidden: true }, {}, {}, { hidden: true }];
 const walk = (moves: ShowMove[], from: Partial<ShowState> = {}) => {
@@ -24,6 +24,17 @@ it("goes back from the end to the last slide", () => {
 it("goes to a slide by its place, also to one that it skips, and stays where it is without such a slide", () => {
   expect(walk([1, "next", 4, "next", 2])).toEqual([1, 2, 4, "end", 2]);
   expect(walk([7, -1])).toEqual([0, 0]);
+});
+
+it("opens the hidden slide that comes next, also from the end, and stays where it is when the next one shows", () => {
+  expect(walk(["hidden", "next", "hidden"])).toEqual([1, 2, 2]);
+  expect(walk(["last", "next", "hidden", "hidden", "next"])).toEqual([3, "end", 4, 4, "end"]);
+});
+
+it("tells which hidden slides come before the next one that shows", () => {
+  const backups = [{}, { hidden: true }, { hidden: true }, {}];
+  const at = (index: number) => hiddenAhead(backups, { index, ended: false, black: false });
+  expect([0, 1, 2, 3].map(at)).toEqual([{ first: 1, last: 2 }, { first: 2, last: 2 }, undefined, undefined]);
 });
 
 it("stays black while it moves", () => {

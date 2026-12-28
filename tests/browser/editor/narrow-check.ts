@@ -184,6 +184,21 @@ test("narrow-check: the controls without room in the header work from its menu",
   await expect(page.locator(".pg-notice")).toContainText("書き出しました");
   const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
   assert.deepEqual(seen.slice(-3), ["書き出し中 2 / 3", "書き出し中 3 / 3", ""]);
+  // The choice for hidden slides stays in this menu too, and renames the exports in it.
+  const hide = (hidden: true | null) =>
+    page.evaluate((hidden) => {
+      const { canvas } = window.playground;
+      canvas.execute([{ type: "setSlideProps", slideId: canvas.editor.deck.slides[1]!.id, props: { hidden } }], "Hide");
+    }, hidden);
+  await hide(true);
+  await more.click();
+  await expect(item("PDF　非表示を除く2枚")).toBeVisible();
+  await item("非表示のスライドも含める").click();
+  await expect(item("PDF　全スライド")).toBeVisible();
+  await expect(item("非表示のスライドも含める")).toBeFocused();
+  await expect(item("非表示のスライドも含める")).toHaveAttribute("aria-pressed", "true");
+  await hide(null);
+  await more.click();
   // Wide enough, the header has every control again, and the menu closes for good.
   await more.click();
   await resizeEditor(page, 1280, 800);

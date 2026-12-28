@@ -33,7 +33,7 @@ function mount(files: FileTransfers) {
   const ui = new StandardEditor(root, { deck: sample(), files: { owner: "application", ...files } });
   editors.push(ui);
   const menu = root.querySelector<HTMLElement>('[data-command-menu="書き出す"]')!;
-  const item = (label: string) => [...menu.querySelectorAll("button")].find((button) => button.textContent === label)!;
+  const item = (label: string) => [...menu.querySelectorAll("button")].find((button) => !button.hidden && button.textContent === label)!;
   return { ui, root, item, label: () => menu.querySelector("summary")!.textContent, items: () => [...menu.querySelectorAll("button")] };
 }
 
@@ -84,6 +84,37 @@ it("puts a picture of each slide in one archive, by the number of the slide", as
   });
   expect(archive.names()).toEqual(["slide-1.png", "slide-3.png"]);
   expect(archive.read("slide-3.png")).toEqual(new Uint8Array([1]));
+});
+
+it("says that hidden slides are left out, and takes them too when the person chooses so", async () => {
+  const { ui, item, items } = mount({ download: async () => true });
+  const pdf = vi.spyOn(ui.canvas.output, "exportPdf").mockResolvedValue(new Uint8Array([1]));
+  const hide = (hidden: true | null, ...ids: string[]) =>
+    ui.canvas.execute(
+      ids.map((slideId) => ({ type: "setSlideProps", slideId, props: { hidden } })),
+      "Hide",
+    );
+  const run = async (label: string) => {
+    item(label).click();
+    await vi.waitFor(() => expect(items().some((button) => button.disabled)).toBe(false));
+    return pdf.mock.lastCall![2];
+  };
+  const choice = "非表示のスライドも含める";
+  expect(item(choice)).toBeUndefined();
+  hide(true, "s2");
+  expect(item("PNG　非表示を除く2枚")).toBeDefined();
+  expect(await run("PDF　非表示を除く2枚")).toEqual({ includeHidden: false });
+  // The choice leaves the menu open for the export that follows.
+  const menu = item(choice).closest("details")!;
+  menu.open = true;
+  item(choice).click();
+  expect([menu.open, item(choice).getAttribute("aria-pressed")]).toEqual([true, "true"]);
+  expect(await run("PDF　全スライド")).toEqual({ includeHidden: true });
+  item(choice).click();
+  hide(true, "s1", "s3");
+  expect(item("PDF　非表示を除く0枚").disabled).toBe(true);
+  hide(null, "s1", "s2", "s3");
+  expect([item(choice), item("PDF　全スライド").disabled]).toEqual([undefined, false]);
 });
 
 it("lists what a PPTX could not reproduce, and goes to the slide of an item", async () => {
