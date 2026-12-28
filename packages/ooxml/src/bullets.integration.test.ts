@@ -2,8 +2,18 @@ import { readFileSync } from "node:fs";
 import { bulletNumbers } from "@ptica/core/engine";
 import { saveSlideTemplate } from "@ptica/document";
 import { getTextBody } from "@ptica/extension-office/app-api";
-import { points } from "@ptica/extension-office/model";
+import {
+  createEmptyDeck,
+  createFrame,
+  createParagraph,
+  createSlide,
+  createTextBody,
+  createTextBox,
+  createTextRun,
+  points,
+} from "@ptica/extension-office/model";
 import { XMLParser } from "fast-xml-parser";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { expect, it } from "vitest";
 import { exportPptx, exportPptxParts, importPptx, loadDocument, officeSdk } from "../../../tests/fixtures/office-sdk.ts";
 import { bulletDeck } from "../examples/bullet-deck.ts";
@@ -33,7 +43,7 @@ it("番号の振り直し・独立書式・画像・タブ位置をPPTXで往復
   const parts = (await exportPptxParts(deck, options)).data;
   const xml = parts.get("ppt/slides/slide1.xml") as string;
   const nums = [...xml.matchAll(/<a:buAutoNum[^>]+/g)].map((m) => m[0]);
-  expect(nums.map((n) => n.match(/startAt="(\d+)"/)?.[1])).toEqual(["3", undefined, "1", undefined]);
+  expect(nums.map((n) => n.match(/startAt="(\d+)"/)?.[1])).toEqual(["3", "3", "1", undefined]);
   expect(xml).toContain('<a:buSzPts val="1200"/>');
   expect(xml).toContain("<a:buBlip><a:blip r:embed=");
   const bytes = (await exportPptx(deck, options)).data;
@@ -132,4 +142,117 @@ it("通常フォントのlや独自Unicode黒丸はPowerPointの記号コード�
       size: 100000,
     });
   }
+});
+
+const auto = (startAt?: number, type = "arabicPeriod") =>
+  `<a:buAutoNum type="${type}"${startAt === undefined ? "" : ` startAt="${startAt}"`}/>`;
+const none = "<a:buNone/>";
+
+// The numbers that PowerPoint 16.0 draws for these paragraphs. A sequence continues while the scheme and startAt stay the same.
+it.each<[string, [level: number, bullet: string][], (string | undefined)[]]>([
+  [
+    "the same start on each paragraph",
+    [
+      [0, auto(3)],
+      [0, auto(3)],
+      [0, auto(3)],
+    ],
+    ["3.", "4.", "5."],
+  ],
+  [
+    "a missing start, which means 1",
+    [
+      [0, auto()],
+      [0, auto(1)],
+      [0, auto()],
+      [0, auto(3)],
+      [0, auto()],
+    ],
+    ["1.", "2.", "3.", "3.", "1."],
+  ],
+  [
+    "another start",
+    [
+      [0, auto(3)],
+      [0, auto(3)],
+      [0, auto(1)],
+      [0, auto(1)],
+      [0, auto(3)],
+    ],
+    ["3.", "4.", "1.", "2.", "3."],
+  ],
+  [
+    "consecutive starts",
+    [
+      [0, auto(3)],
+      [0, auto(4)],
+      [0, auto(5)],
+      [0, auto(5)],
+    ],
+    ["3.", "4.", "5.", "6."],
+  ],
+  [
+    "another scheme",
+    [
+      [0, auto(3)],
+      [0, auto(3, "alphaUcPeriod")],
+      [0, auto(3)],
+      [0, auto(3)],
+    ],
+    ["3.", "C.", "3.", "4."],
+  ],
+  [
+    "a paragraph without a number",
+    [
+      [0, auto(3)],
+      [0, auto(3)],
+      [0, none],
+      [0, auto(3)],
+      [0, auto(3)],
+    ],
+    ["3.", "4.", undefined, "3.", "4."],
+  ],
+  [
+    "deeper paragraphs",
+    [
+      [0, auto(3)],
+      [1, none],
+      [0, auto(3)],
+      [1, auto(5)],
+      [1, auto(5)],
+      [0, auto(3)],
+      [1, auto(5)],
+    ],
+    ["3.", undefined, "4.", "5.", "6.", "5.", "5."],
+  ],
+])("reads and writes the numbers of PowerPoint for %s", async (_name, paragraphs, numbers) => {
+  const deck = createEmptyDeck();
+  deck.slides.push(
+    createSlide("s", [createTextBox("t", createFrame(0, 0, points(300), points(200)), createTextBody([createParagraph([])]))]),
+  );
+  const files = unzipSync((await exportPptx(deck)).data);
+  const part = "ppt/slides/slide1.xml";
+  const xml = paragraphs.map(([level, bullet]) => `<a:p><a:pPr lvl="${level}">${bullet}</a:pPr><a:r><a:t>x</a:t></a:r></a:p>`).join("");
+  files[part] = strToU8(strFromU8(files[part]!).replace(/<a:p>.*<\/a:p>/s, xml));
+  const read = (bytes: Uint8Array) => {
+    const copy = importPptx(bytes).deck;
+    return { copy, numbers: bulletNumbers(getTextBody(copy, copy.slides[0]!.elements[0]!.id).paragraphs) };
+  };
+  const { copy, numbers: imported } = read(zipSync(files));
+  expect(imported).toEqual(numbers);
+  const { data, diagnostics } = await exportPptx(copy);
+  expect(diagnostics).toEqual([]);
+  expect(read(data).numbers).toEqual(numbers);
+  const starts = (text: string) => [...text.matchAll(/<a:buAutoNum[^>]+/g)].map(([tag]) => tag.match(/startAt="(\d+)"/)?.[1] ?? "1");
+  expect(starts(strFromU8(unzipSync(data)[part]!))).toEqual(starts(xml));
+});
+
+it("reports a restart that PowerPoint cannot show, because the start and the scheme stay the same", async () => {
+  const deck = createEmptyDeck();
+  const item = (restart?: boolean) =>
+    createParagraph([createTextRun("x")], { bullet: { kind: "number", scheme: "arabicPeriod", startAt: 1, ...(restart && { restart }) } });
+  const body = createTextBody([item(true), item(), item(true), item(), createParagraph([createTextRun("x")]), item(true)]);
+  deck.slides.push(createSlide("s", [createTextBox("t", createFrame(0, 0, points(300), points(200)), body)]));
+  const { diagnostics } = await exportPptx(deck);
+  expect(diagnostics.map(({ code, path }) => [code, path?.slice(-2)])).toEqual([["numbering-restart-not-exported", ["paragraphs", 2]]]);
 });
