@@ -236,7 +236,10 @@ test("keeps the bands at their size on the screen, outside the table and clear o
       assert.ok(Math.abs(actual - wanted) < 0.6, `${actual} is not ${wanted} at a zoom of ${zoom}`);
   }
   await page.evaluate(() => window.playground.canvas.view.setZoom(1));
-  const bubble = (await page.locator(".pg-bubble").boundingBox())!,
-    column = (await band(page, "column", 1).boundingBox())!;
-  assert.ok(bubble.y + bubble.height < column.y - 10 || bubble.y > column.y + 200, "the bubble leaves room for the sign");
+  // The bubble takes its new place in the next frame.
+  await expect(async () => {
+    const bubble = (await page.locator(".pg-bubble").boundingBox())!,
+      column = (await band(page, "column", 1).boundingBox())!;
+    assert.ok(bubble.y + bubble.height < column.y - 10 || bubble.y > column.y + 200, "the bubble leaves room for the sign");
+  }).toPass({ timeout: 2000 });
 });
