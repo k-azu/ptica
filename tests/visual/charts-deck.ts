@@ -186,19 +186,121 @@ chartSlide("bar-horizontal-negative", "横棒 正負", {
   ]),
 });
 
+// Where PowerPoint puts titles, legends and labels, and how it treats a hidden axis and a legend with many or long names.
+const names = (count: number) => Array.from({ length: count }, (_, i) => `項目${i + 1}`);
+const small = { x: 0.6, y: 1.0, w: 6, h: 4 };
+const labels = { value: true, category: false, percent: false };
+chartSlide(
+  "layout-axis-titles",
+  "軸の題名と上の凡例",
+  {
+    kind: "bar",
+    title: "Axis titles",
+    legend: "top",
+    categories: ["Q1", "Q2", "Q3"],
+    series: [
+      { name: "売上", values: [3, 7, 5], color: accent(0) },
+      { name: "利益率", values: [40, 20, 60], color: accent(1), kind: "line", secondaryAxis: true },
+    ],
+    valueAxis: { title: "金額" },
+    categoryAxis: { title: "Quarter" },
+    secondaryValueAxis: { title: "Percent" },
+  },
+  small,
+);
+chartSlide(
+  "layout-hidden-axis",
+  "第2軸を隠した複合グラフ",
+  {
+    kind: "bar",
+    title: "",
+    categories: ["Q1", "Q2", "Q3"],
+    series: [
+      { name: "売上", values: [30, 70, 50], color: accent(0) },
+      { name: "費用", values: [40, 20, 60], color: accent(1), kind: "line", secondaryAxis: true },
+    ],
+    secondaryValueAxis: { hidden: true },
+  },
+  small,
+);
+chartSlide(
+  "layout-legend-side",
+  "右の凡例 積み上げと長い名前",
+  {
+    kind: "bar",
+    grouping: "stacked",
+    title: "",
+    legend: "right",
+    categories: ["Q1", "Q2", "Q3"],
+    series: series([
+      ["東日本", [3, 7, 5]],
+      ["とても長い名前の地域の売上", [4, 2, 6]],
+      ["西日本", [2, 3, 4]],
+    ]),
+  },
+  small,
+);
+chartSlide(
+  "layout-legend-rows",
+  "下の凡例 2行",
+  { kind: "pie", title: "", legend: "bottom", categories: names(10), series: series([["値", [9, 8, 7, 6, 5, 4, 3, 2, 2, 2]]]) },
+  { x: 0.6, y: 1.0, w: 5, h: 4 },
+);
+chartSlide(
+  "layout-legend-cut",
+  "右の凡例 入りきらない項目",
+  { kind: "pie", title: "", legend: "right", categories: names(12), series: series([["値", [9, 8, 7, 6, 5, 4, 3, 2, 2, 2, 2, 2]]]) },
+  { x: 0.6, y: 1.0, w: 5, h: 2.6 },
+);
+chartSlide(
+  "layout-pie-labels",
+  "円 外側のラベル",
+  {
+    kind: "pie",
+    title: "",
+    categories: names(5),
+    series: series([["値", [30, 25, 20, 15, 10]]]),
+    dataLabels: { ...labels, position: "outsideEnd" },
+  },
+  small,
+);
+chartSlide(
+  "layout-radar",
+  "レーダー 下の凡例とラベル",
+  {
+    kind: "radar",
+    title: "",
+    legend: "bottom",
+    categories: ["速さ", "正確さ", "使いやすさ", "価格", "サポート"],
+    series: series([["製品A", [4, 3, 5, 2, 4]]]),
+    dataLabels: labels,
+  },
+  small,
+);
+chartSlide(
+  "layout-bars-second-axis",
+  "横棒 第2軸とラベル",
+  {
+    kind: "bar",
+    direction: "horizontal",
+    title: "",
+    categories: ["Q1", "Q2", "Q3"],
+    series: [
+      { name: "売上", values: [3, 7, 5], color: accent(0) },
+      { name: "費用", values: [40, 20, 60], color: accent(1), secondaryAxis: true },
+    ],
+    secondaryValueAxis: { title: "第2軸" },
+    dataLabels: { ...labels, position: "outsideEnd" },
+  },
+  small,
+);
+
 export const knownDifferences: KnownDifference[] = [
   {
-    slideId: "bar-long-legend",
-    elementId: "bar-long-legend-chart",
+    slideId: "layout-legend-rows",
+    elementId: "layout-legend-rows-chart",
     kind: "drawing",
-    atMost: 447,
-    reason: "PowerPoint leaves wider gaps between the entries of a long legend.",
-  },
-  {
-    slideId: "bar-horizontal-negative",
-    elementId: "bar-horizontal-negative-chart",
-    kind: "drawing",
-    atMost: 296,
-    reason: "PowerPoint lists the series of these horizontal bars in reverse order in the legend. Other legends were not measured yet.",
+    atMost: 120,
+    reason: "PowerPoint shows a light line, one pixel wide, between two slices whose border lies inside a column of pixels.",
   },
 ];

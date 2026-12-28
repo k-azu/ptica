@@ -3,7 +3,7 @@
 import { createEmptyDeck, createFrame } from "@ptica/core/engine";
 import type { ChartData } from "@ptica/drawingml/chart";
 import { describe, expect, it } from "vitest";
-import { axisLabel, LAYOUT, renderChart, valueAxis } from "./chart.ts";
+import { axisLabel, LAYOUT, LEGEND_KEYS, renderChart, valueAxis } from "./chart.ts";
 import { createChart } from "./index.ts";
 
 describe("データラベル・軸・凡例", () => {
@@ -211,7 +211,7 @@ describe("データラベル・軸・凡例", () => {
     const bottom = (svg: SVGSVGElement) =>
       Math.max(
         ...[...svg.querySelectorAll("rect")]
-          .filter((r) => Number(r.getAttribute("height")) > LAYOUT.legendSwatch)
+          .filter((r) => Number(r.getAttribute("height")) > LEGEND_KEYS.square.height)
           .map((r) => Number(r.getAttribute("y")) + Number(r.getAttribute("height"))),
       );
     const none = render({ legend: "none" });
@@ -333,8 +333,8 @@ describe("値の軸の範囲と刻み", () => {
     expect([axis.min, axis.max, axis.step]).toEqual(expected);
   });
 
-  // The last height at which PowerPoint keeps a step, and the next lower one that was measured. The height is that of the plot
-  // above the names of the categories. Where values are negative, the plot itself is 16.4 pt higher.
+  // The last plot height at which PowerPoint keeps a step, and the next lower one that was measured. A chart without a title and
+  // a legend leaves 4.25 pt more for the steps than its plot is high.
   it.each<[number[], number, [number, number, number], number, [number, number, number]]>([
     [[3, 7, 5], 139.2, [0, 8, 1], 124.8, [0, 8, 2]],
     [[3, 7, 5], 74.4, [0, 8, 2], 67, [0, 10, 5]],
@@ -346,7 +346,7 @@ describe("値の軸の範囲と刻み", () => {
     [[4, -3, 6], 88.6, [-4, 8, 2], 81.4, [-5, 10, 5]],
     [[4, -3, 6], 45.4, [-5, 10, 5], 38.2, [-10, 10, 10]],
   ])("takes a coarser step for %j when the labels no longer fit", (values, length, fine, lower, coarse) => {
-    const steps = [length, lower].map((height) => valueAxis(values, height, 11.97));
+    const steps = [length, lower].map((height) => valueAxis(values, height + 4.25, 11.97));
     expect(steps.map(({ min, max, step }) => [min, max, step])).toEqual([fine, coarse]);
   });
 
@@ -465,7 +465,7 @@ it("文字はptで固定し、枠の大きさに応じて描画領域を割り�
   expect(new Set(sizes(small))).toEqual(new Set(sizes(large)));
   // 負の値の棒も系列の色で塗る（書き出しの invertIfNegative="0"）。
   const bars = [...small.querySelectorAll("rect")].filter(
-    (r) => Number(r.getAttribute("height")) > 0 && r.getAttribute("width") !== String(LAYOUT.legendSwatch),
+    (r) => Number(r.getAttribute("height")) > 0 && r.getAttribute("height") !== String(LEGEND_KEYS.square.height),
   );
   expect(bars).toHaveLength(2);
   expect(new Set(bars.map((b) => b.getAttribute("fill")))).toHaveProperty("size", 1);
@@ -478,7 +478,7 @@ describe("棒・折れ線・円以外の種類と複合", () => {
     renderChart(createChart("c", createFrame(0, 0, 480 * 12700, 300 * 12700), chart), document, theme);
   const bars = (svg: SVGSVGElement) =>
     [...svg.querySelectorAll("rect")].filter(
-      (r) => r.getAttribute("width") !== String(LAYOUT.legendSwatch) && Number(r.getAttribute("height")) > 0,
+      (r) => r.getAttribute("height") !== String(LEGEND_KEYS.square.height) && Number(r.getAttribute("height")) > 0,
     );
 
   it("積み上げの棒は同じ分類で同じ横位置に重ね、100%積み上げの目盛りは百分率にする", () => {
@@ -623,5 +623,202 @@ describe("統合レビューで確認したグラフの境界条件", () => {
     const bars = [...svg.querySelectorAll('rect[fill="rgb(0 0 255)"]')].filter((r) => Number(r.getAttribute("height")) > 10);
     expect(bars).toHaveLength(2);
     for (const bar of bars) expect(Number(bar.getAttribute("y"))).toBeGreaterThanOrEqual(0);
+  });
+});
+
+// All charts are 309.6 pt wide and 172.8 pt high. The positions come from the PDF of desktop PowerPoint 16.0.
+describe("the layout of PowerPoint", () => {
+  const theme = createEmptyDeck().theme;
+  type Series = ChartData["series"][number];
+  const colors = ["accent1", "accent2", "accent3"] as const;
+  const one = (values: number[], i = 0, extra: Partial<Series> = {}): Series => ({
+    name: `s${i}`,
+    values,
+    color: { kind: "theme", value: colors[i]! },
+    ...extra,
+  });
+  const two = [one([3, 7, 5]), one([4, 2, 6], 1)];
+  const draw = (chart: Partial<ChartData> & Pick<ChartData, "kind" | "series">, width = 309.6, height = 172.8) =>
+    renderChart(
+      createChart("c", createFrame(0, 0, Math.round(width * 12700), Math.round(height * 12700)), {
+        title: "",
+        legend: "none",
+        categories: chart.series[0]!.values.map((_, i) => "ABCDEFGH"[i]!),
+        ...chart,
+      }),
+      document,
+      theme,
+    );
+  const labels = (position: "outsideEnd" | "insideEnd") => ({
+    dataLabels: { value: true, category: false, percent: false, position },
+  });
+  const names = (svg: SVGSVGElement) => [...svg.querySelectorAll("text")].map((node) => node.textContent!);
+
+  // Each row holds a text, its left and right end and its baseline.
+  it.each<[string, Parameters<typeof draw>[0], [string, number, number, number][]]>([
+    [
+      "columns with axis titles and a legend below",
+      { kind: "bar", series: two, legend: "bottom", valueAxis: { title: "V" }, categoryAxis: { title: "X" } },
+      [
+        ["0", 30.1, 36.2, 97.5],
+        ["8", 30.1, 36.2, 15.8],
+        ["A", 85.8, 92.7, 113.1],
+        ["X", 169.9, 176.1, 130.7],
+        ["s0", 142.9, 153.7, 160.1],
+        ["s1", 170, 180.8, 160.1],
+      ],
+    ],
+    [
+      "horizontal bars with axis titles",
+      { kind: "bar", series: two, direction: "horizontal", valueAxis: { title: "V" }, categoryAxis: { title: "X" } },
+      [
+        ["8", 292.6, 298.7, 139.6],
+        ["A", 30.1, 37, 105.7],
+        ["V", 168.4, 175.2, 157.2],
+      ],
+    ],
+    [
+      "a title and a legend at the left",
+      { kind: "bar", title: "題T", series: two, legend: "left" },
+      [
+        ["題T", 141, 168.7, 29.5],
+        ["8", 42.5, 48.6, 56],
+        ["C", 255.7, 262.1, 163.2],
+        ["s1", 21.1, 31.9, 120.3],
+      ],
+    ],
+    [
+      "a radar with a legend below",
+      { kind: "radar", series: two, legend: "bottom" },
+      [
+        ["0", 136.7, 142.8, 77.3],
+        ["8", 136.7, 142.8, 28.3],
+        ["A", 151.4, 158.3, 17.7],
+        ["B", 199, 205.5, 102.1],
+        ["C", 104.3, 110.7, 102.1],
+      ],
+    ],
+    [
+      "labels outside a pie",
+      { kind: "pie", series: [one([30, 70, 50])], ...labels("outsideEnd") },
+      [
+        ["30", 197.9, 210.1, 27.3],
+        ["70", 185.6, 197.8, 160.7],
+        ["50", 80.7, 92.9, 51.8],
+      ],
+    ],
+    [
+      "labels at the inner edge of a pie",
+      { kind: "pie", series: [one([30, 70, 50])], ...labels("insideEnd") },
+      [
+        ["30", 185, 197.2, 40.7],
+        ["70", 174.3, 186.5, 148.1],
+      ],
+    ],
+    [
+      "labels at the end of horizontal bars",
+      { kind: "bar", series: [one([30, 70, -50])], direction: "horizontal", ...labels("outsideEnd") },
+      [
+        ["30", 201.9, 214.1, 126.1],
+        ["70", 255.4, 267.6, 81.7],
+      ],
+    ],
+    [
+      "a legend with two rows",
+      {
+        kind: "pie",
+        series: [one([1, 1, 1, 1, 1, 1, 1, 1])],
+        categories: [..."ABCDEFGH"].map((letter) => `項目${letter}`),
+        legend: "bottom",
+      },
+      [
+        ["項目A", 79.1, 110.1, 141.2],
+        ["項目D", 213, 244.4, 141.2],
+        ["項目E", 79.1, 109, 161.6],
+        ["項目H", 213, 244.5, 161.6],
+      ],
+    ],
+  ])("places %s", (_name, chart, expected) => {
+    const nodes = [...draw(chart).querySelectorAll("text")];
+    for (const [text, left, right, baseline] of expected) {
+      const at = { start: left, middle: (left + right) / 2, end: right };
+      const distances = nodes
+        .filter((node) => node.textContent === text)
+        .map((node) => {
+          const x = at[node.getAttribute("text-anchor") as keyof typeof at];
+          return Math.max(Math.abs(Number(node.getAttribute("x")) - x), Math.abs(Number(node.getAttribute("y")) - baseline));
+        });
+      expect(Math.min(...distances), text).toBeLessThan(1);
+    }
+  });
+
+  it.each<[string, Parameters<typeof draw>[0], string]>([
+    ["horizontal bars side by side from the top", { kind: "bar", direction: "horizontal", legend: "bottom", series: [] }, "CBA"],
+    [
+      "stacked horizontal bars in their order",
+      { kind: "bar", direction: "horizontal", grouping: "stacked", legend: "right", series: [] },
+      "ABC",
+    ],
+    ["stacked columns from the top at the side", { kind: "bar", grouping: "stacked", legend: "right", series: [] }, "CBA"],
+    ["stacked columns in their order below", { kind: "bar", grouping: "stacked", legend: "bottom", series: [] }, "ABC"],
+    ["columns before a line", { kind: "bar", legend: "bottom", series: [one([], 0, { kind: "line" })] }, "BCA"],
+    ["the second axis last", { kind: "bar", legend: "bottom", series: [one([], 0, { secondaryAxis: true })] }, "BCA"],
+  ])("lists %s in a legend", (_name, chart, expected) => {
+    const series = [0, 1, 2].map((i) => ({ ...one([3, 7, 5], i), ...chart.series[i], name: "ABC"[i]!, values: [3, 7, 5] }));
+    const svg = draw({ ...chart, categories: ["1", "2", "3"], series });
+    const place = (node: Element) => Number(node.getAttribute("x")) + 1000 * Number(node.getAttribute("y"));
+    const listed = [...svg.querySelectorAll("text")].filter((node) => /^[ABC]$/.test(node.textContent!));
+    expect(
+      listed
+        .sort((a, b) => place(a) - place(b))
+        .map((node) => node.textContent)
+        .join(""),
+    ).toBe(expected);
+  });
+
+  it("leaves out the entries that do not fit in a legend at the side", () => {
+    const categories = Array.from({ length: 12 }, (_, i) => `項目${i + 1}`);
+    const shown = names(draw({ kind: "pie", series: [one(categories.map(() => 1))], categories, legend: "right" }));
+    expect(shown).toEqual(categories.slice(0, 7));
+  });
+
+  it("wraps a long name in a legend at the side", () => {
+    const series = [one([3, 7, 5]), one([4, 2, 6], 1, { name: "とても長い系列の名前" })];
+    expect(names(draw({ kind: "bar", series, legend: "right" }, 396))).toEqual(expect.arrayContaining(["とても長い系列の名", "前"]));
+  });
+
+  it("draws both value axes on one scale if one of them is hidden", () => {
+    const series = [one([3, 7, 5]), one([40, 20, 60], 1, { secondaryAxis: true })];
+    const heights = (chart: Partial<ChartData>) =>
+      [...draw({ kind: "bar", series, ...chart }).querySelectorAll('rect[data-part^="series:"]')].map((bar) =>
+        Number(bar.getAttribute("height")),
+      );
+    for (const hidden of [{ secondaryValueAxis: { hidden: true } }, { valueAxis: { hidden: true } }]) {
+      const [low, , , high] = heights(hidden);
+      expect(high! / low!).toBeCloseTo(40 / 3, 1);
+    }
+    const [low, , , high] = heights({});
+    expect(high! / low!).toBeLessThan(2);
+  });
+
+  it("draws grid lines on both ends of the category axis, and no spokes in a radar", () => {
+    const series = [one([3, 7, 5])];
+    const vertical = (svg: SVGSVGElement) =>
+      [...svg.querySelectorAll("line")].filter((line) => line.getAttribute("x1") === line.getAttribute("x2"));
+    expect(vertical(draw({ kind: "bar", series, categoryAxis: { gridlines: true } }))).toHaveLength(4);
+    expect(draw({ kind: "radar", series }).querySelectorAll("line")).toHaveLength(0);
+  });
+
+  it("draws the numbers of a filled radar over its series", () => {
+    const nodes = [...draw({ kind: "radar", radarStyle: "filled", series: [one([3, 7, 5])] }).children];
+    const series = nodes.findIndex((node) => node.getAttribute("data-part") === "series:0");
+    expect(nodes.findIndex((node) => node.textContent === "2")).toBeGreaterThan(series);
+  });
+
+  it("chooses the same steps for Japanese and Latin names", () => {
+    const ticks = (categories: string[]) =>
+      names(draw({ kind: "bar", series: [one([3, 7, 5])], categories })).filter((name) => /^\d$/.test(name));
+    expect(ticks(["一月", "二月", "三月"])).toEqual(ticks(["A", "B", "C"]));
+    expect(ticks(["A", "B", "C"])).toHaveLength(9);
   });
 });
