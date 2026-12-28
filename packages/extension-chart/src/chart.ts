@@ -56,12 +56,15 @@ export const LAYOUT = {
   plotToLegend: 27.5,
   /** The height of one label of a vertical value axis, as a multiple of the text size. All labels of the axis have to fit in the plot. */
   tickLabelHeight: 1.22,
-  /** The smallest distance between two labels of a horizontal value axis, as a multiple of the text size. */
-  horizontalTickSpacing: 3.34,
+  /**
+   * The width of a chart for each step of a horizontal value axis, and the width that does not count, as multiples of the text size.
+   */
+  horizontalStep: 3.74,
+  horizontalReserve: 1.97,
+  /** The radius that a radar needs for each step of its axis after the first one, as a multiple of the text size. */
+  radarStep: 1.32,
   /** The margin on each side of zero that has values, as a share of the range from the lowest to the highest value and zero. */
   headroom: 0.05,
-  /** The smallest distance between two ticks of the axes that were not compared with PowerPoint, as a multiple of the text size. */
-  minTickSpacing: 2.5,
   /** 円の凡例の行の間隔と、凡例と円の描画領域の間。凡例の行の中心は描画領域の中心より下（pt）。 */
   pieLegendRow: 20.5,
   pieLegendGap: 15.7,
@@ -113,122 +116,126 @@ function textWidth(text: string, size: number): number {
 }
 const eastAsian = (text: string) => [...text].some((char) => char.codePointAt(0)! > 0x2e80);
 
-/** PowerPoint divides the range of an automatic axis, with its margins, into at most this many steps. */
-const MAX_AUTOMATIC_STEPS = 10;
+type AxisOptions = ChartData["valueAxis"];
+interface Range {
+  lo: number;
+  hi: number;
+}
 
 /**
- * The automatic value axis of columns, lines and areas: the finest step of 1, 2 or 5 times a power of ten whose labels fit.
- * Measured in PowerPoint 16.0 on 220 charts, with plots 11 to 494 pt high and about 100 to 830 pt wide.
+ * The range of the values, down or up to zero. Values that lie within a sixth of the one farthest from zero stand apart from it,
+ * and their axis starts near them.
  */
-function automaticAxis(values: number[], fits: (steps: number) => boolean): Axis {
-  const lowestValue = Math.min(0, lowest(values)),
-    highestValue = Math.max(0, highest(values));
-  const margin = (highestValue - lowestValue) * LAYOUT.headroom;
-  const lo = lowestValue && lowestValue - margin,
-    hi = lowestValue === highestValue ? 1 : highestValue && highestValue + margin;
-  // Labels that do not fit even with one step on each side of zero stay as they are.
-  const fewest = (lo < 0 ? 1 : 0) + (hi > 0 ? 1 : 0);
-  const span = hi - lo;
+function valueRange(values: number[]): Range & { apart: boolean } {
+  const lo = lowest(values),
+    hi = highest(values);
+  const spread = hi - lo;
+  const apart = spread > 0 && (lo > 0 || hi < 0) && spread < Math.max(hi, -lo) / 6;
+  return apart ? { lo, hi, apart } : { lo: Math.min(0, lo), hi: Math.max(0, hi), apart };
+}
+
+/** Puts the ends that the document sets in the place of the automatic ones, and a margin beyond the others that are not zero. */
+function axisRange({ lo, hi }: Range, options: AxisOptions, headroom: number): Range {
+  const min = options?.min,
+    max = options?.max;
+  // An axis without values between a set end and zero is as long as that end is far from zero.
+  const length = (end: number) => Math.abs(end) || 1;
+  if (min !== undefined && max !== undefined) return { lo: min, hi: max };
+  if (min !== undefined && hi <= min) return { lo: min, hi: min + length(min) };
+  if (max !== undefined && lo >= max) return { lo: max - length(max), hi: max };
+  if (lo === hi) return { lo, hi: lo + 1 };
+  const low = min ?? lo,
+    high = max ?? hi;
+  const margin = (high - low) * headroom;
+  return { lo: min ?? (lo < 0 ? lo - margin : lo), hi: max ?? (hi > 0 ? hi + margin : hi) };
+}
+
+/** The range of columns, bars, lines, areas and radars. Where the values stand apart from zero, it starts half their spread before them. */
+function plainRange(values: number[], options: AxisOptions, headroom: number): Range {
+  const { lo, hi, apart } = valueRange(values);
+  const lead = apart ? (hi - lo) / 2 : 0;
+  return axisRange({ lo: lo > 0 ? lo - lead : lo, hi: hi < 0 ? hi + lead : hi }, options, headroom);
+}
+
+/** The range of the points of a scatter chart. It gets the same margin on both sides where the values stand apart from zero. */
+function scatterRange(values: number[], options: AxisOptions): Range {
+  const { lo, hi, apart } = valueRange(values);
+  const lead = apart ? (hi - lo) * LAYOUT.headroom : 0;
+  return axisRange({ lo: lo > 0 ? lo - lead : lo, hi: hi < 0 ? hi + lead : hi }, options, LAYOUT.headroom);
+}
+
+/** The range that holds the largest bubble around each point, but crosses zero only where a bubble does. */
+function bubbleRange(values: number[], options: AxisOptions, bubbleScale: number): Range {
+  const { lo, hi, apart } = valueRange(values);
+  const padding = ((hi - lo) * bubbleScale) / 6;
+  const low = lowest(values) - padding,
+    high = highest(values) + padding;
+  return axisRange(apart ? { lo: low, hi: high } : { lo: Math.min(0, low), hi: Math.max(0, high) }, options, 0);
+}
+
+/** PowerPoint divides the range of an automatic axis, with its margins, into at most this many steps. */
+const MAX_AUTOMATIC_STEPS = 10;
+/** 描画資源の上限。PowerPointの目盛り間隔を近似する値ではない。 */
+const MAX_AXIS_TICKS = 1000;
+
+/**
+ * The axis for a range: the finest step of 1, 2 or 5 times a power of ten whose labels fit, or the one that the document sets.
+ * Measured in PowerPoint 16.0 on about 750 charts of all kinds, from 65 to 650 pt wide and high. The ends that the document does
+ * not set move out to a whole number of steps, counted from the set end, or from zero if there is none.
+ */
+function axisFor({ lo, hi }: Range, options: AxisOptions, fits: (steps: number) => boolean): Axis {
+  const min = options?.min,
+    max = options?.max,
+    span = hi - lo;
+  const stepsOf = (step: number) => Math.max(1, Math.ceil(span / step - 1e-9));
+  const place = (step: number): Axis => {
+    if (min !== undefined && max !== undefined) return { min, max, step };
+    if (min !== undefined) return { min, max: min + stepsOf(step) * step, step };
+    if (max !== undefined) return { min: max - stepsOf(step) * step, max, step };
+    // A value that is a multiple itself must not gain a step from rounding, and -0 becomes 0.
+    return { min: Math.floor(lo / step + 1e-9) * step + 0, max: Math.ceil(hi / step - 1e-9) * step + 0, step };
+  };
+  if (options?.majorUnit !== undefined) {
+    // 文書の刻みは保持し、過密な目盛りだけを間引く。極小値で除算がInfinityになっても配列やループを膨らませない。
+    const intervals = span / options.majorUnit;
+    if (intervals <= MAX_AXIS_TICKS - 1) return place(options.majorUnit);
+    const multiple = Math.ceil(intervals / (MAX_AXIS_TICKS - 1));
+    return place(Number.isFinite(multiple) ? options.majorUnit * multiple : span / (MAX_AXIS_TICKS - 1));
+  }
   let exponent = Math.floor(Math.log10(span)) - 1;
   for (let i = 0; i < 40; i++, exponent++)
     for (const unit of [1, 2, 5]) {
       const step = unit * 10 ** exponent;
       if (span / step > MAX_AUTOMATIC_STEPS + 1e-9) continue;
-      const { min, max } = widened(lo, hi, step);
-      const steps = Math.round((max - min) / step);
-      if (steps <= fewest || fits(steps)) return { min, max, step };
+      // One step remains even where its labels do not fit.
+      if (stepsOf(step) === 1 || fits(stepsOf(step))) return place(step);
     }
   return { min: lo, max: hi, step: span };
 }
 
-/** The range up to the next multiples of the step. A value that is a multiple itself must not gain a step from rounding, and -0 becomes 0. */
-const widened = (lo: number, hi: number, step: number) => ({
-  min: Math.floor(lo / step + 1e-9) * step + 0,
-  max: Math.ceil(hi / step - 1e-9) * step + 0,
-});
+/** Whether the labels of a vertical axis fit above each other. */
+const fitsHeight = (height: number, textSize: number) => (steps: number) => (steps + 1) * LAYOUT.tickLabelHeight * textSize <= height;
+/** The vertical axis of columns, lines and areas. The height is that of the plot above a band for the names of the categories. */
+export const valueAxis = (values: number[], height: number, textSize: number, options?: AxisOptions, headroom: number = LAYOUT.headroom) =>
+  axisFor(plainRange(values, options, headroom), options, fitsHeight(height, textSize));
 
-export function valueAxis(values: number[], height: number, textSize: number): Axis {
-  return automaticAxis(values, (steps) => (steps + 1) * LAYOUT.tickLabelHeight * textSize <= height);
-}
-
-const horizontalValueAxis = (values: number[], width: number, spacing: number) =>
-  automaticAxis(values, (steps) => width / steps >= spacing);
-
-/** The axis of bubble and radar charts, whose steps follow from the distance of the ticks alone. */
-function spacedAxis(values: number[], length: number, minSpacing: number, headroom: number): Axis {
-  const lo = Math.min(0, lowest(values)) * (1 + headroom);
-  let hi = Math.max(0, highest(values)) * (1 + headroom);
-  if (lo === 0 && hi === 0) hi = 1;
-  return axisRange(lo, hi, length, minSpacing);
-}
-
-function axisRange(lo: number, hi: number, length: number, minSpacing: number): Axis {
-  const span = hi - lo;
-  let exponent = Math.floor(Math.log10(span)) - 2;
-  for (let i = 0; i < 40; i++, exponent++)
-    for (const unit of [1, 2, 5]) {
-      const step = unit * 10 ** exponent;
-      const { min, max } = widened(lo, hi, step);
-      if (length / Math.max(1, Math.round((max - min) / step)) >= minSpacing) return { min, max, step };
-    }
-  return { min: lo, max: hi, step: span };
-}
-
-/** 散布図の値軸。正負・狭い値域と大小2サイズのPowerPoint出力で確認した自動範囲。 */
-function scatterAxis(values: number[], intervals: number): Axis {
-  let lo = lowest(values),
-    hi = highest(values);
-  if (lo >= 0 && lo <= (hi * 5) / 6) lo = 0;
-  if (hi <= 0 && hi >= (lo * 5) / 6) hi = 0;
-  if (lo === hi) {
-    if (lo > 0) lo = 0;
-    else if (hi < 0) hi = 0;
-    else hi = 1;
-  }
-  const padding = (hi - lo) * 0.1;
-  // 先に値域から刻みを選び、その後に余白を取る。余白込みで刻みを選ぶと小さい図で一段粗くなる。
-  const target = (hi - lo) / Math.max(1, intervals);
-  const power = 10 ** Math.floor(Math.log10(target));
-  const step = [1, 2, 5, 10].find((unit) => unit * power >= target - 1e-9)! * power;
-  return {
-    min: lo === 0 ? 0 : Math.floor((lo - padding) / step + 1e-9) * step,
-    max: hi === 0 ? 0 : Math.ceil((hi + padding) / step - 1e-9) * step,
-    step,
-  };
-}
+/** Whether the labels fit below a chart of this width without a side legend and an axis title. Their own width does not count. */
+const fitsWidth = (width: number, textSize: number) => (steps: number) =>
+  (LAYOUT.horizontalReserve + steps * LAYOUT.horizontalStep) * textSize <= width;
 
 /** 目盛りの文字。小数の桁数は刻みから決め、末尾の0を落とす（0.5刻みなら 0、0.5、1、1.5）。 */
-export function axisLabel(value: number, step: number): string {
-  const decimals = Math.max(0, Math.min(10, -Math.floor(Math.log10(step) + 1e-9)));
+export function axisLabel(value: number, step: number, start = 0): string {
+  // An axis that starts between two multiples of the step needs the decimals of its start.
+  const decimals = Math.max(
+    ...[step, start].map((n) => {
+      let digits = 0;
+      while (digits < 10 && Math.abs(Number(n.toFixed(digits)) - n) > step * 1e-6) digits++;
+      return digits;
+    }),
+  );
   const text = value.toFixed(decimals);
   const trimmed = text.includes(".") ? text.replace(/\.?0+$/, "") : text;
   return trimmed === "-0" ? "0" : trimmed;
-}
-
-// 描画資源の上限。PowerPointの目盛り間隔を近似する値ではない。
-const MAX_AXIS_TICKS = 1000;
-
-/** 軸の指定で自動の範囲と刻みを置き換える。範囲だけの指定なら、その範囲で刻みを選び直す。 */
-function fixedAxis(auto: Axis, axis: ChartData["valueAxis"], length: number, spacing: number): Axis {
-  if (!axis || (axis.min === undefined && axis.max === undefined && axis.majorUnit === undefined)) return auto;
-  const min = axis.min ?? Math.min(auto.min, (axis.max ?? auto.max) - auto.step);
-  const max = axis.max ?? Math.max(auto.max, min + auto.step);
-  if (axis.majorUnit !== undefined) {
-    // 文書の刻みは保持し、過密な目盛りだけを間引く。極小値で除算がInfinityになっても配列やループを膨らませない。
-    const intervals = (max - min) / axis.majorUnit;
-    if (intervals <= MAX_AXIS_TICKS - 1) return { min, max, step: axis.majorUnit };
-    const multiple = Math.ceil(intervals / (MAX_AXIS_TICKS - 1));
-    const step = Number.isFinite(multiple) ? axis.majorUnit * multiple : (max - min) / (MAX_AXIS_TICKS - 1);
-    return { min, max, step };
-  }
-  const span = max - min;
-  let exponent = Math.floor(Math.log10(span)) - 2;
-  for (let i = 0; i < 40; i++, exponent++)
-    for (const unit of [1, 2, 5]) {
-      const step = unit * 10 ** exponent;
-      if (length / Math.max(1, Math.floor(span / step + 1e-9)) >= spacing) return { min, max, step };
-    }
-  return { min, max, step: span };
 }
 
 export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: Document, theme: Theme): SVGSVGElement {
@@ -514,6 +521,8 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
   const labelsLeft = () => edge + LAYOUT.tickLabelLeft + (leftTitle ? titleBand : 0);
   /** 左右の凡例を除いた、図の右の限界。 */
   const frameRight = right + LAYOUT.padding;
+  /** The width for a horizontal value axis, before the names of the categories take their part. */
+  const horizontalSpace = () => frameRight - edge - (leftTitle ? titleBand : 0);
   const axisTitles = (plotTop: number, plotBottom: number, plotLeft: number, plotRight: number) => {
     if (leftTitle) verticalLabel(edge + LAYOUT.tickLabelLeft + textSize * 0.9, (plotTop + plotBottom) / 2, leftTitle);
     if (bottomTitle) label((plotLeft + plotRight) / 2, legendBaseline - LAYOUT.categoryToLegend.latin + textSize * 1.4, bottomTitle);
@@ -543,8 +552,8 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       format
         ? formatChartNumber(axis.min + i * axis.step, format)
         : percent
-          ? `${axisLabel((axis.min + i * axis.step) * 100, axis.step * 100)}%`
-          : axisLabel(axis.min + i * axis.step, axis.step),
+          ? `${axisLabel((axis.min + i * axis.step) * 100, axis.step * 100, axis.min * 100)}%`
+          : axisLabel(axis.min + i * axis.step, axis.step, axis.min),
     );
   const clamp = (v: number, axis: Axis) => Math.min(Math.max(v, axis.min), axis.max);
   const widest = (labels: string[]) => Math.max(...labels.map((t) => textWidth(t, textSize)));
@@ -557,16 +566,10 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     const ys = numbers(chart.series.flatMap((s) => s.values));
     const bubble = chart.kind === "bubble";
     const bubbleScale = (chart.bubbleScale ?? 100) / 100;
-    // バブルの自動軸は中心だけでなく直径を収める。50〜300%のPowerPoint出力で範囲を確認。
-    const bubbleExtent = (values: number[]) => {
-      const min = lowest(values),
-        max = highest(values);
-      const padding = ((Math.max(0, max) - Math.min(0, min)) * bubbleScale) / 6;
-      return [min - padding, max + padding];
-    };
-    const xValues = bubble ? bubbleExtent(xs) : xs;
-    const yValues = bubble ? bubbleExtent(ys) : ys;
-    const crossesInside = lowest(yValues) < 0;
+    const rangeOf = (values: number[], options: AxisOptions) =>
+      bubble ? bubbleRange(values, options, bubbleScale) : scatterRange(values, options);
+    const yRange = rangeOf(ys, primaryAxis);
+    const crossesInside = yRange.lo < 0;
     if (!chart.title) top = textSize;
     const bottom =
       legend === "none" && !bottomTitle
@@ -575,24 +578,12 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
           ? legendBaseline - LAYOUT.plotToLegend
           : legendBaseline - LAYOUT.categoryToLegend.latin - LAYOUT.categoryBaseline.latin;
     const yLength = Math.max(1, bottom - top);
-    const yAxis = fixedAxis(
-      bubble ? spacedAxis(yValues, yLength, LAYOUT.minTickSpacing * textSize, 0) : scatterAxis(ys, 5),
-      primaryAxis,
-      yLength,
-      LAYOUT.minTickSpacing * textSize,
-    );
+    const yAxis = axisFor(yRange, primaryAxis, fitsHeight(yLength, textSize));
     const yLabels = tickLabelsOf(yAxis, false, primaryAxis?.numberFormat);
     let tickRight = labelsLeft() + (primaryAxis?.hidden ? 0 : widest(yLabels));
     let left = tickRight + LAYOUT.tickGap;
-    const plotWidth = Math.max(1, right - left),
-      plotHeight = Math.max(1, bottom - top);
-    const xSpacing = bubble ? horizontalSpacing(xs, textSize) : Math.max(textSize * 3.8, plotWidth / 8);
-    const xAxis = fixedAxis(
-      bubble ? spacedAxis(xValues, plotWidth, xSpacing, 0) : scatterAxis(xs, Math.min(8, width / (textSize * 5))),
-      categoryAxis,
-      plotWidth,
-      xSpacing,
-    );
+    const plotHeight = Math.max(1, bottom - top);
+    const xAxis = axisFor(rangeOf(xs, categoryAxis), categoryAxis, fitsWidth(horizontalSpace(), textSize));
     const xLabels = tickLabelsOf(xAxis, false, categoryAxis?.numberFormat);
     right -= textWidth(xLabels.at(-1)!, textSize) / 2;
     if (xAxis.min < 0 && xAxis.max >= 0) {
@@ -705,13 +696,15 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       ranges.set(s, { low, high });
     }
     for (const s of series) if (!ranges.has(s)) ranges.set(s, { low: s.values.map(() => 0), high: cells(s) });
-    const values = series.flatMap((s) => [...numbers(ranges.get(s)!.high), ...ranges.get(s)!.low]);
+    const values = numbers(series.flatMap((s) => ranges.get(s)!.high.filter((_, i) => s.values[i] !== null)));
     return { series, ranges, values, percent: percent && stacked.length > 0 };
   });
   const [primary, secondary] = groups as [(typeof groups)[0], (typeof groups)[0]];
   const horizontal = chart.direction === "horizontal";
-  const primaryValues = primary.series.length ? primary.values : secondary.values;
-  const primaryPercent = primary.series.length ? primary.percent : secondary.percent;
+  const first = primary.series.length ? primary : secondary,
+    second = primary.series.length && secondary.series.length ? secondary : undefined;
+  /** The axis of shares ends at the values themselves. */
+  const headroomOf = (group: (typeof groups)[0]) => (group.percent ? 0 : LAYOUT.headroom);
 
   if (horizontal) {
     // 横棒: 分類を左に下から順に、値の軸を下に置く（PowerPointの横棒の既定の向き）。
@@ -720,27 +713,13 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       : legendBaseline - LAYOUT.categoryToLegend.latin - LAYOUT.categoryBaseline.latin;
     const categoryRight = labelsLeft() + (categoryAxis?.hidden ? 0 : widest(chart.categories));
     let left = categoryRight + LAYOUT.tickGap;
-    const plotWidth = Math.max(1, right - left);
-    const spacing = barSpacing(primaryValues, textSize);
-    const axis = fixedAxis(
-      primaryPercent ? percentAxis(primaryValues, plotWidth, textSize, true) : horizontalValueAxis(primaryValues, plotWidth, spacing),
-      primaryAxis,
-      plotWidth,
-      spacing,
-    );
-    const valueLabels = tickLabelsOf(axis, primaryPercent, primaryAxis?.numberFormat);
+    const fits = fitsWidth(horizontalSpace(), textSize);
+    const axisOf = (group: (typeof groups)[0], options: AxisOptions) =>
+      axisFor(plainRange(group.values, options, headroomOf(group)), options, fits);
+    const axis = axisOf(first, primaryAxis);
+    const valueLabels = tickLabelsOf(axis, first.percent, primaryAxis?.numberFormat);
     right = fitRight(right, frameRight, valueLabels.at(-1)!, textSize);
-    const secondAxis =
-      primary.series.length && secondary.series.length
-        ? fixedAxis(
-            secondary.percent
-              ? percentAxis(secondary.values, plotWidth, textSize, true)
-              : horizontalValueAxis(secondary.values, plotWidth, barSpacing(secondary.values, textSize)),
-            secondAxisOptions,
-            plotWidth,
-            barSpacing(secondary.values, textSize),
-          )
-        : undefined;
+    const secondAxis = second && axisOf(second, secondAxisOptions);
     const secondLabels = secondAxis ? tickLabelsOf(secondAxis, secondary.percent, secondAxisOptions?.numberFormat) : [];
     if (secondAxis) {
       right = fitRight(right, frameRight, secondLabels.at(-1)!, textSize);
@@ -810,32 +789,22 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     return svg;
   }
 
-  // 値がすべて0以上なら分類の軸の線は描画領域の下端にあり、その下に分類の文字の帯を取る。
-  const band = Math.min(0, lowest(primaryValues)) >= 0 && !categoryAxis?.hidden;
-  const bottom = band
-    ? legendBaseline - LAYOUT.categoryToLegend[script] - LAYOUT.categoryBaseline[script]
-    : legendBaseline - LAYOUT.plotToLegend;
+  // The names of the categories take a band below the plot, unless the axis goes below zero and they stand inside the plot.
+  // PowerPoint chooses the steps for the height with the band in both cases.
+  const plainBottom = legendBaseline - LAYOUT.plotToLegend;
+  const bandBottom = categoryAxis?.hidden
+    ? plainBottom
+    : legendBaseline - LAYOUT.categoryToLegend[script] - LAYOUT.categoryBaseline[script];
+  const axisOf = (group: (typeof groups)[0], options: AxisOptions) =>
+    valueAxis(group.values, bandBottom - top, textSize, options, headroomOf(group));
+  const axis = axisOf(first, primaryAxis);
+  const bottom = axis.min < 0 ? plainBottom : bandBottom;
   const plotHeight = Math.max(1, bottom - top);
-  const minSpacing = LAYOUT.minTickSpacing * textSize;
-  const axis = fixedAxis(
-    primaryPercent ? percentAxis(primaryValues, plotHeight, textSize) : valueAxis(primaryValues, plotHeight, textSize),
-    primaryAxis,
-    plotHeight,
-    minSpacing,
-  );
-  const tickLabels = tickLabelsOf(axis, primaryPercent, primaryAxis?.numberFormat);
+  const tickLabels = tickLabelsOf(axis, first.percent, primaryAxis?.numberFormat);
   const tickRight = labelsLeft() + (primaryAxis?.hidden ? 0 : widest(tickLabels));
   const left = tickRight + LAYOUT.tickGap;
   // 第2軸は右に目盛りの数字を置き、その分だけ描画領域を狭める。目盛り線は第1軸だけ。
-  const secondAxis =
-    primary.series.length && secondary.series.length
-      ? fixedAxis(
-          secondary.percent ? percentAxis(secondary.values, plotHeight, textSize) : valueAxis(secondary.values, plotHeight, textSize),
-          secondAxisOptions,
-          plotHeight,
-          minSpacing,
-        )
-      : undefined;
+  const secondAxis = second && axisOf(second, secondAxisOptions);
   const secondLabels = secondAxis ? tickLabelsOf(secondAxis, secondary.percent, secondAxisOptions?.numberFormat) : [];
   const secondTitleBand = secondAxis && secondAxisOptions?.title ? titleBand : 0;
   if (secondAxis)
@@ -943,40 +912,9 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
 
 type Axis = { min: number; max: number; step: number };
 
-/**
- * The smallest distance between two labels under a bubble chart: twice the width of a label with one decimal, and one character.
- * An approximation that was not compared with PowerPoint.
- */
-function horizontalSpacing(values: number[], textSize: number): number {
-  const widest = Math.max(
-    ...[Math.min(0, lowest(values)), Math.max(0, highest(values))].map((v) => textWidth(`${Math.trunc(v)}.0`, textSize)),
-  );
-  return Math.max(LAYOUT.minTickSpacing * textSize, widest * 2 + textSize);
-}
-
-/** The smallest distance between two labels under horizontal bars. PowerPoint keeps the same one for labels 6 to 24 pt wide. */
-function barSpacing(values: number[], textSize: number): number {
-  const widest = Math.max(...[lowest(values), highest(values)].map((v) => textWidth(String(Math.trunc(v)), textSize)));
-  return Math.max(LAYOUT.horizontalTickSpacing * textSize, widest + textSize);
-}
-
 /** 最後の目盛りの数字が枠からはみ出さないよう、描画領域の右端を数字の幅の半分だけ内側にする。 */
 function fitRight(right: number, width: number, lastLabel: string, textSize: number): number {
   return Math.min(right, width - LAYOUT.padding - textWidth(lastLabel, textSize) / 2);
-}
-
-/** 100%積み上げの値の軸。範囲は0〜100%（負の値があれば−100%から）に固定し、刻みだけを選ぶ。 */
-function percentAxis(values: number[], length: number, textSize: number, horizontal = false): Axis {
-  const min = Math.min(0, lowest(values)) < 0 ? -1 : 0;
-  const spacing = horizontal
-    ? Math.max(LAYOUT.minTickSpacing * textSize, textWidth("100%", textSize) + textSize)
-    : LAYOUT.minTickSpacing * textSize;
-  // 同じ軸に通常系列があれば、その値も含めて範囲を広げる。
-  if (values.some((v) => Math.abs(v) > 1))
-    return horizontal ? horizontalValueAxis(values, length, barSpacing(values, textSize)) : valueAxis(values, length, textSize);
-  for (const step of [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1])
-    if (length / Math.round((1 - min) / step) >= spacing) return { min, max: 1, step };
-  return { min, max: 1, step: 1 - min };
 }
 
 interface RadarContext {
@@ -1005,9 +943,8 @@ function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
   const cx = (left + right) / 2,
     cy = (top + bottom) / 2;
   const r = Math.max(1, Math.min((right - left) / 2 - margin, (bottom - top) / 2 - textSize * 1.6));
-  // 半径は縦の値の軸より短いので、目盛りの間隔の下限を縮める（PowerPointとは比べていない近似）。
-  const spacing = LAYOUT.minTickSpacing * textSize * 0.6;
-  const axis = fixedAxis(spacedAxis(numbers(chart.series.flatMap((s) => s.values)), r, spacing, LAYOUT.headroom), valueOptions, r, spacing);
+  const values = numbers(chart.series.flatMap((s) => s.values));
+  const axis = axisFor(plainRange(values, valueOptions, 0), valueOptions, (steps) => (steps - 1) * LAYOUT.radarStep * textSize <= r);
   const n = chart.categories.length;
   const angle = (i: number) => -Math.PI / 2 + (Math.PI * 2 * i) / n;
   const at = (v: number, i: number) => {
@@ -1024,7 +961,7 @@ function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
         stroke: gridColor,
         "stroke-width": gridWidth,
       });
-    const text = valueOptions?.numberFormat ? formatChartNumber(v, valueOptions.numberFormat) : axisLabel(v, axis.step);
+    const text = valueOptions?.numberFormat ? formatChartNumber(v, valueOptions.numberFormat) : axisLabel(v, axis.step, axis.min);
     if (!valueOptions?.hidden) label(cx - textSize * 0.4, at(v, 0)[1] + LAYOUT.tickBaseline * textSize, text, "end");
   }
   const step = labelStep(n, (Math.PI * 2 * r) / n, textSize);

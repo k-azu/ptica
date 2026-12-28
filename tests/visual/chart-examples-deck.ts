@@ -18,7 +18,6 @@ deck.slides = Object.entries({ options: deck, kinds: chartKindsDeck(), combined:
   ([name, { slides }]) => structuredClone(slides).map((slide) => ({ ...slide, id: `${name}-${slide.id}` })),
 );
 
-const AXIS = "PowerPoint chooses another maximum or step for the value axis.";
 const PLOT = "The plot of PowerPoint is a few pixels larger or smaller, and its labels are farther from the data.";
 const PIE = "PowerPoint draws the pie or doughnut smaller and leaves more space around it.";
 const LEGEND_KEYS = "The keys of the legend have another size, so its entries are a few pixels off.";
@@ -44,8 +43,7 @@ export const knownDifferences: KnownDifference[] = [
   { slideId: "options-chart-6", elementId: "c6", kind: "drawing", atMost: 27583, reason: PIE },
   { slideId: "options-chart-6", elementId: "c6", kind: "pixels", atMost: 0.1052, reason: PIE },
   { slideId: "options-chart-6", kind: "pixels", atMost: 0.08, reason: PIE },
-  { slideId: "options-chart-7", elementId: "c7", kind: "chart-text", atMost: 6, reason: AXIS },
-  { slideId: "options-chart-7", elementId: "c7", kind: "drawing", atMost: 16708, reason: AXIS },
+  { slideId: "options-chart-7", elementId: "c7", kind: "drawing", atMost: 10941, reason: PLOT },
   { slideId: "options-chart-8", elementId: "c8", kind: "drawing", atMost: 2708, reason: RADAR_LABELS },
   { slideId: "options-chart-9", elementId: "c9", kind: "drawing", atMost: 14428, reason: PLOT },
   { slideId: "options-chart-9", elementId: "c9", kind: "pixels", atMost: 0.0332, reason: PLOT },
@@ -53,21 +51,8 @@ export const knownDifferences: KnownDifference[] = [
   { slideId: "kinds-s0", elementId: "chart-0", kind: "drawing", atMost: 469, reason: LEGEND_KEYS },
   { slideId: "kinds-s1", elementId: "chart-1", kind: "drawing", atMost: 304, reason: LEGEND_ORDER },
   { slideId: "kinds-s4", elementId: "chart-4", kind: "drawing", atMost: 11, reason: LEGEND_KEYS },
-  { slideId: "kinds-s6", elementId: "chart-6", kind: "chart-text", atMost: 1, reason: AXIS },
-  { slideId: "kinds-s6", elementId: "chart-6", kind: "drawing", atMost: 13693, reason: AXIS },
-  { slideId: "kinds-s6", elementId: "chart-6", kind: "pixels", atMost: 0.0321, reason: AXIS },
-  { slideId: "kinds-s6", kind: "pixels", atMost: 0.0176, reason: AXIS },
-  { slideId: "kinds-s8", elementId: "chart-8", kind: "chart-text", atMost: 6, reason: AXIS },
-  { slideId: "kinds-s8", elementId: "chart-8", kind: "drawing", atMost: 11417, reason: AXIS },
-  { slideId: "kinds-s8", elementId: "chart-8", kind: "pixels", atMost: 0.0146, reason: AXIS },
-  { slideId: "kinds-s9", elementId: "chart-9", kind: "chart-text", atMost: 6, reason: AXIS },
-  { slideId: "kinds-s9", elementId: "chart-9", kind: "drawing", atMost: 7177, reason: AXIS },
-  { slideId: "kinds-s10", elementId: "chart-10", kind: "chart-text", atMost: 6, reason: AXIS },
-  { slideId: "kinds-s10", elementId: "chart-10", kind: "drawing", atMost: 16724, reason: AXIS },
-  { slideId: "kinds-s10", elementId: "chart-10", kind: "pixels", atMost: 0.0343, reason: AXIS },
-  { slideId: "kinds-s10", kind: "pixels", atMost: 0.0187, reason: AXIS },
-  { slideId: "kinds-s11", elementId: "chart-11", kind: "chart-text", atMost: 6, reason: AXIS },
-  { slideId: "kinds-s11", elementId: "chart-11", kind: "drawing", atMost: 6419, reason: AXIS },
-  { slideId: "kinds-s12", elementId: "chart-12", kind: "chart-text", atMost: 5, reason: AXIS },
-  { slideId: "kinds-s12", elementId: "chart-12", kind: "drawing", atMost: 7977, reason: AXIS },
+  { slideId: "kinds-s8", elementId: "chart-8", kind: "drawing", atMost: 609, reason: PLOT },
+  { slideId: "kinds-s9", elementId: "chart-9", kind: "drawing", atMost: 1846, reason: PLOT },
+  { slideId: "kinds-s10", elementId: "chart-10", kind: "drawing", atMost: 1905, reason: PLOT },
+  { slideId: "kinds-s11", elementId: "chart-11", kind: "drawing", atMost: 8, reason: LEGEND_KEYS },
 ];

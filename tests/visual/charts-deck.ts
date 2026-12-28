@@ -139,6 +139,42 @@ chartSlide("bar-long-legend", "縦棒 長い凡例", {
   ]),
 });
 
+// The ranges and steps that PowerPoint chooses when the values stand far from zero, when the document sets a part of the axis,
+// when a horizontal axis has little room, and for the two number axes of a scatter chart.
+chartSlide("axis-apart", "ゼロから離れた値", {
+  kind: "line",
+  title: "ゼロから離れた値",
+  categories: ["Q1", "Q2", "Q3", "Q4"],
+  series: series([["稼働率", [95.2, 97.1, 96.4, 99.8]]]),
+});
+chartSlide("axis-set-minimum", "最小値の指定（0.3）", {
+  kind: "bar",
+  title: "最小値の指定",
+  categories: three,
+  series: series([["値", [2.5, 4.1, 3.2]]]),
+  valueAxis: { min: 0.3 },
+});
+chartSlide("axis-set-step", "刻みの指定（3）", {
+  kind: "bar",
+  title: "刻みの指定",
+  categories: three,
+  series: series([["値", [2.5, 4.1, 3.2]]]),
+  valueAxis: { majorUnit: 3 },
+});
+chartSlide(
+  "axis-horizontal-narrow",
+  "横棒 幅の狭い枠（3in×3in）",
+  { kind: "bar", direction: "horizontal", title: "狭い枠", categories: three, series: series([["値", [12, 41, 32]]]) },
+  { x: 0.6, y: 1.0, w: 3, h: 3 },
+);
+chartSlide("axis-scatter", "散布図 ゼロから離れた値と近い値", {
+  kind: "scatter",
+  title: "散布図",
+  categories: three,
+  xValues: [100, 101, 103],
+  series: series([["値", [3, 7, 5]]]),
+});
+
 chartSlide("bar-horizontal-negative", "横棒 正負", {
   kind: "bar",
   direction: "horizontal",
