@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { runPnpm, verify } from "../../../tools/harness/check.ts";
+import { runInGroup } from "../../../tools/harness/process.ts";
 
 // Starts process trees and waits until they are stopped.
 // It takes over a second in a full run, so give it room under concurrent load.
@@ -11,7 +12,7 @@ const HEAVY_TEST_TIMEOUT = 15_000;
 function running(pid: number): boolean {
   try {
     process.kill(pid, 0);
-    // Linuxでは終了済みでも親の回収まではPIDが残る。
+    // On Linux an exited process keeps its PID until its parent reaps it.
     return !(process.platform === "linux" && readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.startsWith("Z"));
   } catch (error) {
     if (["ESRCH", "ENOENT"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
@@ -20,9 +21,9 @@ function running(pid: number): boolean {
 }
 
 it.each(["timeout", "success", "failure"])(
-  "%sでも子・孫プロセスを止めてロックを解放する",
+  "stops the child and the grandchild and releases the lock after a %s",
   { timeout: HEAVY_TEST_TIMEOUT },
-  async (mode) => {
+  (mode) => {
     const root = mkdtempSync(join(tmpdir(), "ptica-process-"));
     const pidsFile = join(root, "pids");
     const pids = () => (existsSync(pidsFile) ? readFileSync(pidsFile, "utf8").trim().split("\n").map(Number) : []);
@@ -58,9 +59,9 @@ setInterval(() => {}, 1000);
       });
       expect(result.ok).toBe(mode === "success");
       expect(existsSync(join(root, ".harness/lock"))).toBe(false);
-      expect(existsSync(join(root, "ready")), "孫プロセスが起動した状態を検証する").toBe(true);
+      expect(existsSync(join(root, "ready")), "the grandchild started before the check ended").toBe(true);
       expect(pids()).toHaveLength(3);
-      await expect.poll(() => pids().filter(running), { timeout: 1000 }).toEqual([]);
+      expect(pids().filter(running)).toEqual([]);
       expect(verify(root, "unit", { run: () => true }).ok).toBe(true);
     } finally {
       vi.unstubAllEnvs();
@@ -69,3 +70,18 @@ setInterval(() => {}, 1000);
     }
   },
 );
+
+it.skipIf(process.platform === "win32")("returns only after the processes that a command leaves behind are gone", () => {
+  // One run can miss a process that outlives it, because most stop within a few milliseconds.
+  for (let round = 0; round < 5; round++) {
+    const { leftovers } = runInGroup("sh", ["-c", "for i in 1 2 3 4 5; do sleep 60 & done"], {
+      cwd: tmpdir(),
+      stdio: "ignore",
+      timeout: 10_000,
+      settle: 0,
+    });
+    const alive = leftovers.filter((line) => running(Number.parseInt(line, 10)));
+    expect(leftovers).toHaveLength(5);
+    expect(alive).toEqual([]);
+  }
+});
