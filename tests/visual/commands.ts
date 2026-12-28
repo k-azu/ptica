@@ -25,8 +25,27 @@ import {
 } from "./compare.ts";
 import { findMissingContent } from "./content.ts";
 import { assertRequiredFonts, fileFontMetrics, fontEnvironment, fontEvidence, hash } from "./environment.ts";
+import {
+  boundFor,
+  checkKnownDifferences,
+  type Judgement,
+  judgeDifferences,
+  type KnownDifference,
+  knownDifferenceRecord,
+  placeOf,
+  type RecordedDifference,
+  slideDifferences,
+} from "./known-differences.ts";
 import { exportPowerPoint, type PowerPointReference, readPowerPointReference } from "./powerpoint.ts";
-import { checkReferenceFormat, comparisonExitCode, type ReferencePolicy, referencePolicy, visualVerdict } from "./reference-policy.ts";
+import {
+  applicableRecords,
+  checkReferenceFormat,
+  comparisonExitCode,
+  type ReferencePolicy,
+  referencePolicy,
+  verdictPasses,
+  visualVerdict,
+} from "./reference-policy.ts";
 import { compareRegions, slideRegions } from "./regions.ts";
 export async function runVisual(args: string[], page?: Page): Promise<number> {
   let exitCode = 0;
@@ -44,7 +63,7 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
   // <deck.ts> は `deck`（Deck）と `images`（アセットIDからバイト列）を export するモジュール。
 
   const WIDTH = 1280;
-  const REPORT_FORMAT = 6;
+  const REPORT_FORMAT = 7;
   const here = fileURLToPath(new URL(".", import.meta.url));
 
   interface DeckModule {
@@ -53,6 +72,8 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
     originalPptx?: { path: string; sha256: string };
     caseIds?: string[];
     anchors?: TextAnchor[];
+    /** Differences from desktop PowerPoint that are accepted for now. */
+    knownDifferences?: KnownDifference[];
     requiredFonts?: string[];
   }
 
@@ -60,6 +81,7 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
     const mod = (await import(pathToFileURL(resolve(path)).href)) as DeckModule;
     for (const anchor of mod.anchors ?? [])
       if (!mod.deck.slides.some((s) => s.id === anchor.slideId)) throw new Error(`文字境界の対象スライドがありません: ${anchor.slideId}`);
+    checkKnownDifferences(mod.deck, mod.knownDifferences ?? []);
     return mod;
   }
 
@@ -169,6 +191,23 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
   }
   const summarizeLosses = (slide: SlideReport) => firstOf(describeLosses(slide, 5), 3);
 
+  function describeJudgement({ unexpected, worse, resolved, accepted }: Judgement) {
+    const recorded =
+      (label: string) =>
+      ({ observed, record }: RecordedDifference) => ({
+        slideId: observed.slideId,
+        text: `${label} ${placeOf(observed)}: ${boundFor(observed)}（上限 ${record.atMost}・理由: ${record.reason}）`,
+      });
+    return {
+      failures: [
+        ...unexpected.map((d) => ({ slideId: d.slideId, text: `想定外の差 ${placeOf(d)}: ${boundFor(d)}` })),
+        ...worse.map(recorded("悪化した差")),
+        ...resolved.map((r) => ({ slideId: r.slideId, text: `解消した差 ${placeOf(r)}（記録を削除してください・理由: ${r.reason}）` })),
+      ],
+      accepted: accepted.map(recorded("既知の差")),
+    };
+  }
+
   function writeReport(
     outDir: string,
     mod: DeckModule,
@@ -178,6 +217,11 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
     missingFonts: string[],
   ): boolean {
     const deck = mod.deck;
+    const judgement = judgeDifferences(
+      slides.flatMap((s) => slideDifferences(s, limits)),
+      applicableRecords(policy, mod.knownDifferences ?? []),
+    );
+    const { failures, accepted } = describeJudgement(judgement);
     const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
     const rows = slides
       .map((s) => {
@@ -185,11 +229,11 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
           .map(
             (b) =>
               `<tr class="${b.passed ? "ok" : "ng"}"><td>${esc(b.elementId)}</td><td>${b.passed ? "合格" : "不合格"}</td>` +
-              `<td>${b.breaksMatch ? "一致" : "不一致"}</td><td>${b.pitchMax === null ? "-" : b.pitchMax.toFixed(2)}</td>` +
+              `<td>${b.empty ? "文字なし" : b.breaksMatch ? "一致" : "不一致"}</td><td>${b.pitchMax === null ? "-" : b.pitchMax.toFixed(2)}</td>` +
               `<td>${b.widthAbsMean === null ? "-" : b.widthAbsMean.toFixed(2)}</td>` +
               `<td>${b.widthMax === null ? "-" : b.widthMax.toFixed(2)}</td>` +
               `<td>${b.xMax === null ? "-" : b.xMax.toFixed(2)}</td><td>${b.yMax === null ? "-" : b.yMax.toFixed(2)}</td>` +
-              `<td>${esc(b.issues.join(" / "))}<br>観測差: ${esc(b.differences.join(", "))}<br>計測制約: ${esc(b.measurementIssues.join(", "))}<details><summary>行・文字境界の座標と差</summary><pre>${esc(JSON.stringify({ lines: b.lines, anchors: b.anchors }, null, 2))}</pre></details></td>` +
+              `<td>${esc(b.issues.map((issue) => issue.message).join(" / "))}<br>観測差: ${esc(b.differences.join(", "))}<br>計測制約: ${esc(b.measurementIssues.join(", "))}<details><summary>行・文字境界の座標と差</summary><pre>${esc(JSON.stringify({ lines: b.lines, anchors: b.anchors }, null, 2))}</pre></details></td>` +
               `<td><pre>${esc(b.ours.join("\n"))}</pre></td><td><pre>${esc(b.reference.join("\n"))}</pre></td></tr>`,
           )
           .join("");
@@ -202,8 +246,14 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
         const losses = describeLosses(s, Number.POSITIVE_INFINITY)
           .map((loss) => `<li>${esc(loss)}</li>`)
           .join("");
+        const listed = (kind: string, lines: typeof accepted) =>
+          lines
+            .filter(({ slideId }) => slideId === s.slideId)
+            .map(({ text }) => `<li class="${kind}">${esc(text)}</li>`)
+            .join("");
+        const judged = listed("failure", failures) + listed("accepted", accepted);
         return (
-          `<h2>${s.index}. ${esc(s.slideId)}（${s.passed ? "合格" : "不合格"}・判定用画素差 ${(s.diffRatio * 100).toFixed(2)}%、生の画素差 ${(s.rawRatio * 100).toFixed(2)}%）</h2><p>内容: ${s.checks.content ? "合格" : "不合格"} / レイアウト: ${s.checks.layout ? "合格" : "不合格"} / 見た目: ${s.checks.appearance ? "合格" : "不合格"}</p><p>${esc(s.issues.join(" / "))}</p>${losses ? `<details class="losses"><summary>${esc(summarizeLosses(s))}</summary><ul>${losses}</ul></details>` : ""}` +
+          `<h2>${s.index}. ${esc(s.slideId)}（${s.passed ? "合格" : "不合格"}・判定用画素差 ${(s.diffRatio * 100).toFixed(2)}%、生の画素差 ${(s.rawRatio * 100).toFixed(2)}%）</h2><p>内容: ${s.checks.content ? "合格" : "不合格"} / レイアウト: ${s.checks.layout ? "合格" : "不合格"} / 見た目: ${s.checks.appearance ? "合格" : "不合格"}</p><p>${esc(s.issues.join(" / "))}</p>${losses ? `<details class="losses"><summary>${esc(summarizeLosses(s))}</summary><ul>${losses}</ul></details>` : ""}${judged ? `<ul>${judged}</ul>` : ""}` +
           `<div class="imgs"><figure><img src="ours-${s.index}.png"><figcaption>Web</figcaption></figure>` +
           `<figure><img src="reference-${s.index}.png"><figcaption>${esc(String(metadata.referenceImage))}</figcaption></figure>` +
           `<figure><img src="diff-${s.index}.png"><figcaption>差分</figcaption></figure></div>` +
@@ -218,8 +268,8 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
     };
     const all = slides.flatMap((s) => s.boxes);
     const visualMatch = slides.length > 0 && slides.every((s) => s.passed);
-    const verdict = visualVerdict(policy, visualMatch, missingFonts);
-    const passed = verdict === "matched";
+    const verdict = visualVerdict(policy, visualMatch, missingFonts, judgement);
+    const passed = verdictPasses(verdict);
     const cases = mod.caseIds ? all.filter((b) => mod.caseIds!.includes(b.elementId)) : all;
     const points = all.flatMap((b) => b.anchors);
     const metrics = {
@@ -238,14 +288,14 @@ export async function runVisual(args: string[], page?: Page): Promise<number> {
       .join(
         "、",
       )}（分母は計測できたボックス数）。全体画素差の合格 ${slides.filter((s) => s.diffRatio <= limits.pixelRatio).length}/${slides.length} 枚。要素領域の合格 ${slides.flatMap((s) => s.regions).filter((r) => r.passed).length}/${slides.flatMap((s) => s.regions).length} 個。`;
-    const summary = `${policy.label} ${verdict === "font-substitution" ? `unverified (font substitution: ${missingFonts.join(", ")})` : passed ? "合格" : "不合格"}：テキストボックス ${all.length} 個中、折り返し一致 ${all.filter((b) => b.breaksMatch).length} 個。検証対象 ${cases.length} 個中、合格 ${cases.filter((b) => b.passed).length} 個。文字境界 ${metrics.anchors.passed}/${metrics.anchors.total} 個合格（未計測 ${metrics.anchors.total - metrics.anchors.measured} 個）`;
+    const summary = `${policy.label} ${verdict === "font-substitution" ? `unverified (font substitution: ${missingFonts.join(", ")})` : verdict === "known-differences" ? `合格（既知の差 ${accepted.length} 件）` : passed ? "合格" : "不合格"}：テキストボックス ${all.length} 個中、折り返し一致 ${metrics.all.breaksMatched} 個、文字なし ${metrics.all.empty} 個。検証対象 ${cases.length} 個中、合格 ${cases.filter((b) => b.passed).length} 個。文字境界 ${metrics.anchors.passed}/${metrics.anchors.total} 個合格（未計測 ${metrics.anchors.total - metrics.anchors.measured} 個）`;
 
     writeFileSync(
       resolve(outDir, "report.html"),
       `<!doctype html><meta charset="utf-8"><title>Ptica visual report</title><style>
 body{font-family:sans-serif;margin:16px}.imgs{display:flex;gap:8px}figure{margin:0}img{width:420px;border:1px solid #ccc}
 table{border-collapse:collapse;margin:8px 0 32px}td,th{border:1px solid #ccc;padding:4px;vertical-align:top;font-size:12px}
-pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:bold}.losses{color:#c00}</style>
+pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:bold}.losses,.failure{color:#c00}.accepted{color:#666}</style>
 <h1>${esc(`${deck.slides.length} 枚`)} / ${esc(summary)}</h1><p>${esc(details)}</p><p>文字列が対応しない行は位置・幅・行間を未計測にします。画像は1px近傍の色とインク量を双方向で照合し、輪郭のラスタライズ差を分離します。生の画素差も併記します。片方にしかない描画やグラフの文字は、画素差の割合によらず内容の不合格にします。</p><p>許容値: ${esc(JSON.stringify(limits))}</p>${rows}`,
     );
     writeFileSync(
@@ -263,6 +313,7 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
           verdict,
           visualMatch,
           missingFonts,
+          judgement,
           checks,
           summary,
           metrics,
@@ -280,6 +331,13 @@ pre{margin:0;white-space:pre-wrap}tr.ng td:nth-child(2){color:#c00;font-weight:b
     for (const s of slides) {
       console.log(`  slide ${s.index} ${s.slideId}: ${s.passed ? "合格" : "不合格"}・画素の差 ${(s.diffRatio * 100).toFixed(2)}%`);
       if (!s.checks.content) console.log(`    ${summarizeLosses(s)}`);
+    }
+    for (const { text } of failures) console.log(text);
+    if (accepted.length) console.log(`受け入れた既知の差: ${accepted.length} 件`);
+    const unrecorded = [...judgement.unexpected, ...judgement.worse.map(({ observed }) => observed)];
+    if (policy.kind === "desktop" && unrecorded.length) {
+      console.log("差を受け入れる場合は、理由を書いて knownDifferences に記録してください:");
+      for (const difference of unrecorded) console.log(`  ${knownDifferenceRecord(difference)},`);
     }
     return passed;
   }
