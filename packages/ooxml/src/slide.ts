@@ -31,7 +31,7 @@ import { colorXml } from "./color.ts";
 import { connectorGeometryXml } from "./connector-geometry.ts";
 import { connectorExtension, isElbowPreset, isRoutePreset, nativeConnector, splitConnector } from "./connector-preset.ts";
 import { customGeometryXml } from "./custom-geometry.ts";
-import { PARAGRAPH_ALIGN, strikeXml, TAB_ALIGN, TEXT_ANCHOR, themeTypeface, UNDERLINE } from "./enums.ts";
+import { FONT_ALIGN, PARAGRAPH_ALIGN, strikeXml, TAB_ALIGN, TEXT_ANCHOR, themeTypeface, UNDERLINE } from "./enums.ts";
 import type { GraphicFrameWriters, PptxGraphicData } from "./graphic-frames.ts";
 import { REL, type Relationship } from "./package.ts";
 import { type GuidScope, PAGE_NUMBER_EXT, PAGE_NUMBER_NS, scopedGuid } from "./page-numbering.ts";
@@ -612,6 +612,7 @@ function paragraphPropertiesXml(tag: string, p: Paragraph, ctx: SlideContext, de
       lvl: tag === "a:pPr" ? p.level || undefined : undefined,
       defTabSz: p.defaultTabSize ?? (p.inlines.some((i) => i.type === "text" && i.text.includes("\t")) ? 457200 : undefined),
       algn: different("align") ? PARAGRAPH_ALIGN.xml(p.align) : undefined,
+      fontAlgn: different("fontAlign") ? (p.fontAlign ? FONT_ALIGN.xml(p.fontAlign) : "auto") : undefined,
     })}>` +
     (different("lineSpacing") ? spacingXml("lnSpc", p.lineSpacing) : "") +
     (different("spaceBefore") ? spacingXml("spcBef", p.spaceBefore) : "") +

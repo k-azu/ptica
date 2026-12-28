@@ -13,8 +13,8 @@ import {
   type TextStyle,
   type Theme,
 } from "@ptica/core/engine";
-import { alignParagraphs, type ParagraphAlignment, updateBaseline } from "./alignment.ts";
-import type { BaselineInput, FontMetricsProvider } from "./metrics.ts";
+import { alignParagraphs, type LineAlign, type ParagraphAlignment, updateBaseline } from "./alignment.ts";
+import type { BaselineInput, FontMetricsProvider, Glyph } from "./metrics.ts";
 import { markStackedRun, updateStackedText } from "./stacked-text.ts";
 import { cssColor, cssFontFamily, fontName, KERNING_MIN_SIZE, LINE_HEIGHT_FACTOR, splitByScript } from "./style.ts";
 import type { Units } from "./units.ts";
@@ -183,7 +183,7 @@ function renderParagraph(
       el.append(span);
       lineHasText = false;
     } else {
-      el.append(renderRun(inline.text, inline.style, ctx, nextChar(p, i), p.latinLineBreak));
+      el.append(renderRun(inline.text, inline.style, ctx, nextChar(p, i), p.latinLineBreak, alignedLine(p, i, ctx)));
       lineHasText ||= inline.text.length > 0;
     }
   }
@@ -252,25 +252,51 @@ function paragraphStrutSize(p: Paragraph): number {
   return p.inlines.reduce((size, inline) => Math.min(size, inline.style.size), lineEndStyle(p).size);
 }
 
+function largestGlyph(inlines: Paragraph["inlines"], ctx: TextContext): Glyph | undefined {
+  const texts = inlines.filter((inline) => inline.type === "text").filter((inline) => inline.text);
+  if (!texts.length) return undefined;
+  const { text, style } = texts.reduce((a, b) => (b.style.size > a.style.size ? b : a));
+  const script = splitByScript(text)[0]?.script ?? "latin";
+  return { size: ctx.units.centiPoint(style.size), family: fontName(style.fonts[script], script, ctx.theme) };
+}
+
+/** Text on one baseline needs no alignment of its own. */
+function lineAlignment({ fontAlign }: Paragraph): BaselineInput["fontAlign"] {
+  return fontAlign === "baseline" ? undefined : fontAlign;
+}
+
+/**
+ * The largest text between the line breaks around an inline, when the paragraph aligns text to it. The lines of wrapped text
+ * share it, since only the browser knows where they break.
+ */
+function alignedLine(p: Paragraph, index: number, ctx: TextContext): Glyph | undefined {
+  if (!lineAlignment(p)) return undefined;
+  const start = p.inlines.findLastIndex((inline, i) => i < index && inline.type === "break") + 1;
+  const end = p.inlines.findIndex((inline, i) => i > index && inline.type === "break");
+  return largestGlyph(p.inlines.slice(start, end < 0 ? undefined : end), ctx);
+}
+
+/** Leaves the values for updateBaseline, which knows the metrics of the fonts. */
+function alignToLine(span: HTMLElement, glyph: Glyph, largest: Glyph | undefined): void {
+  if (largest && (largest.size !== glyph.size || largest.family !== glyph.family))
+    span.dataset.lineAlign = JSON.stringify({ glyph, largest } satisfies LineAlign);
+}
+
 /** 最大のランのフォントで基準線を計算し、空段落では段落末書式を使う。 */
 function baselineInput(p: Paragraph, ctx: TextContext): BaselineInput {
   const { units, theme } = ctx;
   const first = p.inlines[0]?.style ?? p.endStyle;
-  const candidates = [
-    ...p.inlines.flatMap((i) => (i.type === "text" && i.text ? [{ text: i.text, style: i.style }] : [])),
-    { text: "\u200b", style: lineEndStyle(p) },
-  ];
-  const largest = candidates.reduce((a, b) => (b.style.size > a.style.size ? b : a));
-  const script = splitByScript(largest.text)[0]?.script ?? "latin";
-  const size = units.centiPoint(largest.style.size);
+  const { size, family } = largestGlyph([...p.inlines, { type: "text", text: "\u200b", style: lineEndStyle(p) }], ctx)!;
   const s = p.lineSpacing;
+  const fontAlign = lineAlignment(p);
   return {
     ...(ctx.diagramText ? { diagram: true } : {}),
+    ...(fontAlign ? { fontAlign } : {}),
     strutSize: units.centiPoint(paragraphStrutSize(p)),
     strutFamily: fontName(first.fonts.eastAsian, "eastAsian", theme),
     lineHeight: lineHeight(s, units),
     size,
-    glyphFamily: fontName(largest.style.fonts[script], script, theme),
+    glyphFamily: family,
     height: s.kind === "percent" ? (s.value / 100000) * LINE_HEIGHT_FACTOR * size : units.centiPoint(s.value),
   };
 }
@@ -294,7 +320,7 @@ function nextChar(p: Paragraph, i: number): string {
 /**
  * next はランの直後の文字（ぶら下げの判定に使う）。
  */
-function renderRun(text: string, style: TextStyle, ctx: TextContext, next = "", latinLineBreak = false): HTMLElement {
+function renderRun(text: string, style: TextStyle, ctx: TextContext, next = "", latinLineBreak = false, largest?: Glyph): HTMLElement {
   const { doc, units, theme } = ctx;
   const run = doc.createElement("span");
   run.className = "cx-run";
@@ -318,7 +344,7 @@ function renderRun(text: string, style: TextStyle, ctx: TextContext, next = "", 
         });
         run.append(tab);
       }
-      if (segment) run.append(renderRun(segment, style, ctx, next, latinLineBreak));
+      if (segment) run.append(renderRun(segment, style, ctx, next, latinLineBreak, largest));
     }
     return run;
   }
@@ -350,14 +376,16 @@ function renderRun(text: string, style: TextStyle, ctx: TextContext, next = "", 
     span.style.lineHeight = "0";
     // 欧文の途中改行が許可されたURLでは、スラッシュの直前でも折り返せる。和文の禁則は維持する。
     if (latinLineBreak && segment.script === "latin") span.style.lineBreak = "anywhere";
-    span.style.fontFamily = cssFontFamily(fontName(style.fonts[segment.script], segment.script, theme));
+    const family = fontName(style.fonts[segment.script], segment.script, theme);
+    span.style.fontFamily = cssFontFamily(family);
+    alignToLine(span, { size: renderedSize, family }, largest);
     const kerning = style.kerning ?? KERNING_MIN_SIZE;
     span.style.fontKerning = segment.script === "latin" && kerning > 0 && style.size >= kerning ? "normal" : "none";
     if (ctx.stackedText) {
       markStackedRun(
         span,
         {
-          family: fontName(style.fonts[segment.script], segment.script, theme),
+          family,
           size: renderedSize,
           spacing: units.centiPoint(style.characterSpacing),
           weight: run.style.fontWeight,
@@ -462,7 +490,11 @@ function renderBullet(p: Paragraph, text: string, ctx: TextContext): HTMLElement
     if (source) img.src = source.url;
     Object.assign(img.style, { width: `${size * (source?.ratio ?? 1)}px`, height: `${size}px`, verticalAlign: "baseline" });
     span.append(img);
-  } else span.textContent = text;
+  } else {
+    span.textContent = text;
+    // The text of the line does not follow its bullet, not even a larger one.
+    alignToLine(span, { size, family }, alignedLine(p, 0, ctx));
+  }
   return span;
 }
 

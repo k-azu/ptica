@@ -1,5 +1,13 @@
 import { alignBulletAdvances } from "./bullet-advances.ts";
-import { type BaselineInput, baselineOffset, characterWidth, type FontMetricsProvider, fontLineGap } from "./metrics.ts";
+import {
+  alignmentRaise,
+  type BaselineInput,
+  baselineOffset,
+  characterWidth,
+  type FontMetricsProvider,
+  fontLineGap,
+  type Glyph,
+} from "./metrics.ts";
 import { updateStackedText } from "./stacked-text.ts";
 import { LINE_HEIGHT_FACTOR } from "./style.ts";
 import { alignTabs } from "./tabs.ts";
@@ -27,6 +35,12 @@ export interface RefreshOptions {
   fontMetrics?: FontMetricsProvider;
 }
 
+/** Text that is aligned to the largest text of its line, as `data-line-align` has it. */
+export interface LineAlign {
+  glyph: Glyph;
+  largest: Glyph;
+}
+
 // 編集側が再計測するときも、描画時の取得方法を引き継ぐ。段落が破棄されたら保持しない。
 const paragraphMetrics = new WeakMap<HTMLElement, FontMetricsProvider>();
 
@@ -42,6 +56,11 @@ export function updateBaseline(p: HTMLElement, input: BaselineInput, provider?: 
   const step = Number(p.dataset.advanceStep);
   if (p.querySelector(".cx-bullet") && step > 0) offset = Math.round(offset / step) * step;
   p.style.setProperty("--cx-baseline-offset", `${offset}px`);
+  if (!input.fontAlign) return;
+  for (const span of p.querySelectorAll<HTMLElement>("[data-line-align]")) {
+    const { glyph, largest } = JSON.parse(span.dataset.lineAlign!) as LineAlign;
+    span.style.verticalAlign = `${alignmentRaise(p.ownerDocument, input.fontAlign, glyph, largest, paragraphMetrics.get(p))}px`;
+  }
 }
 
 /**

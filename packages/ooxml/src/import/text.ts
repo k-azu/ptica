@@ -10,7 +10,7 @@ import {
   type TextStyle,
 } from "@ptica/core/engine";
 import { Bullet as BulletSchema } from "@ptica/core/schema";
-import { isOneOf, isStruck, literals, PARAGRAPH_ALIGN, TAB_ALIGN, TEXT_ANCHOR, UNDERLINE } from "../enums.ts";
+import { FONT_ALIGN, isOneOf, isStruck, literals, PARAGRAPH_ALIGN, TAB_ALIGN, TEXT_ANCHOR, UNDERLINE } from "../enums.ts";
 import { REL } from "../package.ts";
 import { a, bool, nodes, number, p, percentage, placeholder, textOf } from "./helpers.ts";
 import { masterPlaceholderType, type Styles } from "./styles.ts";
@@ -191,6 +191,11 @@ export function readText(
       props.marginLeft = clampAttr(number(attrs.marL, props.marginLeft, part), 0, MAX_LENGTH_EMU);
       props.indent = number(attrs.indent, props.indent, part);
       if (attrs.latinLnBrk !== undefined) props.latinLineBreak = bool(attrs.latinLnBrk);
+      if (attrs.fontAlgn !== undefined) {
+        const fontAlign = FONT_ALIGN.value(attrs.fontAlgn);
+        if (fontAlign) props.fontAlign = fontAlign;
+        else delete props.fontAlign;
+      }
       if (attrs.defTabSz) props.defaultTabSize = clampAttr(number(attrs.defTabSz, 457200, part), 1, MAX_LENGTH_EMU);
       const tabs = a(source, "tabLst");
       if (tabs)

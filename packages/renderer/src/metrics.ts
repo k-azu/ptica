@@ -21,8 +21,16 @@ export interface FontMetrics {
 /** フォント名から寸法を返す。分からなければ undefined（ブラウザが報告する寸法を使う）。 */
 export type FontMetricsProvider = (family: string) => FontMetrics | undefined;
 
+/** Text of one size (px) and font. */
+export interface Glyph {
+  size: number;
+  family: string;
+}
+
 /** 基準線の計算に必要な、段落の値（px）。 */
 export interface BaselineInput {
+  /** The vertical alignment of text in its line, when it is not the baseline. */
+  fontAlign?: "top" | "middle" | "bottom";
   /** DiagramMLの文字配置。通常のテキスト枠へ行間余白を加えない。 */
   diagram?: boolean;
   /** 段落（行高の下限を決める strut）の文字サイズとフォント、CSS の line-height。 */
@@ -201,6 +209,56 @@ function nativeBaseline(doc: Document, input: BaselineInput): number | undefined
   return cache.get(key) ?? undefined;
 }
 
+/**
+ * How far the baseline of text is below the point of its line that `fontAlign` aligns, in em of the text. The line box is
+ * the usWin ascent and descent. PowerPoint moves text aligned to the bottom only half of its descent.
+ */
+function baselineBelowAlignment(fontAlign: NonNullable<BaselineInput["fontAlign"]>, { ascent, descent }: FontMetrics): number {
+  return fontAlign === "top" ? ascent : fontAlign === "middle" ? (ascent - descent) / 2 : -descent / 2;
+}
+
+/**
+ * The baseline of the largest text of a line, in px from the top of the line. The rules for `fontAlign` come from the PDF
+ * of PowerPoint 16 for three fonts and line spacings from 80% to 200% and of 12 pt and 30 pt: space above the natural line
+ * height all goes over text aligned to the top or the middle, and a smaller height takes 3/4 of the difference away there.
+ */
+export function lineBaseline(input: Pick<BaselineInput, "fontAlign" | "size" | "height" | "lineHeight">, metrics: FontMetrics): number {
+  const { fontAlign, size, height } = input;
+  const { ascent: a, descent: d } = metrics;
+  const natural = size * LINE_HEIGHT_FACTOR;
+  const extra = height - natural;
+  const naturalBaseline = (natural * a) / (a + d);
+  if (fontAlign) {
+    const point =
+      fontAlign === "bottom"
+        ? extra > 0
+          ? height * 0.75
+          : (naturalBaseline + natural) / 2 + extra
+        : (fontAlign === "middle" ? natural / 2 : 0) + (extra > 0 ? extra : extra * 0.75);
+    return point + size * baselineBelowAlignment(fontAlign, metrics);
+  }
+  const surplus = Math.max(0, naturalBaseline - natural * 0.75);
+  const reduction = input.lineHeight.endsWith("px") || extra > 0 ? surplus : Math.min(surplus, -extra / 4);
+  return naturalBaseline + extra * 0.75 - reduction;
+}
+
+/** How far to raise `glyph` over the baseline of `largest`, the largest text of its line, in px. */
+export function alignmentRaise(
+  doc: Document,
+  fontAlign: NonNullable<BaselineInput["fontAlign"]>,
+  glyph: Glyph,
+  largest: Glyph,
+  provider?: FontMetricsProvider,
+): number {
+  const below = ({ size, family }: Glyph) => {
+    const metrics = provider?.(family) ?? browserMetrics(doc, family);
+    return metrics && size * baselineBelowAlignment(fontAlign, metrics);
+  };
+  const own = below(glyph);
+  const line = below(largest);
+  return own === undefined || line === undefined ? 0 : line - own;
+}
+
 /** 字形を上下にずらす量（px）。 */
 export function baselineOffset(doc: Document, input: BaselineInput, provider?: FontMetricsProvider): number {
   const metrics = (input.glyphFamilies?.length ? input.glyphFamilies : [input.glyphFamily])
@@ -213,11 +271,5 @@ export function baselineOffset(doc: Document, input: BaselineInput, provider?: F
   const native = metrics && nativeBaseline(doc, input);
   // 寸法かレイアウトが分からなければ、行高の差だけを共通に補正する。
   if (!metrics || native === undefined) return (input.height - input.size * LINE_HEIGHT_FACTOR) / 4;
-  const { ascent: a, descent: d } = metrics;
-  const natural = input.size * LINE_HEIGHT_FACTOR;
-  const naturalBaseline = (natural * a) / (a + d);
-  const target = naturalBaseline + (input.height - natural) * 0.75;
-  const surplus = Math.max(0, naturalBaseline - natural * 0.75);
-  const reduction = input.lineHeight.endsWith("px") || input.height > natural ? surplus : Math.min(surplus, (natural - input.height) / 4);
-  return target - reduction - native;
+  return lineBaseline(input, metrics) - native;
 }

@@ -19,7 +19,6 @@ function baseline(metrics: FontMetrics, fontAlign: BaselineInput["fontAlign"], s
 describe("the baseline of a line, measured in the PDF of PowerPoint 16", () => {
   it.each([
     ["Meiryo", undefined, MEIRYO, { 100: 0.849, 150: 1.294, "30pt": 1.551, "12pt": 0.591 }],
-    ["Meiryo", "baseline", MEIRYO, { 100: 0.849, 150: 1.294, "30pt": 1.551, "12pt": 0.591 }],
     ["Meiryo", "middle", MEIRYO, { 80: 0.729, 90: 0.823, 100: 0.909, 115: 1.089, 125: 1.209, 200: 2.109, "30pt": 1.851, "12pt": 0.651 }],
     ["Meiryo", "top", MEIRYO, { 80: 0.883, 90: 0.969, 100: 1.063, 115: 1.243, 125: 1.363, 200: 2.264, "30pt": 2.006, "12pt": 0.806 }],
     ["Meiryo", "bottom", MEIRYO, { 80: 0.566, 90: 0.686, 100: 0.806, 115: 0.823, 125: 0.909, 200: 1.586, "30pt": 1.397, "12pt": 0.463 }],

@@ -310,6 +310,7 @@ const STYLE_NAMES: { [K in keyof TextStyle]-?: ValueName<NonNullable<TextStyle[K
 const PARAGRAPH_NAMES: { [K in keyof Omit<Paragraph, "inlines" | "endStyle">]-?: ValueName<NonNullable<Paragraph[K]>> } = {
   align: { name: "揃え", write: (align) => ({ left: "左", center: "中央", right: "右", justify: "両端" })[align] },
   latinLineBreak: { name: "段落の書式" },
+  fontAlign: { name: "段落の書式" },
   level: { name: "段落の書式" },
   marginLeft: { name: "段落の書式" },
   indent: { name: "段落の書式" },

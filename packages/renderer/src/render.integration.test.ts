@@ -287,6 +287,22 @@ describe("renderSlide", () => {
     expect(shift("alone")).toBe(0);
   });
 
+  // PowerPoint 16 puts a 60% bullet 0.129 em above the baseline of the text and a 150% bullet 0.154 em below it, in Meiryo.
+  it.each([
+    [60000, 0.129],
+    [100000, 0],
+    [150000, -0.154],
+  ])("centers a bullet of %i in the line of centered text", (size, raised) => {
+    const bullet = { kind: "char" as const, char: "●", size };
+    const text = createTextBody([createParagraph([createTextRun("本文", { size: 1400 })], { bullet, fontAlign: "middle" })]);
+    const deck = deckWith(createTextBox("t", createFrame(0, 0, 3000000, 2000000), text));
+    const fontMetrics = () => ({ ascent: 1.0601, descent: 0.4399 });
+    const root = renderSlide(deck, deck.slides[0]!, { width: 1280, document: doc, fontMetrics }).element;
+    const marker = root.querySelector<HTMLElement>(".cx-bullet")!;
+    // 0.02 em of 14 pt text, which is 18.67 px.
+    expect(Math.abs(Number.parseFloat(marker.style.verticalAlign || "0") - raised * 18.67)).toBeLessThan(0.38);
+  });
+
   it("numbers consecutive numbered paragraphs", () => {
     const numbered = (t: string, level = 0) =>
       createParagraph([createTextRun(t)], { level, bullet: { kind: "number", scheme: "arabicPeriod", startAt: 1 } });

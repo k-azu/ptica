@@ -290,6 +290,8 @@ export const TabStop = object({
 
 export const Paragraph = object({
   latinLineBreak: Type.Optional(Type.Boolean()),
+  /** How text sits in the height of its line. PowerPoint decides when it is absent, which puts horizontal text on one baseline. */
+  fontAlign: Type.Optional(Type.Union([Type.Literal("top"), Type.Literal("middle"), Type.Literal("baseline"), Type.Literal("bottom")])),
   align: Type.Union([Type.Literal("left"), Type.Literal("center"), Type.Literal("right"), Type.Literal("justify")]),
   level: Type.Integer({ minimum: 0, maximum: 8 }),
   /** 左余白（EMU）。 */

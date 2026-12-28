@@ -2424,6 +2424,26 @@
         "latinLineBreak": {
           "type": "boolean"
         },
+        "fontAlign": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "top"
+            },
+            {
+              "type": "string",
+              "const": "middle"
+            },
+            {
+              "type": "string",
+              "const": "baseline"
+            },
+            {
+              "type": "string",
+              "const": "bottom"
+            }
+          ]
+        },
         "align": {
           "anyOf": [
             {

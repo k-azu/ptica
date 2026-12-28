@@ -91,6 +91,7 @@ const ParagraphProps = Type.Partial(
   object({
     ...Type.Omit(Paragraph, ["inlines"]).properties,
     latinLineBreak: Type.Optional(Type.Union([Type.Boolean(), Type.Null()])),
+    fontAlign: Type.Optional(Type.Union([Paragraph.properties.fontAlign, Type.Null()])),
     /** null で段落の設定を外す。 */
     tabs: Type.Optional(Type.Union([Paragraph.properties.tabs, Type.Null()])),
     /** null で段落の設定を外す。 */
