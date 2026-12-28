@@ -1,3 +1,4 @@
+import { shapeTextRect } from "@ptica/core/app-api";
 import {
   createEmptyDeck,
   createFrame,
@@ -76,6 +77,17 @@ export function smartArtDeck({ collapseSingleNode = false } = {}) {
   };
   const frame = createFrame(914400, 914400, 5486400, 3657600),
     frames = smartArtCompositeFrames(art.layout, 1, frame);
+  const circle = createShape("circle", "ellipse", frames.get("circle0")!, {
+    fill: { kind: "solid", color: { kind: "rgb", value: "4472C4", alpha: 50000 } },
+  });
+  // The layout gives the text the frame of the circle, and PowerPoint then uses the text area inside the circle.
+  const inner = shapeTextRect(circle);
+  const textFrame = createFrame(
+    circle.frame.x + Math.round(inner.x),
+    circle.frame.y + Math.round(inner.y),
+    Math.round(inner.cx),
+    Math.round(inner.cy),
+  );
   const group: GroupElement = {
     type: "group",
     id: "diagram",
@@ -84,12 +96,7 @@ export function smartArtDeck({ collapseSingleNode = false } = {}) {
     description: "",
     frame,
     binding: bindSmartArt(art),
-    children: [
-      createShape("circle", "ellipse", frames.get("circle0")!, {
-        fill: { kind: "solid", color: { kind: "rgb", value: "4472C4", alpha: 50000 } },
-      }),
-      createTextBox("text", frames.get("text0")!, createTextBody([createParagraph([createTextRun("企画", { size: 1800 })])])),
-    ],
+    children: [circle, createTextBox("text", textFrame, createTextBody([createParagraph([createTextRun("企画", { size: 1800 })])]))],
   };
   deck.slides.push(createSlide("s", [group]));
   return deck;
