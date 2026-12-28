@@ -176,11 +176,8 @@ row("kerning", "カーニング", [
 
 export const DENSE_TEXT =
   "Every line is less than 1 px off, but large or dense strokes fill so much of the box that the shift changes more than 1% of its pixels.";
-export const NUMBERED_LINE_BREAK = "In a numbered paragraph Ptica fits one more character on the first line than PowerPoint does.";
 
 export const knownDifferences: KnownDifference[] = [
   { slideId: "font-size", elementId: "font-size-b1", kind: "pixels", atMost: 0.0112, reason: DENSE_TEXT },
   { slideId: "font-size", elementId: "font-size-b3", kind: "pixels", atMost: 0.0172, reason: DENSE_TEXT },
-  { slideId: "bullets", elementId: "bullets-b1", kind: "drawing", atMost: 234, reason: NUMBERED_LINE_BREAK },
-  { slideId: "bullets", elementId: "bullets-b1", kind: "line-breaks", atMost: 4, reason: NUMBERED_LINE_BREAK },
 ];

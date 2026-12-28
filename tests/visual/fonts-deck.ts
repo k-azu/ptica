@@ -92,20 +92,6 @@ export const knownDifferences: KnownDifference[] = [
     reason: fidelity.DENSE_TEXT,
   },
   {
-    slideId: "meiryo-fidelity-bullets",
-    elementId: "meiryo-fidelity-bullets-b1",
-    kind: "drawing",
-    atMost: 349,
-    reason: fidelity.NUMBERED_LINE_BREAK,
-  },
-  {
-    slideId: "meiryo-fidelity-bullets",
-    elementId: "meiryo-fidelity-bullets-b1",
-    kind: "line-breaks",
-    atMost: 4,
-    reason: fidelity.NUMBERED_LINE_BREAK,
-  },
-  {
     slideId: "meiryo-ui-fidelity-font-size",
     elementId: "meiryo-ui-fidelity-font-size-b1",
     kind: "pixels",
