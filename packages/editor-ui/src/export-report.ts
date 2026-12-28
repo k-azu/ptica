@@ -41,6 +41,7 @@ const LOSSES: Record<string, string> = {
   "missing-extension": "この種類を扱う拡張がありません",
   "missing-group-extension": "このグループを扱う拡張がありません",
   "multiple-titles": "タイトルが2つ以上あります",
+  "numbering-restart-not-exported": "PowerPoint では、番号が 1 つ前の番号から続きます",
   "property-extension-not-exported": "PowerPoint にない書式を、近い書式に置き換えました",
   "role-not-exported": "入力枠ではなく、ふつうの図形として書き出しました",
 };

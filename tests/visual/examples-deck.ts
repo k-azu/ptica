@@ -18,8 +18,7 @@ const SUBSCRIPT = "Ptica does not shrink a subscript. It takes more room than in
 const DASHED_BOX = "The dashes of the outline start at another point, and the characters are less than 1 px off.";
 const ROTATED = "PowerPoint draws the degree sign with the full-width glyph of the Japanese font. Lines of rotated text are not compared.";
 const LINE_PIXEL = "The line lies on the neighboring row of pixels and fills most of its own region.";
-const NUMBERING =
-  "The export writes the start number only in the first paragraph of a list, so PowerPoint continues a list that starts at 3 with 1. PowerPoint also draws the picture bullet smaller.";
+const PICTURE_BULLET = "PowerPoint draws the picture bullet smaller.";
 const SMARTART = "PowerPoint places the text inside the circle, and Ptica at the top left of the frame of the text.";
 const SCALED_ANGLE =
   "At a scaled angle of 45 degrees, PowerPoint runs the middle color along the diagonal of the box, and Ptica nearly across it.";
@@ -35,8 +34,7 @@ export const knownDifferences: KnownDifference[] = [
   { slideId: "sample-shapes", elementId: "rotated", kind: "unverified", atMost: 3, reason: ROTATED },
   { slideId: "sample-shapes", elementId: "line", kind: "pixels", atMost: 0.2429, reason: LINE_PIXEL },
   { slideId: "sample-shapes", kind: "unverified", atMost: 3, reason: ROTATED },
-  { slideId: "bullets-s", elementId: "t", kind: "drawing", atMost: 104, reason: NUMBERING },
-  { slideId: "bullets-s", elementId: "t", kind: "line-breaks", atMost: 2, reason: NUMBERING },
+  { slideId: "bullets-s", elementId: "t", kind: "drawing", atMost: 104, reason: PICTURE_BULLET },
   { slideId: "smartart-s", elementId: "circle", kind: "drawing", atMost: 511, reason: SMARTART },
   { slideId: "smartart-s", elementId: "text", kind: "offset", atMost: 56.4, reason: SMARTART },
   { slideId: "gradients-gradients", elementId: "table", kind: "drawing", atMost: 965, reason: SCALED_ANGLE },

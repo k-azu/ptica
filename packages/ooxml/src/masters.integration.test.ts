@@ -54,14 +54,13 @@ it.each(bullets.flatMap((bullet) => [0, 2, 8].map((level) => ({ bullet, level })
     );
     const paragraphs = shape["p:txBody"]["a:p"];
     expect(paragraphs).toHaveLength(3);
-    for (const [index, p] of paragraphs.entries()) {
+    for (const p of paragraphs) {
       expect(p["a:pPr"], "PowerPointの本文既定値へ落ちないよう、空段落にも箇条書きの種類を明示する").toBeDefined();
       expect(Number(p["a:pPr"].lvl ?? 0)).toBe(level);
       const tag = bullet.kind === "none" ? "a:buNone" : bullet.kind === "char" ? "a:buChar" : "a:buAutoNum";
       expect(p["a:pPr"]).toHaveProperty(tag);
       if (bullet.kind === "char") expect(p["a:pPr"][tag].char).toBe(bullet.char);
-      if (bullet.kind === "number")
-        expect(p["a:pPr"][tag]).toEqual({ type: bullet.scheme, ...(index === 0 ? { startAt: String(bullet.startAt) } : {}) });
+      if (bullet.kind === "number") expect(p["a:pPr"][tag]).toEqual({ type: bullet.scheme, startAt: String(bullet.startAt) });
     }
     // 位置と文字書式の継承は維持する。
     expect(shape["p:spPr"]).not.toHaveProperty("a:xfrm");
@@ -69,8 +68,7 @@ it.each(bullets.flatMap((bullet) => [0, 2, 8].map((level) => ({ bullet, level })
     const copy = importPptx((await exportPptx(editor.deck)).data).deck.slides[0]!.elements.find((el) => el.placeholder?.kind === "body");
     expect(copy?.type === "shape" && copy.text!.paragraphs.map((p) => ({ bullet: p.bullet, level: p.level }))).toEqual(
       Array.from({ length: 3 }, (_, i) => ({
-        bullet:
-          bullet.kind === "number" ? { ...bullet, startAt: i === 0 ? bullet.startAt : 1, ...(i === 0 ? { restart: true } : {}) } : bullet,
+        bullet: bullet.kind === "number" && i === 0 ? { ...bullet, restart: true } : bullet,
         level,
       })),
     );
