@@ -15,6 +15,22 @@ Run `pnpm verify --list` from the repository root to see each suite, the observa
 | Will a recipient see comparable slides and be able to edit them? | Desktop PowerPoint opens the exact exported PPTX. Its direct PNGs supply appearance, and its PDF supplies text positions. The native editing cases change body text, a table cell and a value in an embedded bar-chart workbook. They check the saved and reopened values, including the chart series in Office and Ptica. | Rendering for the measured decks, fonts and Office version, and real editing for the tested objects. The workbook edit covers a two-series bar chart. |
 | How well do published presentations render after import? | Select a PPTX from the public catalog. Compare Ptica with desktop PowerPoint opening that original, or compare visible slides with an optional publisher PDF after checking its digest, producer and page mapping. Both routes record font substitutions and slide-level differences. | Screen rendering against the tested PowerPoint version, or print layout against that publisher's edition. |
 
+## What the PowerPoint comparison protects
+
+The comparison protects three things for a person who opens an exported deck in PowerPoint. When they conflict, the earlier one decides which work comes first.
+
+1. **The recipient can go on editing.** An element that Ptica supports can be edited in PowerPoint, saved and opened again. The native editing cases cover body text, a table cell and the values of a bar chart. Other elements have no such case yet.
+2. **Nothing is lost and nothing changes its meaning.** Text, lines, chart series, axis labels and line breaks that one side shows are on the other side too. This has no tolerance for a share of the slide. A missing label covers less than 0.1% of a slide and can still make a chart unreadable.
+3. **The slide looks close to the original.** Small differences in outlines, spacing and anti-aliasing are measured against limits. Identical pixels are not a goal. Where Ptica only approximates a feature, a diagnostic should say so.
+
+The report keeps a verdict for each kind of difference:
+
+- `content` fails when an outline or a stroke of one picture has no counterpart within 4 px in the other, or when the labels of a chart differ. An element that moved further than that counts as missing at its old place. The report names the side that lacks it and its position.
+- `layout` fails when the text or its line breaks differ, or when a line is more than 1 px away from its place in the reference PDF.
+- `appearance` fails when more than 1% of the pixels of a slide or of an element's region differ.
+
+`content` compares pictures as well as chart labels because text hidden behind a shape is still in the PDF.
+
 ## Running compatibility checks
 
 - `pnpm import-pptx-check --list` lists the public PPTX catalog with IDs, tiers and available references. The tier controls when a deck runs. Optional import expectations and publisher references control what can be checked. Register each edition once in [external.json](../tests/import-pptx/fixtures/external.json) with its source, license, slide count and SHA-256. The SDK sample files are locally downloaded from an MIT-licensed repository; redistribution of individual embedded assets has not been established. Add a publisher PDF only when its edition and page mapping can be verified.

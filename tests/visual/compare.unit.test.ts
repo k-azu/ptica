@@ -14,18 +14,20 @@ import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
 import {
   assertSameSize,
+  assessSlide,
   compareBoxes,
+  compareChartText,
   compareLines,
   comparePixels,
   DEFAULT_LIMITS,
   type PdfTextItem,
   parseLimits,
-  slidePassed,
   summarizeBoxes,
 } from "./compare.ts";
 
 const line = (text: string, y = 30, width = 50): PdfTextItem => ({ text, x: 10, y, width, height: 20 });
 const source = [line("ABC"), line("DEF", 60)];
+const matching = { boxes: [], issues: [], diffRatio: 0, regions: [], missingContent: [], chartTexts: [] };
 const compare = (other: PdfTextItem[]) => compareLines(source, other, DEFAULT_LIMITS);
 
 describe("一致判定", () => {
@@ -94,8 +96,9 @@ describe("一致判定", () => {
       expect(() => parseLimits(v, DEFAULT_LIMITS)).toThrow(message);
     }
     expect(compare([line("ABC", NaN), line("DEF", 60)]).issues).not.toEqual([]);
-    expect(slidePassed([], [], 0.02, DEFAULT_LIMITS)).toBe(false);
-    expect(slidePassed([], [], NaN, DEFAULT_LIMITS)).toBe(false);
+    expect(assessSlide(matching, DEFAULT_LIMITS).passed).toBe(true);
+    expect(assessSlide({ ...matching, diffRatio: 0.02 }, DEFAULT_LIMITS).passed).toBe(false);
+    expect(assessSlide({ ...matching, diffRatio: NaN }, DEFAULT_LIMITS).passed).toBe(false);
   });
 });
 
@@ -224,4 +227,97 @@ it("非表示番号を文字の欠落と誤認せず、誤って描かれた番�
   expect(hidden.boxes).toEqual([]);
   expect(hidden.issues).toEqual([]);
   expect(compareBoxes(deck, 0, [], [line("1")], [], 1280, DEFAULT_LIMITS).issues.length).toBeGreaterThan(0);
+});
+
+describe("text of a chart", () => {
+  const px = (v: number) => v * 9525;
+  const deck = createEmptyDeck();
+  deck.slides.push(
+    createSlide("s", [
+      createChart("sales", createFrame(px(200), px(100), px(800), px(500)), {
+        kind: "bar",
+        title: "",
+        categories: ["A"],
+        series: [{ name: "B", values: [1], color: { kind: "rgb", value: "000000" } }],
+      }),
+    ]),
+  );
+  const item = (text: string, x: number, y: number, width: number, clockwiseDegrees?: number): PdfTextItem => ({
+    text,
+    x,
+    y,
+    width,
+    height: 16,
+    ...(clockwiseDegrees === undefined ? {} : { clockwiseDegrees }),
+  });
+  const axis = (...ticks: string[]) => ticks.map((text, i) => item(text, 210, 550 - i * 40, text.length * 8));
+  const compareText = (ours: PdfTextItem[], reference: PdfTextItem[]) => compareChartText(deck, 0, ours, reference, 1280);
+  const matched = [{ elementId: "sales", missingFromWeb: [], missingFromReference: [] }];
+
+  it("names a label that one side lacks", () => {
+    const chartTexts = compareText(axis("0", "10", "20"), axis("0", "10", "20", "30"));
+    expect(chartTexts).toEqual([{ elementId: "sales", missingFromWeb: ["30"], missingFromReference: [] }]);
+    expect(assessSlide({ ...matching, chartTexts }, DEFAULT_LIMITS)).toEqual({
+      content: false,
+      layout: true,
+      appearance: true,
+      passed: false,
+    });
+    expect(compareText(axis("0", "10", "20", "30"), axis("0", "10", "20"))).toEqual([
+      { elementId: "sales", missingFromWeb: [], missingFromReference: ["30"] },
+    ]);
+  });
+
+  it("names the ticks of an axis with another step", () => {
+    expect(compareText(axis("0", "2", "4", "6"), axis("0", "3", "6"))).toEqual([
+      { elementId: "sales", missingFromWeb: ["3"], missingFromReference: ["2", "4"] },
+    ]);
+  });
+
+  it("counts a repeated label", () => {
+    expect(compareText(axis("0", "10"), axis("0", "10", "10"))).toEqual([
+      { elementId: "sales", missingFromWeb: ["10"], missingFromReference: [] },
+    ]);
+  });
+
+  it("matches the same labels in another order and split into other fragments", () => {
+    const web = [
+      item("⼀", 300, 580, 16),
+      item("⽉", 316, 580, 16),
+      item(" ", 332, 580, 268),
+      item("⼆", 600, 580, 16),
+      item("⽉", 616, 580, 16),
+      item("製品", 500, 595, 32),
+      item("A", 532, 595, 9),
+      item("製品", 565, 595, 32),
+      item("⻄", 597, 595, 16),
+      ...axis("0", "10"),
+    ];
+    const reference = [
+      ...axis("0", "10"),
+      item("製品西", 564, 594.7, 48),
+      item("製品A", 499, 594.7, 41),
+      item("二月", 599, 579.6, 32),
+      item("一月", 299, 579.6, 32),
+    ];
+    const chartTexts = compareText(web, reference);
+    expect(chartTexts).toEqual(matched);
+    expect(assessSlide({ ...matching, chartTexts }, DEFAULT_LIMITS).passed).toBe(true);
+  });
+
+  it("joins the fragments of an axis title that runs upwards", () => {
+    const web = [item("⾦", 220, 400, 16, -90), item("額（千円）", 220, 384, 80, -90), ...axis("0", "10")];
+    expect(compareText(web, [item("金額（千円）", 220, 400, 96, -90), ...axis("0", "10")])).toEqual(matched);
+    expect(compareText(web, axis("0", "10"))).toEqual([{ elementId: "sales", missingFromWeb: [], missingFromReference: ["金額(千円)"] }]);
+  });
+
+  it("keeps neighboring labels apart when one renderer lets them overlap", () => {
+    // A data label over a category of a radar chart. PowerPoint moves the data label aside.
+    const web = [item("D", 381.1, 321.9, 9.8), item("5", 384.5, 322.7, 8.1)];
+    expect(compareText(web, [item("5", 337, 323.9, 8.1), item("D", 371, 323, 9.8)])).toEqual(matched);
+  });
+
+  it("leaves text outside the frame of the chart to the text boxes", () => {
+    expect(compareText([...axis("0"), item("title", 210, 60, 40)], axis("0"))).toEqual(matched);
+  });
 });
