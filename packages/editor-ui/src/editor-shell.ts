@@ -62,7 +62,7 @@ interface SlideMarks {
 }
 /** The name of a slide in the list and in the markers, with what its look says. */
 export function slideName(index: number, { hidden, unseen, unchanged }: SlideMarks): string {
-  const said = [...(hidden ? ["発表で飛ばす"] : []), ...(unseen ? ["AI が変更"] : []), ...(unchanged ? ["変更なし"] : [])];
+  const said = [...(hidden ? ["非表示"] : []), ...(unseen ? ["AI が変更"] : []), ...(unchanged ? ["変更なし"] : [])];
   return `スライド ${index + 1}${said.length ? `（${said.join("、")}）` : ""}`;
 }
 
@@ -78,6 +78,9 @@ interface PanelChoices {
   height?: number;
 }
 const PANELS = "panels";
+
+/** Marks a button of a menu that a press leaves open, such as a choice for the other items. */
+export const STAYS_OPEN = "data-stays-open";
 
 /** What the shell needs of the canvas between its panels. */
 interface ShellCanvas {
@@ -655,7 +658,7 @@ export class EditorShell {
       if (details.open) for (const other of this.#menus) if (other !== details) other.open = false;
     });
     panel.addEventListener("click", (event) => {
-      if (!keepOpen && (event.target as Element).closest("button")) {
+      if (!keepOpen && (event.target as Element).closest(`button:not([${STAYS_OPEN}])`)) {
         details.open = false;
         if (panel.contains(this.#doc.activeElement) && !focusText(summary)) summary.focus();
       }

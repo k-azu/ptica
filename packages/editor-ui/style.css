@@ -140,7 +140,7 @@ body {
   background: black;
   pointer-events: none;
 }
-.pg-presentation-shade[hidden] {
+.pg-presentation :is(.pg-presentation-shade, .pg-presenter-hidden)[hidden] {
   display: none;
 }
 :is(.pg-menu-panel, .pg-menu-group) > button {
@@ -527,24 +527,23 @@ body {
   outline: 1px solid var(--pg-border-control);
   pointer-events: none;
 }
-.pg-thumb-skipped {
+/* PowerPoint strikes the number of a hidden slide in the same way. */
+.pg-thumb[data-hidden] .pg-thumb-digits {
+  position: relative;
+}
+.pg-thumb[data-hidden] .pg-thumb-digits::after {
+  content: "";
   position: absolute;
-  left: 28px;
-  bottom: 8px;
-  display: none;
-  padding: 0 var(--pg-space-4);
-  border: 1px solid var(--pg-border-control);
-  border-radius: var(--pg-radius-sample);
-  background: var(--pg-raised);
-  color: var(--pg-text);
-  font: var(--pg-font-label);
-  pointer-events: none;
+  inset: 0 -3px;
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 0.5px),
+    currentColor calc(50% - 0.5px) calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
 }
 :where(.pg-thumb:is([data-hidden], [data-unchanged])) > .pg-thumb-frame > * {
   opacity: 0.45;
-}
-.pg-thumb[data-hidden] .pg-thumb-skipped {
-  display: block;
 }
 .pg-thumb:is([aria-current="true"], [aria-pressed="true"]) .pg-thumb-number {
   color: var(--pg-accent-text);
@@ -1751,6 +1750,9 @@ body {
   max-height: 40%;
   color: var(--pg-muted);
 }
+.pg-presenter-hidden {
+  align-self: flex-start;
+}
 .pg-presenter-notes-heading {
   display: flex;
   align-items: center;
@@ -1777,7 +1779,7 @@ body {
 .pg-presenter[data-small] .pg-presenter-next {
   max-height: 25%;
 }
-.pg-menu-panel > button[aria-pressed="true"]::after {
+:is(.pg-menu-panel, .pg-menu-group) > button[aria-pressed="true"]::after {
   /* 状態は aria-pressed が伝えるので、印は読み上げの名前に含めない。 */
   content: "✓" / "";
   margin-left: auto;

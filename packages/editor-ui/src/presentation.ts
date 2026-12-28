@@ -4,7 +4,7 @@ import { type RenderOptions, refreshTextLayout, renderSlide, type SlideView } fr
 import { inInteractiveCustom } from "@ptica/renderer/engine";
 import { isSmall } from "./breakpoints.ts";
 import { type ControlKeys, iconButton, type PropertyIconName, tooltip } from "./icon-controls.ts";
-import { moveShow, nextShown, type ShowMove, type ShowState } from "./show-state.ts";
+import { hiddenAhead, moveShow, nextShown, type ShowMove, type ShowState } from "./show-state.ts";
 
 const digit = (key: string): KeyPress => ({ key, alias: true });
 
@@ -24,6 +24,7 @@ export const presentationKeys = new KeyTable({
   last: [{ key: "End", shift: "any" }],
   digit: [{ key: "1" }, ...["0", "2", "3", "4", "5", "6", "7", "8", "9"].map(digit)],
   go: [{ key: "Enter" }],
+  hidden: [{ key: "h", shift: "any" }],
   control: [{ key: "Tab", shift: "any" }],
   black: [{ key: "b", shift: "any" }],
   notesUp: [{ key: "ArrowUp", mod: true }],
@@ -117,7 +118,10 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
     controls = el("div", "pg-presentation-controls"),
     counter = el("span", "pg-presentation-place"),
     next = el("div", "pg-presenter-next"),
-    notes = el("div", "pg-presenter-notes");
+    notes = el("div", "pg-presenter-notes"),
+    peek = el("button", "pg-presenter-hidden") as HTMLButtonElement;
+  peek.type = "button";
+  peek.onclick = () => move("hidden");
   counter.setAttribute("aria-live", "polite");
 
   const beginning: ShowState = { index: start === "first" ? 0 : start, ended: false, black: false };
@@ -186,6 +190,12 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
     const after = nextShown(slides, state);
     show(next, drawScaled(next, deck, after === undefined ? undefined : slides[after], options));
     if (after === undefined && !state.ended) next.textContent = END;
+    const ahead = hiddenAhead(slides, state);
+    peek.hidden = !ahead;
+    if (ahead) {
+      const numbers = ahead.first === ahead.last ? ahead.first + 1 : `${ahead.first + 1}〜${ahead.last + 1}`;
+      peek.textContent = `${after === undefined ? "このあとに" : "間に"}非表示のスライド ${numbers}（H で開く）`;
+    }
     const text = state.ended ? "" : slide?.notes || "（ノートはありません）";
     if (notes.dataset.slideId !== slide?.id) notes.scrollTop = 0;
     notes.dataset.slideId = slide?.id ?? "";
@@ -205,7 +215,7 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
   const draw = () => {
     host.toggleAttribute("data-small", isSmall(win.innerWidth));
     const focused = doc.activeElement as HTMLElement | null;
-    const inside = canvas.contains(focused);
+    const inside = canvas.contains(focused) || focused === peek;
     const link = focused ? links().indexOf(focused) : -1;
     release(canvas);
     const slide = slides[state.index];
@@ -215,7 +225,7 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
     if (presenter) drawPresenter(slide);
     shade.hidden = !state.black;
     // The focus was on what is drawn again, and the keys stay with the presentation.
-    if (inside) ((slide === shown && links()[link]) || host).focus();
+    if (inside && (focused !== peek || peek.hidden)) ((slide === shown && links()[link]) || host).focus();
     shown = slide;
     drawAudience();
     showPlace();
@@ -339,7 +349,7 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
   const focusNext = (step: 1 | -1) => {
     // Not those of the next slide, nor those that nobody sees while the screen is black.
     const stops = [...host.querySelectorAll<HTMLElement>(`button, .pg-presenter-notes, .cx-slide [role="link"], ${SLIDE_INPUTS}`)].filter(
-      (stop) => !stop.closest(".cx-slide") || (canvas.contains(stop) && !state.black),
+      (stop) => !stop.hidden && (!stop.closest(".cx-slide") || (canvas.contains(stop) && !state.black)),
     );
     const current = stops.indexOf(doc.activeElement as HTMLElement);
     stops.at(current < 0 && step < 0 ? -1 : (current + step) % stops.length)?.focus();
@@ -360,7 +370,7 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
     if (key === "end") close();
     else if (event.key === "Enter" && !typed && follow(target)) {
       // The link opened.
-    } else if (key === "next" || key === "previous" || key === "first" || key === "last") move(key);
+    } else if (key === "next" || key === "previous" || key === "first" || key === "last" || key === "hidden") move(key);
     else if (key === "black") toggleBlack();
     else if (key === "digit") {
       typed += event.key;
@@ -436,7 +446,7 @@ export function present(deck: Deck, start: number | "first", options: RenderOpti
       node.setAttribute("aria-label", name);
       node.title = name;
     }
-    side.append(el("h2", "", "次"), next, heading, notes);
+    side.append(el("h2", "", "次"), next, peek, heading, notes);
     host.append(bar, current, side);
     tick();
   } else {

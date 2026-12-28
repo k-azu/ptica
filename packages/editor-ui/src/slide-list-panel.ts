@@ -368,9 +368,9 @@ export class SlideListPanel {
       if (!thumb) {
         const button = this._el("button", "pg-thumb");
         button.dataset.slideId = s.id;
-        const skipped = this._el("span", "pg-thumb-skipped");
-        skipped.textContent = "飛ばす";
-        button.append(this._el("span", "pg-thumb-number"), this._pictures.create(s.id, deck.slideSize), skipped);
+        const number = this._el("span", "pg-thumb-number");
+        number.append(this._el("span", "pg-thumb-digits"));
+        button.append(number, this._pictures.create(s.id, deck.slideSize));
         button.addEventListener("click", (event) => {
           const comparison = this._host.comparison?.();
           if (comparison) {
@@ -387,7 +387,7 @@ export class SlideListPanel {
       }
       if (thumb.slide !== s) {
         thumb.slide = s;
-        const title = slideTitle(s, TITLE_LENGTH) || "文字のないスライド";
+        const title = `${slideTitle(s, TITLE_LENGTH) || "文字のないスライド"}${s.hidden ? "（非表示）" : ""}`;
         if (thumb.button.title !== title) thumb.button.title = title;
       }
       const mark = marks[i]!,
@@ -401,8 +401,7 @@ export class SlideListPanel {
       if (thumb.state === state) continue;
       thumb.state = state;
       thumb.button.draggable = draggable;
-      const number = thumb.button.firstChild as HTMLElement;
-      number.textContent = String(i + 1);
+      thumb.button.querySelector(".pg-thumb-digits")!.textContent = String(i + 1);
       thumb.button.toggleAttribute("data-unseen", mark.unseen);
       thumb.button.toggleAttribute("data-unchanged", mark.unchanged);
       thumb.button.setAttribute("aria-label", slideName(i, mark));

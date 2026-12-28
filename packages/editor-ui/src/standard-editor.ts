@@ -1590,8 +1590,10 @@ export class StandardEditor {
     const { slideIndex } = this.canvas.state;
     this._file.update();
     this._shell.showSlideCount(deck.slides.length, this.canvas.state.slides.ids.length);
+    this._export?.update();
+    const slide = deck.slides[slideIndex];
     if (!this._design?.showing)
-      setText(this._shell.position, deck.slides[slideIndex] ? `${slideIndex + 1} / ${deck.slides.length}` : "スライドなし");
+      setText(this._shell.position, slide ? `${slideIndex + 1} / ${deck.slides.length}${slide.hidden ? "　非表示" : ""}` : "スライドなし");
     this._updateCommands();
   }
 

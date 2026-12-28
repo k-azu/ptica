@@ -432,7 +432,8 @@ function slideChanges(before: Deck, after: Deck, source: Slide, target: Slide): 
       to: layoutName(after, target.masterLayoutId),
     });
   const chosen = (on: boolean | undefined) => (on ? "する" : "しない");
-  if (!!source.hidden !== !!target.hidden) changes.push({ what: "発表で飛ばす", from: chosen(source.hidden), to: chosen(target.hidden) });
+  if (!!source.hidden !== !!target.hidden)
+    changes.push({ what: "スライドの非表示", from: chosen(source.hidden), to: chosen(target.hidden) });
   if (!!source.hideMasterGraphics !== !!target.hideMasterGraphics)
     changes.push({ what: "レイアウトの図形を隠す", from: chosen(source.hideMasterGraphics), to: chosen(target.hideMasterGraphics) });
   const rest = (slide: Slide) => Object.fromEntries(Object.entries(slide).filter(([key]) => !SLIDE_PARTS.has(key)));

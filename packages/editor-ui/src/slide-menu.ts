@@ -94,7 +94,7 @@ export function slideItems(options: SlideMenuOptions): Items {
   const ids = commands.selected;
   const count = ids.length > 1 ? `${ids.length}枚を` : "";
   const none = !ids.length && "先にスライドを選んでください";
-  const hidden = allSlidesHidden(deck, ids);
+  const hidden = !none && allSlidesHidden(deck, ids);
   const item = (id: string, label: string, run: () => void, reason: string | false = none, shortcut?: string): MenuItem => ({
     id,
     label,
@@ -136,7 +136,7 @@ export function slideItems(options: SlideMenuOptions): Items {
       children: [move("previous", "前へ", FIRST), move("next", "後へ", LAST), move("first", "先頭へ", FIRST), move("last", "末尾へ", LAST)],
     },
     null,
-    item("skip", `${count}発表で${hidden ? "飛ばさない" : "飛ばす"}`, () => commands.setHidden(!hidden, ids)),
+    item("hide", `${count}${hidden ? "再表示する" : "非表示にする"}`, () => commands.setHidden(!hidden, ids)),
     {
       id: "section",
       label: "ここからセクション",

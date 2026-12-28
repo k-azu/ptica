@@ -69,6 +69,7 @@ export class OutputImages {
 }
 
 export interface PrintOptions {
+  /** Takes the hidden slides too, which a presentation skips. */
   includeHidden?: boolean;
   title?: string;
 }
@@ -82,19 +83,27 @@ export function assetDataUrl(images: ImageStore, asset: ImageAsset): string {
 
 const standalone = (source: OutputSource) => (asset: ImageAsset) => assetDataUrl(source.images, asset);
 
-const slideOptions = (source: OutputSource, width: number, onProgress: SlideOutputOptions["onProgress"]): SlideOutputOptions => ({
+type OutputChoices = [width: number, onProgress?: SlideOutputOptions["onProgress"], options?: Pick<PrintOptions, "includeHidden">];
+
+const slideOptions = (
+  source: OutputSource,
+  width: number,
+  onProgress: SlideOutputOptions["onProgress"],
+  { includeHidden = false }: Pick<PrintOptions, "includeHidden"> = {},
+): SlideOutputOptions => ({
   ...source.options,
   document: source.document,
   width,
   resolveAssetUrl: standalone(source),
+  includeHidden,
   ...(onProgress && { onProgress }),
 });
 
-export const outputPdf = (source: OutputSource, width: number, onProgress?: SlideOutputOptions["onProgress"]): Promise<Uint8Array> =>
-  exportPdf(source.deck, slideOptions(source, width, onProgress));
+export const outputPdf = (source: OutputSource, ...choices: OutputChoices): Promise<Uint8Array> =>
+  exportPdf(source.deck, slideOptions(source, ...choices));
 
-export const outputSlidePngs = (source: OutputSource, width: number, onProgress?: SlideOutputOptions["onProgress"]) =>
-  renderSlidePngs(source.deck, slideOptions(source, width, onProgress));
+export const outputSlidePngs = (source: OutputSource, ...choices: OutputChoices) =>
+  renderSlidePngs(source.deck, slideOptions(source, ...choices));
 
 export function outputPrintDocument(source: OutputSource, options: PrintOptions): Promise<string> {
   return createPrintDocument(source.deck, {
