@@ -352,7 +352,11 @@ describe("値の軸の範囲と刻み", () => {
   it("keeps one step on each side of zero in a plot without room for labels", () => {
     expect(valueAxis([3, 7, 5], 11, 11.97)).toEqual({ min: 0, max: 10, step: 10 });
     expect(valueAxis([4, -3, 6], 11, 11.97)).toEqual({ min: -10, max: 10, step: 10 });
-    expect(valueAxis([0, 0], 200, 10)).toEqual({ min: 0, max: 1, step: expect.any(Number) });
+  });
+
+  it("draws the range from 0 to 1 when all values are zero, with steps that fit", () => {
+    expect(valueAxis([0, 0], 200, 10)).toEqual({ min: 0, max: 1, step: 0.1 });
+    expect(valueAxis([0, 0], 40, 10)).toEqual({ min: 0, max: 1, step: 0.5 });
   });
 });
 
@@ -393,6 +397,8 @@ describe("the category labels of a chart with negative values", () => {
     const svg = draw({ direction: "horizontal" });
     // PowerPoint puts the label "-10" 18.3 pt from the frame and the end of each name 11 pt left of zero.
     expect(at(named(svg, "-10"), "x")).toBeCloseTo(18.3, 0);
+    // The center of the last label is half its width and 10.8 pt left of the frame.
+    expect(at(named(svg, "5"), "x")).toBeCloseTo(302.4 - 10.8 - 3, 0);
     for (const name of ["Jan", "Feb", "Mar"]) expect(at(named(svg, name), "x")).toBeCloseTo(at(named(svg, "0"), "x") - LAYOUT.tickGap, 2);
   });
 
