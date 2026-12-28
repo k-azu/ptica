@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertSameSize,
   assessSlide,
+  type BoxReport,
   compareBoxes,
   compareChartText,
   compareLines,
@@ -28,6 +29,7 @@ import {
 const line = (text: string, y = 30, width = 50): PdfTextItem => ({ text, x: 10, y, width, height: 20 });
 const source = [line("ABC"), line("DEF", 60)];
 const matching = { boxes: [], issues: [], diffRatio: 0, regions: [], missingContent: [], chartTexts: [] };
+const messages = (box: BoxReport) => box.issues.map((issue) => issue.message);
 const compare = (other: PdfTextItem[]) => compareLines(source, other, DEFAULT_LIMITS);
 
 describe("一致判定", () => {
@@ -53,10 +55,11 @@ describe("一致判定", () => {
       [-30, -30, 0],
     ]);
   });
-  it("文字列が違う行を未計測にし、項目別の集計でゼロ誤差に数えない", () => {
+  it("leaves lines with other text unmeasured instead of counting them as zero error", () => {
     const reports = [compare(source), compare([line("XYZ")]), compare([line("ABC", 32), line("DEF", 64)])].map((r, i) => ({
       elementId: String(i),
       ...r,
+      empty: false,
       passed: r.issues.length === 0,
     }));
     expect(reports[1]!.lines).toEqual([]);
@@ -146,20 +149,20 @@ describe("測定対象の欠落", () => {
     expect(result.issues).toEqual([]);
     expect(result.boxes[0]!.passed).toBe(true);
   });
-  it("両側の PDF で同じ文字が欠落しても文書と照合して検出する", () => {
+  it("detects text that both PDFs lack by comparing them with the document", () => {
     const { deck, box, layout } = setup();
     box.text!.paragraphs = [createParagraph([createTextRun("ABC DEF")])];
     const result = compareBoxes(deck, 0, layout, [line("ABC")], [line("ABC")], 1280, DEFAULT_LIMITS);
     expect(result.boxes[0]!.passed).toBe(false);
-    expect(result.boxes[0]!.issues).toContain("Web の PDF の文字列が文書と一致しません");
+    expect(messages(result.boxes[0]!)).toContain("Web の PDF の文字列が文書と一致しません");
   });
-  it("箇条書きの本文も文書と照合し、両側で同じ欠落を合格にしない", () => {
+  it("compares the text of a bulleted paragraph with the document as well", () => {
     const { deck, box, layout } = setup();
     box.text!.paragraphs = [createParagraph([createTextRun("ABC DEF")], { bullet: { kind: "char", char: "•", size: 100000 } })];
     expect(compareBoxes(deck, 0, layout, [line("• ABC DEF")], [line("• ABC DEF")], 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(true);
     const result = compareBoxes(deck, 0, layout, [line("• ABC")], [line("• ABC")], 1280, DEFAULT_LIMITS);
     expect(result.boxes[0]!.passed).toBe(false);
-    expect(result.boxes[0]!.issues).toContain("Web の PDF の文字列が文書と一致しません");
+    expect(messages(result.boxes[0]!)).toContain("Web の PDF の文字列が文書と一致しません");
   });
   it("重なったボックスへの曖昧な割り当てを報告する", () => {
     const { deck, box, layout } = setup();
@@ -189,7 +192,7 @@ describe("測定対象の欠落", () => {
     expect(compareBoxes(deck, 0, layout, [], [], 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(false);
     expect(compareBoxes(deck, 0, [{ ...layout[0]!, overflow: true }], source, source, 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(false);
   });
-  it("グループ内も検査し、変形した文字と末尾空行は未検証として返す", () => {
+  it("checks text in a group and leaves transformed text and a trailing empty line unverified", () => {
     const { deck, box, layout } = setup();
     deck.slides[0]!.elements = [createGroup("g", [box])];
     expect(compareBoxes(deck, 0, layout, [line("ABC")], [line("ABC")], 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(true);
@@ -197,7 +200,7 @@ describe("測定対象の欠落", () => {
     expect(compareBoxes(deck, 0, layout, source, source, 1280, DEFAULT_LIMITS).boxes[0]!.passed).toBe(false);
     deck.slides[0]!.elements = [box];
     box.text!.paragraphs.push(createParagraph([]));
-    expect(compareBoxes(deck, 0, layout, source, source, 1280, DEFAULT_LIMITS).boxes[0]!.issues).toContain(
+    expect(messages(compareBoxes(deck, 0, layout, source, source, 1280, DEFAULT_LIMITS).boxes[0]!)).toContain(
       "末尾の空行は PDF から検証できません",
     );
   });
@@ -216,6 +219,50 @@ it("表の各セルを別々に照合し、隣のセルの同じ文字で欠落�
   const missing = compareBoxes(deck, 0, layout, items.slice(0, 1), items.slice(0, 1), 1280, DEFAULT_LIMITS);
   expect(missing.boxes.map((b) => b.passed)).toEqual([true, false]);
   expect(compareBoxes(deck, 0, layout.slice(0, 1), items, items, 1280, DEFAULT_LIMITS).boxes[1]!.passed).toBe(false);
+});
+
+describe("a table cell without text", () => {
+  const deck = createEmptyDeck();
+  const table = createTable("table", createFrame(0, 0, 1905000, 952500), 1, 2);
+  const [filled, empty] = table.cells;
+  filled!.text = createTextBody([createParagraph([createTextRun("ABC")])]);
+  deck.slides.push(createSlide("s", [table]));
+  const layout = table.cells.map((c) => ({ elementId: table.id, cellId: c.id, paragraphs: [], overflow: false }));
+  const text = [line("ABC")];
+  const stray = [...text, { ...line("X"), x: 110 }];
+  const compareCells = (ours: PdfTextItem[], reference: PdfTextItem[], measured = layout) =>
+    compareBoxes(deck, 0, measured, ours, reference, 1280, DEFAULT_LIMITS).boxes;
+
+  it("passes when neither PDF has text there, without counting as matched line breaks", () => {
+    const boxes = compareCells(text, text);
+    expect(boxes.map((b) => [b.elementId, b.passed, b.empty])).toEqual([
+      [filled!.id, true, false],
+      [empty!.id, true, true],
+    ]);
+    expect(summarizeBoxes(boxes, DEFAULT_LIMITS)).toMatchObject({
+      total: 2,
+      passed: 2,
+      empty: 1,
+      breaksMatched: 1,
+      position: { measured: 1 },
+    });
+  });
+  it("fails when either PDF has text there", () => {
+    expect(compareCells(stray, text)[1]).toMatchObject({ passed: false, empty: false });
+    expect(compareCells(text, stray)[1]).toMatchObject({ passed: false, empty: false });
+    expect(compareCells(stray, stray)[1]).toMatchObject({ passed: false, empty: false });
+  });
+  it("fails when text may belong to it or to an element over it", () => {
+    const covered = createEmptyDeck();
+    const over = createTextBox("box", createFrame(952500, 0, 952500, 952500), createTextBody([createParagraph([])]));
+    covered.slides.push(createSlide("s", [table, over]));
+    const measured = [...layout, { elementId: "box", paragraphs: [], overflow: false }];
+    expect(compareBoxes(covered, 0, measured, stray, text, 1280, DEFAULT_LIMITS).boxes.map((b) => b.passed)).toEqual([true, false, false]);
+  });
+  it("fails when its box is missing from the DOM or overflows", () => {
+    expect(compareCells(text, text, layout.slice(0, 1))[1]!.passed).toBe(false);
+    expect(compareCells(text, text, [layout[0]!, { ...layout[1]!, overflow: true }])[1]!.passed).toBe(false);
+  });
 });
 
 it("非表示番号を文字の欠落と誤認せず、誤って描かれた番号は検出する", () => {

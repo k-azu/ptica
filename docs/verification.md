@@ -31,6 +31,18 @@ The report keeps a verdict for each kind of difference:
 
 `content` compares pictures as well as chart labels because text hidden behind a shape is still in the PDF.
 
+### Known differences
+
+A deck can export `knownDifferences`. Each record names a slide, usually an element, the kind of difference, the largest amount that is accepted and the reason. The desktop comparison then fails in three cases:
+
+- A difference has no record.
+- A difference is larger than its record allows.
+- A recorded difference no longer occurs. Delete the record, so that the difference cannot come back unnoticed.
+
+The verdict is `known-differences` when only recorded differences remain. The report still shows them, and `visualMatch` stays false.
+
+Fix a difference rather than record it when the fix is in reach. The report prints a record for each new or larger difference, with an empty reason that you have to fill in. Records are checked whenever the deck is loaded, so an empty reason or an unknown element also fails without PowerPoint. State what differs and why it is accepted for now. Do not raise a limit to make a failure pass without looking at the slide. The amounts belong to one version of PowerPoint and its fonts, so an update of Office can require a new review.
+
 ## Running compatibility checks
 
 - `pnpm import-pptx-check --list` lists the public PPTX catalog with IDs, tiers and available references. The tier controls when a deck runs. Optional import expectations and publisher references control what can be checked. Register each edition once in [external.json](../tests/import-pptx/fixtures/external.json) with its source, license, slide count and SHA-256. The SDK sample files are locally downloaded from an MIT-licensed repository; redistribution of individual embedded assets has not been established. Add a publisher PDF only when its edition and page mapping can be verified.
@@ -38,7 +50,7 @@ The report keeps a verdict for each kind of difference:
 - All selected decks must retain the slide count, every nonempty ordinary paragraph in native shapes and table cells on its own slide, including repeated paragraphs, and the imported document and assets after saving. Paragraphs containing dynamic fields are excluded from this shared text check. The three Open XML SDK examples additionally compare all supported body text and media against the source, check exact diagnostics, edit and undo/redo, and inspect re-exported OOXML. A passing import does not establish visual fidelity.
 - `pnpm import-pptx-check --id powerpoint-text --compare desktop` imports the original for the browser and opens the same original in desktop PowerPoint for PNG and PDF references, including hidden slides. It requires PowerPoint on Windows or WSL. Use `--compare pdf` for the publisher’s visible pages when a reference exists. Results are under `out/import-pptx/results/<comparison>/<id>/`.
 - `pnpm verify corpus --fetch` checks the pinned Open XML SDK collection against reviewed historical outcomes, including intentional rejections. `pnpm verify scale` runs the larger generated decks offline to check behavior as content is repeated. The [pinned-inputs workflow](../.github/workflows/pinned-inputs.yml) runs `imports`, `corpus` and `scale` on every pull request and push to main. It caches the downloads, which are verified against the catalogs' SHA-256 digests. A change that alters a corpus outcome therefore has to update the reviewed snapshot in the same pull request.
-- `pnpm verify desktop` runs the native editing case and the direct rendering comparisons on Windows or WSL with desktop PowerPoint, Excel and the reference fonts. The comparison records a report for each deck under `out/visual-desktop/`. A required comparison with an unresolved active font is reported as `font-substitution`, even when the measured pixels match. The report retains the raw `visualMatch`. Use the slide and element results to locate differences in pixels, line breaks, positions, and spacing.
+- `pnpm verify desktop` runs the native editing case and the direct rendering comparisons on Windows or WSL with desktop PowerPoint, Excel and the reference fonts. The comparison records a report for each deck under `out/visual-desktop/`. Its decks name fonts that Windows includes. A required comparison with an unresolved active font is reported as `font-substitution`, even when the measured pixels match. The report retains the raw `visualMatch`. Use the slide and element results to locate differences in pixels, line breaks, positions, and spacing.
 - `pnpm verify publications --fetch` checks publisher-provided pairs and writes results under `out/import-pptx/results/pdf/`. Active font substitutions can prevent a pass. The result records how far each pair got.
 - For a published compatibility claim, record the suite, covered feature, input, reference, environment and remaining differences. A passing CI run alone supplies no fresh desktop result. A missing reference is unverified. PowerPoint UI repair warnings and unrestricted compatibility across Office versions need separate evidence.
 

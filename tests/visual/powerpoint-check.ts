@@ -9,7 +9,7 @@ import { referencePolicy } from "./reference-policy.ts";
 // Exercise these documents against both the browser print path and desktop Office.
 export const printDecks = {
   regression: "tests/visual/regression-deck.ts",
-  table: "packages/ooxml/examples/table-deck.ts",
+  table: "tests/visual/table-deck.ts",
   media: "tests/visual/media-deck.ts",
   charts: "tests/visual/charts-deck.ts",
 };

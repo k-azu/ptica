@@ -113,6 +113,15 @@ export function comparePixels(ours: PNG, reference: PNG, distance: 0 | 1 = 0): {
   return { ratio: changed / (width * height), rawRatio: rawChanged / (width * height), diff };
 }
 
+/** A distance in px for `offset`, a count for the other kinds. */
+export interface TextIssue {
+  kind: "line-breaks" | "offset" | "unverified";
+  amount: number;
+  message: string;
+}
+
+const unverified = (message: string): TextIssue => ({ kind: "unverified", amount: 1, message });
+
 const mean = (values: number[]) => (values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null);
 const max = (values: number[]) => (values.length ? Math.max(...values) : null);
 
@@ -120,8 +129,11 @@ export function compareLines(ours: PdfTextItem[], reference: PdfTextItem[], limi
   const a = ours.map((l) => normalize(l.text));
   const b = reference.map((l) => normalize(l.text));
   const breaksMatch = a.length > 0 && a.length === b.length && a.every((text, i) => text === b[i]);
-  const issues: string[] = [];
-  if (!breaksMatch) issues.push("行数・文字列・折り返しが一致しません");
+  const issues: TextIssue[] = [];
+  if (!breaksMatch) {
+    const unmatched = withoutCounterpart(a, b).length + withoutCounterpart(b, a).length;
+    issues.push({ kind: "line-breaks", amount: Math.max(1, unmatched), message: "行数・文字列・折り返しが一致しません" });
+  }
   const widths: number[] = [];
   const positions: number[] = [];
   const pitches: number[] = [];
@@ -134,7 +146,7 @@ export function compareLines(ours: PdfTextItem[], reference: PdfTextItem[], limi
     dWidth: number;
     dPitch: number | null;
   }[] = [];
-  if (ours.some(invalidLine) || reference.some(invalidLine)) issues.push("行の座標が不正です");
+  if (ours.some(invalidLine) || reference.some(invalidLine)) issues.push(unverified("行の座標が不正です"));
   // 異なる行を対応させた数値には意味がないため、文字列の対応が取れたときだけ測る。
   if (breaksMatch && !issues.length) {
     for (const [i, l] of ours.entries()) {
@@ -149,9 +161,12 @@ export function compareLines(ours: PdfTextItem[], reference: PdfTextItem[], limi
   const widthMax = max(widths.map(Math.abs));
   const positionMax = max(positions);
   const pitchMax = max(pitches);
-  if (widthMax !== null && widthMax > limits.widthPx) issues.push("行幅の最大誤差が許容値を超えました");
-  if (positionMax !== null && positionMax > limits.positionPx) issues.push("行位置の最大誤差が許容値を超えました");
-  if (pitchMax !== null && pitchMax > limits.pitchPx) issues.push("行間の最大誤差が許容値を超えました");
+  if (widthMax !== null && widthMax > limits.widthPx)
+    issues.push({ kind: "offset", amount: widthMax, message: "行幅の最大誤差が許容値を超えました" });
+  if (positionMax !== null && positionMax > limits.positionPx)
+    issues.push({ kind: "offset", amount: positionMax, message: "行位置の最大誤差が許容値を超えました" });
+  if (pitchMax !== null && pitchMax > limits.pitchPx)
+    issues.push({ kind: "offset", amount: pitchMax, message: "行間の最大誤差が許容値を超えました" });
   return {
     ours: a,
     reference: b,
@@ -346,13 +361,19 @@ export function compareBoxes(
     const points = anchors
       .filter((p) => p.elementId === element.id)
       .map((p) => compareAnchor(a.items.get(element.id) ?? [], b.items.get(element.id) ?? [], p, limits.positionPx));
-    for (const point of points) if (point.issue) report.issues.push(`${point.text}: ${point.issue}`);
     const dom = measured.get(element.id);
-    if (!supported) report.issues.push("回転・反転したテキストの行比較は未対応です");
-    if (!dom) report.issues.push("Web のテキストボックスが欠落しています");
-    if (dom?.overflow) report.issues.push("Web のテキストが図形からはみ出しています");
     const paragraphs = element.text!.paragraphs;
     const expected = normalize(paragraphs.flatMap((p) => p.inlines.map((i) => (i.type === "text" ? i.text : ""))).join(""));
+    const empty = !expected && [a, b].every(({ lines, unreliable }) => !lines.has(element.id) && !unreliable.has(element.id));
+    const issues: TextIssue[] = [];
+    for (const { text, issue, dx, dy } of points) {
+      if (!issue) continue;
+      const message = `${text}: ${issue}`;
+      if (dx === null || dy === null) issues.push(unverified(message));
+      else issues.push({ kind: "offset", amount: Math.max(Math.abs(dx), Math.abs(dy)), message });
+    }
+    if (!dom) issues.push(unverified("Web のテキストボックスが欠落しています"));
+    if (dom?.overflow) issues.push(unverified("Web のテキストが図形からはみ出しています"));
     const actual = normalize(report.ours.join(""));
     let cursor = 0;
     // 箇条書きでは本文の間に記号・番号が入るため、各段落の本文を順に照合する。
@@ -364,15 +385,19 @@ export function compareBoxes(
       cursor = start + body.length;
       return true;
     });
-    if (!bodiesPresent || (paragraphs.every((p) => p.bullet.kind === "none") && actual !== expected)) {
-      report.issues.push("Web の PDF の文字列が文書と一致しません");
-    }
     const last = paragraphs.at(-1)!;
     const tail = last.inlines.at(-1);
-    if (!tail || tail.type === "break" || !last.inlines.some((i) => i.type === "text" && i.text.trim())) {
-      report.issues.push("末尾の空行は PDF から検証できません");
+    if (!empty) {
+      issues.push(...report.issues);
+      if (!supported) issues.push(unverified("回転・反転したテキストの行比較は未対応です"));
+      if (!bodiesPresent || (paragraphs.every((p) => p.bullet.kind === "none") && actual !== expected)) {
+        issues.push(unverified("Web の PDF の文字列が文書と一致しません"));
+      }
+      if (!tail || tail.type === "break" || !last.inlines.some((i) => i.type === "text" && i.text.trim())) {
+        issues.push(unverified("末尾の空行は PDF から検証できません"));
+      }
+      if (!a.lines.has(element.id) || !b.lines.has(element.id)) issues.push(unverified("比較する文字を抽出できませんでした"));
     }
-    if (!a.lines.has(element.id) || !b.lines.has(element.id)) report.issues.push("比較する文字を抽出できませんでした");
     const measurementIssues: string[] = [];
     if (!supported) measurementIssues.push("transformed-text");
     if (a.unreliable.has(element.id) || b.unreliable.has(element.id)) measurementIssues.push("ambiguous-assignment");
@@ -395,7 +420,16 @@ export function compareBoxes(
       if (report.widthMax !== null && report.widthMax > limits.widthPx) differences.push("width");
       if (report.pitchMax !== null && report.pitchMax > limits.pitchPx) differences.push("pitch");
     }
-    return { elementId: element.id, ...report, anchors: points, measurementIssues, differences, passed: report.issues.length === 0 };
+    return {
+      elementId: element.id,
+      ...report,
+      issues,
+      empty,
+      anchors: points,
+      measurementIssues,
+      differences,
+      passed: issues.length === 0,
+    };
   });
   const missing = anchors.filter((p) => !boxes.some((b) => b.elementId === p.elementId));
   return {
@@ -412,7 +446,7 @@ export type BoxReport = ReturnType<typeof compareBoxes>["boxes"][number];
 
 /** 未計測をゼロ誤差として数えず、全項目の合否と個別の誤差を分けて報告する。 */
 export function summarizeBoxes(
-  boxes: Pick<BoxReport, "passed" | "breaksMatch" | "positionMax" | "widthMax" | "pitchMax">[],
+  boxes: Pick<BoxReport, "passed" | "empty" | "breaksMatch" | "positionMax" | "widthMax" | "pitchMax">[],
   limits: Limits,
 ) {
   const metric = (key: "positionMax" | "widthMax" | "pitchMax", limit: number) => {
@@ -422,6 +456,7 @@ export function summarizeBoxes(
   return {
     total: boxes.length,
     passed: boxes.filter((b) => b.passed).length,
+    empty: boxes.filter((b) => b.empty).length,
     breaksMatched: boxes.filter((b) => b.breaksMatch).length,
     position: metric("positionMax", limits.positionPx),
     width: metric("widthMax", limits.widthPx),

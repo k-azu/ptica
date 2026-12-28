@@ -1,3 +1,5 @@
+import type { Judgement, KnownDifference } from "./known-differences.ts";
+
 export interface ReferencePolicy {
   kind: "desktop" | "pdf" | "web" | "pipeline";
   label: string;
@@ -23,11 +25,18 @@ export function comparisonExitCode(passed: boolean, policy: ReferencePolicy): nu
   return policy.required && !passed ? 1 : 0;
 }
 
-export function visualVerdict(
-  policy: ReferencePolicy,
-  matched: boolean,
-  missingFonts: string[],
-): "matched" | "different" | "font-substitution" {
-  if ((policy.kind === "desktop" || policy.kind === "pdf") && missingFonts.length) return "font-substitution";
-  return matched ? "matched" : "different";
+/** The records describe differences from desktop PowerPoint. */
+export function applicableRecords(policy: ReferencePolicy, known: KnownDifference[]): KnownDifference[] {
+  return policy.kind === "desktop" ? known : [];
 }
+
+export type Verdict = "matched" | "known-differences" | "different" | "font-substitution";
+
+export function visualVerdict(policy: ReferencePolicy, matched: boolean, missingFonts: string[], judgement: Judgement): Verdict {
+  if ((policy.kind === "desktop" || policy.kind === "pdf") && missingFonts.length) return "font-substitution";
+  if (judgement.unexpected.length || judgement.worse.length || judgement.resolved.length) return "different";
+  if (matched) return "matched";
+  return judgement.accepted.length ? "known-differences" : "different";
+}
+
+export const verdictPasses = (verdict: Verdict) => verdict === "matched" || verdict === "known-differences";

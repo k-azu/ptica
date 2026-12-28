@@ -10,6 +10,7 @@ import {
 } from "@ptica/extension-office/model";
 import type { TextAnchor } from "./anchors.ts";
 import * as fidelity from "./fidelity-deck.ts";
+import type { KnownDifference } from "./known-differences.ts";
 import * as punctuation from "./punctuation-deck.ts";
 
 export const deck = createEmptyDeck();
@@ -74,3 +75,55 @@ for (const [name, font] of [
     );
   }
 }
+
+export const knownDifferences: KnownDifference[] = [
+  {
+    slideId: "meiryo-fidelity-font-size",
+    elementId: "meiryo-fidelity-font-size-b1",
+    kind: "pixels",
+    atMost: 0.0134,
+    reason: fidelity.DENSE_TEXT,
+  },
+  {
+    slideId: "meiryo-fidelity-font-size",
+    elementId: "meiryo-fidelity-font-size-b3",
+    kind: "pixels",
+    atMost: 0.0243,
+    reason: fidelity.DENSE_TEXT,
+  },
+  {
+    slideId: "meiryo-fidelity-bullets",
+    elementId: "meiryo-fidelity-bullets-b1",
+    kind: "drawing",
+    atMost: 349,
+    reason: fidelity.NUMBERED_LINE_BREAK,
+  },
+  {
+    slideId: "meiryo-fidelity-bullets",
+    elementId: "meiryo-fidelity-bullets-b1",
+    kind: "line-breaks",
+    atMost: 4,
+    reason: fidelity.NUMBERED_LINE_BREAK,
+  },
+  {
+    slideId: "meiryo-ui-fidelity-font-size",
+    elementId: "meiryo-ui-fidelity-font-size-b1",
+    kind: "pixels",
+    atMost: 0.0147,
+    reason: fidelity.DENSE_TEXT,
+  },
+  {
+    slideId: "meiryo-ui-fidelity-font-size",
+    elementId: "meiryo-ui-fidelity-font-size-b3",
+    kind: "pixels",
+    atMost: 0.0255,
+    reason: fidelity.DENSE_TEXT,
+  },
+  {
+    slideId: "meiryo-ui-fidelity-bullets",
+    elementId: "meiryo-ui-fidelity-bullets-b3",
+    kind: "drawing",
+    atMost: 14,
+    reason: "In a justified line Ptica widens the gaps between Japanese and Latin text, and PowerPoint does not.",
+  },
+];
