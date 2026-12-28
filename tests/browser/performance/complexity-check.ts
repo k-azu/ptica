@@ -70,12 +70,58 @@ test("complexity-check", async ({ context, browser }) => {
   interface TraceEvent {
     name: string;
     ph: string;
+    pid: number;
     ts: number;
-    args?: { elementCount?: number; beginData?: { dirtyObjects?: number }; endData?: { layoutRoots?: { nodeName?: string }[] } };
+    args?: {
+      name?: string;
+      elementCount?: number;
+      beginData?: { dirtyObjects?: number };
+      endData?: { layoutRoots?: { nodeName?: string }[] };
+    };
+  }
+
+  interface Around {
+    /** The part of the page whose changes of the DOM count. */
+    target?: string;
+    /** Brings the page to where the action has its work to do. */
+    prepare?: () => Promise<void>;
+    /** Waits for what follows the action, and leaves the page ready to prepare again. */
+    settle?: () => Promise<void>;
+  }
+
+  const ATTEMPTS = 3;
+
+  /**
+   * Counts the work of one action. Chrome now and then returns a trace without the marks of the page, for a reason not
+   * known. Such a trace counts nothing, so the action runs again from its preparation: without it, an action such as a
+   * move to the same place would have no work left. Only missing marks lead to another attempt, never the counts.
+   */
+  async function measure(browser: Browser, page: Page, action: string, { target, prepare, settle }: Around = {}): Promise<Work> {
+    for (let attempt = 1; ; attempt++) {
+      await prepare?.();
+      const { work, missed } = await trace(browser, page, action, target);
+      await settle?.();
+      if (work) return work;
+      const message = `The trace of ${action} lacks marks of the page (attempt ${attempt} of ${ATTEMPTS}): ${missed}`;
+      if (attempt === ATTEMPTS) throw new Error(message);
+      console.warn(message);
+    }
+  }
+
+  /** What a trace without all marks holds instead, to tell why they are missing. */
+  function describeTrace(events: TraceEvent[], marks: (TraceEvent | undefined)[]): string {
+    const processes = events.flatMap(({ name, pid, args }) => (name === "process_name" ? [`${args?.name} ${pid}`] : []));
+    const found = marks.flatMap((mark) => (mark ? [`${mark.name} in ${mark.pid}`] : []));
+    return JSON.stringify({ events: events.length, processes, found });
   }
 
   /** 画面が落ち着いてから action を1回だけ同期で実行し、その間の仕事をトレースで数える。 */
-  async function measure(browser: Browser, page: Page, action: string, target = ".pg-canvas"): Promise<Work> {
+  async function trace(
+    browser: Browser,
+    page: Page,
+    action: string,
+    target = ".pg-canvas",
+  ): Promise<{ work: Work; missed?: undefined } | { work?: undefined; missed: string }> {
     await page.evaluate(
       () =>
         new Promise<void>((r) =>
@@ -124,10 +170,9 @@ test("complexity-check", async ({ context, browser }) => {
     );
     const { traceEvents } = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: TraceEvent[] };
     // トレースの前後に動いたタイマーなどの仕事を除くため、印の間のイベントだけを数える。
-    const mark = (name: string) => traceEvents.find((e) => e.name === name)!.ts;
-    const start = mark("ptica-work-start");
-    const end = mark("ptica-work-end");
-    const actionEnd = mark("ptica-action-end");
+    const marks = ["ptica-work-start", "ptica-action-end", "ptica-work-end"].map((name) => traceEvents.find((e) => e.name === name));
+    const [start, actionEnd, end] = marks.map((mark) => mark?.ts);
+    if (start === undefined || actionEnd === undefined || end === undefined) return { missed: describeTrace(traceEvents, marks) };
     const inside = traceEvents.filter((e) => e.ts >= start && e.ts <= end && (e.ph === "X" || e.ph === "B"));
     const layouts = inside.filter((e) => e.name === "Layout");
     // The layout roots are recorded when a layout ends, on the complete event or on the closing event of a pair.
@@ -138,7 +183,7 @@ test("complexity-check", async ({ context, browser }) => {
         e.ts <= actionEnd &&
         e.args?.endData?.layoutRoots?.some((root) => root.nodeName === "#document"),
     ).length;
-    return {
+    const work = {
       layouts: layouts.length,
       dirty: layouts.reduce((n, e) => n + (e.args?.beginData?.dirtyObjects ?? 0), 0),
       styled: inside.filter((e) => e.name === "UpdateLayoutTree").reduce((n, e) => n + (e.args?.elementCount ?? 0), 0),
@@ -146,6 +191,7 @@ test("complexity-check", async ({ context, browser }) => {
       reads,
       rootLayouts,
     };
+    return { work };
   }
 
   async function run(browser: Browser, page: Page, count: number): Promise<{ input: Work[]; drag: Work[]; deselect: Work[] }> {
@@ -179,42 +225,39 @@ test("complexity-check", async ({ context, browser }) => {
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 2, box.y + box.height / 2 + 1);
     const drag: Work[] = [];
-    for (let i = 1; i <= 6; i++) {
-      const x = box.x + box.width / 2 + 2 + i * 3;
-      const y = box.y + box.height / 2 + 1 + i;
-      await page.evaluate(
-        ({ x, y }) => {
-          (window as unknown as Record<string, () => void>).moveOne = () => {
-            const init = {
-              clientX: x,
-              clientY: y,
-              bubbles: true,
-              cancelable: true,
-              pointerId: 1,
-              pointerType: "mouse",
-              buttons: 1,
-              altKey: true,
-            };
-            document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent("pointermove", init));
+    let steps = 0;
+    const nextPlace = async () => {
+      steps++;
+      const place = { x: box.x + box.width / 2 + 2 + steps * 3, y: box.y + box.height / 2 + 1 + steps };
+      await page.evaluate(({ x, y }) => {
+        (window as unknown as Record<string, () => void>).moveOne = () => {
+          const init = {
+            clientX: x,
+            clientY: y,
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            pointerType: "mouse",
+            buttons: 1,
+            altKey: true,
           };
-        },
-        { x, y },
-      );
-      drag.push(await measure(browser, page, "moveOne"));
-    }
+          document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent("pointermove", init));
+        };
+      }, place);
+    };
+    for (let i = 0; i < 6; i++) drag.push(await measure(browser, page, "moveOne", { prepare: nextPlace }));
     await page.mouse.up();
     await page.keyboard.up("Alt");
     // 選択の解除はスライド全体の検査を始める。文字の計測は要素ごとに強制レイアウトを起こすので、操作の中で全要素を測らない。
     const deselect: Work[] = [];
-    for (let i = 0; i < 6; i++) {
-      await page.evaluate((id) => {
+    const select = () =>
+      page.evaluate((id) => {
         const ui = window.playground;
         ui.canvas.select([id]);
         (window as unknown as Record<string, () => void>).deselectOne = () => ui.canvas.select([]);
       }, last);
-      deselect.push(await measure(browser, page, "deselectOne"));
-      await page.locator(".pg-issue", { hasText: "スライドの外にはみ出しています" }).waitFor();
-    }
+    const inspected = () => page.locator(".pg-issue", { hasText: "スライドの外にはみ出しています" }).waitFor();
+    for (let i = 0; i < 6; i++) deselect.push(await measure(browser, page, "deselectOne", { prepare: select, settle: inspected }));
     return { input, drag, deselect };
   }
 
@@ -250,7 +293,7 @@ test("complexity-check", async ({ context, browser }) => {
       deckOf(20, slides),
     );
     const works: Work[] = [];
-    for (let i = 0; i < 6; i++) works.push(await measure(browser, page, "typeOne", ".pg-slides"));
+    for (let i = 0; i < 6; i++) works.push(await measure(browser, page, "typeOne", { target: ".pg-slides" }));
     await page.evaluate(() => window.playground.canvas.exitMode("text"));
     return works;
   }
@@ -298,16 +341,17 @@ test("complexity-check", async ({ context, browser }) => {
     );
     const panel = page.locator(".pg-slide-panel");
     const works: Work[] = [];
-    for (let i = 0; i < 4; i++) {
-      await panel.waitFor({ state: "hidden" });
-      works.push(await measure(browser, page, "openList", ".pg-slides"));
+    const closed = () => panel.waitFor({ state: "hidden" });
+    const leave = async () => {
       assert.ok(await panel.isVisible(), "The pointer opens the list");
       await page.evaluate(() =>
         document
           .querySelector(".pg-canvas")!
           .dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerId: 1, pointerType: "mouse" })),
       );
-    }
+    };
+    for (let i = 0; i < 4; i++)
+      works.push(await measure(browser, page, "openList", { target: ".pg-slides", prepare: closed, settle: leave }));
     return typical(works);
   };
   const [short, long] = [await opening(20), await opening(60)];
