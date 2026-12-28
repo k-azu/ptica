@@ -421,7 +421,7 @@ describe("a menu of the slide list that was open while the agent changed the sli
     open([]);
     openMenu('.pg-thumb[data-slide-id="s1"]');
     agent.edit(setSlide({ hidden: true }));
-    choose("発表で飛ばす");
+    choose("非表示にする");
     expect(slide().hidden).toBe(true);
   });
 

@@ -13,6 +13,10 @@ import {
   toggleSlidesHidden,
 } from "@ptica/core/engine";
 
+/** What the history calls these edits. */
+export const HIDE_SLIDES = "スライドの非表示";
+export const SHOW_SLIDES = "スライドの再表示";
+
 /** Where the selected slides move to, as the position before which they go. */
 const MOVES = {
   previous: (deck, ids) => slideMoveTargets(deck, ids).previous,
@@ -65,7 +69,9 @@ export class SlideCommands {
 
   /** Leaves the slides out of a presentation, or shows them there again. */
   setHidden(hidden: boolean, ids = this.selected): void {
-    this.#edit("発表で飛ばすスライドの変更", ids, (deck) => (allSlidesHidden(deck, ids) === hidden ? [] : toggleSlidesHidden(deck, ids)));
+    this.#edit(hidden ? HIDE_SLIDES : SHOW_SLIDES, ids, (deck) =>
+      allSlidesHidden(deck, ids) === hidden ? [] : toggleSlidesHidden(deck, ids),
+    );
   }
 
   /** The layout that all of the slides have, or undefined when they differ or have none. */

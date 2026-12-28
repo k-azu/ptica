@@ -207,6 +207,30 @@ it("shows the presenter the slide, the next one and the notes, which the keys sc
   expect([presenter.querySelector(".pg-presenter-next")!.textContent, notes.textContent]).toEqual(["", ""]);
 });
 
+it("tells the presenter of the hidden slides that come next, and opens them with H and with a press", () => {
+  ui.canvas.execute([{ type: "setSlideProps", slideId: "four", props: { hidden: true } }], "Hide");
+  const presenter = present("発表者の画面");
+  const hidden = presenter.querySelector<HTMLButtonElement>(".pg-presenter-hidden")!;
+  expect([hidden.hidden, hidden.textContent]).toEqual([false, "間に非表示のスライド 2（H で開く）"]);
+  press("h");
+  expect([place(), hidden.hidden]).toEqual(["2 / 4", true]);
+  // Tab goes past the button while there is nothing to open.
+  for (let step = 0; step < 20; step++) {
+    press("Tab");
+    expect(document.activeElement).not.toBe(hidden);
+  }
+  press("ArrowRight");
+  expect([place(), hidden.textContent]).toEqual(["3 / 4", "このあとに非表示のスライド 4（H で開く）"]);
+  // Questions come at the end, where the slides for them still open.
+  press("ArrowRight");
+  expect([place(), hidden.hidden]).toEqual(["終わり", false]);
+  hidden.focus();
+  hidden.click();
+  expect([place(), hidden.hidden, document.activeElement]).toEqual(["4 / 4", true, presenter]);
+  press("H", presenter, { shiftKey: true });
+  expect(place()).toBe("4 / 4");
+});
+
 it("says why the screen does not fill and what else to do, and takes the words away at the end", async () => {
   present();
   await vi.waitFor(() =>

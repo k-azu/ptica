@@ -24,6 +24,7 @@ import { fieldChevron } from "./icon-controls.ts";
 import { showsPageNumber, slidePageNumberFields } from "./page-numbering.ts";
 import type { ApplyEdit } from "./property-edit.ts";
 import { PropertyFields } from "./property-fields.ts";
+import { HIDE_SLIDES, SHOW_SLIDES } from "./slide-commands.ts";
 
 interface LayoutActions {
   /** Opens the pictures of the layouts beside the control. */
@@ -110,18 +111,18 @@ export function backgroundFields(
 }
 
 export const visibilitySummary = (deck: Deck, slide: Slide): string | undefined =>
-  slide.hidden ? "発表で飛ばす" : showsPageNumber(deck, deck.slides.indexOf(slide)) ? "ページ番号" : undefined;
+  slide.hidden ? "非表示" : showsPageNumber(deck, deck.slides.indexOf(slide)) ? "ページ番号" : undefined;
 
 /** What the slide shows of the document, and whether a presentation shows the slide. */
 export function visibilityFields(parent: HTMLElement, deck: Deck, slide: Slide, edit: ApplyEdit, openDocument: () => void): void {
   slidePageNumberFields(parent, deck, slide.id, edit, openDocument);
   slideHeaderFooterFields(parent, deck, slide.id, edit);
   const fields = new PropertyFields(parent);
-  fields.check("hidden", "発表で飛ばす", !!slide.hidden);
+  fields.check("hidden", "このスライドを非表示", !!slide.hidden);
   fields.onChange(() =>
     edit(
       () => [{ type: "setSlideProps", slideId: slide.id, props: { hidden: fields.checked("hidden") || null } }],
-      "発表で飛ばすスライドの変更",
+      slide.hidden ? SHOW_SLIDES : HIDE_SLIDES,
     ),
   );
 }

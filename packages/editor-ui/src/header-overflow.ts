@@ -1,6 +1,6 @@
 // The header has one row. What does not fit there is in its menu そのほか.
 
-import { setText } from "./editor-shell.ts";
+import { STAYS_OPEN, setText } from "./editor-shell.ts";
 
 /** Marks a control that is in the menu instead. The style sheet hides it. */
 const AWAY = "data-away";
@@ -16,6 +16,7 @@ export class HeaderOverflow {
   readonly #panel: HTMLElement;
   readonly #controls: readonly HTMLElement[];
   readonly #progress: HTMLElement;
+  readonly #copies = new Map<HTMLButtonElement, HTMLButtonElement>();
   readonly #observer: ResizeObserver | undefined;
 
   constructor(header: HTMLElement, panel: HTMLElement, controls: readonly HTMLElement[]) {
@@ -69,9 +70,12 @@ export class HeaderOverflow {
     setText(this.#progress, running?.textContent ?? "");
   }
 
-  #fill(): void {
+  /** `pressed` is a control whose copy had the focus, which goes to the new copy. */
+  #fill(pressed?: HTMLButtonElement): void {
+    this.#copies.clear();
     const away = this.#header.querySelectorAll<HTMLElement>(`[${AWAY}]`);
     this.#panel.replaceChildren(...[...away].map((control) => this.#group(control)));
+    if (pressed) this.#copies.get(pressed)?.focus();
   }
 
   #group(control: HTMLElement): HTMLElement {
@@ -89,11 +93,19 @@ export class HeaderOverflow {
     }
     const said = control.querySelector('[role="status"]')?.textContent;
     for (const button of control instanceof HTMLButtonElement ? [control] : control.querySelectorAll("button")) {
+      if (button.hidden) continue;
       const item = doc.createElement("button");
       item.type = "button";
       item.textContent = button.getAttribute("aria-label") ?? button.textContent;
       item.disabled = button.disabled;
       item.addEventListener("click", () => button.click());
+      const pressed = button.getAttribute("aria-pressed");
+      if (pressed && button.hasAttribute(STAYS_OPEN)) {
+        item.setAttribute("aria-pressed", pressed);
+        item.setAttribute(STAYS_OPEN, "");
+        item.addEventListener("click", () => this.#fill(button));
+      }
+      this.#copies.set(button, item);
       if (said) {
         const hint = doc.createElement("span");
         hint.className = "pg-menu-hint";

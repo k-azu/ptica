@@ -57,7 +57,7 @@ test("export-check", async ({ page }) => {
   await page.evaluate((deck) => window.playground.replaceDocument(deck, {}), deck);
   const notice = page.locator(".pg-notice-text");
 
-  const pictures = await exported(page, "PNG　全スライド");
+  const pictures = await exported(page, "PNG　非表示を除く3枚");
   assert.equal(pictures.name, "slides.zip");
   assert.deepEqual(pictures.labels, ["書き出し中", "書き出し中 1 / 3", "書き出し中 2 / 3", "書き出し中 3 / 3", "書き出す"]);
   const entries = unzipSync(pictures.data);
@@ -72,9 +72,17 @@ test("export-check", async ({ page }) => {
   );
   await expect(notice).toHaveText("PNG を書き出しました");
 
-  const pdf = await exported(page, "PDF　全スライド");
+  const pdf = await exported(page, "PDF　非表示を除く3枚");
   assert.equal(pdf.name, "slides.pdf");
   assert.deepEqual(pdf.labels, pictures.labels);
+  await menu(page).locator("summary").click();
+  await menu(page).getByRole("button", { name: "非表示のスライドも含める", exact: true }).click();
+  await expect(menu(page).getByRole("button", { name: "PDF　全スライド", exact: true })).toBeVisible();
+  await menu(page).locator("summary").click();
+  const every = await exported(page, "PNG　全スライド");
+  assert.deepEqual(Object.keys(unzipSync(every.data)), ["slide-1.png", "slide-2.png", "slide-3.png", "slide-4.png"]);
+  const everyPage = await exported(page, "PDF　全スライド");
+  assert.equal(everyPage.labels.at(-2), "書き出し中 4 / 4");
   await expect(notice).toHaveText("PDF を書き出しました");
 
   const pptx = await exported(page, "PowerPoint（.pptx）");

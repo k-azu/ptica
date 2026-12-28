@@ -4,7 +4,7 @@ import type { FontCheckOptions } from "@ptica/core/app-api";
 import { writeZip, type ZipEntries } from "@ptica/zip";
 import type { DocumentFile, FileTransfers } from "./document-file.ts";
 import type { EditorSdk } from "./editor-sdk.ts";
-import type { EditorShell } from "./editor-shell.ts";
+import { type EditorShell, STAYS_OPEN, setText } from "./editor-shell.ts";
 import type { NameOf } from "./element-names.ts";
 import { type ExportedFile, type ExportLoss, ExportReport, exportLosses, type PptxExport } from "./export-report.ts";
 import type { ShowFailure } from "./failure.ts";
@@ -32,12 +32,16 @@ interface ExportMenuOptions {
 }
 
 type Progress = (current: number, total: number) => void;
+type SlideChoice = { readonly includeHidden: boolean };
 
 export class ExportMenu {
   readonly #options: ExportMenuOptions;
   readonly #doc: Document;
   readonly #button: HTMLElement;
   readonly #panel: HTMLElement;
+  /** The exports of all slides, each with the name of its format. */
+  readonly #all: { readonly button: HTMLButtonElement; readonly format: string }[] = [];
+  readonly #hidden: HTMLButtonElement;
   #running = false;
   #report: ExportReport | undefined;
   #disposed = false;
@@ -49,15 +53,20 @@ export class ExportMenu {
     this.#panel = shell.menu(shell.actions, LABEL, "download", { chevron: true });
     this.#button = this.#panel.previousElementSibling as HTMLElement;
     this.#item("PowerPoint（.pptx）", () => this.pptx());
-    this.#item("PDF　全スライド", () =>
-      this.#run("PDF", async (progress) =>
-        this.#download(await canvas.output.exportPdf(undefined, progress), "slides.pdf", "application/pdf"),
-      ),
+    this.#allSlides("PDF", async (progress, options) =>
+      this.#download(await canvas.output.exportPdf(undefined, progress, options), "slides.pdf", "application/pdf"),
     );
-    this.#item("PNG　全スライド", () => this.#run("PNG", (progress) => this.#pngs(progress)));
+    this.#allSlides("PNG", (progress, options) => this.#pngs(progress, options));
+    this.#hidden = this.#item("非表示のスライドも含める", () => {
+      this.#hidden.setAttribute("aria-pressed", String(!this.#includeHidden));
+      this.update();
+    });
+    this.#hidden.setAttribute("aria-pressed", "false");
+    this.#hidden.setAttribute(STAYS_OPEN, "");
     this.#item("PNG　このスライド", () =>
       this.#run("PNG", async () => this.#download(await canvas.output.renderSlidePng(), "slide.png", "image/png")),
     );
+    this.update();
     if (!transfers?.exportOther) return;
     const separator = this.#doc.createElement("div");
     separator.setAttribute("role", "separator");
@@ -68,6 +77,22 @@ export class ExportMenu {
   /** The menu in the header. */
   get control(): HTMLElement {
     return this.#panel.parentElement!;
+  }
+
+  get #includeHidden(): boolean {
+    return this.#hidden.getAttribute("aria-pressed") === "true";
+  }
+
+  /** Says which slides the exports take. A document with hidden slides offers to take those too. */
+  update(): void {
+    const { slides } = this.#options.canvas.editor.deck;
+    const shown = slides.filter(({ hidden }) => !hidden).length;
+    const all = shown === slides.length || this.#includeHidden;
+    this.#hidden.hidden = shown === slides.length;
+    for (const { button, format } of this.#all) {
+      setText(button, `${format}　${all ? "全スライド" : `非表示を除く${shown}枚`}`);
+      button.disabled = this.#running || (!all && !shown);
+    }
   }
 
   pptx(): Promise<void> {
@@ -123,6 +148,7 @@ export class ExportMenu {
     this.#button.querySelector(".pg-button-label")!.textContent = label;
     this.#button.toggleAttribute("data-running", this.#running);
     for (const item of this.#panel.querySelectorAll("button")) item.disabled = this.#running;
+    this.update();
     this.#options.shown?.();
   }
 
@@ -144,11 +170,11 @@ export class ExportMenu {
     return !this.#disposed && this.#options.file.download(data, name, mimeType);
   }
 
-  async #pngs(progress: Progress): Promise<boolean> {
+  async #pngs(progress: Progress, options: SlideChoice): Promise<boolean> {
     const { canvas } = this.#options;
-    // The names carry the numbers of the slides, which skipped slides leave out.
+    // The names carry the numbers of the slides, so those left out leave gaps.
     const { slides } = canvas.editor.deck;
-    const pictures = await canvas.output.renderSlidePngs(undefined, progress);
+    const pictures = await canvas.output.renderSlidePngs(undefined, progress, options);
     const digits = String(slides.length).length;
     const name = (id: string) => `slide-${String(slides.findIndex((slide) => slide.id === id) + 1).padStart(digits, "0")}.png`;
     // PNG is compressed already.
@@ -187,11 +213,21 @@ export class ExportMenu {
     canvas.view.reveal([elementId]);
   }
 
-  #item(label: string, run: () => unknown): void {
+  #allSlides(format: string, make: (progress: Progress, options: SlideChoice) => Promise<boolean>): void {
+    const button = this.#item("", () => {
+      // An export that failed runs again with what the person chose for it.
+      const options = { includeHidden: this.#includeHidden };
+      return this.#run(format, (progress) => make(progress, options));
+    });
+    this.#all.push({ button, format });
+  }
+
+  #item(label: string, run: () => unknown): HTMLButtonElement {
     const button = this.#doc.createElement("button");
     button.type = "button";
     button.textContent = label;
     button.addEventListener("click", () => void run());
     this.#panel.append(button);
+    return button;
   }
 }
