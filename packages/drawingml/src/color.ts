@@ -77,7 +77,7 @@ export function transformRgb(value: string, transforms: readonly ColorTransform[
       rgb = rgb.map((x) => toSrgb(clamp(name === "tint" ? toLinear(x) * v + 1 - v : toLinear(x) * v))) as Triple;
     } else if (name === "inv" || name === "gray" || name === "gamma" || name === "invGamma") {
       leaveHsl();
-      if (name === "inv") rgb = rgb.map((x) => 1 - x) as Triple;
+      if (name === "inv") rgb = rgb.map((x) => toSrgb(1 - toLinear(x))) as Triple;
       else if (name === "gray") {
         const y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
         rgb = [y, y, y];

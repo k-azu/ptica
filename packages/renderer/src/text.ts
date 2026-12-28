@@ -228,7 +228,7 @@ function renderParagraph(
       baseline.glyphFamilies = [
         ...new Set(
           p.inlines.flatMap((inline) =>
-            inline.type === "text" && units.centiPoint(inline.style.size) === baseline.size
+            inline.type === "text" && units.centiPoint(glyphSize(inline.style)) === baseline.size
               ? splitByScript(inline.text).map((segment) => fontName(inline.style.fonts[segment.script], segment.script, ctx.theme))
               : [],
           ),
@@ -249,15 +249,20 @@ function lineEndStyle(p: Paragraph): TextStyle {
 }
 
 function paragraphStrutSize(p: Paragraph): number {
-  return p.inlines.reduce((size, inline) => Math.min(size, inline.style.size), lineEndStyle(p).size);
+  return p.inlines.reduce((size, inline) => Math.min(size, glyphSize(inline.style)), glyphSize(lineEndStyle(p)));
+}
+
+/** PowerPoint draws superscripts and subscripts at 2/3 of their size and measures the line with that. The document keeps the size. */
+function glyphSize(style: TextStyle): number {
+  return style.baseline ? (style.size * 2) / 3 : style.size;
 }
 
 function largestGlyph(inlines: Paragraph["inlines"], ctx: TextContext): Glyph | undefined {
   const texts = inlines.filter((inline) => inline.type === "text").filter((inline) => inline.text);
   if (!texts.length) return undefined;
-  const { text, style } = texts.reduce((a, b) => (b.style.size > a.style.size ? b : a));
+  const { text, style } = texts.reduce((a, b) => (glyphSize(b.style) > glyphSize(a.style) ? b : a));
   const script = splitByScript(text)[0]?.script ?? "latin";
-  return { size: ctx.units.centiPoint(style.size), family: fontName(style.fonts[script], script, ctx.theme) };
+  return { size: ctx.units.centiPoint(glyphSize(style)), family: fontName(style.fonts[script], script, ctx.theme) };
 }
 
 /** Text on one baseline needs no alignment of its own. */
@@ -348,10 +353,7 @@ function renderRun(text: string, style: TextStyle, ctx: TextContext, next = "", 
     }
     return run;
   }
-  // 公開PowerPoint PDFの上付き文字12箇所（11.5〜16pt）は字形が元の2/3。
-  // 保存サイズを変えると再出力時にも縮むため、描画するランだけに適用する。
-  const originalSize = units.centiPoint(style.size);
-  const renderedSize = style.baseline > 0 ? (originalSize * 2) / 3 : originalSize;
+  const renderedSize = units.centiPoint(glyphSize(style));
   const decorations = [style.underline !== "none" ? "underline" : "", style.strike ? "line-through" : ""].filter(Boolean);
   Object.assign(run.style, {
     fontSize: `${renderedSize}px`,
@@ -363,7 +365,9 @@ function renderRun(text: string, style: TextStyle, ctx: TextContext, next = "", 
     textDecorationStyle: style.underline === "double" ? "double" : "solid",
     letterSpacing: `${units.centiPoint(style.characterSpacing)}px`,
     color: cssColor(style.color, theme),
-    verticalAlign: style.baseline ? `${(style.baseline / 100000) * originalSize}px` : "baseline",
+    verticalAlign: style.baseline ? `${(style.baseline / 100000) * units.centiPoint(style.size)}px` : "baseline",
+    // PowerPoint makes no room in the line for a shifted run. The line of the paragraph is high enough for it.
+    ...(style.baseline ? { lineHeight: "0" } : {}),
   } satisfies Partial<CSSStyleDeclaration>);
   if (style.link && "url" in style.link) run.dataset.href = style.link.url;
   else if (style.link) run.dataset.slideLink = style.link.slideId;
@@ -488,7 +492,14 @@ function renderBullet(p: Paragraph, text: string, ctx: TextContext): HTMLElement
     img.alt = "";
     img.draggable = false;
     if (source) img.src = source.url;
-    Object.assign(img.style, { width: `${size * (source?.ratio ?? 1)}px`, height: `${size}px`, verticalAlign: "baseline" });
+    // PowerPoint draws the picture at 2/3 of the size of the text and makes no room for a larger one.
+    const extent = (size * 2) / 3;
+    Object.assign(img.style, {
+      width: `${extent * (source?.ratio ?? 1)}px`,
+      height: `${extent}px`,
+      marginBlockStart: `${-extent}px`,
+      verticalAlign: "baseline",
+    });
     span.append(img);
   } else {
     span.textContent = text;

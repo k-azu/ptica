@@ -53,9 +53,9 @@ it.each([
   [0, true, 0, 50, 200, 50],
   [5400000, true, 100, 0, 100, 100],
   [2700000, false, 25, -25, 175, 125],
-  [2700000, true, 0, 0, 200, 100],
+  [2700000, true, 60, -30, 140, 130],
   [10800000, true, 200, 50, 0, 50],
-])("角度%s・scaled=%sの方向を長方形上で描く", (angle, scaled, ...expected) => {
+])("draws an angle of %s with scaled=%s across a rectangle", (angle, scaled, ...expected) => {
   const deck = setup({ angle, scaled });
   const root = renderSlide(deck, deck.slides[0]!, { document: doc }).element;
   const gradient = root.querySelector("linearGradient")!;

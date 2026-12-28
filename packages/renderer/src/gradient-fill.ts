@@ -6,11 +6,11 @@ import { pathGradientGeometry } from "./pattern.ts";
 
 type Gradient = Extract<Fill, { kind: "gradient" }>;
 
-/** DrawingML scaled gradients scale the direction vector by the reference box dimensions. */
+/** A scaled angle is drawn in a square and stretched with its lines of equal color, so 45 degrees puts the middle color on a diagonal. */
 export function gradientDirection(fill: Gradient, width: number, height: number): { x: number; y: number } {
   const angle = ((fill.angle / 60000) * Math.PI) / 180;
-  const x = Math.cos(angle) * (fill.scaled && width > 0 ? width : 1);
-  const y = Math.sin(angle) * (fill.scaled && height > 0 ? height : 1);
+  const x = Math.cos(angle) * (fill.scaled && height > 0 ? height : 1);
+  const y = Math.sin(angle) * (fill.scaled && width > 0 ? width : 1);
   const length = Math.hypot(x, y);
   return length > 0 ? { x: x / length, y: y / length } : { x: 1, y: 0 };
 }
