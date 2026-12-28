@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createChart } from "@ptica/extension-chart";
 import {
   createEmptyDeck,
@@ -22,6 +24,7 @@ import {
   knownDifferenceRecord,
   slideDifferences,
 } from "./known-differences.ts";
+import { desktopDecks } from "./powerpoint-check.ts";
 import type { RegionReport } from "./regions.ts";
 
 const matching = { boxes: [], issues: [], diffRatio: 0, regions: [], missingContent: [], chartTexts: [] };
@@ -234,4 +237,9 @@ describe("the records of a deck", () => {
   it("rejects a record without a reason before anything is compared", () => {
     expect(() => checkKnownDifferences(deck, [{ ...record("s"), reason: "" }])).toThrow("reason");
   });
+});
+
+it.each(Object.entries(desktopDecks))("the records of the %s deck name places in the deck and give a reason", async (_name, path) => {
+  const { deck, knownDifferences = [] } = await import(pathToFileURL(resolve(path)).href);
+  checkKnownDifferences(deck, knownDifferences);
 });

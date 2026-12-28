@@ -15,7 +15,10 @@ import {
   points,
 } from "@ptica/extension-office/model";
 import { SHAPE_CATALOG } from "../../packages/editor-ui/src/shape-catalog.ts";
+import type { KnownDifference } from "./known-differences.ts";
+import { referenceFonts } from "./reference-fonts.ts";
 export const deck = createEmptyDeck();
+deck.theme.fonts = referenceFonts;
 export const images = {};
 const line = {
   kind: "solid",
@@ -89,3 +92,22 @@ for (const [col, value] of (
   }
 }
 deck.slides.push(colors);
+
+const SMALL_LABEL =
+  "The PNG of PowerPoint rounds the advance of small characters to whole pixels, so a long label ends about 4 px earlier. The positions in the PDFs agree.";
+const LINE_PIXEL = "The line lies on the neighboring row or column of pixels.";
+
+export const knownDifferences: KnownDifference[] = [
+  { slideId: "shapes-0", elementId: "snip1Rect-label", kind: "pixels", atMost: 0.0134, reason: SMALL_LABEL },
+  { slideId: "shapes-0", elementId: "snip2SameRect-label", kind: "pixels", atMost: 0.0119, reason: SMALL_LABEL },
+  { slideId: "shapes-0", elementId: "snip2DiagRect-label", kind: "pixels", atMost: 0.0128, reason: SMALL_LABEL },
+  { slideId: "shapes-0", elementId: "snipRoundRect-label", kind: "pixels", atMost: 0.0159, reason: SMALL_LABEL },
+  { slideId: "shapes-48", elementId: "bentConnector5", kind: "pixels", atMost: 0.0108, reason: LINE_PIXEL },
+  { slideId: "shapes-144", elementId: "accentCallout1-label", kind: "pixels", atMost: 0.0108, reason: SMALL_LABEL },
+  { slideId: "shapes-144", elementId: "accentCallout2-label", kind: "pixels", atMost: 0.0128, reason: SMALL_LABEL },
+  { slideId: "shapes-168", elementId: "accentCallout3-label", kind: "pixels", atMost: 0.0119, reason: SMALL_LABEL },
+  { slideId: "shapes-168", elementId: "accentBorderCallout1-label", kind: "pixels", atMost: 0.0126, reason: SMALL_LABEL },
+  { slideId: "shapes-168", elementId: "accentBorderCallout2-label", kind: "pixels", atMost: 0.0189, reason: SMALL_LABEL },
+  { slideId: "shapes-168", elementId: "accentBorderCallout3-label", kind: "pixels", atMost: 0.0145, reason: SMALL_LABEL },
+  { slideId: "tones", elementId: "tone-0-9", kind: "pixels", atMost: 0.018, reason: LINE_PIXEL },
+];
