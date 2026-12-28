@@ -33,19 +33,26 @@ export const LAYOUT = {
   tickGap: 11,
   /** 目盛りの数字のベースラインの、目盛り線からの下がり（軸の文字の大きさに対する倍率）。 */
   tickBaseline: 0.41,
-  /** 題名のベースライン（18.62ptの題名で29.5pt）。 */
-  titleBaseline: 29.5,
-  /** 題名のベースラインから描画領域の上端まで。 */
-  titlePlotGap: 21.5,
+  /** The baseline of the title, and the top of the plot below it, with a title of 18.62 pt. Japanese lines are higher. */
+  titleBaseline: { eastAsian: 29.5, latin: 25.1 },
+  titlePlotTop: { eastAsian: 51, latin: 42.5 },
   /** 凡例のベースラインの、枠の下端からの位置（下の凡例）。 */
   legendBaseline: 12.4,
-  /** 凡例の見本の一辺、見本と文字の間、項目どうしの間。見本の中心はベースラインの上（文字の大きさに対する倍率）。 */
-  legendSwatch: 6.4,
-  legendGap: 3.2,
-  legendItemGap: 7.4,
-  legendSwatchCenter: 0.36,
-  /** 折れ線の凡例の見本（線とその中央のマーカー）の幅。 */
-  legendLine: 21.75,
+  /** The middle of the keys of a legend above the baseline of its names, as a multiple of the text size. */
+  legendKeyCenter: 0.325,
+  /** The middle of a row of entries, right of the middle of the chart. */
+  legendRowCenter: 2,
+  /** A legend above the plot: its baseline below the top, and the band that it takes. A legend below a pie or radar takes the same. */
+  topLegendBaseline: 8.9,
+  legendBand: 26.7,
+  /** More rows of a legend: their distance, and by how much two rows take less than two distances more than the band of one row. */
+  legendRow: 20.47,
+  legendRowOverlap: 1.55,
+  /** The space between entries whose key is a line, more than between others. */
+  legendLineGap: 0.7,
+  /** The share of the width that a row of entries can take, and the space between its entries at least, or between columns of more rows. */
+  legendRowShare: 0.875,
+  legendColumnGap: 3.5,
   /**
    * 分類の文字のベースラインの、分類の軸の線からの下がりと、その下の凡例のベースラインまで。
    * 和文を含む分類は行が高い。値に負があると軸の線は描画領域の中にあり、文字は線のすぐ下に重ねて帯を取らない。
@@ -54,8 +61,16 @@ export const LAYOUT = {
   categoryToLegend: { eastAsian: 26.1, latin: 23.5 },
   /** 分類の帯がないとき、描画領域の下端から凡例のベースラインまで。 */
   plotToLegend: 27.5,
-  /** The height of one label of a vertical value axis, as a multiple of the text size. All labels of the axis have to fit in the plot. */
+  /** The same for the hidden value axis of horizontal bars. */
+  barsToLegend: 26.3,
+  /**
+   * The height of a chart for each label of a vertical value axis, as a multiple of the text size, and the height that does not
+   * count: always, and with a legend above or below the plot or a title of the horizontal axis. A title of the chart counts fully.
+   */
   tickLabelHeight: 1.22,
+  verticalReserve: 36.6,
+  legendReserve: 26.5,
+  axisTitleReserve: { eastAsian: 22, latin: 17 },
   /**
    * The width of a chart for each step of a horizontal value axis, and the width that does not count, as multiples of the text size.
    */
@@ -65,18 +80,78 @@ export const LAYOUT = {
   radarStep: 1.32,
   /** The margin on each side of zero that has values, as a share of the range from the lowest to the highest value and zero. */
   headroom: 0.05,
-  /** 円の凡例の行の間隔と、凡例と円の描画領域の間。凡例の行の中心は描画領域の中心より下（pt）。 */
-  pieLegendRow: 20.5,
-  pieLegendGap: 15.7,
-  pieLegendCenter: 3.55,
-  /** 以下はPowerPointの参照PDFと比べていない近似。凡例のない図の下端の、枠の下端からの位置。 */
-  noLegendBaseline: -8.7,
-  /** 軸ラベルの帯の幅（軸の文字の大きさに対する倍率）。 */
-  axisTitleBand: 1.6,
-  /** 上の凡例の帯の高さ（軸の文字の大きさに対する倍率）。 */
-  topLegendBand: 1.8,
-  /** 点や棒の端からデータラベルまで。 */
-  labelGap: 4,
+  /** A legend at the side: the distance of its rows, and how far their middle lies below the middle of the chart. */
+  sideLegendCenter: 3.55,
+  /** By how much a legend at the side may reach above the plot below a title. */
+  sideLegendTitle: 8.5,
+  /** An entry at the side that takes more than the first share of the width is wrapped to the second one. */
+  sideLegendShare: 0.324,
+  sideLegendWrapped: 0.2965,
+  /** The lines of a wrapped name, and by how much each of them makes all entries higher. */
+  wrappedLine: { eastAsian: 19.9, latin: 15.1 },
+  wrappedEntry: 14.45,
+  /** The estimate of the width of a name may exceed its line by this much. */
+  wrappedSlack: 2,
+  /** The names in a legend at the right end this far from the edge of the chart. */
+  sideLegendRight: 10,
+  /** Between a legend at the left and the numbers of the axis. */
+  sideLegendToTicks: 3.95,
+  /** The bottom of a chart without a legend, below the frame, where the baseline of a legend would have to be. */
+  noLegendBaseline: -13.85,
+  /** The band of an axis title, and the baseline of the title in it, seen from the side of the frame. Japanese lines are higher. */
+  axisTitleBand: { eastAsian: 29.1, latin: 23.7 },
+  axisTitleLeft: { eastAsian: 26.8, latin: 24.1 },
+  axisTitleRight: { eastAsian: 18.3, latin: 15.6 },
+  axisTitleBottom: { eastAsian: 32.3, latin: 29.7 },
+  axisTitleTop: { eastAsian: 15.9, latin: 13.2 },
+  /** The middle of the title of a vertical axis, below the middle of the plot. */
+  axisTitleShift: 1.2,
+  /** The band of an axis above the plot, and the baseline of its numbers above the plot. */
+  upperAxisBand: 17.9,
+  upperAxisBaseline: 12.3,
+  /** The middle of a data label from its point, above or below it, and the side of a label beside a point. */
+  pointLabelMiddle: 14.3,
+  pointLabelSide: 8.5,
+  /** The middle of a data label from the end of a column, and the side of a label from the end of a horizontal bar. */
+  columnLabelMiddle: 11.8,
+  barLabelSide: 6,
+  /** The baseline of a data label below its middle, as a multiple of the text size, and the same in pies and radars. */
+  labelBaseline: 0.47,
+  roundLabelBaseline: 0.35,
+  /** The share of its radius that a pie keeps with labels outside it, and a doughnut with any labels, and what it loses besides. */
+  pieLabelShare: 0.875,
+  pieLabelBand: 1.5,
+  /** Half the height of a label of a pie, and the space on each side of its text. */
+  pieLabelHalfHeight: 8.6,
+  pieLabelSide: 3.2,
+  /** How close the labels of a pie come to the edge of the chart. */
+  pieLabelEdge: 2.9,
+  /** The labels around a pie or radar start at a circle that is larger by this factor, and those at its inner edge at a smaller one. */
+  outerLabelCircle: 1.045,
+  innerLabelCircle: 0.963,
+  /** The radius that a radar loses to the name above it, and the space beside its other names. */
+  radarTop: { eastAsian: 18.8, latin: 13.4 },
+  radarSide: 1.1,
+  /** The names of a radar stand at a circle larger by this factor. Their baselines, seen from there: above, below and beside the radar. */
+  radarNameCircle: 1.04,
+  radarNameAbove: { eastAsian: -7.2, latin: -4.4 },
+  radarNameBelow: { eastAsian: 14.2, latin: 11.4 },
+  radarNameBeside: 3.5,
+  /** The names beside a radar make it smaller only up to this share of the width. */
+  radarNameShare: 0.2,
+  /** The right side of the numbers of a radar from its axis. */
+  radarTicks: 12.1,
+  /** The middle of a data label from its point, as a share of the radius. */
+  radarLabelMiddle: 0.2,
+} as const;
+
+/**
+ * The keys of a legend: their size, the gap to the name, the place in a legend at the left, and the space between a legend at the
+ * side and a pie or plot. If the legend has a line with its marker, all keys are as wide as that line.
+ */
+export const LEGEND_KEYS = {
+  square: { width: 6.6, height: 6.6, gap: 3, left: 11.3, side: 16.5 },
+  line: { width: 19.2, height: 6.6, gap: 2.1, left: 10.45, side: 16 },
 } as const;
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
@@ -105,16 +180,23 @@ function runs<T>(points: readonly (T | null)[]): T[][] {
   return all.filter((run) => run.length);
 }
 
-/** 文字の幅の見積もり（pt）。描画前に測れないので、軸の文字の幅だけを字種から見積もる（数字はCalibriの幅）。 */
+/** The classes of characters that are about as wide, in em. The first class that has a character counts. */
+const CHARACTER_WIDTHS: readonly (readonly [RegExp, number])[] = [
+  [/[\u2e80-\u{10ffff}]/u, 1],
+  [/[ .,:;'|!ijlI]/, 0.24],
+  [/[-()/frtJ]/, 0.32],
+  [/[ckstvxyzELFS]/, 0.44],
+  [/[mwMW%@&]/, 0.8],
+  [/[DGHNOQU]/, 0.64],
+  [/[ABCRVX]/, 0.55],
+];
+/** An estimate of the width of a text (pt), because nothing can be measured before it is drawn. */
 function textWidth(text: string, size: number): number {
   let em = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0)!;
-    em += code > 0x2e80 ? 1 : /[0-9]/.test(char) ? 0.507 : /[.,:;'|!il]/.test(char) ? 0.252 : /[-()]/.test(char) ? 0.306 : 0.56;
-  }
+  for (const char of text) em += CHARACTER_WIDTHS.find(([characters]) => characters.test(char))?.[1] ?? 0.507;
   return em * size;
 }
-const eastAsian = (text: string) => [...text].some((char) => char.codePointAt(0)! > 0x2e80);
+const scriptOf = (texts: readonly string[]) => (texts.some((text) => /[\u2e80-\u{10ffff}]/u.test(text)) ? "eastAsian" : "latin");
 
 type AxisOptions = ChartData["valueAxis"];
 interface Range {
@@ -213,9 +295,9 @@ function axisFor({ lo, hi }: Range, options: AxisOptions, fits: (steps: number) 
   return { min: lo, max: hi, step: span };
 }
 
-/** Whether the labels of a vertical axis fit above each other. */
+/** Whether the labels of a vertical axis fit above each other in the height that the chart leaves for them. */
 const fitsHeight = (height: number, textSize: number) => (steps: number) => (steps + 1) * LAYOUT.tickLabelHeight * textSize <= height;
-/** The vertical axis of columns, lines and areas. The height is that of the plot above a band for the names of the categories. */
+/** The vertical axis of columns, lines and areas. The height is that of the chart without the reserves in LAYOUT. */
 export const valueAxis = (values: number[], height: number, textSize: number, options?: AxisOptions, headroom: number = LAYOUT.headroom) =>
   axisFor(plainRange(values, options, headroom), options, fitsHeight(height, textSize));
 
@@ -313,39 +395,40 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       const line = kind === "line" || (kind === "radar" && chart.radarStyle !== "filled") || (kind === "scatter" && !!chart.scatterLines);
       const entry = { name: "", color: keyColor, line, marker: kind !== "radar" || chart.radarStyle !== "standard" };
       const count = svg.childElementCount;
-      legendEntry(start - keyWidth(entry) - LAYOUT.legendGap, y, entry);
+      const { width, gap } = keyOf(entry);
+      legendEntry(start - width - gap, y, entry);
       for (const node of [...svg.children].slice(count)) node.setAttribute("data-label-key", series.name);
     }
   };
   const pointLabel = (x: number, y: number, text: string, kind: ChartData["kind"], series: ChartData["series"][number]) => {
     const position = chartLabelPosition(chart, kind, series);
-    const gap = LAYOUT.labelGap + CHART_STYLE.markerSize / 2;
-    const middle = y + LAYOUT.tickBaseline * textSize;
+    const baseline = y + LAYOUT.labelBaseline * textSize;
     later(() => {
-      if (position === "above") dataLabel(series, x, y - gap, text);
-      else if (position === "below") dataLabel(series, x, y + gap + textSize * 0.8, text);
-      else if (position === "left") dataLabel(series, x - gap, middle, text, "end");
-      else if (position === "center") dataLabel(series, x, middle, text);
-      else dataLabel(series, x + gap, middle, text, "start");
+      if (position === "above") dataLabel(series, x, baseline - LAYOUT.pointLabelMiddle, text);
+      else if (position === "below") dataLabel(series, x, baseline + LAYOUT.pointLabelMiddle, text);
+      else if (position === "left") dataLabel(series, x - LAYOUT.pointLabelSide, baseline, text, "end");
+      else if (position === "center") dataLabel(series, x, baseline, text);
+      else dataLabel(series, x + LAYOUT.pointLabelSide, baseline, text, "start");
     });
   };
-  /** 棒のラベル。start・end は値の方向の端の座標、cross はそれと直交する方向の中心。 */
+  /** The label of a bar. The start and the end lie along the value, and cross is the middle of the bar across it. */
   const barLabel = (start: number, end: number, cross: number, text: string, sideways: boolean, series: ChartData["series"][number]) => {
     const position = chartLabelPosition(chart, "bar", series);
     const fill = chartLabelInside("bar", position) ? insideColor : textColor;
     const direction = end === start ? (sideways ? 1 : -1) : Math.sign(end - start);
     later(() => {
       if (sideways) {
-        const baseline = cross + LAYOUT.tickBaseline * textSize;
+        const baseline = cross + LAYOUT.labelBaseline * textSize;
         const outward = direction > 0 ? "start" : "end",
           inward = direction > 0 ? "end" : "start";
-        if (position === "outsideEnd") dataLabel(series, end + direction * LAYOUT.labelGap, baseline, text, outward, textSize, fill);
-        else if (position === "insideEnd") dataLabel(series, end - direction * LAYOUT.labelGap, baseline, text, inward, textSize, fill);
-        else if (position === "insideBase") dataLabel(series, start + direction * LAYOUT.labelGap, baseline, text, outward, textSize, fill);
+        if (position === "outsideEnd") dataLabel(series, end + direction * LAYOUT.barLabelSide, baseline, text, outward, textSize, fill);
+        else if (position === "insideEnd") dataLabel(series, end - direction * LAYOUT.barLabelSide, baseline, text, inward, textSize, fill);
+        else if (position === "insideBase")
+          dataLabel(series, start + direction * LAYOUT.barLabelSide, baseline, text, outward, textSize, fill);
         else dataLabel(series, (start + end) / 2, baseline, text, "middle", textSize, fill);
         return;
       }
-      const half = textSize * 0.5 + LAYOUT.labelGap / 2;
+      const half = LAYOUT.columnLabelMiddle;
       const center =
         position === "outsideEnd"
           ? end + direction * half
@@ -354,7 +437,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
             : position === "insideBase"
               ? start + direction * half
               : (start + end) / 2;
-      dataLabel(series, cross, center + LAYOUT.tickBaseline * textSize, text, "middle", textSize, fill);
+      dataLabel(series, cross, center + LAYOUT.labelBaseline * textSize, text, "middle", textSize, fill);
     });
   };
   const flushLabels = () => {
@@ -363,89 +446,117 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
 
   let top: number = LAYOUT.padding;
   if (chart.title) {
-    label(width / 2, LAYOUT.titleBaseline * (titleSize / 18.62), chart.title, "middle", titleSize);
-    top = LAYOUT.titleBaseline * (titleSize / 18.62) + LAYOUT.titlePlotGap;
+    const script = scriptOf([chart.title]),
+      scale = titleSize / 18.62;
+    label(width / 2, LAYOUT.titleBaseline[script] * scale, chart.title, "middle", titleSize);
+    top = LAYOUT.titlePlotTop[script] * scale;
   }
   const circularChart = isCircularChart(chart.kind);
+  /** The top of the chart below its title. */
+  const plotTop = top;
   const legend = chart.legend ?? (circularChart ? "right" : "bottom");
   let right = width - LAYOUT.padding;
-  /** 凡例と軸ラベルを除いた、左端からの内側の位置。 */
+  /** The right side of a legend at the left. */
   let edge = 0;
   const pointColor = (i: number) => cssColor(chartPointColor(chart.series[0]!, i), theme);
   const circular = circularChart;
   const seriesKind = (s: ChartData["series"][number]) => chartSeriesKind(chart, s);
-  const entries = circular
-    ? chart.categories.map((name, i) => ({ name, color: pointColor(i), line: false }))
-    : chart.series.map((s) => {
+  type Entry = { name: string; color: string; line: boolean; marker?: boolean; part?: string };
+  const entries: Entry[] = circular
+    ? chart.categories.map((name, i) => ({ name, color: pointColor(i), line: false, part: pointPart(i) }))
+    : legendSeries(chart, legend === "left" || legend === "right").map((s) => {
         const k = seriesKind(s);
-        // 線で描く系列の凡例の見本は線とその中央のマーカー、それ以外は四角。
+        // The key of a series that is drawn as a line is a line with its marker, and that of any other a square.
         const line = k === "line" || (k === "radar" && chart.radarStyle !== "filled") || (k === "scatter" && !!chart.scatterLines);
-        return { name: s.name, color: cssColor(s.color, theme), line, marker: k !== "radar" || chart.radarStyle !== "standard" };
+        const marker = k !== "radar" || chart.radarStyle !== "standard";
+        return { name: s.name, color: cssColor(s.color, theme), line, marker, part: seriesPart(chart.series.indexOf(s)) };
       });
-  const keyWidth = (entry: { line: boolean }) => (entry.line ? LAYOUT.legendLine : LAYOUT.legendSwatch);
-  const entryWidth = (entry: { name: string; line: boolean }) => keyWidth(entry) + LAYOUT.legendGap + textWidth(entry.name, textSize);
-  const legendEntry = (x: number, baseline: number, entry: { name: string; color: string; line: boolean; marker?: boolean }) => {
-    const center = baseline - LAYOUT.legendSwatchCenter * textSize;
+  const keyOf = (entry: Entry) => LEGEND_KEYS[entry.line ? "line" : "square"];
+  const legendKey = LEGEND_KEYS[entries.some((entry) => entry.line) ? "line" : "square"];
+  const entryWidth = (entry: Entry) => legendKey.width + legendKey.gap + textWidth(entry.name, textSize);
+  const legendEntry = (x: number, baseline: number, entry: Entry, key: (typeof LEGEND_KEYS)["line" | "square"] = keyOf(entry)) => {
+    const center = baseline - LAYOUT.legendKeyCenter * textSize;
     if (entry.line) {
       add("line", {
         x1: x,
         y1: center,
-        x2: x + keyWidth(entry),
+        x2: x + key.width,
         y2: center,
         stroke: entry.color,
         "stroke-width": CHART_STYLE.lineWidth / EMU_PER_POINT,
         "stroke-linecap": "round",
       });
-      if (entry.marker !== false)
-        add("circle", { cx: x + keyWidth(entry) / 2, cy: center, r: CHART_STYLE.markerSize / 2, fill: entry.color });
+      if (entry.marker !== false) add("circle", { cx: x + key.width / 2, cy: center, r: CHART_STYLE.markerSize / 2, fill: entry.color });
     } else if (chart.kind === "scatter" || chart.kind === "bubble")
-      add("circle", { cx: x + keyWidth(entry) / 2, cy: center, r: CHART_STYLE.markerSize / 2, fill: entry.color });
-    else
-      add("rect", {
-        x,
-        y: center - LAYOUT.legendSwatch / 2,
-        width: LAYOUT.legendSwatch,
-        height: LAYOUT.legendSwatch,
-        fill: entry.color,
-      });
-    if (entry.name) label(x + keyWidth(entry) + LAYOUT.legendGap, baseline, entry.name, "start");
+      add("circle", { cx: x + key.width / 2, cy: center, r: CHART_STYLE.markerSize / 2, fill: entry.color });
+    else add("rect", { x, y: center - key.height / 2, width: key.width, height: key.height, fill: entry.color });
+    if (entry.name) label(x + key.width + key.gap, baseline, entry.name, "start");
   };
 
-  const entryPart = (i: number) => (circular ? pointPart(i) : seriesPart(i));
-  const legendRow = (baseline: number) => {
-    const total = entries.reduce((n, e) => n + entryWidth(e), 0) + LAYOUT.legendItemGap * (entries.length - 1);
-    let x = width / 2 - total / 2;
+  // Entries that do not fit in one row stand in columns of the same width, in as few rows as possible.
+  const widths = entries.map(entryWidth);
+  const sum = widths.reduce((total, w) => total + w, 0),
+    columnWidth = Math.max(...widths) + LAYOUT.legendColumnGap,
+    rowWidth = width * LAYOUT.legendRowShare;
+  const oneRow = sum + (entries.length - 1) * LAYOUT.legendColumnGap <= rowWidth;
+  const inRow = oneRow ? entries.length : Math.max(1, Math.floor((rowWidth + LAYOUT.legendColumnGap) / columnWidth));
+  const rows = Math.ceil(entries.length / inRow);
+  const columns = Math.ceil(entries.length / rows);
+  const legendBand = LAYOUT.legendBand + (rows > 1 ? (rows - 1) * LAYOUT.legendRow - LAYOUT.legendRowOverlap : 0);
+  /** Draws a legend above or below the plot, from the baseline of its first row. */
+  const legendRows = (baseline: number) => {
+    const natural =
+      legendGap(entries.map((entry) => textWidth(entry.name, textSize))) + (legendKey === LEGEND_KEYS.line ? LAYOUT.legendLineGap : 0);
+    const gap = Math.min(natural, (rowWidth - sum) / Math.max(1, entries.length - 1));
+    const total = oneRow ? sum + gap * (entries.length - 1) : columns * columnWidth - LAYOUT.legendColumnGap;
+    const start = width / 2 + LAYOUT.legendRowCenter - total / 2;
+    let x = start;
     for (const [i, entry] of entries.entries()) {
-      part = entryPart(i);
-      legendEntry(x, baseline, entry);
-      x += entryWidth(entry) + LAYOUT.legendItemGap;
+      if (i && i % columns === 0) x = start;
+      part = entry.part;
+      legendEntry(x, baseline + Math.floor(i / columns) * LAYOUT.legendRow, entry, legendKey);
+      x += oneRow ? widths[i]! + gap : columnWidth;
     }
     part = undefined;
   };
-  /** 左右の凡例は縦に並べ、描画領域を狭めて帯を取る（overlay="0"）。 */
-  const legendColumn = (side: "left" | "right", bottom: number) => {
-    const legendWidth = Math.max(...entries.map((e) => entryWidth(e)));
-    const legendLeft = side === "right" ? right - legendWidth : LAYOUT.padding;
-    const center = (top + bottom) / 2 + LAYOUT.pieLegendCenter;
-    entries.forEach((entry, i) => {
-      part = entryPart(i);
-      legendEntry(legendLeft, center + (i - (entries.length - 1) / 2) * LAYOUT.pieLegendRow, entry);
-    });
+  /** A legend at the side lists its entries from top to bottom and takes a band beside the plot. PowerPoint leaves out those that do not fit. */
+  const legendColumn = (side: "left" | "right") => {
+    const keyAdvance = legendKey.width + legendKey.gap;
+    const wrapped = Math.max(...widths) > width * LAYOUT.sideLegendShare;
+    const legendWidth = wrapped ? width * LAYOUT.sideLegendWrapped : Math.max(...widths);
+    const names = entries.map((entry) =>
+      wrapped ? wrapName(entry.name, legendWidth - keyAdvance + LAYOUT.wrappedSlack, textSize) : [entry.name],
+    );
+    const rowHeight = LAYOUT.legendRow + LAYOUT.wrappedEntry * (Math.max(...names.map((lines) => lines.length)) - 1);
+    const shown = Math.max(
+      1,
+      Math.min(entries.length, Math.floor((height - LAYOUT.padding - top + (chart.title ? LAYOUT.sideLegendTitle : 0)) / rowHeight)),
+    );
+    const legendLeft = side === "right" ? width - LAYOUT.sideLegendRight - legendWidth : legendKey.left;
+    const first = (top + height - LAYOUT.padding) / 2 + LAYOUT.sideLegendCenter - (shown * rowHeight - LAYOUT.legendRow) / 2;
+    for (const [i, entry] of entries.slice(0, shown).entries()) {
+      part = entry.part;
+      const baseline = first + i * rowHeight;
+      const [line, ...rest] = names[i]!;
+      legendEntry(legendLeft, baseline, { ...entry, name: line! }, legendKey);
+      const lineHeight = LAYOUT.wrappedLine[/[a-z0-9]/i.test(entry.name) ? "latin" : "eastAsian"];
+      for (const [n, text] of rest.entries()) label(legendLeft + keyAdvance, baseline + (n + 1) * lineHeight, text, "start");
+    }
     part = undefined;
-    if (side === "right") right = legendLeft - LAYOUT.pieLegendGap;
-    else edge = legendLeft + legendWidth + LAYOUT.pieLegendGap - LAYOUT.tickLabelLeft;
+    if (side === "right") right = legendLeft - legendKey.side;
+    else edge = legendLeft + legendWidth;
   };
   if (legend === "top") {
-    legendRow(top + textSize);
-    top += textSize * LAYOUT.topLegendBand;
+    legendRows(top + LAYOUT.topLegendBaseline);
+    top += legendBand;
   }
+  if (legend === "bottom") legendRows(height - LAYOUT.legendBaseline + LAYOUT.legendBand - legendBand);
+  if (legend === "left" || legend === "right") legendColumn(legend);
+  /** The room for a pie or radar, which has no axes beside or below it. */
+  const roundLeft = edge ? edge + legendKey.side : LAYOUT.padding,
+    roundBottom = height - LAYOUT.padding - (legend === "bottom" ? legendBand : 0);
 
   if (circular) {
-    // 円は描画領域の高さいっぱい。
-    const bottom = height - LAYOUT.padding - (legend === "bottom" ? textSize * LAYOUT.topLegendBand : 0);
-    if (legend === "left" || legend === "right") legendColumn(legend, bottom);
-    if (legend === "bottom") legendRow(height - LAYOUT.legendBaseline);
-    const leftLimit = edge ? edge + LAYOUT.tickLabelLeft : LAYOUT.padding;
     const pieSeries = chart.series[0]!;
     // A negative value has a slice of its size, as in PowerPoint, and an empty cell has none.
     const values = pieSeries.values.map((value) => Math.abs(value ?? 0)),
@@ -454,11 +565,11 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     const pieLabelPosition = chartLabelPosition(chart, chart.kind, pieSeries);
     const outside = !!pieLabels && pieLabelPosition === "outsideEnd";
     const labelTexts = pieSeries.values.map((value, i) => chartLabelText(chart, value ?? 0, i, total, pieSeries));
-    // 外側のラベルの分だけ円を小さくする。
-    const reserve = outside ? Math.max(...labelTexts.map((t) => textWidth(t, textSize))) + LAYOUT.labelGap : 0;
-    const cx = (leftLimit + right) / 2,
-      cy = (top + bottom) / 2,
-      r = Math.max(0, Math.min(right - leftLimit - reserve * 2, bottom - top - (outside ? textSize * 2.4 : 0))) / 2;
+    const cx = (roundLeft + right) / 2,
+      cy = (top + roundBottom) / 2,
+      room = Math.max(0, Math.min(right - roundLeft, roundBottom - top) / 2);
+    const labelsAround = outside || (pieLabels && chart.kind === "doughnut");
+    const r = labelsAround ? Math.max(0, room * LAYOUT.pieLabelShare - LAYOUT.pieLabelBand) : room;
     // ドーナツの穴の半径。PowerPointの holeSize は直径の割合。
     const inner = chart.kind === "doughnut" ? (r * (chart.holeSize ?? 50)) / 100 : 0;
     const point = (radius: number, a: number) => `${cx + radius * Math.cos(a)} ${cy + radius * Math.sin(a)}`;
@@ -488,14 +599,16 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
         });
       if (pieLabels && value) {
         const middle = (angle + end) / 2;
-        const cos = Math.cos(middle),
-          sin = Math.sin(middle);
-        const distance = inner ? (r + inner) / 2 : pieLabelPosition === "center" ? r / 2 : outside ? r + LAYOUT.labelGap : r * 0.75;
-        const x = cx + distance * cos,
-          y = cy + distance * sin + LAYOUT.tickBaseline * textSize;
-        const anchor = !outside || Math.abs(cos) < 0.1 ? "middle" : cos > 0 ? "start" : "end";
+        const half = textWidth(labelTexts[i]!, textSize) / 2;
+        const [dx, dy] =
+          inner || pieLabelPosition === "center"
+            ? [Math.cos(middle) * ((r + inner) / 2), Math.sin(middle) * ((r + inner) / 2)]
+            : pieLabelOffset(middle, r, half, outside);
+        const limit = width - LAYOUT.pieLabelEdge - half;
+        const x = Math.max(width - limit, Math.min(limit, cx + dx)),
+          y = cy + dy + LAYOUT.roundLabelBaseline * textSize;
         const fill = chartLabelInside(chart.kind, pieLabelPosition) ? insideColor : textColor;
-        later(() => dataLabel(pieSeries, x, y, labelTexts[i]!, anchor, textSize, fill, pointColor(i)));
+        later(() => dataLabel(pieSeries, x, y, labelTexts[i]!, "middle", textSize, fill, pointColor(i)));
       }
       angle = end;
     });
@@ -504,28 +617,37 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     return svg;
   }
 
-  // 下の凡例は横に並べて中央に置き、描画領域を狭めて帯を取る（書き出しの legendPos="b"・overlay="0"）。
-  // 凡例がないときも、同じ式で描画領域の下端が決まるように仮の基準線を持つ。
   const horizontalBars = chart.direction === "horizontal";
   const categoryAxis = chart.categoryAxis,
     primaryAxis = chart.valueAxis,
     secondAxisOptions = chart.secondaryValueAxis;
   const bottomTitle = horizontalBars ? primaryAxis?.title : categoryAxis?.title,
     leftTitle = horizontalBars ? categoryAxis?.title : primaryAxis?.title;
-  const titleBand = textSize * LAYOUT.axisTitleBand;
-  if (legend === "bottom") legendRow(height - LAYOUT.legendBaseline);
-  const legendBaseline =
-    (legend === "bottom" ? height - LAYOUT.legendBaseline : height - LAYOUT.noLegendBaseline) - (bottomTitle ? titleBand : 0);
-  if (legend === "left" || legend === "right") legendColumn(legend, legendBaseline - LAYOUT.plotToLegend);
-  /** 軸の図の左側に残す幅（凡例と軸ラベル）。 */
-  const labelsLeft = () => edge + LAYOUT.tickLabelLeft + (leftTitle ? titleBand : 0);
-  /** 左右の凡例を除いた、図の右の限界。 */
+  const titleBand = (title: string | undefined) => (title ? LAYOUT.axisTitleBand[scriptOf([title])] : 0);
+  // A chart without a legend below it ends as if the legend were below the frame.
+  const frameBottom =
+    legend === "bottom" ? height - LAYOUT.legendBaseline + LAYOUT.legendBand - legendBand : height - LAYOUT.noLegendBaseline;
+  /** Where the baseline of the legend would be if the title of the axis below the plot did not lie between them. */
+  const legendBaseline = frameBottom - titleBand(bottomTitle);
+  const sideLegend = edge ? edge + LAYOUT.sideLegendToTicks : 0;
+  /** The left end of the numbers or names of the vertical axis. Without them, the plot starts at the padding. */
+  const labelsLeft = sideLegend + LAYOUT.tickLabelLeft + titleBand(leftTitle);
+  const plotStart = labelsLeft - LAYOUT.tickLabelLeft + LAYOUT.padding;
+  /** The right end of the chart without a legend at the right. */
   const frameRight = right + LAYOUT.padding;
+  /** The height for the steps of a vertical value axis. The names of the categories count the same if they are Japanese, hidden or inside the plot. */
+  const verticalSpace =
+    height -
+    LAYOUT.verticalReserve -
+    (plotTop - LAYOUT.padding) -
+    (legend === "top" || legend === "bottom" ? LAYOUT.legendReserve + legendBand - LAYOUT.legendBand : 0) -
+    (bottomTitle ? LAYOUT.axisTitleReserve[scriptOf([bottomTitle])] : 0);
   /** The width for a horizontal value axis, before the names of the categories take their part. */
-  const horizontalSpace = () => frameRight - edge - (leftTitle ? titleBand : 0);
+  const horizontalSpace = frameRight - sideLegend - titleBand(leftTitle);
   const axisTitles = (plotTop: number, plotBottom: number, plotLeft: number, plotRight: number) => {
-    if (leftTitle) verticalLabel(edge + LAYOUT.tickLabelLeft + textSize * 0.9, (plotTop + plotBottom) / 2, leftTitle);
-    if (bottomTitle) label((plotLeft + plotRight) / 2, legendBaseline - LAYOUT.categoryToLegend.latin + textSize * 1.4, bottomTitle);
+    const middle = (plotTop + plotBottom) / 2 + LAYOUT.axisTitleShift;
+    if (leftTitle) verticalLabel(sideLegend + LAYOUT.axisTitleLeft[scriptOf([leftTitle])], middle, leftTitle);
+    if (bottomTitle) label((plotLeft + plotRight) / 2, frameBottom - LAYOUT.axisTitleBottom[scriptOf([bottomTitle])], bottomTitle);
   };
   if (chart.kind === "radar")
     return renderRadar(chart, {
@@ -541,9 +663,9 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       gridColor,
       gridWidth,
       top,
-      left: edge ? edge + LAYOUT.tickLabelLeft : LAYOUT.padding,
+      left: roundLeft,
       right,
-      bottom: legendBaseline - LAYOUT.plotToLegend,
+      bottom: roundBottom,
     });
   const lineWidth = CHART_STYLE.lineWidth / EMU_PER_POINT,
     radius = CHART_STYLE.markerSize / 2;
@@ -557,7 +679,7 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     );
   const clamp = (v: number, axis: Axis) => Math.min(Math.max(v, axis.min), axis.max);
   const widest = (labels: string[]) => Math.max(...labels.map((t) => textWidth(t, textSize)));
-  const script = chart.categories.some(eastAsian) ? "eastAsian" : "latin";
+  const script = scriptOf(chart.categories);
 
   if (chart.kind === "scatter" || chart.kind === "bubble") {
     // 散布図: 下に数の軸（X）、左に値の軸（Y）。目盛り線はYだけ（書き出しと同じ）。
@@ -569,28 +691,24 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     const rangeOf = (values: number[], options: AxisOptions) =>
       bubble ? bubbleRange(values, options, bubbleScale) : scatterRange(values, options);
     const yRange = rangeOf(ys, primaryAxis);
-    const crossesInside = yRange.lo < 0;
-    if (!chart.title) top = textSize;
+    const yAxis = axisFor(yRange, primaryAxis, fitsHeight(verticalSpace, textSize));
+    // The numbers of the horizontal axis take a band below the plot, unless they stand inside it.
     const bottom =
-      legend === "none" && !bottomTitle
-        ? height - textSize * (crossesInside ? 1.05 : 2.4)
-        : categoryAxis?.hidden
-          ? legendBaseline - LAYOUT.plotToLegend
-          : legendBaseline - LAYOUT.categoryToLegend.latin - LAYOUT.categoryBaseline.latin;
-    const yLength = Math.max(1, bottom - top);
-    const yAxis = axisFor(yRange, primaryAxis, fitsHeight(yLength, textSize));
+      yAxis.min < 0 || categoryAxis?.hidden
+        ? legendBaseline - LAYOUT.plotToLegend
+        : legendBaseline - LAYOUT.categoryToLegend.latin - LAYOUT.categoryBaseline.latin;
     const yLabels = tickLabelsOf(yAxis, false, primaryAxis?.numberFormat);
-    let tickRight = labelsLeft() + (primaryAxis?.hidden ? 0 : widest(yLabels));
-    let left = tickRight + LAYOUT.tickGap;
+    let tickRight = labelsLeft + (primaryAxis?.hidden ? 0 : widest(yLabels));
     const plotHeight = Math.max(1, bottom - top);
-    const xAxis = axisFor(rangeOf(xs, categoryAxis), categoryAxis, fitsWidth(horizontalSpace(), textSize));
+    const xAxis = axisFor(rangeOf(xs, categoryAxis), categoryAxis, fitsWidth(horizontalSpace, textSize));
     const xLabels = tickLabelsOf(xAxis, false, categoryAxis?.numberFormat);
-    right -= textWidth(xLabels.at(-1)!, textSize) / 2;
+    right = fitRight(right, frameRight, xLabels.at(-1)!, textSize);
+    const first = plotStart + textWidth(xLabels[0]!, textSize) / 2;
+    let left = primaryAxis?.hidden ? first : Math.max(first, tickRight + LAYOUT.tickGap);
     if (xAxis.min < 0 && xAxis.max >= 0) {
-      left = LAYOUT.padding + textWidth(xLabels[0]!, textSize) / 2;
+      left = first;
       tickRight = left + (-xAxis.min / (xAxis.max - xAxis.min)) * (right - left) - LAYOUT.tickGap;
     }
-    right = fitRight(right, frameRight, xLabels.at(-1)!, textSize);
     const plotRight = right;
     const y = (v: number) => bottom - ((clamp(v, yAxis) - yAxis.min) / (yAxis.max - yAxis.min)) * plotHeight;
     const px = (v: number) => left + ((clamp(v, xAxis) - xAxis.min) / (xAxis.max - xAxis.min)) * (plotRight - left);
@@ -701,48 +819,59 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
   });
   const [primary, secondary] = groups as [(typeof groups)[0], (typeof groups)[0]];
   const horizontal = chart.direction === "horizontal";
-  const first = primary.series.length ? primary : secondary,
-    second = primary.series.length && secondary.series.length ? secondary : undefined;
+  // PowerPoint draws all series on one scale if one of the two value axes is hidden, and takes the settings of the other one.
+  const both = primary.series.length > 0 && secondary.series.length > 0;
+  const shared = both && !!(primaryAxis?.hidden || secondAxisOptions?.hidden);
+  const second = both ? secondary : undefined;
+  const first = shared
+    ? { ...primary, values: [...primary.values, ...secondary.values] }
+    : both || primary.series.length
+      ? primary
+      : secondary;
+  const firstOptions = shared && primaryAxis?.hidden && !secondAxisOptions?.hidden ? secondAxisOptions : primaryAxis;
   /** The axis of shares ends at the values themselves. */
   const headroomOf = (group: (typeof groups)[0]) => (group.percent ? 0 : LAYOUT.headroom);
 
   if (horizontal) {
     // 横棒: 分類を左に下から順に、値の軸を下に置く（PowerPointの横棒の既定の向き）。
     const bottom = primaryAxis?.hidden
-      ? legendBaseline - LAYOUT.plotToLegend
+      ? legendBaseline - LAYOUT.barsToLegend
       : legendBaseline - LAYOUT.categoryToLegend.latin - LAYOUT.categoryBaseline.latin;
-    const categoryRight = labelsLeft() + (categoryAxis?.hidden ? 0 : widest(chart.categories));
-    let left = categoryRight + LAYOUT.tickGap;
-    const fits = fitsWidth(horizontalSpace(), textSize);
+    const categoryRight = labelsLeft + (categoryAxis?.hidden ? 0 : widest(chart.categories));
+    const fits = fitsWidth(horizontalSpace, textSize);
     const axisOf = (group: (typeof groups)[0], options: AxisOptions) =>
       axisFor(plainRange(group.values, options, headroomOf(group)), options, fits);
-    const axis = axisOf(first, primaryAxis);
+    const axis = axisOf(first, firstOptions);
     const valueLabels = tickLabelsOf(axis, first.percent, primaryAxis?.numberFormat);
     right = fitRight(right, frameRight, valueLabels.at(-1)!, textSize);
-    const secondAxis = second && axisOf(second, secondAxisOptions);
+    const firstLabel = plotStart + textWidth(valueLabels[0]!, textSize) / 2;
+    let left = categoryAxis?.hidden ? firstLabel : Math.max(firstLabel, categoryRight + LAYOUT.tickGap);
+    const secondAxis = shared ? axis : second && axisOf(second, secondAxisOptions);
     const secondLabels = secondAxis ? tickLabelsOf(secondAxis, secondary.percent, secondAxisOptions?.numberFormat) : [];
     if (secondAxis) {
-      right = fitRight(right, frameRight, secondLabels.at(-1)!, textSize);
-      // 上側の第2軸の数字を、題名と描画領域の間に置く。
-      top += LAYOUT.categoryBaseline.latin;
       if (secondAxisOptions?.title) {
-        label((left + right) / 2, top - textSize * (LAYOUT.tickBaseline + 1.3), secondAxisOptions.title);
-        top += titleBand;
+        const title = secondAxisOptions.title,
+          baseline = top + LAYOUT.axisTitleTop[scriptOf([title])];
+        later(() => label((left + right) / 2, baseline, title));
+        top += titleBand(title);
+      }
+      if (!secondAxisOptions?.hidden) {
+        right = fitRight(right, frameRight, secondLabels.at(-1)!, textSize);
+        top += LAYOUT.upperAxisBand;
       }
     }
     const plotRight = right;
     if (axis.min < 0) {
       // The names stand left of zero inside the plot, so the plot only needs room for its first label, or for names that reach further.
       const zeroShare = Math.min(1, -axis.min / (axis.max - axis.min));
-      const first = labelsLeft() - LAYOUT.tickLabelLeft + LAYOUT.padding + textWidth(valueLabels[0]!, textSize) / 2;
-      left = zeroShare < 1 ? Math.max(first, (left - zeroShare * plotRight) / (1 - zeroShare)) : first;
+      left = zeroShare < 1 ? Math.max(firstLabel, (left - zeroShare * plotRight) / (1 - zeroShare)) : firstLabel;
     }
     const px = (v: number) => left + ((clamp(v, axis) - axis.min) / (axis.max - axis.min)) * (plotRight - left);
     const px2 = (v: number) =>
       secondAxis ? left + ((clamp(v, secondAxis) - secondAxis.min) / (secondAxis.max - secondAxis.min)) * (plotRight - left) : px(v);
     if (!secondAxisOptions?.hidden)
       secondLabels.forEach((text, i) => {
-        label(px2(secondAxis!.min + i * secondAxis!.step), top - textSize * LAYOUT.tickBaseline, text);
+        label(px2(secondAxis!.min + i * secondAxis!.step), top - LAYOUT.upperAxisBaseline, text);
       });
     valueLabels.forEach((text, i) => {
       const at = px(axis.min + i * axis.step);
@@ -754,11 +883,13 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     add("line", { x1: zero, y1: top, x2: zero, y2: bottom, stroke: gridColor, "stroke-width": gridWidth });
     const category = Math.max(1, bottom - top) / chart.categories.length;
     const step = labelStep(chart.categories.length, category, textSize);
-    chart.categories.forEach((name, i) => {
-      if (categoryAxis?.gridlines) {
+    if (categoryAxis?.gridlines)
+      // The lines stand between the categories, and on both ends of the axis.
+      for (let i = 0; i <= chart.categories.length; i++) {
         const at = bottom - category * i;
         add("line", { x1: left, y1: at, x2: right, y2: at, stroke: gridColor, "stroke-width": gridWidth });
       }
+    chart.categories.forEach((name, i) => {
       if (!categoryAxis?.hidden && i % step === 0)
         later(() => label(zero - LAYOUT.tickGap, bottom - category * (i + 0.5) + LAYOUT.tickBaseline * textSize, name, "end"));
     });
@@ -789,26 +920,27 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     return svg;
   }
 
-  // The names of the categories take a band below the plot, unless the axis goes below zero and they stand inside the plot.
-  // PowerPoint chooses the steps for the height with the band in both cases.
-  const plainBottom = legendBaseline - LAYOUT.plotToLegend;
-  const bandBottom = categoryAxis?.hidden
-    ? plainBottom
-    : legendBaseline - LAYOUT.categoryToLegend[script] - LAYOUT.categoryBaseline[script];
   const axisOf = (group: (typeof groups)[0], options: AxisOptions) =>
-    valueAxis(group.values, bandBottom - top, textSize, options, headroomOf(group));
-  const axis = axisOf(first, primaryAxis);
-  const bottom = axis.min < 0 ? plainBottom : bandBottom;
+    valueAxis(group.values, verticalSpace, textSize, options, headroomOf(group));
+  const axis = axisOf(first, firstOptions);
+  // The names of the categories take a band below the plot, unless the axis goes below zero and they stand inside the plot.
+  const bottom =
+    axis.min < 0 || categoryAxis?.hidden
+      ? legendBaseline - LAYOUT.plotToLegend
+      : legendBaseline - LAYOUT.categoryToLegend[script] - LAYOUT.categoryBaseline[script];
   const plotHeight = Math.max(1, bottom - top);
   const tickLabels = tickLabelsOf(axis, first.percent, primaryAxis?.numberFormat);
-  const tickRight = labelsLeft() + (primaryAxis?.hidden ? 0 : widest(tickLabels));
-  const left = tickRight + LAYOUT.tickGap;
+  const tickRight = labelsLeft + (primaryAxis?.hidden ? 0 : widest(tickLabels));
+  const left = primaryAxis?.hidden ? plotStart : tickRight + LAYOUT.tickGap;
   // 第2軸は右に目盛りの数字を置き、その分だけ描画領域を狭める。目盛り線は第1軸だけ。
-  const secondAxis = second && axisOf(second, secondAxisOptions);
+  const secondAxis = shared ? axis : second && axisOf(second, secondAxisOptions);
   const secondLabels = secondAxis ? tickLabelsOf(secondAxis, secondary.percent, secondAxisOptions?.numberFormat) : [];
-  const secondTitleBand = secondAxis && secondAxisOptions?.title ? titleBand : 0;
+  const secondTitle = secondAxis && secondAxisOptions?.title;
   if (secondAxis)
-    right = frameRight - LAYOUT.tickLabelLeft - (secondAxisOptions?.hidden ? 0 : widest(secondLabels)) - LAYOUT.tickGap - secondTitleBand;
+    right =
+      frameRight -
+      titleBand(secondTitle) -
+      (secondAxisOptions?.hidden ? LAYOUT.padding : LAYOUT.tickLabelLeft + widest(secondLabels) + LAYOUT.tickGap);
   const plotWidth = Math.max(1, right - left);
   const y = (v: number) => bottom - ((clamp(v, axis) - axis.min) / (axis.max - axis.min)) * plotHeight;
   const y2 = (v: number) =>
@@ -822,16 +954,19 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
     secondLabels.forEach((text, i) => {
       label(right + LAYOUT.tickGap, y2(secondAxis!.min + i * secondAxis!.step) + LAYOUT.tickBaseline * textSize, text, "start");
     });
-  if (secondTitleBand) verticalLabel(frameRight - LAYOUT.tickLabelLeft - textSize * 0.3, (top + bottom) / 2, secondAxisOptions!.title!);
+  if (secondTitle)
+    verticalLabel(frameRight - LAYOUT.axisTitleRight[scriptOf([secondTitle])], (top + bottom) / 2 + LAYOUT.axisTitleShift, secondTitle);
   // 分類の軸の線は値0の位置（書き出しの crosses="autoZero"）。目盛り線と同じく系列の下に描く。
   add("line", { x1: left, y1: y(0), x2: right, y2: y(0), stroke: gridColor, "stroke-width": gridWidth });
   const category = plotWidth / chart.categories.length;
   const step = labelStep(chart.categories.length, category, widest(chart.categories) + textSize);
-  chart.categories.forEach((name, i) => {
-    if (categoryAxis?.gridlines) {
+  if (categoryAxis?.gridlines)
+    // The lines stand between the categories, and on both ends of the axis.
+    for (let i = 0; i <= chart.categories.length; i++) {
       const at = left + category * i;
       add("line", { x1: at, y1: top, x2: at, y2: bottom, stroke: gridColor, "stroke-width": gridWidth });
     }
+  chart.categories.forEach((name, i) => {
     // PowerPoint draws the names over the series, which reach them where values are negative.
     if (!categoryAxis?.hidden && i % step === 0)
       later(() => label(left + category * (i + 0.5), y(0) + LAYOUT.categoryBaseline[script], name));
@@ -850,13 +985,10 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
       if (chartSeriesLabels(chart, series))
         for (const [i, value] of series.values.entries()) {
           if (value === null) continue;
-          const middle = (yy(range.low[i]!) + yy(range.high[i]!)) / 2 + LAYOUT.tickBaseline * textSize;
+          // The labels at both ends stay centered on their points as in PowerPoint, so half of their white text lies outside the area.
+          const baseline = (yy(range.low[i]!) + yy(range.high[i]!)) / 2 + LAYOUT.labelBaseline * textSize;
           const text = chartLabelText(chart, value, i, undefined, series);
-          // 両端の点は面の端にあるので、白い文字が面の外へ出ないよう内側へ寄せる。
-          const first = i === 0,
-            last = i === series.values.length - 1;
-          const x = cx(i) + (first ? LAYOUT.labelGap : last ? -LAYOUT.labelGap : 0);
-          later(() => dataLabel(series, x, middle, text, first ? "start" : last ? "end" : "middle", textSize, insideColor));
+          later(() => dataLabel(series, cx(i), baseline, text, "middle", textSize, insideColor));
         }
     }
   }
@@ -912,6 +1044,66 @@ export function renderChart(element: Pick<ChartElement, "frame" | "data">, doc: 
 
 type Axis = { min: number; max: number; step: number };
 
+/**
+ * The series in the order in which PowerPoint lists them in a legend. It keeps the series of one kind and axis together, in the
+ * order of the file, or by kind if there is a second axis. The order follows the picture for bars side by side in a horizontal
+ * chart, and in a legend at the side for series that are stacked upward.
+ */
+function legendSeries(chart: ChartData, side: boolean): ChartData["series"] {
+  const kinds = ["area", "bar", "line"];
+  const second = chart.series.some((series) => series.secondaryAxis);
+  const groups = new Map<string, ChartData["series"]>();
+  for (const series of chart.series) {
+    const kind = chartSeriesKind(chart, series);
+    const rank = second
+      ? kinds.indexOf(kind)
+      : kind === chart.kind
+        ? 0
+        : 1 + chart.series.findIndex((s) => chartSeriesKind(chart, s) === kind);
+    const key = `${String(rank).padStart(6, "0")}:${series.secondaryAxis ? 1 : 0}`;
+    groups.set(key, [...(groups.get(key) ?? []), series]);
+  }
+  const horizontal = chart.kind === "bar" && chart.direction === "horizontal";
+  const stacked = chart.grouping === "stacked" || chart.grouping === "percentStacked";
+  return [...groups.keys()].sort().flatMap((key) => {
+    const group = groups.get(key)!;
+    const upward = side && stacked && !horizontal && chartSeriesKind(chart, group[0]!) === chart.kind;
+    return upward || (horizontal && !stacked) ? group.toReversed() : group;
+  });
+}
+
+/** The space between the entries of a legend in a row. Names of 7 to 130 pt in rows of 2 to 6 entries were measured in PowerPoint. */
+function legendGap(names: readonly number[]): number {
+  if (names.length < 2) return 0;
+  const mean = names.reduce((sum, name) => sum + name, 0) / names.length;
+  return 6.05 + 0.164 * mean - (1.1 + 0.025 * mean) / (names.length - 1);
+}
+
+/** Breaks a name into lines of a width: between words, and between any two Japanese characters. */
+function wrapName(name: string, width: number, size: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const piece of name.match(/[\u2e80-\u{10ffff}]|[^\s\u2e80-\u{10ffff}]+\s*|\s+/gu) ?? [name]) {
+    if (line && textWidth((line + piece).trimEnd(), size) > width) {
+      lines.push(line.trimEnd());
+      line = "";
+    }
+    line += piece;
+  }
+  return [...lines, line];
+}
+
+/** The middle of the label of a slice from the middle of the pie. The box of the label touches a circle near the edge of the pie. */
+function pieLabelOffset(angle: number, r: number, halfWidth: number, outside: boolean): [number, number] {
+  const cos = Math.cos(angle),
+    sin = Math.sin(angle),
+    circle = r * (outside ? LAYOUT.outerLabelCircle : LAYOUT.innerLabelCircle),
+    sign = outside ? 1 : -1;
+  const across = Math.min(1, ((outside ? 3 : 1) * Math.abs(cos)) / Math.max(Math.abs(sin), 1e-9)) * (halfWidth + LAYOUT.pieLabelSide),
+    along = Math.min(1, Math.abs(sin) / Math.max(Math.abs(cos), 1e-9)) * LAYOUT.pieLabelHalfHeight;
+  return [circle * cos + sign * Math.sign(cos) * across, circle * sin + sign * Math.sign(sin) * along];
+}
+
 /** 最後の目盛りの数字が枠からはみ出さないよう、描画領域の右端を数字の幅の半分だけ内側にする。 */
 function fitRight(right: number, width: number, lastLabel: string, textSize: number): number {
   return Math.min(right, width - LAYOUT.padding - textWidth(lastLabel, textSize) / 2);
@@ -938,13 +1130,22 @@ interface RadarContext {
 function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
   const { svg, add, label, theme, textSize, gridColor, gridWidth, top, left, right, bottom } = ctx;
   const valueOptions = chart.valueAxis;
-  // 分類の文字を外側に置く余白。
-  const margin = textSize * 1.6 + Math.max(...chart.categories.map((c) => textWidth(c, textSize))) / 2;
   const cx = (left + right) / 2,
     cy = (top + bottom) / 2;
-  const r = Math.max(1, Math.min((right - left) / 2 - margin, (bottom - top) / 2 - textSize * 1.6));
+  const names = Math.min(
+    Math.max(...chart.categories.map((name) => textWidth(name, textSize))),
+    (right - left + 2 * LAYOUT.padding) * LAYOUT.radarNameShare,
+  );
+  const halfWidth = (right - left) / 2,
+    halfHeight = (bottom - top) / 2;
+  const r = Math.max(
+    1,
+    Math.min(halfWidth - LAYOUT.radarSide - names, halfHeight - LAYOUT.radarTop[scriptOf(chart.categories.slice(0, 1))]),
+  );
   const values = numbers(chart.series.flatMap((s) => s.values));
-  const axis = axisFor(plainRange(values, valueOptions, 0), valueOptions, (steps) => (steps - 1) * LAYOUT.radarStep * textSize <= r);
+  // The names do not count for the steps, only the room around the radar.
+  const room = Math.min(halfWidth, halfHeight) - LAYOUT.radarTop.latin;
+  const axis = axisFor(plainRange(values, valueOptions, 0), valueOptions, (steps) => (steps - 1) * LAYOUT.radarStep * textSize <= room);
   const n = chart.categories.length;
   const angle = (i: number) => -Math.PI / 2 + (Math.PI * 2 * i) / n;
   const at = (v: number, i: number) => {
@@ -952,6 +1153,8 @@ function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
     return [cx + d * Math.cos(angle(i)), cy + d * Math.sin(angle(i))] as const;
   };
   const ticks = Math.floor((axis.max - axis.min) / axis.step + 1e-9);
+  // PowerPoint draws the numbers over the series, which cover them in a filled radar.
+  const ticksOnTop: (() => void)[] = [];
   for (let t = 0; t <= ticks; t++) {
     const v = axis.min + t * axis.step;
     if (valueOptions?.gridlines ?? true)
@@ -962,19 +1165,18 @@ function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
         "stroke-width": gridWidth,
       });
     const text = valueOptions?.numberFormat ? formatChartNumber(v, valueOptions.numberFormat) : axisLabel(v, axis.step, axis.min);
-    if (!valueOptions?.hidden) label(cx - textSize * 0.4, at(v, 0)[1] + LAYOUT.tickBaseline * textSize, text, "end");
+    if (!valueOptions?.hidden)
+      ticksOnTop.push(() => label(cx - LAYOUT.radarTicks, at(v, 0)[1] + LAYOUT.roundLabelBaseline * textSize, text, "end"));
   }
   const step = labelStep(n, (Math.PI * 2 * r) / n, textSize);
   chart.categories.forEach((name, i) => {
-    const [x1, y1] = at(axis.max, i);
-    add("line", { x1: cx, y1: cy, x2: x1, y2: y1, stroke: gridColor, "stroke-width": gridWidth });
     if (i % step) return;
     const cos = Math.cos(angle(i)),
       sin = Math.sin(angle(i));
-    const anchor = Math.abs(cos) < 0.1 ? "middle" : cos > 0 ? "start" : "end";
-    // 上の分類は目盛りの数字と重ならないよう、頂点から文字1つ分離す。
-    const gap = textSize * (sin < -0.1 ? 0.9 : 0.6);
-    label(cx + (r + gap) * cos, cy + (r + gap) * sin + (sin > 0.1 ? textSize : sin < -0.1 ? 0 : textSize * 0.36), name, anchor);
+    const circle = r * LAYOUT.radarNameCircle;
+    // The names above and below the radar are centered on their corner, and the others start beside it.
+    if (Math.abs(cos) < 0.1) label(cx, cy + circle * sin + LAYOUT[sin < 0 ? "radarNameAbove" : "radarNameBelow"][scriptOf([name])], name);
+    else label(cx + circle * cos, cy + circle * sin + LAYOUT.radarNameBeside, name, cos > 0 ? "start" : "end");
   });
   const lineWidth = CHART_STYLE.lineWidth / EMU_PER_POINT;
   for (const [si, series] of chart.series.entries()) {
@@ -1007,16 +1209,16 @@ function renderRadar(chart: ChartData, ctx: RadarContext): SVGSVGElement {
     }
   }
   ctx.mark();
+  for (const draw of ticksOnTop) draw();
   for (const series of chart.series)
     if (chartSeriesLabels(chart, series))
       series.values.forEach((v, i) => {
         if (v === null) return;
         const [x, y] = at(v, i);
-        const offset = LAYOUT.labelGap + CHART_STYLE.markerSize;
         ctx.dataLabel(
           series,
-          x + offset * Math.cos(angle(i)),
-          y + offset * Math.sin(angle(i)) + LAYOUT.tickBaseline * textSize,
+          x + r * LAYOUT.radarLabelMiddle * Math.cos(angle(i)),
+          y + r * LAYOUT.radarLabelMiddle * Math.sin(angle(i)) + LAYOUT.roundLabelBaseline * textSize,
           chartLabelText(chart, v, i, undefined, series),
         );
       });
