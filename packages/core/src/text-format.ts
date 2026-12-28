@@ -42,6 +42,7 @@ export function replaceParagraphs(target: TextLocation, body: TextBody, paragrap
     tabs: first.tabs ?? null,
     defaultTabSize: first.defaultTabSize ?? null,
     latinLineBreak: first.latinLineBreak ?? null,
+    fontAlign: first.fontAlign ?? null,
   };
   return [
     { type: "replaceText", ...ref, from: 0, to: textLength(body), paragraphs },
@@ -198,6 +199,7 @@ export function changeListLevel(deck: Deck, target: TextTarget, direction: -1 | 
         "tabs",
         "defaultTabSize",
         "latinLineBreak",
+        "fontAlign",
       ] as const)
         if (sameJson(p[key], old[key])) Object.assign(props, { [key]: next[key] });
       const oldStyle = old.inlines[0]?.style ?? old.endStyle,

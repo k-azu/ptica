@@ -265,6 +265,44 @@ describe("renderSlide", () => {
     expect(p.style.getPropertyValue("--cx-baseline-offset")).toBe(`${(57.599999999999994 - 32 * 1.2) / 4}px`);
   });
 
+  // How far PowerPoint 16 raises 10 pt text over 24 pt text of Meiryo in the same line, in px of a 1280 px wide slide.
+  it.each([
+    [undefined, 0],
+    ["baseline", 0],
+    ["middle", 5.92],
+    ["top", 19.84],
+    ["bottom", -4.16],
+  ] as const)("aligns smaller text to the largest text of its line (fontAlign %s)", (fontAlign, raised) => {
+    const small = (text: string) => createTextRun(text, { size: 1000 });
+    const inlines = [small("before"), createTextRun("Large", { size: 2400 }), { ...small(""), type: "break" as const }, small("alone")];
+    const paragraph = createParagraph(inlines, fontAlign ? { fontAlign } : {});
+    const deck = deckWith(createTextBox("t", createFrame(0, 0, 3000000, 2000000), createTextBody([paragraph])));
+    const fontMetrics = () => ({ ascent: 1.0601, descent: 0.4399 });
+    const root = renderSlide(deck, deck.slides[0]!, { width: 1280, document: doc, fontMetrics }).element;
+    const spans = [...root.querySelectorAll<HTMLElement>(".cx-run:not([data-end]) > span")];
+    const shift = (text: string) => Number.parseFloat(spans.find((s) => s.textContent === text)!.style.verticalAlign || "0");
+    expect(Math.abs(shift("before") - raised)).toBeLessThan(0.2);
+    expect(shift("Large")).toBe(0);
+    // A line of one size has nothing to align to.
+    expect(shift("alone")).toBe(0);
+  });
+
+  // PowerPoint 16 puts a 60% bullet 0.129 em above the baseline of the text and a 150% bullet 0.154 em below it, in Meiryo.
+  it.each([
+    [60000, 0.129],
+    [100000, 0],
+    [150000, -0.154],
+  ])("centers a bullet of %i in the line of centered text", (size, raised) => {
+    const bullet = { kind: "char" as const, char: "●", size };
+    const text = createTextBody([createParagraph([createTextRun("本文", { size: 1400 })], { bullet, fontAlign: "middle" })]);
+    const deck = deckWith(createTextBox("t", createFrame(0, 0, 3000000, 2000000), text));
+    const fontMetrics = () => ({ ascent: 1.0601, descent: 0.4399 });
+    const root = renderSlide(deck, deck.slides[0]!, { width: 1280, document: doc, fontMetrics }).element;
+    const marker = root.querySelector<HTMLElement>(".cx-bullet")!;
+    // 0.02 em of 14 pt text, which is 18.67 px.
+    expect(Math.abs(Number.parseFloat(marker.style.verticalAlign || "0") - raised * 18.67)).toBeLessThan(0.38);
+  });
+
   it("numbers consecutive numbered paragraphs", () => {
     const numbered = (t: string, level = 0) =>
       createParagraph([createTextRun(t)], { level, bullet: { kind: "number", scheme: "arabicPeriod", startAt: 1 } });

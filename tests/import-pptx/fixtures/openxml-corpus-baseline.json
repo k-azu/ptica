@@ -16,7 +16,7 @@
       "unsupported-table-border": 25,
       "unsupported-text-effect": 43
     },
-    "content": "9b97a34f6524457283670cbc27a8df34461badf9e2e474bed1a92dc88d811d14"
+    "content": "54152e6b264ae9b4f279800cdd709dc00aa265d1d3e688745580b4d1b6d8f585"
   },
   "02a8be40fe0b25fe4104f0dac15e39ea3f557db50ef93062d3a333358659bd51": {
     "result": "ok",
@@ -117,7 +117,7 @@
     "diagnostics": {
       "unsupported-strict-format": 1
     },
-    "content": "56f6255b9b8a171b6c1390a19b90d69a7eaff3ddcec47b7a2a4490a02de68ab4"
+    "content": "0acf23dfd260371861c69b4789fb52d2cf264c700186189032dd45baaebbbb80"
   },
   "16a28c13fdb15623f4879ce476247605796b6b717dae9e632dfd64e585f0070c": {
     "result": "ok",
@@ -183,7 +183,7 @@
     "diagnostics": {
       "unsupported-strict-format": 1
     },
-    "content": "56f6255b9b8a171b6c1390a19b90d69a7eaff3ddcec47b7a2a4490a02de68ab4"
+    "content": "ff821d0f2a8fc92da7004beeeb6e04a67b75722d8cfe4f591036cc702bff9bce"
   },
   "20fe9859719031314373f60a46eefc080dd6059637a390a04bbe3a3a0b513d41": {
     "result": "ok",
@@ -289,7 +289,7 @@
     "diagnostics": {
       "unsupported-strict-format": 1
     },
-    "content": "56f6255b9b8a171b6c1390a19b90d69a7eaff3ddcec47b7a2a4490a02de68ab4"
+    "content": "544c1d0ab4c3b156fa11089b01476644f08c496228f64c0a14b9f62dbdcb8c1b"
   },
   "36b0cf11905bb3a0c58a415a06968466f15ba13960b4ceeed526152ea8bb7b5b": {
     "result": "ok",
@@ -432,7 +432,7 @@
       "unsupported-animation": 1,
       "unsupported-strict-format": 1
     },
-    "content": "3ead7da83ff3a1b77dc74758c122b63dab43abd0689fd68e6f2b64172e1ac201"
+    "content": "844be9837d3604fdcdfff06ea1de2f8f0d72d821fe72f9a23ee0c30ffa30db29"
   },
   "4ce8afd55fc16634cd76e896419c450e2cafe5c92843f1c7a46dff1d8fdd8468": {
     "result": "ok",
@@ -783,7 +783,7 @@
       "unsupported-text-effect": 25,
       "unsupported-text-outline": 1
     },
-    "content": "8bd2bc5b3e327d66b357d944edf6668e8cc24fce6ad5bd5bfbefeb3ca0a3941d"
+    "content": "4f1188c36550583ef1f8387c73097ee5e02b0c94a29dcea996a0e99711268881"
   },
   "7b77d7412a201b6ab3740bc9b6868e9427d2b1aad3b073a8bc2161a5935bb6d7": {
     "result": "ok",
@@ -849,7 +849,7 @@
       "unsupported-chart-kind": 1,
       "unsupported-chart-style": 1
     },
-    "content": "c30927e36ca3413b1028023d181443fdb5e972936dad1bab7675b0d1eb1e8333"
+    "content": "778759c745130238e68f35f26068c8cf13f911bc33b5b1519770f46694c98343"
   },
   "86e52f28375684a7a97a88c56cabae2c0fecee1b35e1a426759cdecd3a5179ef": {
     "result": "ok",
@@ -1368,7 +1368,7 @@
     "diagnostics": {
       "unsupported-strict-format": 1
     },
-    "content": "bb4840e103543174f0d73f4ddc63a8e9176fc79d4b6ee426feee6e4445c30cfd"
+    "content": "e14b8e7905624f4f507324373f85ecec0b057ff58d937b3a5983d91f04079018"
   },
   "daa4b05676a2f3832053afaa7f3ef74dc8478bdd9cd9d06cc4063c2a44ba6bcb": {
     "result": "ok",

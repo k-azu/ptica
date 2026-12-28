@@ -331,3 +331,41 @@ it.each([
   const placeholder = copiedLayout.elements.find((el) => el.placeholder?.kind === "body")!;
   expect(placeholder.type === "shape" && !!placeholder.text!.paragraphs[0]!.latinLineBreak).toBe(!!layoutValue);
 });
+
+it.each([
+  ["middle", "middle", undefined],
+  ["middle", undefined, undefined],
+  ["middle", "top", "top"],
+  [undefined, "middle", "bottom"],
+  [undefined, undefined, "middle"],
+] as const)(
+  "keeps the resolved vertical alignment of the text in a line through PPTX (%s / %s / %s)",
+  async (masterValue, layoutValue, slideValue) => {
+    const deck = createEmptyDeck();
+    const master = masterPlaceholder("master-body", "body");
+    const layout = structuredClone(master);
+    layout.id = "layout-body";
+    layout.placeholder!.sourceId = master.id;
+    const body = structuredClone(layout);
+    body.id = "body";
+    body.placeholder!.sourceId = layout.id;
+    for (const [element, value] of [
+      [master, masterValue],
+      [layout, layoutValue],
+      [body, slideValue],
+    ] as const) {
+      const paragraph = element.text!.paragraphs[0]!;
+      if (value !== undefined) paragraph.fontAlign = value;
+      paragraph.inlines = [createTextRun("EnglishWordWrapping")];
+    }
+    deck.masters = [{ id: "master", name: "Master", background: { kind: "none" }, elements: [master] }];
+    deck.masterLayouts = [{ id: "layout", masterId: "master", name: "Layout", background: { kind: "none" }, elements: [layout] }];
+    deck.slides = [{ ...createSlide("slide", [body]), masterLayoutId: "layout" }];
+    const imported = importPptx((await exportPptx(deck)).data).deck;
+    const copied = imported.slides[0]!.elements.find((el) => el.placeholder?.kind === "body")!;
+    expect(copied.type === "shape" && copied.text!.paragraphs[0]!.fontAlign).toBe(slideValue);
+    const copiedLayout = imported.masterLayouts!.find((l) => l.id === imported.slides[0]!.masterLayoutId)!;
+    const placeholder = copiedLayout.elements.find((el) => el.placeholder?.kind === "body")!;
+    expect(placeholder.type === "shape" && placeholder.text!.paragraphs[0]!.fontAlign).toBe(layoutValue);
+  },
+);

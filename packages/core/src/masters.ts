@@ -133,6 +133,7 @@ function syncText(actual: TextBody, old: TextBody, source: TextBody, reset: bool
       "tabs",
       "defaultTabSize",
       "latinLineBreak",
+      "fontAlign",
     ] as const)
       if (reset || sameJson(p[key], op[key])) take(next, sp, key);
     next.endStyle = syncStyle(p.endStyle, os, ss, reset);

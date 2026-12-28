@@ -52,6 +52,8 @@ class EnumTable<T extends string> {
 export const TEXT_ANCHOR = new EnumTable<TextBody["anchor"]>({ top: "t", middle: "ctr", bottom: "b" });
 /** a:pPr algn. */
 export const PARAGRAPH_ALIGN = new EnumTable<Paragraph["align"]>({ left: "l", center: "ctr", right: "r", justify: "just" });
+/** a:pPr fontAlgn. The document has no setting for auto. */
+export const FONT_ALIGN = new EnumTable<NonNullable<Paragraph["fontAlign"]>>({ top: "t", middle: "ctr", baseline: "base", bottom: "b" });
 /** a:tab algn. */
 export const TAB_ALIGN = new EnumTable<NonNullable<Paragraph["tabs"]>[number]["align"]>({
   left: "l",

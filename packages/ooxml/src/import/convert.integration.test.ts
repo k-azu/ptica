@@ -537,6 +537,32 @@ it.each([true, false])("欧文単語内の改行指定%sを取り込み・再出
   });
 });
 
+it.each([
+  ["t", "top"],
+  ["ctr", "middle"],
+  ["base", "baseline"],
+  ["b", "bottom"],
+])("keeps the vertical alignment %s of the text in a line through import and export", async (written, value) => {
+  const bytes = await modified((parts) => {
+    parts["ppt/slides/slide1.xml"] = (parts["ppt/slides/slide1.xml"] as string).replace("<a:pPr ", `<a:pPr fontAlgn="${written}" `);
+  });
+  const imported = importPptx(bytes);
+  expect(imported.deck.slides[0]!.elements[0]!).toMatchObject({ text: { paragraphs: [{ fontAlign: value }] } });
+  const exported = await exportPptxParts(imported.deck);
+  expect(exported.data.get("ppt/slides/slide1.xml")).toContain(`fontAlgn="${written}"`);
+  expect(importPptx((await exportPptx(imported.deck)).data).deck.slides[0]!.elements[0]).toMatchObject({
+    text: { paragraphs: [{ fontAlign: value }] },
+  });
+});
+
+it("reads an automatic vertical alignment of the text in a line as no setting", async () => {
+  const bytes = await modified((parts) => {
+    parts["ppt/slides/slide1.xml"] = (parts["ppt/slides/slide1.xml"] as string).replace("<a:pPr ", '<a:pPr fontAlgn="auto" ');
+  });
+  const element = importPptx(bytes).deck.slides[0]!.elements[0]!;
+  expect(element.type === "shape" && element.text!.paragraphs[0]).not.toHaveProperty("fontAlign");
+});
+
 it("外側の影の色・ぼかし・方向・距離を編集可能な値で保持して再出力する", async () => {
   const bytes = await modified((parts) => {
     parts["ppt/slides/slide1.xml"] = (parts["ppt/slides/slide1.xml"] as string).replace(
