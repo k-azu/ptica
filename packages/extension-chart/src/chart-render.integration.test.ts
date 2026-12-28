@@ -333,7 +333,8 @@ describe("値の軸の範囲と刻み", () => {
     expect([axis.min, axis.max, axis.step]).toEqual(expected);
   });
 
-  // The last height at which PowerPoint keeps a step, and the next lower one that was measured.
+  // The last height at which PowerPoint keeps a step, and the next lower one that was measured. The height is that of the plot
+  // above the names of the categories. Where values are negative, the plot itself is 16.4 pt higher.
   it.each<[number[], number, [number, number, number], number, [number, number, number]]>([
     [[3, 7, 5], 139.2, [0, 8, 1], 124.8, [0, 8, 2]],
     [[3, 7, 5], 74.4, [0, 8, 2], 67, [0, 10, 5]],
@@ -341,9 +342,9 @@ describe("値の軸の範囲と刻み", () => {
     [[8, 18, 12], 168, [0, 20, 2], 153.6, [0, 20, 5]],
     [[8.5, 19.2, 12], 88.5, [0, 25, 5], 81.3, [0, 30, 10]],
     [[8.5, 19.2, 12], 59.7, [0, 30, 10], 52.6, [0, 40, 20]],
-    [[4, -3, 6], 183.7, [-4, 7, 1], 169.8, [-4, 8, 2]],
-    [[4, -3, 6], 105, [-4, 8, 2], 97.8, [-5, 10, 5]],
-    [[4, -3, 6], 61.8, [-5, 10, 5], 54.6, [-10, 10, 10]],
+    [[4, -3, 6], 167.3, [-4, 7, 1], 153.4, [-4, 8, 2]],
+    [[4, -3, 6], 88.6, [-4, 8, 2], 81.4, [-5, 10, 5]],
+    [[4, -3, 6], 45.4, [-5, 10, 5], 38.2, [-10, 10, 10]],
   ])("takes a coarser step for %j when the labels no longer fit", (values, length, fine, lower, coarse) => {
     const steps = [length, lower].map((height) => valueAxis(values, height, 11.97));
     expect(steps.map(({ min, max, step }) => [min, max, step])).toEqual([fine, coarse]);
@@ -352,6 +353,26 @@ describe("値の軸の範囲と刻み", () => {
   it("keeps one step on each side of zero in a plot without room for labels", () => {
     expect(valueAxis([3, 7, 5], 11, 11.97)).toEqual({ min: 0, max: 10, step: 10 });
     expect(valueAxis([4, -3, 6], 11, 11.97)).toEqual({ min: -10, max: 10, step: 10 });
+    expect(valueAxis([4, -3, 6], -5, 11.97)).toEqual({ min: -10, max: 10, step: 10 });
+  });
+
+  // Measured in desktop PowerPoint 16.0 on plots of 189 pt. The ends that the document sets stay, and the others follow the step.
+  it.each<[string, number[], ChartData["valueAxis"], [number, number, number]]>([
+    ["values far from zero", [95, 97, 100], undefined, [92, 101, 1]],
+    ["values that are nearly far enough from zero", [83, 97, 100], undefined, [0, 120, 20]],
+    ["negative values far from zero", [-95, -97, -100], undefined, [-101, -92, 1]],
+    ["equal values", [5, 5, 5], undefined, [0, 6, 1]],
+    ["a set minimum", [2.5, 4.1, 3.2], { min: 1 }, [1, 4.5, 0.5]],
+    ["a set minimum that is no multiple of the step", [2.5, 4.1, 3.2], { min: 0.3 }, [0.3, 4.3, 0.5]],
+    ["a set maximum that is no multiple of the step", [2.5, 4.1, 3.2], { max: 4.7 }, [-0.3, 4.7, 0.5]],
+    ["a set minimum above the values", [2.5, 4.1, 3.2], { min: 5 }, [5, 10, 0.5]],
+    ["a set maximum below the values", [2.5, 4.1, 3.2], { max: -1 }, [-2, -1, 0.1]],
+    ["a set step", [2.5, 4.1, 3.2], { majorUnit: 3 }, [0, 6, 3]],
+    ["a set minimum and step", [2.5, 4.1, 3.2], { min: 1, majorUnit: 2 }, [1, 5, 2]],
+    ["both ends", [2.5, 4.1, 3.2], { min: 2, max: 4.3 }, [2, 4.3, 0.5]],
+  ])("follows PowerPoint for %s", (_name, values, options, expected) => {
+    const axis = valueAxis(values, 189, 11.97, options);
+    for (const [i, value] of [axis.min, axis.max, axis.step].entries()) expect(value).toBeCloseTo(expected[i]!, 9);
   });
 
   it("draws the range from 0 to 1 when all values are zero, with steps that fit", () => {
