@@ -825,8 +825,10 @@ function renderGeometry(el: ShapeElement, units: Units, ctx: Context): SVGSVGEle
         const pattern = svgEl(doc, "pattern", { id, patternUnits: "userSpaceOnUse", width: size, height: size });
         pattern.append(svgEl(doc, "rect", { width: size, height: size, fill: cssColor(shadeColor(el.fill.background), theme) }));
         const group = svgEl(doc, "g", { fill: cssColor(shadeColor(el.fill.foreground), theme), "shape-rendering": "crispEdges" });
-        for (const [x, y] of patternCells(el.fill.preset))
-          group.append(svgEl(doc, "rect", { x: (x * size) / 8, y: (y * size) / 8, width: size / 8, height: size / 8 }));
+        for (const { x, y, opacity } of patternCells(el.fill.preset))
+          group.append(
+            svgEl(doc, "rect", { x: (x * size) / 8, y: (y * size) / 8, width: size / 8, height: size / 8, "fill-opacity": opacity }),
+          );
         pattern.append(group);
         const defs = svgEl(doc, "defs", {});
         defs.append(pattern);
