@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "tabWidth": 2,
+  "printWidth": 140,
+  "ignorePatterns": ["**/*.md", "note", "packages/*/schema/*.json", "packages/*/src/*schema-checks.generated.ts", "**/packages.lock.json"],
+  "sortPackageJson": false,
+  "sortImports": {
+    "newlinesBetween": false,
+    "partitionByNewline": true,
+    "groups": [["side_effect"], ["builtin"], ["external", "internal", "subpath"], ["parent"], ["sibling", "index"], "unknown"]
+  }
+}

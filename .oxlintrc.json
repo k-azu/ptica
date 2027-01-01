@@ -1,0 +1,118 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    "typescript/no-invalid-void-type": "error",
+    "typescript/consistent-type-imports": [
+      "error",
+      {
+        "disallowTypeAnnotations": false
+      }
+    ],
+    "typescript/prefer-optional-chain": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/adjacent-overload-signatures": "error",
+    "typescript/no-namespace": "error",
+    "typescript/prefer-literal-enum-member": "error",
+    "typescript/prefer-function-type": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": [
+      "error",
+      {
+        "checksVoidReturn": {
+          "arguments": false
+        }
+      }
+    ],
+    "typescript/await-thenable": "error",
+    "prefer-const": [
+      "error",
+      {
+        "destructuring": "all",
+        "ignoreReadBeforeAssign": true
+      }
+    ],
+    "no-template-curly-in-string": "error",
+    "no-useless-constructor": "error",
+    "eqeqeq": [
+      "error",
+      "always",
+      {
+        "null": "ignore"
+      }
+    ],
+    "no-fallthrough": "error",
+    "no-self-compare": "error",
+    "no-sequences": "error",
+    "no-var": "error",
+    "no-prototype-builtins": "error",
+    "no-array-constructor": "error",
+    "prefer-exponentiation-operator": "error",
+    "prefer-regex-literals": "error",
+    "no-case-declarations": "error",
+    "default-case-last": "error",
+    "array-callback-return": "error",
+    "radix": "error",
+    "no-label-var": "error",
+    "no-proto": "error",
+    "prefer-numeric-literals": "error",
+    "no-empty": [
+      "error",
+      {
+        "allowEmptyCatch": true
+      }
+    ],
+    "no-useless-concat": "error",
+    "no-unneeded-ternary": "error",
+    "no-lone-blocks": "error",
+    "no-useless-computed-key": "error",
+    "no-return-assign": "error",
+    "prefer-arrow-callback": "error",
+    "no-constant-condition": "error",
+    "no-unreachable": "error",
+    "unicorn/prefer-node-protocol": "error",
+    "unicorn/prefer-date-now": "error",
+    "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-array-index-of": "error",
+    "unicorn/prefer-math-min-max": "error",
+    "unicorn/no-document-cookie": "error",
+    "unicorn/prefer-dom-node-text-content": "error",
+    "unicorn/no-useless-switch-case": "error",
+    "oxc/no-const-enum": "error",
+    "typescript/unbound-method": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/require-array-sort-compare": "off",
+    "typescript/no-implied-eval": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "unicorn/no-useless-spread": "off",
+    "unicorn/no-new-array": "off",
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_",
+        "destructuredArrayIgnorePattern": "^_",
+        "ignoreRestSiblings": true
+      }
+    ],
+    "typescript/no-this-alias": "off",
+    "no-unused-expressions": [
+      "error",
+      {
+        "allowTernary": true,
+        "allowShortCircuit": true
+      }
+    ]
+  },
+  "ignorePatterns": ["note", "packages/*/src/*schema-checks.generated.ts"]
+}

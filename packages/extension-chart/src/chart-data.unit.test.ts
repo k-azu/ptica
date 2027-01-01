@@ -297,7 +297,8 @@ it("tells why a chart has nothing to draw", () => {
   expect([values("bubble", [1, 2], { bubbleSizes: [0, null] }), values("bubble", [1, 2])]).toEqual(["sizes", undefined]);
 });
 
-it("keeps the chart valid through any order of edits", () => {
+// Validates the whole chart after each of 3,000 random edits. It takes about 2 s alone and can pass 5 s in a run of all unit tests.
+it("keeps the chart valid through any order of edits", { timeout: 20_000 }, () => {
   let seed = 20261225;
   const random = (count: number) => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;

@@ -32,10 +32,10 @@ export interface ApplicationFiles extends FileTransfers {
 /** The header shows the name, the save state, the undo history and the file commands, and the application carries them out. */
 export interface EditorFiles extends FileTransfers {
   readonly owner: "editor";
-  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
+  // oxlint-disable-next-line typescript/no-invalid-void-type -- a host's function may finish without a value.
   save(): void | Promise<unknown>;
   /** Takes the name without its extension. A failure is an exception, and the result is the name as it was stored. */
-  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
+  // oxlint-disable-next-line typescript/no-invalid-void-type -- a host's function may finish without a value.
   rename?(name: string): Promise<string | void>;
   newDocument?(): void;
   open?(): void;

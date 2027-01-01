@@ -125,8 +125,7 @@ export function gradeWorkflow(task: Workflow, before: Deck, after: Deck, languag
     const slide = after.slides.find((s) => s.id === "support");
     const table = slide?.elements.find((e) => e.type === "table");
     const heading = before.slides[0]!.elements[0]!.frame;
-    if (!slide || !table || table.rows.length !== 4 || table.columns.length !== 2)
-      return ["Expected one editable four-row, two-column table."];
+    if (!slide || table?.rows.length !== 4 || table.columns.length !== 2) return ["Expected one editable four-row, two-column table."];
     const { x, y, cx, cy } = table.frame;
     if (x < 0 || y < heading.y + heading.cy || cx <= 0 || cy <= 0 || x + cx > before.slideSize.cx || y + cy > before.slideSize.cy)
       return ["Place the table below the heading and inside the slide."];

@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { editedFiles, handleEdit } from "../../../tools/harness/edit-hook.ts";
 
@@ -58,4 +58,20 @@ it("Bashの実行からファイル名を推測せず、整形の失敗を握り
       throw new Error("lint失敗");
     }),
   ).toThrow("lint失敗");
+});
+it("fixes and formats an edited file, and reports the lint errors that remain except unused names", () => {
+  const root = repo();
+  symlinkSync(resolve(import.meta.dirname, "../../../node_modules"), join(root, "node_modules"), "dir");
+  writeFileSync(join(root, ".oxlintrc.json"), '{"rules":{"prefer-const":"error","typescript/no-explicit-any":"error"}}');
+  const edit = (source: string) => {
+    writeFileSync(join(root, "a.ts"), source);
+    return () => handleEdit({ tool_name: "Edit", tool_input: { file_path: join(root, "a.ts") } }, root);
+  };
+  expect(edit('import { join } from "node:path"\nlet a = 1\nexport { a }\n')()).toEqual({});
+  expect(readFileSync(join(root, "a.ts"), "utf8")).toBe('import { join } from "node:path";\nconst a = 1;\nexport { a };\n');
+  expect(edit("export const a: any = 1\n")).toThrow("no-explicit-any");
+  // Formatting does not wait for the lint errors to be repaired.
+  expect(readFileSync(join(root, "a.ts"), "utf8")).toBe("export const a: any = 1;\n");
+  writeFileSync(join(root, "note.txt"), "text");
+  expect(handleEdit({ tool_name: "Edit", tool_input: { file_path: join(root, "note.txt") } }, root)).toEqual({});
 });

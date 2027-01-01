@@ -34,7 +34,7 @@ export function readCustomGeometry(node: XmlNode, _part: string): CustomGeometry
   const rect = a(node, "rect")?.attributes;
   const readPos = (parent: XmlNode): [string, string] | undefined => {
     const pos = a(parent, "pos");
-    if (!pos || pos.attributes.x === undefined || pos.attributes.y === undefined) return undefined;
+    if (pos?.attributes.x === undefined || pos.attributes.y === undefined) return undefined;
     return [pos.attributes.x, pos.attributes.y];
   };
   const handles: CustomGeometry["handles"] = [];

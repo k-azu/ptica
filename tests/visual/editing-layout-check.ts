@@ -137,7 +137,7 @@ function recordBaseline(office: ReturnType<typeof inspectOffice>, pptx: Record<S
     after: expected("after"),
   };
   writeFileSync(resolve(BASELINE), `${JSON.stringify(recorded, null, 2)}\n`);
-  execFileSync("pnpm", ["exec", "biome", "format", "--write", BASELINE], { stdio: "ignore" });
+  execFileSync("pnpm", ["exec", "oxfmt", BASELINE], { stdio: "ignore" });
   return recorded;
 }
 

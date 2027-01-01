@@ -74,7 +74,7 @@ export class LayoutPopover {
   #toggle(label: string, { opener, place, focus }: LayoutChoice, choose: (layoutId: string) => void): void {
     const before = this.#open?.popover;
     before?.close(true);
-    if (before && before.opener === opener && !place) return;
+    if (before?.opener === opener && !place) return;
     const { sdk, canvas, commands } = this.#host;
     const doc = opener.ownerDocument;
     const wide = doc.defaultView!.innerWidth >= WIDE;

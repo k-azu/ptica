@@ -56,9 +56,9 @@ it("未追跡・ステージ済み・未ステージの変更を拒否する", (
   expect(() => prePush(input, root, run)).toThrow("uncommitted");
   expect(calls).toBe(1);
 });
-it("rejects a failed full check and edits or commits made during the check", () => {
+it("rejects a failed check and edits or commits made during the check", () => {
   const { root, git, input } = repo();
-  expect(() => prePush(input, root, () => false)).toThrow("full check before push failed");
+  expect(() => prePush(input, root, () => false)).toThrow("check before push failed");
   expect(() =>
     prePush(input, root, () => {
       writeFileSync(join(root, "b.ts"), "");

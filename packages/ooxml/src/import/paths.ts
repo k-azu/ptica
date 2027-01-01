@@ -9,7 +9,7 @@ function segment(value: string): string {
   } catch {
     throw new PptxImportError("invalid-part-path", "Invalid escape in a part path.", value);
   }
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: 部品名に含まれる不正な制御文字を拒否するため。
+  // oxlint-disable-next-line no-control-regex -- 部品名に含まれる不正な制御文字を拒否するため。
   if (!decoded || /[\\/\x00-\x1f\x7f:?#]/.test(decoded) || decoded === "." || decoded === "..")
     throw new PptxImportError("invalid-part-path", "Invalid separator or name in a part path.", value);
   return decoded;
@@ -23,7 +23,7 @@ export function partName(raw: string): string {
 }
 
 export function targetPart(source: string, target: string): string {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: 参照URIに含まれる不正な制御文字を拒否するため。
+  // oxlint-disable-next-line no-control-regex -- 参照URIに含まれる不正な制御文字を拒否するため。
   if (!target || target.startsWith("//") || /[\\?#\x00-\x1f\x7f]/.test(target))
     throw new PptxImportError("invalid-relationship", "Invalid internal relationship path.", source);
   const result = target.startsWith("/") ? [] : source.split("/").slice(0, -1);

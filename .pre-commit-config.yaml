@@ -2,16 +2,23 @@ minimum_prek_version: "0.5.10"
 repos:
   - repo: local
     hooks:
-      - id: biome
-        name: Check formatting and lint of staged files
-        entry: mise exec -- pnpm exec biome check --error-on-warnings --files-ignore-unknown=true --no-errors-on-unmatched
+      - id: oxlint
+        name: Lint staged files
+        entry: node_modules/.bin/oxlint --deny-warnings --no-error-on-unmatched-pattern
+        language: system
+        stages: [pre-commit]
+        files: \.[cm]?[jt]s$
+        require_serial: true
+      - id: oxfmt
+        name: Check formatting of staged files
+        entry: node_modules/.bin/oxfmt --check --no-error-on-unmatched-pattern
         language: system
         stages: [pre-commit]
         types: [file]
         require_serial: true
-      - id: full-check
-        name: Run the full check
-        entry: mise exec -- pnpm check
+      - id: push-check
+        name: Run the push check
+        entry: node tools/harness/check.ts push
         language: system
         stages: [pre-push]
         always_run: true

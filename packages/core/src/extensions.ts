@@ -251,7 +251,7 @@ export class ExtensionRegistry {
       if (!Number.isSafeInteger(definition.version) || definition.version < 0)
         throw new OperationError("extension-definition", "The extension version must be a nonnegative integer.");
       const create = definition.create;
-      if (create && create.aspectRatio !== undefined && !(Number.isFinite(create.aspectRatio) && create.aspectRatio > 0))
+      if (create?.aspectRatio !== undefined && !(Number.isFinite(create.aspectRatio) && create.aspectRatio > 0))
         throw new OperationError("extension-definition", `The creation aspect ratio must be positive: ${definition.id}`);
       if (
         create?.defaultWidth !== undefined &&
@@ -520,7 +520,7 @@ export class ExtensionRegistry {
     const data = element.data;
     const frozen = data !== null && typeof data === "object" && (isSnapshot(element) || this.#dataChecks.has(data)) ? data : undefined;
     const cached = frozen && this.#dataChecks.get(frozen);
-    if (cached && cached.definition === definition) return cached.messages;
+    if (cached?.definition === definition) return cached.messages;
     const messages = checkValue(definition.schema, data) ? [...(definition.validate?.(freezeSnapshot(copyJson(data))) ?? [])] : undefined;
     if (frozen) this.#dataChecks.set(frozen, { definition, messages: messages && Object.freeze(messages) });
     return messages;

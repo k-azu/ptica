@@ -54,7 +54,9 @@ setInterval(() => {}, 1000);
 `,
       );
       vi.stubEnv("PATH", `${join(root, "bin")}:${process.env.PATH}`);
-      const result = verify(root, "unit", {
+      const result = verify(root, "stop", {
+        // With no file to lint, the check has one step.
+        files: [],
         run: (cwd, script, log, args) => runPnpm(cwd, script, log, args, 1500),
       });
       expect(result.ok).toBe(mode === "success");
@@ -62,7 +64,7 @@ setInterval(() => {}, 1000);
       expect(existsSync(join(root, "ready")), "the grandchild started before the check ended").toBe(true);
       expect(pids()).toHaveLength(3);
       expect(pids().filter(running)).toEqual([]);
-      expect(verify(root, "unit", { run: () => true }).ok).toBe(true);
+      expect(verify(root, "stop", { run: () => true }).ok).toBe(true);
     } finally {
       vi.unstubAllEnvs();
       for (const pid of pids()) if (running(pid)) process.kill(pid, "SIGKILL");

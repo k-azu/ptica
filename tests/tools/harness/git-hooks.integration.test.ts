@@ -29,7 +29,7 @@ function fixture() {
   git("config", "user.email", "example@example.com");
   writeFileSync(join(root, ".gitignore"), "node_modules/\nverified\n");
   symlinkSync(resolve(source, "node_modules"), join(root, "node_modules"), "dir");
-  writeFileSync(join(root, "biome.json"), '{"formatter":{"indentStyle":"space"}}\n');
+  writeFileSync(join(root, ".oxfmtrc.json"), "{}\n");
   copyFileSync(resolve(source, ".pre-commit-config.yaml"), join(root, ".pre-commit-config.yaml"));
   mkdirSync(join(root, ".githooks"));
   mkdirSync(join(root, "tools/harness"), { recursive: true });
@@ -65,14 +65,15 @@ it("コミット時にステージ内容を検査し、未ステージの内容�
 it("実際のpushでprekの全件検証を呼び、失敗したpushはリモートを更新しない", { timeout: 60_000 }, () => {
   const { root, git, run } = fixture();
   // このfixtureだけは、全件検証の代わりに呼び出しを記録する小さなコマンドを使う。
-  writeFileSync(join(root, "package.json"), JSON.stringify({ private: true, type: "module", scripts: { check: "node verify.cjs" } }));
   writeFileSync(
-    join(root, "verify.cjs"),
-    'if (process.env.GIT_DIR || process.env.GIT_WORK_TREE || process.env.GIT_INDEX_FILE) process.exit(1);\nrequire("node:fs").writeFileSync("verified", "ok");\n',
+    join(root, "tools/harness/check.ts"),
+    `if (process.argv[2] !== "push" || process.env.GIT_DIR || process.env.GIT_WORK_TREE || process.env.GIT_INDEX_FILE) process.exit(1);
+process.getBuiltinModule("node:fs").writeFileSync("verified", "ok");
+`,
   );
   git("add", ".");
-  // 新しいfixtureファイル自体を、実際のBiomeで整形してからcommitする。
-  const format = run("pnpm", ["exec", "biome", "check", "--write", "package.json", "verify.cjs"]);
+  // 新しいfixtureファイル自体を、実際のOxfmtで整形してからcommitする。
+  const format = run("node_modules/.bin/oxfmt", ["tools/harness/check.ts"]);
   expect(format.status, format.stderr).toBe(0);
   git("add", ".");
   git("commit", "-qm", "検証fixture");
@@ -84,7 +85,7 @@ it("実際のpushでprekの全件検証を呼び、失敗したpushはリモー�
   expect(pushed.status, pushed.stdout + pushed.stderr).toBe(0);
   expect(readFileSync(join(root, "verified"), "utf8")).toBe("ok");
   const old = git("ls-remote", "origin", "refs/heads/test");
-  writeFileSync(join(root, "verify.cjs"), "process.exit(1);\n");
+  writeFileSync(join(root, "tools/harness/check.ts"), "process.exit(1);\n");
   git("add", ".");
   git("commit", "-qm", "検証失敗fixture");
   const rejected = run("git", ["push", "origin", "HEAD:refs/heads/test"]);

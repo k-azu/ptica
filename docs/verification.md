@@ -2,6 +2,20 @@
 
 Run `pnpm verify --list` from the repository root to see each suite, the observation it makes, and the command behind it. `pnpm verify` (or `pnpm verify ci`) runs the same four suites that CI distributes across runners. CI also runs the three suites on pinned inputs, `imports`, `corpus` and `scale`, in a separate workflow, because two of them download files. `pnpm verify sdk` is the starting point for an SDK change. The package and browser runners still accept individual tests for development.
 
+## When each check runs
+
+Checks that answer within seconds run while someone waits. Slower ones run where nobody has to.
+
+| When | What runs | Where it is defined |
+| --- | --- | --- |
+| After an agent edits a file | Oxlint's safe fixes and Oxfmt on that file. Remaining lint errors go back to the agent, except unused names, which the next edit often uses. | `tools/harness/edit-hook.ts` |
+| At the end of an agent's turn, if code changed since the last pass | Lint with type information on the changed files, and a type check of all sources with tsrs. | `tools/harness/stop-hook.ts` |
+| On commit | Oxlint without type information and the Oxfmt check on staged files. Nothing is rewritten. | `.pre-commit-config.yaml` |
+| On push, unless the same content already passed | Lint of the whole repository, types and all unit tests (`pnpm check:push`). | `tools/harness/check.ts` |
+| In CI, for every pull request and push to main | `pnpm check` with every integration test and the type check by the TypeScript compiler, then the package, browser, host, print and pinned-input suites. | `tools/testing-policy.ts` |
+
+tsrs is a port of the TypeScript compiler, and its fast mode can differ in rare cases. The TypeScript compiler in CI decides.
+
 ## Choosing evidence
 
 | Question | Reference and acceptance condition | Scope of the result |

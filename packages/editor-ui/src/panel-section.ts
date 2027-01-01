@@ -15,7 +15,7 @@ export interface PanelSection {
   /** Whether the section is open until the person closes it. */
   readonly open?: boolean;
   /** Draws the content. Return a function to release what the section holds. */
-  // biome-ignore lint/suspicious/noConfusingVoidType: most sections hold nothing to release.
+  // oxlint-disable-next-line typescript/no-invalid-void-type -- most sections hold nothing to release.
   render(host: HTMLElement): (() => void) | undefined | void;
 }
 

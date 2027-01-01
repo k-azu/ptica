@@ -509,6 +509,7 @@ describe("an agent's writes through the host", () => {
 
   it("records one change for one write when the agent sends the same call twice", async () => {
     const session = new DocumentSession(sdk, notesDeck(), async () => true);
+    // oxlint-disable-next-line typescript/no-invalid-void-type -- the promise finishes without a value.
     const idle = deferred<void>();
     const view = { settle: () => idle.promise };
     // Both calls wait for the person, so the second is ready when the first commits the same document.

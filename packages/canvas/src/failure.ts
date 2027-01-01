@@ -133,6 +133,7 @@ const TRY_AGAIN = "もう一度試してください。";
 /** A person's action that the content or the state does not allow. */
 export class Refusal extends OperationError {
   declare readonly code: keyof typeof REFUSALS;
+  // oxlint-disable-next-line no-useless-constructor -- it narrows the reasons that a caller can give.
   constructor(reason: keyof typeof REFUSALS, message: string) {
     super(reason, message);
   }
