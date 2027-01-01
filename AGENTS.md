@@ -23,7 +23,19 @@ When changing repository tools, follow the [tool contribution guidelines](tools/
 
 Start with a failure a host or document author could observe. Choose the reference that can detect it. See [Verification](docs/verification.md) for evidence, prerequisites and acceptance criteria.
 
-Run `pnpm verify --list` to inspect the executable catalog in `tools/testing-policy.ts`. CI and local validation use the same named suites. The [verification guide](docs/verification.md#when-each-check-runs) lists what runs after an edit, at the end of an agent's turn, on commit, on push and in CI. While working, run the tests of the code you change. The pre-push check leaves the integration tests, including the public API snapshot, to CI. Run `pnpm check` yourself when a change affects them. Keep each test well within its timeout, since concurrent checks can slow tests several times. A full check lists tests that use more than a fifth of their timeout. Make such a test faster, or, when its work is inherently heavy, give it an explicit timeout with a comment that explains why. Report desktop editing, desktop rendering, published PDF comparisons and importer regressions separately.
+Run `pnpm verify --list` to inspect the executable catalog in `tools/testing-policy.ts`. CI and local validation use the same named suites. The [verification guide](docs/verification.md#when-each-check-runs) lists what runs after an edit, at the end of an agent's turn, on commit, on push and in CI.
+
+Coding agents leave routine verification to those hooks and CI. Do not run tests, type checks, lint or a named suite just to confirm a change. Run a check yourself only when you can name what its result decides:
+
+- You need to reproduce a bug, find its cause, or see a new regression test fail without the fix.
+- A hook or CI reported a failure, and you need its details or want to check the repair.
+- You have to regenerate or review a snapshot or recorded result that the change is meant to alter.
+- The change needs evidence that neither the hooks nor CI produce, such as a comparison with desktop PowerPoint.
+- The user asks for it.
+
+Run the narrowest check that answers the question, usually one test file or one browser check, and do not repeat a check that passed on the same content. Still write the tests that a change needs. When you report the work, say what ran and what is left to CI.
+
+Keep each test well within its timeout, since concurrent checks can slow tests several times. A full check lists tests that use more than a fifth of their timeout. Make such a test faster, or, when its work is inherently heavy, give it an explicit timeout with a comment that explains why. Report desktop editing, desktop rendering, published PDF comparisons and importer regressions separately.
 
 Use synthetic or redistributable test fixtures and retain their provenance. Keep private source documents, evaluation transcripts, machine-specific paths, personal configuration, and local build outputs outside version control.
 
