@@ -1,6 +1,6 @@
 # Verification
 
-Run `pnpm verify --list` from the repository root to see each suite, the observation it makes, and the command behind it. `pnpm verify` (or `pnpm verify ci`) runs the same four suites that CI distributes across runners. CI also runs the three suites on pinned inputs, `imports`, `corpus` and `scale`, in a separate workflow, because two of them download files. `pnpm verify sdk` is the starting point for an SDK change. The package and browser runners still accept individual tests for development.
+Run `pnpm verify --list` from the repository root to see each suite, the observation it makes, and the command behind it. `pnpm verify` (or `pnpm verify ci`) runs the same four suites that CI distributes across runners. CI also runs the three suites on pinned inputs, `imports`, `corpus` and `scale`, in a separate workflow, because two of them download files. `pnpm verify sdk` covers an SDK change. The package and browser runners still accept individual tests for development.
 
 ## When each check runs
 
@@ -15,6 +15,8 @@ Checks that answer within seconds run while someone waits. Slower ones run where
 | In CI, for every pull request and push to main | `pnpm check` with every integration test and the type check by the TypeScript compiler, then the package, browser, host, print and pinned-input suites. | `tools/testing-policy.ts` |
 
 tsrs is a port of the TypeScript compiler, and its fast mode can differ in rare cases. The TypeScript compiler in CI decides.
+
+Integration tests, browser checks and importer checks therefore first run in CI, which usually answers in about ten minutes while other work goes on. [AGENTS.md](../AGENTS.md#verification) lists the cases in which a coding agent runs a check itself. The commands in this guide are for those cases and for people who investigate a failure.
 
 ## Choosing evidence
 
