@@ -2,8 +2,8 @@ import type { Diagnostic, DrawingCapabilities } from "@ptica/core/app-api";
 import * as Core from "@ptica/core/schema";
 import { commonSchemaNames, createSchemaWriter, type ModelValidation, makeCheckSchemas } from "@ptica/core/validation";
 import { geometryGuideValues, geometryOutline, isLineGeometry } from "@ptica/drawingml/geometry";
-import * as S from "./schema.ts";
 import { schemaChecks } from "./schema-checks.generated.ts";
+import * as S from "./schema.ts";
 /** The Office drawing holds every DrawingML gradient and geometry. */
 export const capabilities = { gradients: "full", geometries: "full" } as const satisfies DrawingCapabilities;
 export const checkSchemas = makeCheckSchemas({ ...S, CustomElement: Core.CustomElement }, S.operations);

@@ -3,8 +3,8 @@ import type { Operation } from "./drawing-operations.ts";
 import type { Deck, Fill, Line, OuterShadow, Paragraph, SlideElement, TextStyle } from "./drawing-view.ts";
 import { isLineGeometry } from "./preset-geometry.ts";
 import { setTableCellProps } from "./table.ts";
-import { resolvePosition, styleAt, type TextStylePatch, textLength } from "./text.ts";
 import { setParagraphStyle, setTextStyle, type TextTarget } from "./text-format.ts";
+import { resolvePosition, styleAt, type TextStylePatch, textLength } from "./text.ts";
 
 type ParagraphFormat = Pick<Paragraph, "align" | "lineSpacing" | "spaceBefore" | "spaceAfter">;
 

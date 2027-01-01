@@ -1,7 +1,7 @@
 // The entry of the browser. server.ts resolves `ptica:deck` to the module of the deck that it was started with.
 import * as source from "ptica:deck";
-import { sendViaDevServer } from "./assistant.ts";
 import { AssistantPanel } from "./assistant-panel.ts";
+import { sendViaDevServer } from "./assistant.ts";
 import { playgroundExtensions } from "./extensions.ts";
 import { createPlayground } from "./playground.ts";
 

@@ -158,7 +158,12 @@ export function openMasterImport(root: HTMLElement, options: MasterImportOptions
       const bytes = bytesOf[originalId];
       if (!bytes?.length) throw new OperationError("missing-media", `The document has no bytes for the image ${originalId}.`);
       const image = await readImageFile(new File([bytes as Uint8Array<ArrayBuffer>], originalId), doc, { allowSvg: true });
-      if (!imageMatchesAsset(image, deck.assets.find((asset) => asset.id === originalId)!))
+      if (
+        !imageMatchesAsset(
+          image,
+          deck.assets.find((asset) => asset.id === originalId)!,
+        )
+      )
         throw new OperationError(
           "invalid-image",
           `The image ${originalId} does not have the size or the format that the document records.`,

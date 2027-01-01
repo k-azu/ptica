@@ -1,7 +1,7 @@
 import type { ExtensionOptions, GroupBinding, GroupElement } from "@ptica/core/app-api";
 import { validCompositeLayout } from "@ptica/drawingml/diagram";
-import type { DiagramData } from "./schema.ts";
 import { schemaChecks } from "./schema-checks.generated.ts";
+import type { DiagramData } from "./schema.ts";
 
 export type SmartArt = Omit<DiagramData, "nodes"> & { nodes: (DiagramData["nodes"][number] & { shapeId: string; textId: string })[] };
 export const SMART_ART_ID = "ptica.smartArt";

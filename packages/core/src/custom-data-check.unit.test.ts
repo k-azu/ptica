@@ -5,8 +5,8 @@ import { makeCheckSchemas } from "./check-schemas.ts";
 import type { CustomElement } from "./drawing-view.ts";
 import { Editor } from "./editor.ts";
 import { checkSlideSchema } from "./initialize.ts";
-import * as Core from "./schema.ts";
 import { schemaChecks } from "./schema-checks.generated.ts";
+import * as Core from "./schema.ts";
 import { freezeSnapshot } from "./snapshot.ts";
 
 const chart = (x: number, data: unknown): CustomElement => ({

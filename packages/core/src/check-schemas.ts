@@ -1,8 +1,8 @@
 import { type TArray, type TObject, type TSchema, Type } from "typebox";
 import Value from "typebox/value";
 import { OPERATIONS } from "./operations.ts";
-import * as Core from "./schema.ts";
 import { schemaChecks } from "./schema-checks.generated.ts";
+import * as Core from "./schema.ts";
 import { copyJson, sameJson } from "./snapshot.ts";
 
 /** 事前生成する検証器の入力。再帰する子要素は型ごとに検証し、初期化も分割できるようにする。 */

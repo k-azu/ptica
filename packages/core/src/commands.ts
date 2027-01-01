@@ -7,8 +7,8 @@ import { walkElements } from "./element-traits.ts";
 import { type Rect, visualBounds } from "./geometry.ts";
 import { toParagraphs } from "./paragraphs.ts";
 import { slideSpace } from "./slide-space.ts";
-import { resolvePosition, styleAt, textLength } from "./text.ts";
 import type { TextLocation } from "./text-format.ts";
+import { resolvePosition, styleAt, textLength } from "./text.ts";
 
 function requireElements(deck: Deck, ids: string[]): SlideElement[] {
   return ids.map((id) => {

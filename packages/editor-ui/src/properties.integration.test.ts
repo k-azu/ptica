@@ -106,46 +106,50 @@ it("gives a shape a gradient, changes, adds and removes its stops, and undoes al
   expect(fill()).toEqual(original);
 });
 
-it("changes a fill to a circular gradient and a pattern, edits them, and goes back to one color with the color it had", {
-  timeout: HEAVY_TEST_TIMEOUT,
-}, async () => {
-  const root = setup(true);
-  ui.canvas.select(["r0"]);
-  const fill = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).fill;
-  const original = fill();
-  await chooseFillKind(field(root, "塗りの色"), "グラデーション");
-  await change(root, "グラデーションの形", "circle");
-  expect(fill()).toMatchObject({
-    kind: "gradient",
-    path: { kind: "circle", focus: { left: 50000, top: 50000, right: 50000, bottom: 50000 } },
-  });
-  expect(field(root, "グラデーションの角度(度)")).toBeNull();
-  await change(root, "グラデーションの形", "rect");
-  expect(fill()).toMatchObject({ kind: "gradient", path: { kind: "rect" } });
-  button(root, "中心: 右下").click();
-  await nextFrame();
-  expect(fill()).toMatchObject({ path: { kind: "rect", focus: { left: 100000, top: 100000, right: 0, bottom: 0 } } });
-  expect(button(root, "中心: 右下").getAttribute("aria-checked")).toBe("true");
-  await change(root, "グラデーションの形", "shape");
-  expect(fill()).toMatchObject({ path: { kind: "shape", focus: { left: 100000 } } });
-  await change(root, "グラデーションの形", "linear");
-  expect(fill()).toMatchObject({ kind: "gradient" });
-  expect("path" in fill()).toBe(false);
-  await chooseFillKind(field(root, "塗りの色"), "柄");
-  expect(fill()).toMatchObject({ kind: "pattern", preset: "pct50" });
-  button(root, "市松（小）").click();
-  await nextFrame();
-  await change(root, "地の色", "#12ab34");
-  expect(fill()).toMatchObject({ kind: "pattern", preset: "smCheck", background: { kind: "rgb", value: "12AB34" } });
-  const pattern = fill();
-  await chooseFillKind(field(root, "塗りの色"), "単色");
-  expect(fill()).toEqual({ kind: "solid", color: pattern.kind === "pattern" ? pattern.foreground : undefined });
-  ui.canvas.undo();
-  await nextFrame();
-  expect(fill()).toEqual(pattern);
-  while (ui.canvas.editor.canUndo) ui.canvas.undo();
-  expect(fill()).toEqual(original);
-});
+it(
+  "changes a fill to a circular gradient and a pattern, edits them, and goes back to one color with the color it had",
+  {
+    timeout: HEAVY_TEST_TIMEOUT,
+  },
+  async () => {
+    const root = setup(true);
+    ui.canvas.select(["r0"]);
+    const fill = () => (ui.canvas.editor.drawingDeck().slides[0]!.elements[1] as ShapeElement).fill;
+    const original = fill();
+    await chooseFillKind(field(root, "塗りの色"), "グラデーション");
+    await change(root, "グラデーションの形", "circle");
+    expect(fill()).toMatchObject({
+      kind: "gradient",
+      path: { kind: "circle", focus: { left: 50000, top: 50000, right: 50000, bottom: 50000 } },
+    });
+    expect(field(root, "グラデーションの角度(度)")).toBeNull();
+    await change(root, "グラデーションの形", "rect");
+    expect(fill()).toMatchObject({ kind: "gradient", path: { kind: "rect" } });
+    button(root, "中心: 右下").click();
+    await nextFrame();
+    expect(fill()).toMatchObject({ path: { kind: "rect", focus: { left: 100000, top: 100000, right: 0, bottom: 0 } } });
+    expect(button(root, "中心: 右下").getAttribute("aria-checked")).toBe("true");
+    await change(root, "グラデーションの形", "shape");
+    expect(fill()).toMatchObject({ path: { kind: "shape", focus: { left: 100000 } } });
+    await change(root, "グラデーションの形", "linear");
+    expect(fill()).toMatchObject({ kind: "gradient" });
+    expect("path" in fill()).toBe(false);
+    await chooseFillKind(field(root, "塗りの色"), "柄");
+    expect(fill()).toMatchObject({ kind: "pattern", preset: "pct50" });
+    button(root, "市松（小）").click();
+    await nextFrame();
+    await change(root, "地の色", "#12ab34");
+    expect(fill()).toMatchObject({ kind: "pattern", preset: "smCheck", background: { kind: "rgb", value: "12AB34" } });
+    const pattern = fill();
+    await chooseFillKind(field(root, "塗りの色"), "単色");
+    expect(fill()).toEqual({ kind: "solid", color: pattern.kind === "pattern" ? pattern.foreground : undefined });
+    ui.canvas.undo();
+    await nextFrame();
+    expect(fill()).toEqual(pattern);
+    while (ui.canvas.editor.canUndo) ui.canvas.undo();
+    expect(fill()).toEqual(original);
+  },
+);
 
 it("adds a stop between two colors where the bar is pressed, and stays on the same stop through a redraw and a new order", async () => {
   const root = setup();

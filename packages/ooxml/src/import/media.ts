@@ -20,7 +20,7 @@ export function imageHeader(bytes: Uint8Array, warn: Warn): Pick<ImageAsset, "mi
     height = view.getUint32(20);
   } else if (bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216) {
     mime = "image/jpeg";
-    for (let offset = 2; offset < bytes.length; ) {
+    for (let offset = 2; offset < bytes.length;) {
       if (bytes[offset++] !== 255) break;
       while (bytes[offset] === 255) offset++;
       const marker = bytes[offset++];

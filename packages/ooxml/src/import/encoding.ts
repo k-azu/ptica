@@ -2,7 +2,7 @@ import { strFromU8 } from "fflate";
 import { PptxImportError } from "./diagnostics.ts";
 
 function utf8(bytes: Uint8Array, part: string): string {
-  for (let i = 0; i < bytes.length; ) {
+  for (let i = 0; i < bytes.length;) {
     const first = bytes[i++]!;
     if (first < 0x80) continue;
     const count = first >= 0xc2 && first <= 0xdf ? 1 : first >= 0xe0 && first <= 0xef ? 2 : first >= 0xf0 && first <= 0xf4 ? 3 : -1;

@@ -114,43 +114,47 @@ describe("スライドの追加・削除の後の検証", () => {
   });
 
   for (const withCustom of [false, true])
-    it(`変わったスライドだけを調べても、文書全体の検証と同じエラーになる（独自要素${withCustom ? "あり" : "なし"}）`, {
-      timeout: HEAVY_TEST_TIMEOUT,
-    }, () => {
-      let random = withCustom ? 11 : 5;
-      const next = (n: number) => {
-        random = (random * 1103515245 + 12345) % 2147483648;
-        return random % n;
-      };
-      let checked = 0;
-      for (let round = 0; round < 120; round++) {
-        const deck = base(withCustom);
-        const ids = candidates(deck);
-        const ops: Operation[] = [];
-        const kind = next(3);
-        if (kind === 0 || kind === 2) {
-          const slide: Slide = createSlide(next(4) ? `new${round}` : ids[next(ids.length)]!, [
-            createShape(ids[next(ids.length)]!, "rect", createFrame(0, 0, 10, 10)),
-          ]);
-          ops.push({ type: "insertSlide", index: next(deck.slides.length + 1), slide });
-        }
-        if (kind === 1 || kind === 2) ops.push({ type: "deleteSlide", slideId: deck.slides[next(deck.slides.length)]!.id });
-        let current = deck;
-        let slides: string[] = [];
-        try {
-          for (const op of ops) {
-            const result = applyOperation(current, op);
-            current = result.deck;
-            slides = [...new Set([...slides, ...result.changes.slides])];
+    it(
+      `変わったスライドだけを調べても、文書全体の検証と同じエラーになる（独自要素${withCustom ? "あり" : "なし"}）`,
+      {
+        timeout: HEAVY_TEST_TIMEOUT,
+      },
+      () => {
+        let random = withCustom ? 11 : 5;
+        const next = (n: number) => {
+          random = (random * 1103515245 + 12345) % 2147483648;
+          return random % n;
+        };
+        let checked = 0;
+        for (let round = 0; round < 120; round++) {
+          const deck = base(withCustom);
+          const ids = candidates(deck);
+          const ops: Operation[] = [];
+          const kind = next(3);
+          if (kind === 0 || kind === 2) {
+            const slide: Slide = createSlide(next(4) ? `new${round}` : ids[next(ids.length)]!, [
+              createShape(ids[next(ids.length)]!, "rect", createFrame(0, 0, 10, 10)),
+            ]);
+            ops.push({ type: "insertSlide", index: next(deck.slides.length + 1), slide });
           }
-        } catch {
-          continue;
+          if (kind === 1 || kind === 2) ops.push({ type: "deleteSlide", slideId: deck.slides[next(deck.slides.length)]!.id });
+          let current = deck;
+          let slides: string[] = [];
+          try {
+            for (const op of ops) {
+              const result = applyOperation(current, op);
+              current = result.deck;
+              slides = [...new Set([...slides, ...result.changes.slides])];
+            }
+          } catch {
+            continue;
+          }
+          expect(errors(validateSlideChanges(current, slides, deck)), JSON.stringify(ops)).toEqual(errors(validateDeck(current)));
+          checked++;
         }
-        expect(errors(validateSlideChanges(current, slides, deck)), JSON.stringify(ops)).toEqual(errors(validateDeck(current)));
-        checked++;
-      }
-      expect(checked).toBeGreaterThan(60);
-    });
+        expect(checked).toBeGreaterThan(60);
+      },
+    );
 
   it("Editorでのスライドの追加は、他のスライド・原本・アセット・セクションと重なるIDを拒否する", () => {
     const deck = base(false);

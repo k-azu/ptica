@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { smartArtCompositeFrames } from "./diagram.ts";
 import type { SmartArtCompositeLayout } from "./diagram-schema.ts";
+import { smartArtCompositeFrames } from "./diagram.ts";
 import { createFrame } from "./frame.ts";
 
 // 公開POI資料smartart-simpleのvenn1の先頭項目を、上下対称の2項目にした制約。

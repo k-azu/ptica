@@ -3,15 +3,7 @@ import { defineCustomElement, type ExtensionOptions, points } from "@ptica/core/
 import { ChartData, chartDataErrors, chartKindErrors, drawnChart } from "@ptica/drawingml/chart";
 import Value from "typebox/value";
 
-export {
-  ChartAxis,
-  ChartData,
-  ChartDataLabels,
-  changeChartKind,
-  chartAutoColor,
-  chartFromTsv,
-  chartToTsv,
-} from "@ptica/drawingml/chart";
+export { ChartAxis, ChartData, ChartDataLabels, changeChartKind, chartAutoColor, chartFromTsv, chartToTsv } from "@ptica/drawingml/chart";
 
 export const CHART_ID = "ptica.chart";
 /**

@@ -135,7 +135,7 @@ export class ZipReader {
         // Larger chunks keep large images from copying the history buffer for every small chunk. Small declared sizes
         // keep 1 KiB chunks, which also stop a lying size sooner.
         const chunkBytes = entry.size < 65536 ? 1024 : 8192;
-        for (let offset = entry.start; offset < end; ) {
+        for (let offset = entry.start; offset < end;) {
           const next = Math.min(end, offset + chunkBytes);
           this.stats.compressedBytesFed += next - offset;
           inflater.push(this.#bytes.subarray(offset, next), next === end);
@@ -183,7 +183,7 @@ export class ZipReader {
     };
     const extra = (offset: number, length: number) => {
       const end = offset + length;
-      for (let at = offset; at < end; ) {
+      for (let at = offset; at < end;) {
         range(at, 4, end);
         const id = u16(at),
           size = u16(at + 2);

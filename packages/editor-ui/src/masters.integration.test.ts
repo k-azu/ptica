@@ -175,12 +175,10 @@ describe("the masters of another file", () => {
   });
 
   it("need a file that has some, and none come in after the window was closed", async () => {
-    const load = vi.fn(
-      async (): Promise<{ deck: Deck; images: Record<string, Uint8Array> } | undefined> => ({
-        deck: createEmptyDeck(),
-        images: {},
-      }),
-    );
+    const load = vi.fn(async (): Promise<{ deck: Deck; images: Record<string, Uint8Array> } | undefined> => ({
+      deck: createEmptyDeck(),
+      images: {},
+    }));
     setup(files(load));
     const before = deck();
     openImport();

@@ -40,9 +40,11 @@ export function inheritedDesign(elements: SlideElement[], source: SlideMaster | 
 /** The relationships of a master: its layouts, in the order of p:sldLayoutIdLst, and then its theme. */
 export function masterRels(layoutNumbers: number[], themeNumber: number): Relationship[] {
   return [
-    ...layoutNumbers.map(
-      (n, i): Relationship => ({ id: `rId${i + 1}`, type: REL.slideLayout, target: `../slideLayouts/slideLayout${n}.xml` }),
-    ),
+    ...layoutNumbers.map((n, i): Relationship => ({
+      id: `rId${i + 1}`,
+      type: REL.slideLayout,
+      target: `../slideLayouts/slideLayout${n}.xml`,
+    })),
     { id: `rId${layoutNumbers.length + 1}`, type: REL.theme, target: `../theme/theme${themeNumber}.xml` },
   ];
 }
