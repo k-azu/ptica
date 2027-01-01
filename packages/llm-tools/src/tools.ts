@@ -243,7 +243,11 @@ export function createDeckTools(editor: Editor, options: DeckToolsOptions = {}):
       const themes = new Map<string, ReturnType<typeof slideThemeSummary>>();
       const slideTheme = new Map<string, string>();
       for (const surface of surfaces) {
-        const summary = slideThemeSummary(deck, deck.slides.find((s) => s.id === surface.id)!, !!includePalette);
+        const summary = slideThemeSummary(
+          deck,
+          deck.slides.find((s) => s.id === surface.id)!,
+          !!includePalette,
+        );
         themes.set(summary.id, summary);
         slideTheme.set(surface.id, summary.id);
       }
@@ -635,7 +639,7 @@ interface Landed {
 }
 
 /** A tool call in steps, each of which the host may do in another process. */
-// biome-ignore lint/suspicious/noExplicitAny: each step gets the result of its own function, which `wait` gives its type.
+// oxlint-disable-next-line typescript/no-explicit-any -- each step gets the result of its own function, which `wait` gives its type.
 type Steps<T> = Generator<() => unknown, T, any>;
 const isSteps = (value: unknown): value is Steps<unknown> =>
   typeof value === "object" && value !== null && "next" in value && typeof value.next === "function";

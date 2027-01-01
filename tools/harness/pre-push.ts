@@ -47,8 +47,8 @@ export function prePush(
   };
   const before = state();
   if (!pushTarget(input, before.head)) return;
-  if (!before.clean) throw new Error("There are uncommitted changes. The full check before push requires a clean working tree.");
-  if (!run()) throw new Error("The full check before push failed.");
+  if (!before.clean) throw new Error("There are uncommitted changes. The check before push requires a clean working tree.");
+  if (!run()) throw new Error("The check before push failed.");
   const after = state();
   if (!after.clean || after.head !== before.head) throw new Error("The working tree or HEAD changed during the check. Check again.");
 }

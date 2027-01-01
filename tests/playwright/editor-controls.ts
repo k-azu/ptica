@@ -31,13 +31,14 @@ export async function takeTool(editor: Page | Frame | Locator, tool: string, ...
   await toolbar.getByRole("button", { name: tool === "そのほか" ? tool : `${tool}を挿入`, exact: true }).click();
   const menu = editor.locator(".pg-insert-popover, .pg-context-menu");
   for (const name of names)
-    await (tool === "図形"
-      ? // A shape used recently is in the list twice.
-        menu.getByRole("button", { name: `${name}を挿入`, exact: true }).first()
-      : menu
-          .getByRole("option", { name, exact: true })
-          .or(menu.getByRole("menuitem", { name, exact: true }))
-          .or(menu.getByRole("button", { name, exact: true }))
+    await (
+      tool === "図形"
+        ? // A shape used recently is in the list twice.
+          menu.getByRole("button", { name: `${name}を挿入`, exact: true }).first()
+        : menu
+            .getByRole("option", { name, exact: true })
+            .or(menu.getByRole("menuitem", { name, exact: true }))
+            .or(menu.getByRole("button", { name, exact: true }))
     ).click();
 }
 /** Puts what a tool offers on the slide, in a free place near the middle. */

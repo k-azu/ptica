@@ -402,7 +402,7 @@ const vegaLiteRenderer: CustomRenderer<VegaLiteData> = {
           settle = waiting = undefined;
           redraw(current);
         }
-        for (let awaited: Promise<void> | undefined; awaited !== pending; ) {
+        for (let awaited: Promise<void> | undefined; awaited !== pending;) {
           awaited = pending;
           await awaited;
         }

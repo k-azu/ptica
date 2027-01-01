@@ -84,11 +84,10 @@ import { pageStorage, ViewChoices, type ViewStorage } from "./view-storage.ts";
 import { WayBack } from "./way-back.ts";
 import { clampZoom, ZoomControl, zoomForKey, zoomKeys } from "./zoom-control.ts";
 
-export interface StandardEditorOptions
-  extends Omit<
-    SlideCanvasOptions,
-    "editor" | "images" | "customRenderers" | "configureRendering" | "documentCodec" | "plugins" | "openElement" | "onMessage"
-  > {
+export interface StandardEditorOptions extends Omit<
+  SlideCanvasOptions,
+  "editor" | "images" | "customRenderers" | "configureRendering" | "documentCodec" | "plugins" | "openElement" | "onMessage"
+> {
   /** 描画用・保存用のどちらの形でもよい。sdk の storeDocument で保存用の文書にしてから編集する。 */
   deck: Deck;
   images?: Record<string, Uint8Array>;

@@ -180,9 +180,11 @@ export class CanvasInsertion {
       h.editStructure(
         () => {
           const { deck } = h.editor;
-          const assets = (thing.images ?? []).map(
-            ({ asset }, index): Operation => ({ type: "insertAsset", index: deck.assets.length + index, asset }),
-          );
+          const assets = (thing.images ?? []).map(({ asset }, index): Operation => ({
+            type: "insertAsset",
+            index: deck.assets.length + index,
+            asset,
+          }));
           return h.editor.storeDrawingOperations([...assets, ...insertOperations(deck, h.model.slideId, make(id))]);
         },
         { label: `${thing.name}の挿入` },

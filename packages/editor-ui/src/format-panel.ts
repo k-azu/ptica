@@ -323,7 +323,7 @@ export class FormatPanel {
     if (selection.length) {
       const found = locateElement(deck, selection[0]!);
       const groups: InspectorScopeItem[] = [];
-      for (let id = found?.parentId; id; ) {
+      for (let id = found?.parentId; id;) {
         const parent = locateElement(deck, id);
         if (!parent) break;
         groups.unshift({ scope: "element", label: this._host.nameOf(parent.element), elementId: id });

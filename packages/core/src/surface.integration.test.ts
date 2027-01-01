@@ -60,7 +60,11 @@ it("puts elements on a layout and a master, which show behind those of the slide
     { type: "insertElement", slideId: "l", parentId: null, index: 0, element: box("on-layout") },
     { type: "insertElement", slideId: "m", parentId: null, index: 0, element: box("on-master") },
   ]);
-  const shown = (id: string) => masterGraphics(deck, [...deck.slides, ...deck.masterLayouts!, ...deck.masters!].find((s) => s.id === id)!);
+  const shown = (id: string) =>
+    masterGraphics(
+      deck,
+      [...deck.slides, ...deck.masterLayouts!, ...deck.masters!].find((s) => s.id === id)!,
+    );
   expect(shown("a").map(({ id }) => id)).toEqual(["on-master", "on-layout"]);
   expect(shown("l").map(({ id }) => id)).toEqual(["on-master"]);
   expect(shown("m")).toEqual([]);

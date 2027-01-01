@@ -13,8 +13,8 @@ import {
 import { createVennDiagram } from "@ptica/extension-smartart";
 import { expect, it } from "vitest";
 import { exportPptx, importPptx } from "../../../tests/fixtures/office-sdk.ts";
-import { exportPptx as exportBasic, importPptx as importBasic } from "./basic.ts";
 import { basicDrawing } from "./basic-drawing.ts";
+import { exportPptx as exportBasic, importPptx as importBasic } from "./basic.ts";
 import { readPptx } from "./import/convert.ts";
 
 it("turns diagrams into editable shapes in basic PPTX import and export, and the standard setup keeps them native", async () => {

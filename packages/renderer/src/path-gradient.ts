@@ -20,7 +20,7 @@ function polygon(d: string): Point[] | undefined {
   const tokens = d.trim().split(/\s+/);
   if (tokens[0] !== "M" || tokens.at(-1) !== "Z") return;
   const points: Point[] = [];
-  for (let i = 0; i < tokens.length - 1; ) {
+  for (let i = 0; i < tokens.length - 1;) {
     const command = tokens[i++];
     if (command === "L" || (command === "M" && points.length === 0)) {
       const x = Number(tokens[i++]),

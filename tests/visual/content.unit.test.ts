@@ -79,8 +79,11 @@ describe("content that the share of differing pixels does not notice", () => {
     },
     {
       name: "a thin line of a chart",
-      drawn: polyline([[200, 500], [480, 380], [760, 420], [1040, 240]], 2, [233, 113, 50]), // biome-ignore format: one point per vertex
-      shared: polyline([[200, 560], [480, 520], [760, 440], [1040, 460]], 2, BAR_BLUE), // biome-ignore format: one point per vertex
+      // One point per vertex.
+      // oxfmt-ignore
+      drawn: polyline([[200, 500], [480, 380], [760, 420], [1040, 240]], 2, [233, 113, 50]),
+      // oxfmt-ignore
+      shared: polyline([[200, 560], [480, 520], [760, 440], [1040, 460]], 2, BAR_BLUE),
     },
     { name: "every tick label of an axis", drawn: labelRows.map((y) => tickLabel(70, y)), shared: bars },
     {

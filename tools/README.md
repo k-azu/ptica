@@ -19,6 +19,10 @@ When changing a tool, run `mise exec -- pnpm exec vitest run tests/tools` or pas
 
 Run `mise exec -- pnpm run` to list the package scripts. Each tool's source header describes its purpose and gives an invocation or identifies its caller.
 
+Run `mise exec -- pnpm fix` to apply Oxlint's safe fixes and format with Oxfmt. `pnpm typecheck` uses the TypeScript compiler. `pnpm typecheck:fast` checks the same files with tsrs, which the hooks use because it is several times faster.
+
+The hooks keep the last content that passed in `.harness/`. Delete that directory to make them check it again.
+
 ## If NuGet restore times out
 
 `pnpm doctor --integration` restores the Open XML validator's locked NuGet packages on its first build. If it stalls during restore, test connectivity to the feed from the same shell.

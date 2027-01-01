@@ -53,7 +53,7 @@ const MAX_LABEL_LENGTH = 120;
  * no U+FFFE or U+FFFF, and no lone surrogates.
  */
 const INVALID_LABEL_CHARACTERS =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters a label cannot contain.
+  // oxlint-disable-next-line no-control-regex -- these are the characters a label cannot contain.
   /[\u0000-\u0008\u000A-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 function checkedLabel(key: string, value: unknown): string {

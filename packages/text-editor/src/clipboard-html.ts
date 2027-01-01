@@ -89,7 +89,7 @@ export function parseClipboardHtml(doc: Document, html: string, base = createTex
       return;
     }
     if (node.nodeType === 3) {
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: 外部の文字からXMLで使えない制御文字を取り除く。
+      // oxlint-disable-next-line no-control-regex -- 外部の文字からXMLで使えない制御文字を取り除く。
       let text = (node.textContent ?? "").replace(/[\u0000-\u0008\u000b-\u001f\ufffe\uffff]/g, "");
       if (!pre) text = text.replace(/[\t\r\n ]+/g, " ");
       if (!current.inlines.length && !text.trim()) return;

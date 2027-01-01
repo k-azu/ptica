@@ -27,8 +27,8 @@ import { isLineGeometry } from "./preset-geometry.ts";
 import { scaleElement } from "./selection-transform.ts";
 import { sameJson } from "./snapshot.ts";
 import { resizeTable, type TableRange } from "./table.ts";
-import { inlineLength, paragraphLength, resolvePosition, styleAt, textLength } from "./text.ts";
 import type { TextTarget } from "./text-format.ts";
+import { inlineLength, paragraphLength, resolvePosition, styleAt, textLength } from "./text.ts";
 
 /** 複数の要素に共通の値。揃っていないときはmixedがtrueで、valueは先頭の要素の値。 */
 interface FormatValue<T> {

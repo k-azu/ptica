@@ -14,7 +14,7 @@ export function xmlText(options: Omit<TStringOptions, "pattern"> = {}) {
 
 /** The characters that XML 1.0 cannot represent, and lone surrogates. */
 const INVALID_XML_CHARACTERS =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to replace.
+  // oxlint-disable-next-line no-control-regex -- these are the characters to replace.
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 /** U+FFFD, which a UTF-8 encoder also writes for a lone surrogate. */
 const REPLACEMENT_CHARACTER = String.fromCharCode(0xfffd);

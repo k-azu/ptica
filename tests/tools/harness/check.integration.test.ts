@@ -11,7 +11,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-/** Runs `check.ts unit` in an empty checkout whose pnpm prints a failed assertion followed by 60 lines. */
+/** Runs `check.ts stop` in an empty checkout whose pnpm prints a failed assertion followed by 60 lines. */
 function runCheck(env: Record<string, string>, exitCode: number) {
   const root = mkdtempSync(join(tmpdir(), "ptica-check-"));
   roots.push(root);
@@ -22,12 +22,12 @@ function runCheck(env: Record<string, string>, exitCode: number) {
     { mode: 0o755 },
   );
   const { GITHUB_ACTIONS: _, ...inherited } = process.env;
-  const run = spawnSync(process.execPath, [check, "unit"], {
+  const run = spawnSync(process.execPath, [check, "stop"], {
     cwd: root,
     encoding: "utf8",
     env: { ...inherited, PATH: `${join(root, "bin")}:${process.env.PATH}`, ...env },
   });
-  return { ...run, log: readFileSync(join(root, ".harness/unit.log"), "utf8") };
+  return { ...run, log: readFileSync(join(root, ".harness/stop.log"), "utf8") };
 }
 
 it("prints a failed step's whole output on standard output in GitHub Actions", () => {
@@ -41,7 +41,7 @@ it("prints a failed step's whole output on standard output in GitHub Actions", (
 it("folds a passing step's output into a group in GitHub Actions", () => {
   const run = runCheck({ GITHUB_ACTIONS: "true" }, 0);
   expect(run.status).toBe(0);
-  expect(run.stdout).toMatch(/^::group::pnpm test:unit\n.*AssertionError: expected 3 to be 4\n.*\n60\n::endgroup::\n$/s);
+  expect(run.stdout).toMatch(/^::group::pnpm lint\n.*AssertionError: expected 3 to be 4\n.*\n60\n::endgroup::\n$/s);
 });
 
 it("keeps step output in the log and shows only its tail elsewhere", () => {
@@ -60,15 +60,15 @@ it("takes over a lock that names no live check, and keeps one that does", () => 
   const passing = { run: () => true };
   // A check that stopped between making the lock and writing its pid left the lock empty.
   mkdirSync(lock, { recursive: true });
-  expect(verify(root, "unit", passing)).toEqual({ ok: true });
+  expect(verify(root, "stop", passing)).toEqual({ ok: true });
   mkdirSync(lock);
   writeFileSync(join(lock, "pid"), "");
-  expect(verify(root, "unit", passing)).toEqual({ ok: true });
+  expect(verify(root, "stop", passing)).toEqual({ ok: true });
   mkdirSync(lock);
   writeFileSync(join(lock, "pid"), String(process.pid));
-  expect(verify(root, "unit", passing)).toEqual({ ok: false, reason: expect.stringMatching(/^Another check is running/) });
+  expect(verify(root, "stop", passing)).toEqual({ ok: false, busy: true, reason: expect.stringMatching(/^Another check is running/) });
   // The check releases the lock it took and leaves no staged lock behind.
   rmSync(lock, { recursive: true });
-  expect(verify(root, "unit", passing)).toEqual({ ok: true });
+  expect(verify(root, "stop", passing)).toEqual({ ok: true });
   expect(readdirSync(join(root, ".harness")).filter((name) => name.startsWith("lock"))).toEqual([]);
 });

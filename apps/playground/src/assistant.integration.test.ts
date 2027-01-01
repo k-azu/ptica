@@ -16,8 +16,8 @@ import {
 } from "@ptica/extension-office/model";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toolError, toolValue } from "../../../tests/fixtures/tool-results.ts";
-import { runAssistant, type SendTurn } from "./assistant.ts";
 import { AssistantPanel } from "./assistant-panel.ts";
+import { runAssistant, type SendTurn } from "./assistant.ts";
 import { createPlayground, type Playground } from "./playground.ts";
 import type { Turn, TurnRequest } from "./server/types.ts";
 

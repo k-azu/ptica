@@ -157,7 +157,11 @@ it("has nothing to ask about slides of the document, of the same design, or afte
   expect(canvas.clipboard.pastedSlides).toBeNull();
   expect(canvas.editor.deck.masters).toHaveLength(2);
 });
-const accentOf = (deck: Deck, id: string) => slideTheme(deck, deck.slides.find((slide) => slide.id === id)!).colors.accent1;
+const accentOf = (deck: Deck, id: string) =>
+  slideTheme(
+    deck,
+    deck.slides.find((slide) => slide.id === id)!,
+  ).colors.accent1;
 function createDeckWithSlide(): Deck {
   const editor = new Editor(createDeck());
   editor.transact({ operations: addSlide(editor.deck, "a", 0) });

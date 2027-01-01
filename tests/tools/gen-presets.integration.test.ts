@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { it } from "vitest";
 
-// Parsing the definitions and formatting three tables with Biome take about two seconds alone, so give it room under
+// Parsing the definitions and formatting three tables with Oxfmt take about two seconds alone, so give it room under
 // concurrent load.
 const GENERATION_TIMEOUT = 30_000;
 

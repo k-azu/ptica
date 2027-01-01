@@ -54,7 +54,7 @@ export function splitConnector(shape: ShapeElement): ShapeElement[] {
     }
   }
   const parts: ShapeElement[] = [];
-  for (let start = 0, remaining = path.points.length - 1; remaining > 0; ) {
+  for (let start = 0, remaining = path.points.length - 1; remaining > 0;) {
     const edges = steps[start]!;
     const first = start === 0,
       last = edges === remaining;

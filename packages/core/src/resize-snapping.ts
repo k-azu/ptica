@@ -22,7 +22,7 @@ export function snapResize(
   if (!/^(nw|n|ne|e|se|s|sw|w)$/.test(direction) || ![dx, dy, tolerance].every(Number.isFinite) || tolerance < 0)
     throw new OperationError("invalid-snap", "Supply an edge or corner, finite displacement, and a nonnegative tolerance.");
   const loc = locateElement(deck, ids[0] ?? "");
-  if (!loc || loc.parentId !== null) throw new OperationError("invalid-target", "Select top-level slide elements.");
+  if (loc?.parentId !== null) throw new OperationError("invalid-target", "Select top-level slide elements.");
   const f = selectionFrame(deck, ids),
     { x: sx, y: sy } = directionSigns(direction);
   const whole = ids.length > 1 || loc.element.type === "image" || loc.element.type === "group",

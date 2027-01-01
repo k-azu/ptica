@@ -243,7 +243,7 @@ function alignmentShifts({ p, clone, style, axes, factor, marks }: Measured, ran
     for (let at = 0; at < data.length; at += data.codePointAt(at)! > 0xffff ? 2 : 1) starts.push(at);
     const end = (i: number) => starts[i + 1] ?? data.length;
     const segments: { rect: ReturnType<typeof box>; from: number; to: number }[] = [];
-    for (let i = 0; i < starts.length; ) {
+    for (let i = 0; i < starts.length;) {
       const first = box(node, starts[i]!, end(i));
       if (!(first.height > 0)) return false;
       let low = i,
@@ -303,7 +303,7 @@ function alignmentShifts({ p, clone, style, axes, factor, marks }: Measured, ran
       // 複数行にまたがる並びは、行の境目だけを二分探索で探し、行ごとにまとめて読む。
       if (rects.length > 1 && splitByLine(node, data, originals[index]!)) continue;
     }
-    for (let from = 0; from < data.length; ) {
+    for (let from = 0; from < data.length;) {
       const to = from + (data.codePointAt(from)! > 0xffff ? 2 : 1);
       range.setStart(node, from);
       range.setEnd(node, to);

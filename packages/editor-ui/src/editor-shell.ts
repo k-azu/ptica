@@ -562,10 +562,10 @@ export class EditorShell {
     const node = target as Node | null;
     return Boolean(
       node &&
-        (this.slideMarkers.contains(node) ||
-          this.slidePanel.contains(node) ||
-          this.#listPopover()?.contains(node) ||
-          (this.#root.contains(node) && (node as Element).closest?.(".pg-context-menu"))),
+      (this.slideMarkers.contains(node) ||
+        this.slidePanel.contains(node) ||
+        this.#listPopover()?.contains(node) ||
+        (this.#root.contains(node) && (node as Element).closest?.(".pg-context-menu"))),
     );
   }
   /** The popover that a control of the list opened, such as the pictures of the layouts. */

@@ -206,30 +206,34 @@ it.each(ROWS.filter(({ keys }) => keys.length))("takes every key that the list s
 
 // Each key acts on a layout that was just opened, which draws the list and the panel again: about 0.8 s alone and three
 // times that beside other test files.
-it("shows the keys of the list of masters and layouts while it takes the place of the slide list, and takes them", {
-  timeout: 20_000,
-}, () => {
-  const { masters, masterLayouts } = createDeck();
-  const deck = { ...sample(), masters: masters!, masterLayouts: masterLayouts! };
-  open({ deck });
-  const edit = () => ui!.canvas.openDesign(masterLayouts![1]!.id);
-  edit();
-  ui!.toggleKeyList();
-  const titles = lines().map(({ title }) => title);
-  expect(titles).toContain(DESIGN_LIST_KEYS.title);
-  expect(titles).not.toContain(SLIDE_LIST_KEYS.title);
-  ui!.toggleKeyList();
-  for (const { keys, when } of DESIGN_LIST_KEYS.rows)
-    for (const key of keys) {
-      // Closes the menu or the field that the key before opened, and takes back its change.
-      ui!.canvas.closeDesign();
-      ui!.canvas.undo();
-      edit();
-      const target = when ? surface() : root.querySelector('.pg-designs [aria-current="true"]')!;
-      expect([key.key, press(target, key)]).toEqual([key.key, true]);
-    }
-  expect(ui!.canvas.state.design).toBeNull();
-});
+it(
+  "shows the keys of the list of masters and layouts while it takes the place of the slide list, and takes them",
+  {
+    timeout: 20_000,
+  },
+  () => {
+    const { masters, masterLayouts } = createDeck();
+    const deck = { ...sample(), masters: masters!, masterLayouts: masterLayouts! };
+    open({ deck });
+    const edit = () => ui!.canvas.openDesign(masterLayouts![1]!.id);
+    edit();
+    ui!.toggleKeyList();
+    const titles = lines().map(({ title }) => title);
+    expect(titles).toContain(DESIGN_LIST_KEYS.title);
+    expect(titles).not.toContain(SLIDE_LIST_KEYS.title);
+    ui!.toggleKeyList();
+    for (const { keys, when } of DESIGN_LIST_KEYS.rows)
+      for (const key of keys) {
+        // Closes the menu or the field that the key before opened, and takes back its change.
+        ui!.canvas.closeDesign();
+        ui!.canvas.undo();
+        edit();
+        const target = when ? surface() : root.querySelector('.pg-designs [aria-current="true"]')!;
+        expect([key.key, press(target, key)]).toEqual([key.key, true]);
+      }
+    expect(ui!.canvas.state.design).toBeNull();
+  },
+);
 
 it("takes the keys that an extension adds for its tool", () => {
   open();

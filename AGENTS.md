@@ -17,13 +17,13 @@ Ptica is an embeddable slide editing SDK. Humans and agents edit the same docume
 
 ## Verification
 
-Use the tool versions in `mise.toml`. Set up each worktree with the steps in [Set up a worktree](tools/README.md#set-up-a-worktree). They install the tools and dependencies, build the Open XML validator and enable the Git hooks that run `pnpm check` before a push.
+Use the tool versions in `mise.toml`. Set up each worktree with the steps in [Set up a worktree](tools/README.md#set-up-a-worktree). They install the tools and dependencies, build the Open XML validator and enable the Git hooks that check staged files before a commit and run `pnpm check:push` before a push.
 
 When changing repository tools, follow the [tool contribution guidelines](tools/AGENTS.md).
 
 Start with a failure a host or document author could observe. Choose the reference that can detect it. See [Verification](docs/verification.md) for evidence, prerequisites and acceptance criteria.
 
-Run `pnpm verify --list` to inspect the executable catalog in `tools/testing-policy.ts`. CI and local validation use the same named suites. Use `pnpm test:unit` for fast feedback and `pnpm check` before pushing. Keep each test well within its timeout, since concurrent checks can slow tests several times. A full check lists tests that use more than a fifth of their timeout. Make such a test faster, or, when its work is inherently heavy, give it an explicit timeout with a comment that explains why. Report desktop editing, desktop rendering, published PDF comparisons and importer regressions separately.
+Run `pnpm verify --list` to inspect the executable catalog in `tools/testing-policy.ts`. CI and local validation use the same named suites. The [verification guide](docs/verification.md#when-each-check-runs) lists what runs after an edit, at the end of an agent's turn, on commit, on push and in CI. While working, run the tests of the code you change. The pre-push check leaves the integration tests, including the public API snapshot, to CI. Run `pnpm check` yourself when a change affects them. Keep each test well within its timeout, since concurrent checks can slow tests several times. A full check lists tests that use more than a fifth of their timeout. Make such a test faster, or, when its work is inherently heavy, give it an explicit timeout with a comment that explains why. Report desktop editing, desktop rendering, published PDF comparisons and importer regressions separately.
 
 Use synthetic or redistributable test fixtures and retain their provenance. Keep private source documents, evaluation transcripts, machine-specific paths, personal configuration, and local build outputs outside version control.
 

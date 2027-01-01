@@ -7,7 +7,6 @@ import {
   type EditorUiContext,
   type EditorUiExtension,
 } from "@ptica/editor-ui";
-import { chartRenderExtension } from "./chart.ts";
 import { emptyReason } from "./chart-data.ts";
 import {
   type ApplyChart,
@@ -31,6 +30,7 @@ import {
   withPointColor,
   withSeriesColor,
 } from "./chart-fields.ts";
+import { chartRenderExtension } from "./chart.ts";
 import { DataGrid, gridKeys } from "./data-grid.ts";
 import { CHART_DATA_VERSION, CHART_ID, type ChartElement } from "./model.ts";
 
@@ -74,8 +74,8 @@ function partColor(id: string, chart: ChartElement["data"], ui: EditorUiContext)
 const shownAxes = new WeakMap<EditorUiContext["canvas"], AxisKey>();
 
 /** The kinds that a person inserts, the most used first. */
-const CHART_KINDS_TO_INSERT = (["bar", "line", "pie", "area", "scatter", "doughnut", "radar", "bubble"] as const).map(
-  (kind) => CHART_KIND_OPTIONS.find(([option]) => option === kind)!,
+const CHART_KINDS_TO_INSERT = (["bar", "line", "pie", "area", "scatter", "doughnut", "radar", "bubble"] as const).map((kind) =>
+  CHART_KIND_OPTIONS.find(([option]) => option === kind)!,
 );
 
 /** The toolbar menu, the bubble and the sections of the format panel for charts. */

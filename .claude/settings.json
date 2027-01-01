@@ -19,7 +19,7 @@
             "type": "command",
             "command": "mise exec -- node \"$(git rev-parse --show-toplevel)/tools/harness/stop-hook.ts\"",
             "timeout": 150,
-            "statusMessage": "Running unit tests"
+            "statusMessage": "Checking types and lint"
           }
         ]
       }

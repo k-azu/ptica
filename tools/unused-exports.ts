@@ -26,7 +26,7 @@ export interface ModuleImport {
   names: string[] | "all";
 }
 
-// Biome formats every top-level statement from the first column, so the anchors skip nested declarations and examples
+// Oxfmt formats every top-level statement from the first column, so the anchors skip nested declarations and examples
 // in comments.
 const DECLARATION =
   /^export\s+(?:declare\s+)?(?:async\s+)?(?:abstract\s+)?(?:function\s*\*?\s*|const\s+enum\s+|const\s+|let\s+|var\s+|class\s+|interface\s+|type\s+|enum\s+|namespace\s+)([A-Za-z_$][\w$]*)/gm;

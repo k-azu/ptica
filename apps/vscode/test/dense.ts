@@ -50,7 +50,7 @@ async function measureInput(root: vscode.Uri, browser: Browser, name: string, co
   } catch (error) {
     for (const context of browser.contexts())
       for (const page of context.pages()) {
-        // biome-ignore lint/performance/useDomNodeTextContent: Playwright's Locator.innerText, which reads the text as rendered.
+        // oxlint-disable-next-line unicorn/prefer-dom-node-text-content -- Playwright's Locator.innerText, which reads the text as rendered.
         console.log("VS Code after the failed read", (await page.locator("body").innerText()).slice(-5000));
         for (const f of page.frames())
           console.log(

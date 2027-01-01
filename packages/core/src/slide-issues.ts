@@ -207,7 +207,7 @@ function describeIssues(
     const el = locateElement(deck, id)?.element;
     return el?.name || id;
   };
-  const prefix = (id: string) => (ids && ids.size === 1 ? "" : `${name(id)}: `);
+  const prefix = (id: string) => (ids?.size === 1 ? "" : `${name(id)}: `);
   return issues.map((issue, index): DescribedIssue => {
     const key = `${issue.code}:${issue.elementId}:${issue.cellId ?? ""}:${index}`;
     const base = { key, elementId: issue.elementId, ...(issue.cellId ? { cellId: issue.cellId } : {}), issue };

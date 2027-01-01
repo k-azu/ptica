@@ -23,7 +23,7 @@ export function doctor(root: string, integration = false, options: { toolsOnly?:
       );
     }
   }
-  for (const pkg of ["vitest", "typescript", "@biomejs/biome"]) {
+  for (const pkg of ["vitest", "typescript", "oxlint", "oxfmt"]) {
     if (!existsSync(resolve(root, "node_modules", pkg, "package.json"))) {
       throw new Error("Dependencies are missing. Run mise exec -- pnpm install --frozen-lockfile.");
     }

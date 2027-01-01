@@ -1,0 +1,17 @@
+// Type-checks every source file in one program, including the tests inside packages, which the package configs leave out.
+// Vitest strips types without checking them. `pnpm typecheck` runs it with tsc, and `pnpm typecheck:fast` with tsrs.
+// Every file gets the DOM here. Only the package configs, which `tsc -b` builds, keep the core independent of it.
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "incremental": true,
+    "tsBuildInfoFile": "node_modules/.cache/tsconfig.all.tsbuildinfo",
+    "declaration": false,
+    "declarationMap": false,
+    "noEmit": true,
+    "lib": ["es2023", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": ["packages/*/src/**/*.ts", "apps/**/*.ts", "tools/**/*.ts", "tests/**/*.ts"]
+}

@@ -2,8 +2,8 @@
 // 文字の組版はブラウザに任せ、画面と同じ描画をスタイルごと固定して並べる。
 import { type Deck, OperationError } from "@ptica/core/app-api";
 import { refreshTextLayout } from "./alignment.ts";
-import { prepareStaticRender } from "./export.ts";
 import { freezeExportStyles } from "./export-style.ts";
+import { prepareStaticRender } from "./export.ts";
 import { escapeHtml } from "./html.ts";
 import { pdfLinkUri } from "./pdf-writer.ts";
 import { type RenderOptions, renderSlide } from "./render.ts";

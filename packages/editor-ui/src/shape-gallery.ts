@@ -31,16 +31,14 @@ interface Offered {
 const CATEGORIES = [...new Set(SHAPE_CATALOG.map(({ category }) => category))];
 /** The lines have one entry for each kind, as the bubble offers them. Its presets are for the drawings of other programs. */
 const LINES = "線・コネクタ";
-const lines = (Object.entries(CONNECTOR_NAMES) as [ConnectorKind, string][]).map(
-  ([connector, label]): Offered => ({
-    id: `line:${connector}`,
-    label,
-    category: LINES,
-    insertion: { kind: "line", connector },
-    keys: connector === "straight" ? "insertLine" : undefined,
-    picture: (doc) => connectorPreview(doc, connector),
-  }),
-);
+const lines = (Object.entries(CONNECTOR_NAMES) as [ConnectorKind, string][]).map(([connector, label]): Offered => ({
+  id: `line:${connector}`,
+  label,
+  category: LINES,
+  insertion: { kind: "line", connector },
+  keys: connector === "straight" ? "insertLine" : undefined,
+  picture: (doc) => connectorPreview(doc, connector),
+}));
 const KEYS: Partial<Record<PresetGeometry, ControlKeys>> = { rect: "insertRectangle", ellipse: "insertEllipse" };
 
 /** The shapes that the person used last, by their IDs. */

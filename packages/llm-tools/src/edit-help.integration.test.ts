@@ -93,26 +93,30 @@ it("利用可能な操作の用途と、作成拡張・拡張コマンドの詳�
   expect(editor.version).toBe(version);
 });
 
-it("applies the examples of a native chart, a new column and an image annotation as the help gives them", {
-  timeout: HEAVY_TEST_TIMEOUT,
-}, () => {
-  const { call, editDeck } = setup();
-  const list = call("get_edit_schema", {}).value;
-  const ajv = new Ajv2020({ strict: false });
-  for (const args of [list.creatable[0].arguments, { type: "insertTableColumn" }, { type: "annotateImage" }]) {
-    const help = call("get_edit_schema", args);
-    expect(help.isError).toBe(false);
-    expect(ajv.validate(help.value.schema, help.value.example), ajv.errorsText()).toBe(true);
-    expect(editDeck(help.value.example)).toMatchObject({ isError: false, value: { changeId: expect.any(String) } });
-  }
-  const chart = call("get_edit_schema", list.creatable[0].arguments).value;
-  expect(chart).toEqual(call("get_edit_schema", { type: "addContent", extension: "ptica.chart" }).value);
-  expect(chart.example).toEqual(nativeChartExample);
-  expect(chart.schema.properties.content.required).toEqual(expect.arrayContaining(["width", "input"]));
-  const { height: _, ...content } = chart.example.content;
-  expect(setup().editDeck({ ...chart.example, content }).isError).toBe(false);
-  expect(call("get_edit_schema", { type: "addContent" }).value.creatable).toEqual(list.creatable);
-});
+it(
+  "applies the examples of a native chart, a new column and an image annotation as the help gives them",
+  {
+    timeout: HEAVY_TEST_TIMEOUT,
+  },
+  () => {
+    const { call, editDeck } = setup();
+    const list = call("get_edit_schema", {}).value;
+    const ajv = new Ajv2020({ strict: false });
+    for (const args of [list.creatable[0].arguments, { type: "insertTableColumn" }, { type: "annotateImage" }]) {
+      const help = call("get_edit_schema", args);
+      expect(help.isError).toBe(false);
+      expect(ajv.validate(help.value.schema, help.value.example), ajv.errorsText()).toBe(true);
+      expect(editDeck(help.value.example)).toMatchObject({ isError: false, value: { changeId: expect.any(String) } });
+    }
+    const chart = call("get_edit_schema", list.creatable[0].arguments).value;
+    expect(chart).toEqual(call("get_edit_schema", { type: "addContent", extension: "ptica.chart" }).value);
+    expect(chart.example).toEqual(nativeChartExample);
+    expect(chart.schema.properties.content.required).toEqual(expect.arrayContaining(["width", "input"]));
+    const { height: _, ...content } = chart.example.content;
+    expect(setup().editDeck({ ...chart.example, content }).isError).toBe(false);
+    expect(call("get_edit_schema", { type: "addContent" }).value.creatable).toEqual(list.creatable);
+  },
+);
 
 it("tells how to color the slices of a pie or doughnut chart, and takes the colors", () => {
   const { call, editDeck } = setup();

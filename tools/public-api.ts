@@ -624,6 +624,6 @@ if (process.argv[1]?.endsWith("public-api.ts")) {
   execFileSync("pnpm", ["exec", "tsc", "-b"], { stdio: "inherit" });
   writeFileSync("tools/public-api.json", `${JSON.stringify(publicApi(), null, 2)}\n`);
   writeFileSync("tools/public-api-signatures.json", `${JSON.stringify(publicApiSignatures(), null, 2)}\n`);
-  execFileSync("pnpm", ["exec", "biome", "format", "--write", "tools/public-api.json", "tools/public-api-signatures.json"]);
+  execFileSync("pnpm", ["exec", "oxfmt", "tools/public-api.json", "tools/public-api-signatures.json"]);
   console.log("wrote tools/public-api.json and tools/public-api-signatures.json");
 }

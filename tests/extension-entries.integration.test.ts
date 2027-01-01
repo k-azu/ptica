@@ -68,35 +68,39 @@ it("finds the extensions that hosts assemble", () => {
 });
 
 describe.each(extensions.map((pkg) => [pkg.name, pkg] as const))("%s", (_, pkg) => {
-  it("exports the extension without renderers from its main entry, and with its renderers from ./renderer", {
-    timeout: HEAVY_TEST_TIMEOUT,
-  }, async () => {
-    expect([...pkg.exports.keys()]).not.toContain("./host");
-    const entry = await load(pkg.exports.get(".")!);
-    const found = Object.entries(entry).filter(
-      ([, value]) =>
-        typeof value === "object" && value !== null && "id" in value && (value as { model?: unknown }).model instanceof ExtensionRegistry,
-    );
-    expect(found.map(([name]) => name)).toEqual([expect.stringMatching(/Extension$/)]);
-    const extension = found[0]![1] as { id: string; model: ExtensionRegistry };
-    expect(extension).not.toHaveProperty("renderers");
+  it(
+    "exports the extension without renderers from its main entry, and with its renderers from ./renderer",
+    {
+      timeout: HEAVY_TEST_TIMEOUT,
+    },
+    async () => {
+      expect([...pkg.exports.keys()]).not.toContain("./host");
+      const entry = await load(pkg.exports.get(".")!);
+      const found = Object.entries(entry).filter(
+        ([, value]) =>
+          typeof value === "object" && value !== null && "id" in value && (value as { model?: unknown }).model instanceof ExtensionRegistry,
+      );
+      expect(found.map(([name]) => name)).toEqual([expect.stringMatching(/Extension$/)]);
+      const extension = found[0]![1] as { id: string; model: ExtensionRegistry };
+      expect(extension).not.toHaveProperty("renderers");
 
-    // ./renderer exports one bundle: the extension of the main entry with a renderer of the same version for each
-    // custom element that the model adds.
-    const elements = extension.model.capabilities().filter(({ id }) => extension.model.definition(id));
-    const rendererFile = pkg.exports.get("./renderer");
-    if (!elements.length && !rendererFile) return;
-    expect(rendererFile, "./renderer").toBeDefined();
-    const bundles = Object.entries(await load(rendererFile!)).filter(
-      ([, value]) =>
-        typeof value === "object" && value !== null && (value as { renderers?: unknown }).renderers instanceof CustomRendererRegistry,
-    );
-    expect(bundles.map(([name]) => name)).toEqual([expect.stringMatching(/RenderExtension$/)]);
-    const bundle = bundles[0]![1] as { id: string; model: ExtensionRegistry; renderers: CustomRendererRegistry };
-    expect(bundle.id).toBe(extension.id);
-    expect(bundle.model).toBe(extension.model);
-    for (const { id, version } of elements) expect(bundle.renderers.get(id)?.version, id).toBe(version);
-  });
+      // ./renderer exports one bundle: the extension of the main entry with a renderer of the same version for each
+      // custom element that the model adds.
+      const elements = extension.model.capabilities().filter(({ id }) => extension.model.definition(id));
+      const rendererFile = pkg.exports.get("./renderer");
+      if (!elements.length && !rendererFile) return;
+      expect(rendererFile, "./renderer").toBeDefined();
+      const bundles = Object.entries(await load(rendererFile!)).filter(
+        ([, value]) =>
+          typeof value === "object" && value !== null && (value as { renderers?: unknown }).renderers instanceof CustomRendererRegistry,
+      );
+      expect(bundles.map(([name]) => name)).toEqual([expect.stringMatching(/RenderExtension$/)]);
+      const bundle = bundles[0]![1] as { id: string; model: ExtensionRegistry; renderers: CustomRendererRegistry };
+      expect(bundle.id).toBe(extension.id);
+      expect(bundle.model).toBe(extension.model);
+      for (const { id, version } of elements) expect(bundle.renderers.get(id)?.version, id).toBe(version);
+    },
+  );
 
   it("keeps the code of rendering and of the UI out of its main entry", () => {
     const { files, packages: reached } = loadedFiles(pkg.exports.get(".")!);

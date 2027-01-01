@@ -105,7 +105,7 @@ const files = {
 };
 // Format as the repository does, so that a regenerated table has the same bytes as the committed one.
 const formatted = (path: string, text: string) =>
-  execFileSync("pnpm", ["exec", "biome", "format", `--stdin-file-path=${path}`], { input: text, encoding: "utf8" });
+  execFileSync("pnpm", ["exec", "oxfmt", `--stdin-filepath=${path}`], { input: text, encoding: "utf8" });
 if (process.argv.includes("--check")) {
   const stale = Object.entries(files).filter(([path, text]) => readFileSync(path, "utf8") !== formatted(path, text));
   if (stale.length) {

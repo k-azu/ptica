@@ -573,15 +573,13 @@ export function expandLayout(
     if (slideId !== undefined)
       return [
         ...registered(),
-        ...elements.map(
-          (element, i): Operation => ({
-            type: "insertElement",
-            slideId,
-            parentId: null,
-            index: (slide?.elements.length ?? 0) + i,
-            element,
-          }),
-        ),
+        ...elements.map((element, i): Operation => ({
+          type: "insertElement",
+          slideId,
+          parentId: null,
+          index: (slide?.elements.length ?? 0) + i,
+          element,
+        })),
         { type: "setSlideProps", slideId, props: { layout } },
       ];
     return [...registered(), { type: "insertSlide", index: index ?? deck.slides.length, slide: { ...createSlide(id!, elements), layout } }];

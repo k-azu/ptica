@@ -343,17 +343,17 @@ body.vscode-reduce-motion .pg-theme {
 }
 .pg-stage[data-placing],
 .pg-stage[data-placing] * {
-  /* biome-ignore lint/complexity/noImportantStyles: a slide has cursors of its own, as on its links */
+  /* Important: a slide has cursors of its own, as on its links */
   cursor: crosshair !important;
 }
 .pg-stage[data-pan],
 .pg-stage[data-pan] * {
-  /* biome-ignore lint/complexity/noImportantStyles: the handles have a cursor in their style attribute */
+  /* Important: the handles have a cursor in their style attribute */
   cursor: grab !important;
 }
 .pg-stage[data-pan="moving"],
 .pg-stage[data-pan="moving"] * {
-  /* biome-ignore lint/complexity/noImportantStyles: the handles have a cursor in their style attribute */
+  /* Important: the handles have a cursor in their style attribute */
   cursor: grabbing !important;
 }
 .pg-marquee-layer {

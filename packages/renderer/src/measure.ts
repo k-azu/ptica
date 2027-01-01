@@ -53,7 +53,7 @@ function measureParagraph(p: HTMLElement, origin: DOMRect): MeasuredLine[] {
     // 箇条書きの記号、段落末の高さ確保用の文字、ぶら下げ用の空白は数えない。
     if (node.parentElement?.closest(".cx-bullet, [data-end], [data-hang]")) continue;
     const text = node.data;
-    for (let i = 0; i < text.length; ) {
+    for (let i = 0; i < text.length;) {
       const cp = text.codePointAt(i)!;
       const len = cp > 0xffff ? 2 : 1;
       range.setStart(node, i);

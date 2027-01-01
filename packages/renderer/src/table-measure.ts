@@ -2,8 +2,8 @@ import { type Deck, isSnapshot, OperationError, type TableElement } from "@ptica
 import { isVerticalText, minimumTextHeight } from "@ptica/core/engine";
 import { fontCaches } from "./font-caches.ts";
 import type { FontMetricsProvider } from "./metrics.ts";
-import { renderTextBody, textContext } from "./text.ts";
 import { measureTextBody, measuringHost } from "./text-measure.ts";
+import { renderTextBody, textContext } from "./text.ts";
 import { createUnits, EMU_PER_PX } from "./units.ts";
 
 /** DOMの書込と高さの読取をバッチ内で分離する。凍結済み本文だけを差分計測に利用する。 */

@@ -92,7 +92,7 @@ export function snapMove(
     throw new OperationError("invalid-snap", "Supply a finite displacement and a nonnegative tolerance.");
   const selected = [...new Set(ids)].map((id) => locateElement(deck, id));
   const first = selected[0];
-  if (!first || selected.some((loc) => !loc || loc.parentId !== null || loc.surface !== first.surface))
+  if (!first || selected.some((loc) => loc?.parentId !== null || loc.surface !== first.surface))
     throw new OperationError("invalid-target", "Select top-level elements on the same slide.");
   const moving = selected.map((loc) => visualBounds(loc!.element));
   const x = Math.min(...moving.map((b) => b.x)),

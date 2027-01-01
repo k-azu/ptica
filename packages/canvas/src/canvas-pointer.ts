@@ -879,7 +879,7 @@ export class CanvasPointer {
     }
     if (this.#gesture?.kind === "cells") this.#setGesture(null);
     const cell = drawnCellAt(e.target);
-    const cellId = cell && cell.tableId === id ? cell.cellId : undefined;
+    const cellId = cell?.tableId === id ? cell.cellId : undefined;
     this._h.startEditing(id, { point: { x: e.clientX, y: e.clientY }, ...(cellId ? { cellId } : {}), ...(textSlot ? { textSlot } : {}) });
   }
 

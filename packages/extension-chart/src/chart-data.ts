@@ -91,7 +91,7 @@ export const startsNumber = (text: string): boolean =>
 /** A name without the line breaks and other characters that a chart cannot have. */
 const readName = (text: string): string =>
   text
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: a name of a chart has none of these.
+    // oxlint-disable-next-line no-control-regex -- a name of a chart has none of these.
     .replace(/[\u0000-\u001f\ufffe\uffff]+/gu, " ")
     .trim()
     .slice(0, 256)

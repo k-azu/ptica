@@ -10,7 +10,7 @@ export class DocumentTitle {
   readonly #indicator: HTMLElement;
   readonly #status: HTMLElement;
   readonly #doc: Document;
-  // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
+  // oxlint-disable-next-line typescript/no-invalid-void-type -- a host's function may finish without a value.
   readonly #rename: ((name: string) => Promise<string | void>) | undefined;
   /** The text for a name that the host could not use. */
   readonly #failed: (error: unknown) => string;
@@ -26,7 +26,7 @@ export class DocumentTitle {
   constructor(
     doc: Document,
     title: string,
-    // biome-ignore lint/suspicious/noConfusingVoidType: a host's function may finish without a value.
+    // oxlint-disable-next-line typescript/no-invalid-void-type -- a host's function may finish without a value.
     rename: ((name: string) => Promise<string | void>) | undefined,
     failed: (error: unknown) => string,
   ) {
